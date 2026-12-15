@@ -2098,7 +2098,7 @@ def test_glenmoor_native_successor(lane, tmp_path, monkeypatch):
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
-    line = "The source describes a source-local episode. 🌿"
+    line = "The source describes a source-local episode."
     body = "## Garden\n\nMint.\n\n## Inventory\n\n" + line + "\n"
     case = _fresh_case(lane, tmp_path, monkeypatch, "quoted_native_offer", False, False, False,
         native_body="direct_support", authored_source="full_document", native_source_text=body,
@@ -2129,15 +2129,33 @@ def test_glenmoor_native_successor(lane, tmp_path, monkeypatch):
         authority="primary", visibility=dict(kind="labels_any", labels=["dungeonbuddy.visibility:gm"]),
         spans=[dict(client_ref=WHOLE_DOCUMENT_SPAN_REF, evidence_role="context", start_byte=0,
                     end_byte=len(raw), expected_slice_sha256=digest)])
-    def resolve(*reads, principal=GM):
+    def resolve(*reads, principal=GM, wording=None):
         prior = turn.model_copy(update=dict(graph_context_execution=execution.model_copy(
             update=dict(events=[*execution.events, *reads]))))
+        if wording:
+            segments = list(turn.completion.answer_segments)
+            original = segments[citation.segment_index]
+            segments[citation.segment_index] = original.model_copy(update=dict(text=wording))
+            prior = prior.model_copy(update=dict(assistant_text=turn.assistant_text.replace(original.text, wording),
+                completion=turn.completion.model_copy(update=dict(answer_segments=segments))))
         with pages.page_read_snapshot() as conn:
             return resolve_cited_page(conn, acceptance, objective, {turn.turn_id: prior},
                 native_origin=lambda *_: None,
                 verify_successor=lambda *args: native.verified_page_successor(principal, *args))
 
-    assert resolve(read) == "unavailable"
+    assert resolve(read).content_sha256 == digest
+    wrapped = resolve(read, wording=f'The current sentence reads: “{line}”')
+    assert not isinstance(wrapped, str), wrapped
+    assert wrapped.content_sha256 == digest
+    assert resolve(read, principal=NS(role="player")) == "unavailable"
+    from application_state.ingest import document_work
+    from dataclasses import replace
+    work = document_work.current_markdown_reader_work(case.world, page.work_object_id)
+    for invalid in (None, replace(work, completed=True), replace(work, authored_markdown=False),
+                    replace(work, revision_id=uuid4()), replace(work, content_sha256="f"*64)):
+        with monkeypatch.context() as patch:
+            patch.setattr(document_work, "current_markdown_reader_work", lambda *_: invalid)
+            assert resolve(read) == "unavailable"
     receipt = publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=request)
     assert resolve(read, principal=NS(role="player")) == "unavailable"

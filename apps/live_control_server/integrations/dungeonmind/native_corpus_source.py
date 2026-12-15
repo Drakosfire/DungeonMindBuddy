@@ -628,7 +628,7 @@ def cited_workspace_origin(world_id, principal, catalog):
 
 
 def verified_page_successor(principal, catalog, page, saved):
-    """An old receipt proves identity only. Require current access to its successor."""
+    """An old receipt proves identity only. Check the current publication or pending author save."""
     from dungeonmind.application.vnext import list_admitted_native_text_sources
     from .native_world_source_admission import ORIGIN_NAMESPACE, WHOLE_DOCUMENT_SPAN_REF, workspace_admission_id
 
@@ -646,12 +646,14 @@ def verified_page_successor(principal, catalog, page, saved):
     def admission(revision, digest):
         key = workspace_admission_id(authority, world, page.document_id, revision, digest)
         receipt = context.repository.get_native_source_admission_receipt(authority.native_world_id, key)
-        if (receipt is None or receipt.space_id != authority.native_world_id or receipt.admission_id != key
+        if receipt is None:
+            return None
+        if (receipt.space_id != authority.native_world_id or receipt.admission_id != key
                 or receipt.origin is None or receipt.origin.namespace != ORIGIN_NAMESPACE
                 or receipt.origin.object_id != str(page.document_id)
                 or receipt.origin.revision_id != f"registry-revision:{revision}"
                 or len(receipt.bindings) != 1 or receipt.bindings[0].client_ref != WHOLE_DOCUMENT_SPAN_REF):
-            return None
+            raise ValueError("Workspace publication differs from the expected page revision")
         return receipt
 
     # A later passage extension can supply the selected evidence ID for
@@ -662,7 +664,19 @@ def verified_page_successor(principal, catalog, page, saved):
         return False
     current = admission(saved.object_revision, saved.content_sha256)
     if current is None:
-        return False
+        # Only the independent Build read can authorize this route. A missing
+        # index entry alone says nothing about current edit permission.
+        from application_state.ingest.document_work import current_markdown_reader_work
+
+        work = current_markdown_reader_work(world, page.document_id)
+        if (work is None or work.completed or not work.authored_markdown or work.is_recap
+                or work.revision_id != saved.work_revision_id or work.content_sha256 != saved.content_sha256):
+            return False
+        # Publication may have finished while we checked the saved work.
+        current = admission(saved.object_revision, saved.content_sha256)
+        if current is None:
+            _guest_access(principal, world)
+            return context.resolve_identity(world) == context.binding
     evidence = current.bindings[0].evidence_ref_id
     with ExitStack() as scope:
         fresh = _refresh_native_context(context, authority=context.authority, principal=principal, scope=scope)

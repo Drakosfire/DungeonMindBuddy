@@ -1753,4 +1753,11 @@ Bind the new committed revision and working copy before writing. Keep the existi
 
 [Signed-in #7243](https://github.com/Drakosfire/DungeonMindBuddy/pull/7243#issuecomment-7735622338) exposed a difference between what Buddy read and what it cited. Build retained the editable page and a direct corpus read of the same bytes. The writer offered to change six cups to seven. After a Garden edit, “Do it” selected acceptance at 0.86. The corpus citation returned unavailable and the discussion answer denied editing. No receipt or extra page revision resulted. The old digest ceases to support current World evidence when a new save supersedes it.
 
-For this case only, use the earlier publication receipt to establish the link to the separately read Build page. Require an exact successor receipt and current GM access to that publication before comparing sections. A missing current admission, revoked access or different receipt cannot authorize an edit. Normal citation resolution still runs first. The retained citation stays historical.
+For this case only, use the earlier publication receipt to establish the link to the separately read Build page. For a published successor, require an exact receipt and current GM access before comparing sections. Revoked access or a different receipt cannot authorize an edit. Normal citation resolution still runs first. The retained citation stays historical.
+
+
+### Authoring while indexing
+
+[Indexed Glenmoor](https://github.com/Drakosfire/DungeonMindBuddy/pull/7246#issuecomment-7736471514) changed six cups to seven from Bakery. The new garden text and saved link survived reload. [Earlier acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/7246#issuecomment-7736438021) arrived during automatic ingestion and fell back to discussion. The two offers also differed in whether the answer introduced the exact quote.
+
+Before publication, verify the same-turn Build read, original publication, current GM scope and committed page. Match the pending authored Markdown job by World, page, revision and digest. Recheck for publication before returning. An existing receipt still requires current access. A missing, finished or mismatched job cannot stand in for a missing publication. The visible offer basis may identify a quoted whole paragraph at the end of the claim. It still has to be unique on both revisions.
