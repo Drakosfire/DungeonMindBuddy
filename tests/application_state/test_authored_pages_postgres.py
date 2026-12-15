@@ -352,7 +352,7 @@ def test_missing_metadata_and_tampered_revision_fail_closed(
         )
     with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
         pages.get_page(ident(page), world_id=world)
-    for read in (pages.workspace_editor_snapshot, pages.workspace_committed_page):
+    for read in (pages.workspace_record_state, pages.workspace_editor_snapshot, pages.workspace_committed_page):
         with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
             read(ident(page))
 
@@ -380,33 +380,48 @@ def test_workspace_page_dispatch_reads_page_and_metadata_together(world, monkeyp
     assert pages.workspace_committed_page(str(plan.work_object_id)) is None
 
 
-def test_workspace_editor_dispatch_reads_each_object_once(world, monkeypatch, tmp_path):
+def test_workspace_record_and_editor_read_each_object_once(world, monkeypatch, tmp_path):
     from apps.live_control_server.services import workspace_document_registry as registry
 
     plan = service.create_world_plan(title="Adventure", world_id=world)
+    service.commit_plan(str(plan.work_object_id), "Saved", expected_world_id=world)
+    plan = service.autosave_plan(str(plan.work_object_id), "Draft", expected_world_id=world)
     runbook = service.create_world_runbook(title="Play", world_id=world)
+    runbook, _ = service.commit_runbook(str(runbook.work_object_id), "Committed")
     page = pages.create_page(world_id=world, title="Build").page
     execute = psycopg.Cursor.execute
     reads = []
+    bodies = []
 
     def count(cursor, query, *args, **kwargs):
         if isinstance(query, str) and "FROM content.work_object" in query:
             reads.append(query)
+        if isinstance(query, str) and ("FROM content.working_copy" in query or "FROM content.work_revision" in query):
+            bodies.append(query)
         return execute(cursor, query, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Cursor, "execute", count)
     for obj in (plan, runbook, page):
         reads.clear()
+        bodies.clear()
+        record = registry.get_workspace_document(tmp_path, str(obj.work_object_id))
+        assert len(reads) == 1
+        if obj is page:
+            assert not bodies
+        reads.clear()
         snapshot = registry.get_workspace_document_snapshot(tmp_path, str(obj.work_object_id))
+        assert record.content_status == ("committed" if obj is runbook else "draft")
+        assert record == snapshot.record
         assert snapshot.record.world_id == world
         assert snapshot.record.kind == obj.kind
         assert snapshot.loaded_revision == obj.object_revision
         assert len(reads) == 1
 
     for document_id, status in ((str(uuid4()), 404), ("invalid", 422)):
-        with pytest.raises(registry.WorkspaceDocumentRegistryError) as error:
-            registry.get_workspace_document_snapshot(tmp_path, document_id)
-        assert error.value.status_code == status
+        for read in (registry.get_workspace_document, registry.get_workspace_document_snapshot):
+            with pytest.raises(registry.WorkspaceDocumentRegistryError) as error:
+                read(tmp_path, document_id)
+            assert error.value.status_code == status
 
 
 def test_failed_commit_rolls_back_body_pointer_draft_and_revision(world, monkeypatch):
@@ -836,6 +851,8 @@ def test_plan_presentation_cold_read_refuses_divergent_markdown_only_draft(plain
         service.snapshot_plan(str(composed.work_object_id))
     with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
         pages.workspace_editor_snapshot(str(composed.work_object_id))
+    with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
+        pages.workspace_record_state(str(composed.work_object_id))
 
 
 PLAN_MARKDOWN_WRITE = "/api/live/tiptap/markdown-write"

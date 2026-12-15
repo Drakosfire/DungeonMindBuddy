@@ -842,18 +842,30 @@ def read_selected_page_body_in_transaction(
     return markdown, content_sha256
 
 
+def _workspace_state(conn, ident: UUID) -> PageState | ContentSnapshot:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(_WORKSPACE_SELECT + " WHERE w.work_object_id = %s", (ident,))
+        row = cur.fetchone()
+    if row is None:
+        raise ApplicationStateNotFoundError(f"workspace document not found: {ident}")
+    if row["kind"] == "worldbuilding_source":
+        return _page_from_row(row)
+    # Playable record status depends on the verified working copy and current revision.
+    return content._content_snapshot(conn, WorkObject.model_validate(row))
+
+
+def workspace_record_state(document_id: str) -> PageState | ContentSnapshot:
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        return _workspace_state(conn, ident)
+
+
 def workspace_editor_snapshot(document_id: str) -> PageSnapshot | ContentSnapshot:
     """Resolve the opaque ID and read its editor body in the same snapshot."""
     ident = content._require_uuid(document_id)
     with page_read_snapshot() as conn:
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(_WORKSPACE_SELECT + " WHERE w.work_object_id = %s", (ident,))
-            row = cur.fetchone()
-        if row is None:
-            raise ApplicationStateNotFoundError(f"workspace document not found: {document_id.strip()}")
-        if row["kind"] == "worldbuilding_source":
-            return _editor_snapshot(conn, _page_from_row(row))
-        return content._content_snapshot(conn, WorkObject.model_validate(row))
+        state = _workspace_state(conn, ident)
+        return _editor_snapshot(conn, state) if isinstance(state, PageState) else state
 
 
 def _world_runbook(conn, ident: UUID, world_id: str) -> WorkObject:
