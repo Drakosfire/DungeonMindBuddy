@@ -454,7 +454,7 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
-  it("reuses scene context on rerender and refreshes the party when the deck changes", () => {
+  it("reuses scene context on rerender and refreshes the party when the deck changes", async () => {
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const makeDeck = (name: string, markdown = MARKDOWN) => readyWorldDeck(run, "plan", markdown.replace(
       "North Gate unique body.", `Present: [${name}](#dmb-ref:graph-node:ent:guard)`));
@@ -464,7 +464,9 @@ describe("PlayCurrentMomentCockpit", () => {
     const scan = vi.spyOn(contextReferences, "worldContextReferences");
     const media = vi.spyOn(contextMedia, "worldContextMaterial");
     const view = render(<PlayCurrentMomentCockpit deck={first} {...props} />);
-    expect(screen.getByLabelText("Move Lysandra")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Party locations"));
+    fireEvent.click(screen.getByText("Lysandra", { selector: "summary strong" }));
+    expect(await screen.findByLabelText("Move Lysandra")).toBeVisible();
     expect(screen.getByText("Source passages")).toBeVisible();
     const body = first.beats.flatMap(beat => beat.scenes).find(scene => scene.id === "scene:tunnel")!.bodyContent;
     expect(media.mock.calls.filter(([content]) => content === body)).toHaveLength(1);
