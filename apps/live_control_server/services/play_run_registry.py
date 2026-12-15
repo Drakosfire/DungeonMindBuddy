@@ -852,7 +852,7 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-    view: Literal["library", "guest-example"] | None = None,
+    view: Literal["library", "guest-example", "chooser"] | None = None,
     before: tuple[datetime, uuid.UUID] | None = None,
 ) -> WorldPlayRunsListResponse | SessionPage | GuestExample:
     from application_state.errors import ApplicationStateError
@@ -873,6 +873,7 @@ def list_world_play_runs(
             playable_artifact_id=resolved_artifact_id,
             latest_only=latest_only,
             before=before,
+            include_review_status=view == "chooser",
             limit=SESSION_PAGE_SIZE + 1 if view == "library" else None,
         )
     except ApplicationStateError as exc:

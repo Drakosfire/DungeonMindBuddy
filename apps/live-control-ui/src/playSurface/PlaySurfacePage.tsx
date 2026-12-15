@@ -464,7 +464,7 @@ function PlayChooser({
           return;
         }
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, signal: controller.signal })
+          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, chooser: true, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         setEndedIds("ended_run_ids" in listed ? listed.ended_run_ids ?? [] : []);

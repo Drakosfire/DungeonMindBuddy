@@ -3652,7 +3652,9 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     from apps.live_control_server.services import hosted_native_graph_access as access
 
     selected = f"{runs}?world_id=managed&playable_artifact_id={plan.document_id}"
-    for target in (library, selected):
+    chooser = selected + "&view=chooser"
+    assert hosted.client.request("GET", chooser).json() == listed
+    for target in (library, chooser):
         with monkeypatch.context() as patch:
             read_runs = play_runs.list_world_play_runs
 

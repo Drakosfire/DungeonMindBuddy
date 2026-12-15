@@ -321,6 +321,8 @@ async def admit_guest_build_request(request: Request) -> str:
                     allowed.add("view")
                 else:
                     allowed.update({"playable_artifact_id", "latest_only"})
+                    if view == "chooser":
+                        allowed.add("view")
             if set(key for key, _ in query) - allowed or request.query_params.get("world_id") != world_id:
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
             if request.method == "GET" and await request.body():

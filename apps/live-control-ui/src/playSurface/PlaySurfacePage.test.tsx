@@ -292,7 +292,7 @@ describe("Play selected-World admission", () => {
     expect(params.get("run")).toBe(runId);
     expect(params.get("review")).toBe("1");
     expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
-    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, latestOnly: false, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, chooser: true, latestOnly: false, signal: expect.any(AbortSignal) });
   });
 
   it("reloads older sessions for guided recovery on the same Plan", async () => {
@@ -630,7 +630,7 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(playDetails("play-source-cue")).toHaveTextContent("Created from saved Runbook version 1");
     expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b");
-    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, latestOnly: true, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, chooser: true, latestOnly: true, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
     expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();

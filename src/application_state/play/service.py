@@ -484,6 +484,7 @@ def list_world_play_run_aggregates(
     latest_only: bool = False,
     before: tuple[datetime, UUID] | None = None,
     limit: int | None = None,
+    include_review_status: bool = False,
 ) -> list[WorldPlayRunAggregate]:
     canonical_world_id = _require_world_id(world_id)
     artifact = (
@@ -511,7 +512,7 @@ def list_world_play_run_aggregates(
         titles = verified_source_titles(conn, pins, world_id=canonical_world_id)
         ids = [run.run_id for run in runs]
         manifests = repo.list_manifests(conn, ids)
-        ended = repo.ended_run_ids(conn, ids) if artifact and ids else set()
+        ended = repo.ended_run_ids(conn, ids) if include_review_status and ids else set()
         return [
             WorldPlayRunAggregate(
                 review_ended=run.run_id in ended,

@@ -3618,11 +3618,11 @@ export async function getGuestExamplePlan(worldId: string, signal: AbortSignal) 
 
 export async function listWorldPlayRuns(
   worldId: string,
-  { artifactId, signal, latestOnly }: { artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},
+  { artifactId, signal, latestOnly, chooser }: { chooser?: boolean; artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},
 ): Promise<WorldPlayRunsListResponseV2> {
   const filter = artifactId == null ? "" : `&playable_artifact_id=${encodeURIComponent(artifactId)}`;
   const response = await apiFetch<WorldPlayRunsListResponseV2>(
-    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}${latestOnly ? "&latest_only=true" : ""}`,
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}${latestOnly ? "&latest_only=true" : ""}${chooser ? "&view=chooser" : ""}`,
     signal ? { signal } : undefined,
   );
   if (

@@ -1268,6 +1268,12 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
 
     plan_filter = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}
     review("end", 0)
+    from application_state.play import repository
+
+    with patch.object(repository, "ended_run_ids", side_effect=AssertionError("unexpected review lookup")):
+        assert client.get(path, params={**plan_filter, "latest_only": True}).status_code == 200
+    plan_filter["view"] = "chooser"
+    assert client.get(path, params={"world_id": world, "view": "chooser"}).status_code == 422
     ended = client.get(path, params=plan_filter)
     assert ended.json()["ended_run_ids"] == [WORLD_RUN_ID]
     assert "Private closing text" not in ended.text

@@ -199,7 +199,7 @@ def get_world_play_runs_v2(
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-    view: Literal["library", "guest-example"] | None = None,
+    view: Literal["library", "guest-example", "chooser"] | None = None,
     before_created_at: datetime | None = None,
     before_run_id: UUID | None = None,
 ) -> WorldPlayRunsListResponse | SessionPage | GuestExample:
@@ -215,6 +215,10 @@ def get_world_play_runs_v2(
             raise HTTPException(status_code=422, detail="Expected a complete session library cursor")
         before = (before_created_at, before_run_id)
         keys.update({"before_created_at", "before_run_id"})
+    if view == "chooser":
+        keys.add("playable_artifact_id")
+        if "latest_only" in request.query_params:
+            keys.add("latest_only")
     if view and sorted(key for key, _ in request.query_params.multi_items()) != sorted(keys):
         raise HTTPException(status_code=422, detail="Expected one World for the session view")
     try:
@@ -226,7 +230,7 @@ def get_world_play_runs_v2(
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if view or playable_artifact_id is not None:
+    if view:
         require_hosted_plan_world_context(request, world_id)
     return result
 
