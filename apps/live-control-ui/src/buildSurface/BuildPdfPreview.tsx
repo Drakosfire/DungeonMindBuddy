@@ -135,7 +135,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   const [admission] = useState(() => ({ id: crypto.randomUUID(), createdAt: new Date().toISOString() }));
   const [receipt, setReceipt] = useState<PdfReceipt | undefined>(restored);
   const [sourcePending, setSourcePending] = useState(false);
-  const [sourceError, setSourceError] = useState("");
+  const [sourceNotice, setSourceNotice] = useState<{ id: number; error?: string }>();
   const [statblockRegions, setStatblockRegions] = useState<PdfLocator[]>(() => restored ? [restored] : []);
 
   async function retainSource(): Promise<PdfReceipt> {
@@ -145,15 +145,19 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
     return admitted;
   }
 
-  async function retainOrReopen(selected: PageRectangle) {
+  async function retainOrSaveShortcut(button: HTMLButtonElement, id: number, selected: PageRectangle) {
     if (!worldId || sourcePending) return;
     const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
     setSourcePending(true);
-    setSourceError("");
+    setSourceNotice(undefined);
     try {
       if (!receipt) {
         const admitted = await retainSource();
         onRetained?.(captureLocator(admitted, page, selected));
+        // Without shortcuts the upload button disappears after admission.
+        if (!onRetained && button.matches(":focus") && captureSequence.current === id) {
+          button.closest("details")?.querySelector("summary")?.focus();
+        }
       } else {
         const locator = captureLocator(receipt, page, selected);
         const { response } = await authenticatedApiFetch(`${path}/region:validate`, {
@@ -164,9 +168,10 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         if (response.status !== 204) throw new Error();
         onRetained?.(locator);
       }
+      setSourceNotice({ id });
     } catch (failure) {
-      setSourceError(failure instanceof PdfUploadError ? failure.message :
-        receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF.");
+      setSourceNotice({ id, error: failure instanceof PdfUploadError ? failure.message :
+        receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF." });
     } finally {
       setSourcePending(false);
     }
@@ -386,11 +391,13 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
               </button>}
               <details>
                 <summary>Crop tools</summary>
-                {worldId && <button type="button" disabled={sourcePending}
-                  onClick={() => void retainOrReopen(capture.region)}>
-                  {receipt ? "Reopen retained region" : "Retain PDF source"}
+                {worldId && (!receipt || onRetained) && <button type="button" aria-disabled={sourcePending}
+                  onClick={event => void retainOrSaveShortcut(event.currentTarget, capture.id, capture.region)}>
+                  {sourcePending ? "Saving…" : receipt ? "Save region shortcut" : "Retain PDF source"}
                 </button>}
-                {sourceError && <p role="alert">{sourceError}</p>}
+                {sourceNotice?.id === capture.id && (sourceNotice.error
+                  ? <p role="alert">{sourceNotice.error}</p>
+                  : <p role="status">{onRetained ? "Region shortcut added." : "PDF retained."}</p>)}
                 {textError ? <p role="alert">The PDF text layer could not be read.</p>
                   : capturedText === undefined ? <p role="status">Reading the PDF text layer…</p>
                   : capturedText ? (
@@ -492,7 +499,7 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
   const [retained, setRetained] = useState<RetainedPdf[]>(() =>
     persistShortcuts && worldId ? readRetainedPdfRegions(worldId) : []);
   function saveLocator(locator: PdfLocator) {
-    if (!persistShortcuts || !worldId || !selection) return;
+    if (!worldId || !selection) return;
     const entry = { name: selection.file.name, locator };
     setRetained(previous => [entry, ...previous.filter(
       saved => pdfRegionKey(saved.locator) !== pdfRegionKey(locator),
@@ -578,7 +585,7 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
       </ul>}
       {reopening && initialRetained && <p role="status">Opening PDF…</p>}
       {reopenError && <p role="alert">{reopenError}</p>}
-      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} restored={selection.restored} onRetained={saveLocator} toolbarControls={toolbarControls} />}
+      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} restored={selection.restored} onRetained={persistShortcuts ? saveLocator : undefined} toolbarControls={toolbarControls} />}
     </div>
   );
 }
