@@ -220,6 +220,39 @@ def test_world_v2_create_and_get_return_initial_opening_beat(
     assert fetch_play_runtime_state(application_state_dsn, run_id) == before_get
 
 
+def test_world_runbook_checks_scope_before_reading_body_once(
+    application_state_dsn, world_client, monkeypatch,
+):
+    from application_state.content import service
+
+    owner = create_world_container(name="Owner").world_id
+    other = create_world_container(name="Other").world_id
+    runbook = create_world_runbook(title="Session", world_id=owner)
+    plan = create_world_plan(title="Plan", world_id=owner)
+    campaign = service.create_runbook(title="Campaign", campaign_id=owner)
+    reads = []
+    original = service._snapshot_body
+
+    def tracked(conn, obj):
+        reads.append(obj.work_object_id)
+        return original(conn, obj)
+
+    monkeypatch.setattr(service, "_snapshot_body", tracked)
+    for suffix in ("", "/snapshot"):
+        def read(obj, world):
+            return world_client.get(
+                f"/api/live/workspace-documents/world-runbooks/{obj.work_object_id}{suffix}",
+                params={"world_id": world},
+            )
+
+        for obj, world in ((runbook, other), (plan, owner), (campaign, owner)):
+            assert read(obj, world).status_code == 404
+            assert reads == []
+        assert read(runbook, owner).status_code == 200
+        assert reads == [runbook.work_object_id]
+        reads.clear()
+
+
 def test_world_runbook_v2_crud_tiptap_and_exact_revision(
     application_state_dsn: str,
     world_client: TestClient,

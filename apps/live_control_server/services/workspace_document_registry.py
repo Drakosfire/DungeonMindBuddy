@@ -832,12 +832,22 @@ def list_world_owned_runbooks_v2(
 def get_world_owned_runbook_v2(
     root: Path, *, world_id: str, document_id: str
 ) -> WorldOwnedRunbookRecordV2:
-    cleaned_world = _validate_world_id(world_id)
+    return get_world_owned_runbook_snapshot_v2(
+        root, world_id=world_id, document_id=document_id
+    ).record
+
+
+def get_world_owned_runbook_snapshot_v2(
+    root: Path, *, world_id: str, document_id: str
+) -> WorldOwnedRunbookSnapshotV2:
+    from application_state.content.pages import workspace_runbook_snapshot
+    from application_state.errors import ApplicationStateError
     from apps.live_control_server.services.world_container_registry import (
         WorldContainerRegistryError,
         get_world_container,
     )
 
+    cleaned_world = _validate_world_id(world_id)
     try:
         world = get_world_container(cleaned_world)
         if world.world_id != cleaned_world:
@@ -845,34 +855,16 @@ def get_world_owned_runbook_v2(
                 "selected World identity does not match the managed World record",
                 status_code=409,
             )
+        snapshot = _playable_snapshot(
+            workspace_runbook_snapshot(document_id, world_id=cleaned_world)
+        )
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
     except WorldContainerRegistryError as exc:
         raise WorkspaceDocumentRegistryError(
             str(exc), status_code=exc.status_code
         ) from exc
-    record = get_workspace_document(root, document_id)
-    if not isinstance(record, WorldOwnedRunbookRecordV2):
-        raise WorkspaceDocumentRegistryError(
-            "Runbook is not owned by the selected World", status_code=404
-        )
-    if record.world_id != cleaned_world:
-        raise WorkspaceDocumentRegistryError(
-            "Runbook is not owned by the selected World", status_code=404
-        )
-    return record
-
-
-def get_world_owned_runbook_snapshot_v2(
-    root: Path, *, world_id: str, document_id: str
-) -> WorldOwnedRunbookSnapshotV2:
-    # Verify scope before reading Markdown bytes; the generic snapshot route has
-    # no World authority and cannot serve World-owned Runbooks.
-    get_world_owned_runbook_v2(root, world_id=world_id, document_id=document_id)
-    snapshot = get_workspace_document_snapshot(root, document_id)
-    if not isinstance(snapshot, WorldOwnedRunbookSnapshotV2):
-        raise WorkspaceDocumentRegistryError(
-            "Runbook snapshot is not World-owned", status_code=409
-        )
-    if snapshot.record.world_id != _validate_world_id(world_id):
+    if not isinstance(snapshot, WorldOwnedRunbookSnapshotV2) or snapshot.record.world_id != cleaned_world:
         raise WorkspaceDocumentRegistryError(
             "Runbook is not owned by the selected World", status_code=404
         )
