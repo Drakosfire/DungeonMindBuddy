@@ -1,6 +1,6 @@
 # Conversation experience roadmap
 
-**Open · 2026-12-13.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
+**Open · 2026-12-14.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
@@ -27,11 +27,20 @@ flowchart TD
     C --> D{What is the user asking now?}
     D -->|Question or correction| E[Explain or amend the objective]
     D -->|Authorized edit| F[Resolve the source and exact passage]
-    F -->|Material ambiguity| G[Ask one focused question]
+    F -->|Missing evidence| R[Read or compare within the authorized scope]
+    R -->|New evidence| F
+    R -->|Material choice remains| G[Ask one focused question]
+    R -->|No progress possible| S[Preserve the objective and explain the blocker]
     F -->|Unique editable target| H[Prepare a bounded revision]
-    H --> I[Document owner checks access and revision, then commits once]
-    I --> J[Saved receipt and link in chat]
-    I --> K[Normal corpus ingestion]
+    H -->|Confirmed no wording| R
+    H -->|Validated replacement| I[Document owner checks access and revision, then commits once]
+    I -->|Changed revision before write| R
+    I -->|Unknown effect| U[Reconcile the original operation]
+    U -->|Verified commit| J
+    U -->|Still uncertain| S
+    S --> L
+    I -->|Committed| J[Saved receipt and link in chat]
+    I -->|Committed| K[Normal corpus ingestion]
     E --> L[Persist turn and pending objective]
     G --> L
     J --> L
@@ -42,6 +51,25 @@ flowchart TD
 - **Destination before placement.** Resolve an explicit override first, then an established target, then trace the relevant citation or Graph support to its source. Use existing authorized retrieval for missing context. A matching name, current tab, cursor, high score or single search hit alone cannot establish the destination. Distinguish an editable original from its mentions, copies, read-only imports and played history. Only resolve the passage after the document is known. Never silently create a page or substitute the open editor.
 - **Scope.** First delivery edits an existing saved Buddy Markdown page, including an editable imported page. World chat, blank and saved Build, Adventure Prep and authorized GM Run can originate it. Current surface limits and target write access both apply. Respect player visibility and immutable editions. Unsupported targets get a precise explanation and an authorized next action. New document types, batch edits and direct Graph mutation are separate work.
 - **Concurrency.** Preserve both object and working-copy revisions. Stale, conflicting, ambiguous, lossy or unauthorized changes stop before commit. Keep local unsaved drafts intact, including a target open in another tab. Detect stale saves and offer reconciliation. Resolve an uncertain commit by its original operation before attempting further work. A saved page and completed Graph ingestion are distinct states.
+
+### Objective recovery before P12
+
+Buddy owns an accepted objective until the user changes direction, the intended result is verified or a specific blocker remains. Passing a transport check or producing prose does not satisfy an edit. Keep the same conversation and operation. Use the existing Pi loop and host ledger. No second planner, retry queue or session store.
+
+| Observation | Next action | Boundary |
+| --- | --- | --- |
+| Insufficient citation, repeated name or unresolved placement | Reopen support, inspect the source and compare relevant passages | Ask only when the remaining choice changes the result. Two passages on one page cannot be disambiguated by its title. |
+| Writer returned no replacement | Distinguish an already satisfied correction from missing context or a genuine conflict. Replan once with a changed input if the correction still applies. | A null response alone proves none of these. Verify no effect before continuing. Never repeat an identical request. |
+| Stale basis before commit | Read the latest authorized revision and rebind the same correction if its meaning and scope are unchanged | Preserve dirty work, intervening edits and protected history. Stop on a material conflict. |
+| Lost reply, unknown provider outcome or possible commit | Inspect the original durable operation and receipt | Never redispatch an uncertain effect. Return a verified saved link or explain what is still unknown. |
+| Cancellation, superseding work, revoked access, immutable target or exhausted budget | End this attempt with the narrow reason and retain only permitted context | No authority expansion, hidden source disclosure, background retry or block on a newer request. |
+
+Deliver serially through the existing milestones. Each change removes the terminal branch it supersedes and runs the [DO-IT recovery checks](../../evals/plan-authoring-benchmark.md#objective-recovery) alongside matched mounted samples.
+
+1. Pin [the observed failures](../Reports/REPORT-pi-conversation.md#objective-recovery-audit), one successful control and one uncertain outcome before changing execution.
+2. Extend the shared writer handoff and durable replay proof together. Record a confirmed non-effect separately from the single producing response. Stop turning an empty replacement into a completed objective. Prove no additional calls for the ordinary success case.
+3. Return recoverable source and placement failures to the existing read and comparison tools. Carry forward accepted constraints, require new information for each step and bound work by the admitted budget. Remove mandatory title questions when only passage identity is unresolved.
+4. Prove the complete flows at each origin, including worker loss at the new boundary. Require one revision, receipt, ingestion job and usable link. Keep P12 open for every original gate.
 
 ### Reviewable delivery
 

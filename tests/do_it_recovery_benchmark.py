@@ -1,0 +1,93 @@
+"""Explicit DO-IT fault benchmark. Run with pytest tests/do_it_recovery_benchmark.py.
+
+Uses the ordinary Build endpoint, a disposable App database and controlled
+provider transports. This isolates execution from live action selection.
+"""
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from application_state.agent_conversation import revision_commit
+from application_state.agent_conversation.service import AgentConversationService
+from application_state.content import pages
+from tests.page_fixtures import create_page_fixture, save_page
+from tests.test_native_plan_assertions import lane as lane
+from tests.test_surface_native_build_ordinary import _fresh_case
+
+
+@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown"])
+def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Treaty", kind="worldbuilding_source", source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    old = "The truce was sealed by an oath."
+    new = "The oath was broken."
+    source = f"Unrelated. 🌿\n\n{old}\n\nFin."
+    save_page(tmp_path, doc.document_id, source)
+
+    def snapshot():
+        return pages.committed_page(doc.document_id, world_id=case.world)
+
+    before = snapshot()
+    case.writer.discussion_segment = dict(kind="revision_offer",
+        text="Replace the truce with a broken oath and keep the ending?",
+        author_quote="broken oath", basis_quote=case.turn.assistant_text)
+    correction = "Actually use a broken oath and keep the ending."
+    offer = case.request | dict(turn_id=str(uuid4()), message=correction)
+    assert send(case.client, case.world, offer, case.decisions).status_code == 200
+    offer_id = case.writer.adapter.turn.turn_id
+    assert snapshot() == before
+    case.writer.revision_relation = "accept"
+    attempts = []
+    inputs = []
+    original = case.writer.output_response
+
+    def respond(req, body, candidate):
+        if "replacement" in candidate:
+            attempts.append(case.writer.revision_input)
+            inputs.append((body.get("instructions"), body["input"]))
+            if len(attempts) == 1 and fault == "unknown":
+                raise httpx.ReadTimeout("lost writer reply", request=req)
+            candidate = dict(replacement=None if fault == "no_wording" and len(attempts) == 1 else new)
+        return original(req, body, candidate)
+
+    monkeypatch.setattr(case.writer, "output_response", respond)
+    request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    response = send(case.client, case.world, request, case.decisions)
+    dispatched = len(case.writer.calls), len(case.decisions.calls)
+    after = snapshot()
+    service = AgentConversationService()
+    turn = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    receipt = revision_commit.receipt(turn)
+    retry = send(case.client, case.world, request, case.decisions)
+    assert (len(case.writer.calls), len(case.decisions.calls)) == dispatched
+    assert snapshot() == after
+    assert attempts and all(item["original_paragraph"] == old and item["author_correction"] == correction
+                            for item in attempts)
+    print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
+          f"revision_delta={after.page.object_revision-before.page.object_revision}")
+    if fault == "unknown":
+        assert len(attempts) == 1
+        assert receipt is None and before == after and turn.status != "completed"
+        return
+    assert response.status_code == retry.status_code == 200
+    assert receipt is not None, "Accepted objective ended without a verified save"
+    assert len(attempts) == (2 if fault == "no_wording" else 1)
+    if fault == "no_wording":
+        assert inputs[0] != inputs[1], "A second identical request is not recovery"
+    assert receipt.offer_turn_id == offer_id
+    assert receipt.accepting_turn_id == turn.turn_id
+    assert receipt.after.work_revision_id == after.revision.work_revision_id
+    assert after.page.object_revision == before.page.object_revision + 1
+    assert after.revision.markdown == source.replace(old, new)
+    with pages.page_read_snapshot() as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
+            (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
