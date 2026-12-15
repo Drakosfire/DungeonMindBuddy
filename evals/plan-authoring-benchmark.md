@@ -788,3 +788,7 @@ Zero observed reader starts leave `selected_source_only` unproven.
 For [Longmont historical questions](../Docs/Reports/REPORT-pi-conversation.md#p10c3a-original-recap-paragraphs),
 the offline paragraph witness establishes source identity only. Require actual
 retrieval and opening under the pinned Campaign 1 revision for action credit.
+
+[Restoring the missing catalog pairs](../Docs/Reports/REPORT-pi-conversation.md#p10c3b-campaign-exclusion-diagnosis)
+still yielded zero admitted historical objects. Keep transport readiness
+separate from answer quality and the current-stack authored-cutoff run.
