@@ -1991,84 +1991,6 @@ const CANDIDATE_SET_SCHEMA = "dmb_threat_identity_candidate_set_v1";
 const PROPOSAL_RECORD_SCHEMA = "dmb_threat_publication_proposal_v1";
 const COMMIT_RECORD_SCHEMA = "dmb_threat_publication_commit_v1";
 
-const OPERATION_RESULT_LABELS = new Set<string>([
-  "publication_ready",
-  "publication_stale",
-  "publication_cancelled",
-  "publication_superseded",
-  "publication_busy",
-  "publication_input_conflict",
-  "publication_parent_mismatch",
-  "publication_source_mismatch",
-  "publication_history_full",
-  "publication_not_found",
-  "publication_draft_unavailable",
-  "publication_graph_unavailable",
-  "publication_storage_unavailable",
-  "publication_integrity_failure",
-  "publication_invalid_state",
-]);
-
-const IDENTITY_RESULT_LABELS = new Set<string>([
-  "publication_identity_candidates_ready",
-  "publication_identity_created_new",
-  "publication_identity_connected_existing",
-  "publication_identity_refused",
-  "publication_identity_superseded",
-  "publication_identity_operation_not_ready",
-  "publication_identity_candidate_overflow",
-  "publication_identity_candidate_set_changed",
-  "publication_identity_review_required",
-  "publication_identity_target_not_found",
-  "publication_identity_target_invalid",
-  "publication_identity_new_id_collision",
-  "publication_identity_busy",
-  "publication_identity_input_conflict",
-  "publication_identity_history_full",
-  "publication_identity_not_found",
-  "publication_identity_graph_unavailable",
-  "publication_identity_storage_unavailable",
-  "publication_identity_integrity_failure",
-]);
-
-const PROPOSAL_RESULT_LABELS = new Set<string>([
-  "publication_proposal_ready",
-  "publication_proposal_superseded",
-  "publication_proposal_identity_refused",
-  "publication_proposal_operation_not_ready",
-  "publication_proposal_resolution_not_active",
-  "publication_proposal_predecessor_mismatch",
-  "publication_proposal_parent_mismatch",
-  "publication_proposal_typed_collision",
-  "publication_proposal_busy",
-  "publication_proposal_input_conflict",
-  "publication_proposal_history_full",
-  "publication_proposal_not_found",
-  "publication_proposal_graph_unavailable",
-  "publication_proposal_storage_unavailable",
-  "publication_proposal_integrity_failure",
-]);
-
-const COMMIT_RESULT_LABELS = new Set<string>([
-  "publication_commit_verified",
-  "publication_commit_committed_unverified",
-  "publication_commit_recovery_pending",
-  "publication_commit_uncommitted",
-  "publication_commit_outcome_ambiguous",
-  "publication_commit_proposal_not_active",
-  "publication_commit_proposal_incompatible",
-  "publication_commit_operation_not_ready",
-  "publication_commit_resolution_not_active",
-  "publication_commit_predecessor_mismatch",
-  "publication_commit_parent_mismatch",
-  "publication_commit_busy",
-  "publication_commit_input_conflict",
-  "publication_commit_not_found",
-  "publication_commit_graph_unavailable",
-  "publication_commit_storage_unavailable",
-  "publication_commit_integrity_failure",
-]);
-
 /** Labels that must carry their durable record (mirrors route success classes). */
 const OPERATION_LABELS_REQUIRING_RECORD = new Set<string>([
   "publication_ready",
@@ -2102,82 +2024,82 @@ const COMMIT_LABELS_REQUIRING_COMMIT_RECORD = new Set<string>([
   "publication_commit_outcome_ambiguous",
 ]);
 
-const OPERATION_STATUS_BY_LABEL: Record<string, ReadonlySet<number>> = {
-  publication_ready: new Set([200, 201]),
-  publication_stale: new Set([200]),
-  publication_cancelled: new Set([200]),
-  publication_superseded: new Set([200]),
-  publication_busy: new Set([409]),
-  publication_input_conflict: new Set([409]),
-  publication_parent_mismatch: new Set([409]),
-  publication_source_mismatch: new Set([409]),
-  publication_history_full: new Set([409]),
-  publication_invalid_state: new Set([409]),
-  publication_not_found: new Set([404]),
-  publication_draft_unavailable: new Set([503]),
-  publication_graph_unavailable: new Set([503]),
-  publication_storage_unavailable: new Set([503]),
-  publication_integrity_failure: new Set([500]),
+const OPERATION_STATUS_BY_LABEL: Record<ThreatPublicationOperationResponseV1["result_label"], readonly number[]> = {
+  publication_ready: [200, 201],
+  publication_stale: [200],
+  publication_cancelled: [200],
+  publication_superseded: [200],
+  publication_busy: [409],
+  publication_input_conflict: [409],
+  publication_parent_mismatch: [409],
+  publication_source_mismatch: [409],
+  publication_history_full: [409],
+  publication_invalid_state: [409],
+  publication_not_found: [404],
+  publication_draft_unavailable: [503],
+  publication_graph_unavailable: [503],
+  publication_storage_unavailable: [503],
+  publication_integrity_failure: [500],
 };
 
-const IDENTITY_STATUS_BY_LABEL: Record<string, ReadonlySet<number>> = {
-  publication_identity_candidates_ready: new Set([200]),
-  publication_identity_created_new: new Set([200, 201]),
-  publication_identity_connected_existing: new Set([200, 201]),
-  publication_identity_refused: new Set([200, 201]),
-  publication_identity_superseded: new Set([200, 201]),
-  publication_identity_operation_not_ready: new Set([409]),
-  publication_identity_candidate_overflow: new Set([409]),
-  publication_identity_candidate_set_changed: new Set([409]),
-  publication_identity_review_required: new Set([409]),
-  publication_identity_target_invalid: new Set([409]),
-  publication_identity_new_id_collision: new Set([409]),
-  publication_identity_busy: new Set([409]),
-  publication_identity_input_conflict: new Set([409]),
-  publication_identity_history_full: new Set([409]),
-  publication_identity_not_found: new Set([404]),
-  publication_identity_target_not_found: new Set([404]),
-  publication_identity_graph_unavailable: new Set([503]),
-  publication_identity_storage_unavailable: new Set([503]),
-  publication_identity_integrity_failure: new Set([500]),
+const IDENTITY_STATUS_BY_LABEL: Record<ThreatPublicationIdentityResponseV1["result_label"], readonly number[]> = {
+  publication_identity_candidates_ready: [200],
+  publication_identity_created_new: [200, 201],
+  publication_identity_connected_existing: [200, 201],
+  publication_identity_refused: [200, 201],
+  publication_identity_superseded: [200, 201],
+  publication_identity_operation_not_ready: [409],
+  publication_identity_candidate_overflow: [409],
+  publication_identity_candidate_set_changed: [409],
+  publication_identity_review_required: [409],
+  publication_identity_target_invalid: [409],
+  publication_identity_new_id_collision: [409],
+  publication_identity_busy: [409],
+  publication_identity_input_conflict: [409],
+  publication_identity_history_full: [409],
+  publication_identity_not_found: [404],
+  publication_identity_target_not_found: [404],
+  publication_identity_graph_unavailable: [503],
+  publication_identity_storage_unavailable: [503],
+  publication_identity_integrity_failure: [500],
 };
 
-const PROPOSAL_STATUS_BY_LABEL: Record<string, ReadonlySet<number>> = {
-  publication_proposal_ready: new Set([200, 201]),
-  publication_proposal_superseded: new Set([200]),
-  publication_proposal_identity_refused: new Set([409]),
-  publication_proposal_operation_not_ready: new Set([409]),
-  publication_proposal_resolution_not_active: new Set([409]),
-  publication_proposal_predecessor_mismatch: new Set([409]),
-  publication_proposal_parent_mismatch: new Set([409]),
-  publication_proposal_typed_collision: new Set([409]),
-  publication_proposal_busy: new Set([409]),
-  publication_proposal_input_conflict: new Set([409]),
-  publication_proposal_history_full: new Set([409]),
-  publication_proposal_not_found: new Set([404]),
-  publication_proposal_graph_unavailable: new Set([503]),
-  publication_proposal_storage_unavailable: new Set([503]),
-  publication_proposal_integrity_failure: new Set([500]),
+const PROPOSAL_STATUS_BY_LABEL: Record<ThreatPublicationProposalResponseV1["result_label"], readonly number[]> = {
+  publication_proposal_ready: [200, 201],
+  publication_proposal_superseded: [200],
+  publication_proposal_identity_refused: [409],
+  publication_proposal_operation_not_ready: [409],
+  publication_proposal_resolution_not_active: [409],
+  publication_proposal_predecessor_mismatch: [409],
+  publication_proposal_parent_mismatch: [409],
+  publication_proposal_typed_collision: [409],
+  publication_proposal_busy: [409],
+  publication_proposal_input_conflict: [409],
+  publication_proposal_history_full: [409],
+  publication_proposal_not_found: [404],
+  publication_proposal_graph_unavailable: [503],
+  publication_proposal_storage_unavailable: [503],
+  publication_proposal_integrity_failure: [500],
 };
 
-const COMMIT_STATUS_BY_LABEL: Record<string, ReadonlySet<number>> = {
-  publication_commit_verified: new Set([200, 201]),
-  publication_commit_committed_unverified: new Set([200, 201]),
-  publication_commit_recovery_pending: new Set([503]),
-  publication_commit_uncommitted: new Set([409]),
-  publication_commit_outcome_ambiguous: new Set([409]),
-  publication_commit_proposal_not_active: new Set([409]),
-  publication_commit_proposal_incompatible: new Set([409]),
-  publication_commit_operation_not_ready: new Set([409]),
-  publication_commit_resolution_not_active: new Set([409]),
-  publication_commit_predecessor_mismatch: new Set([409]),
-  publication_commit_parent_mismatch: new Set([409]),
-  publication_commit_busy: new Set([409]),
-  publication_commit_input_conflict: new Set([409]),
-  publication_commit_not_found: new Set([404]),
-  publication_commit_graph_unavailable: new Set([503]),
-  publication_commit_storage_unavailable: new Set([503]),
-  publication_commit_integrity_failure: new Set([500]),
+const COMMIT_STATUS_BY_LABEL: Record<ThreatPublicationCommitResponseV1["result_label"], readonly number[]> = {
+  publication_commit_verified: [200, 201],
+  publication_commit_committed_unverified: [200, 201],
+  publication_commit_recovery_pending: [503],
+  publication_commit_uncommitted: [409],
+  publication_commit_outcome_ambiguous: [409],
+  publication_commit_proposal_not_active: [409],
+  publication_commit_proposal_incompatible: [409],
+  publication_commit_operation_not_ready: [409],
+  publication_commit_resolution_not_active: [409],
+  publication_commit_predecessor_mismatch: [409],
+  publication_commit_parent_mismatch: [409],
+  publication_commit_busy: [409],
+  publication_commit_input_conflict: [409],
+  publication_commit_not_found: [404],
+  publication_commit_graph_unavailable: [503],
+  publication_commit_storage_unavailable: [503],
+  publication_commit_integrity_failure: [500],
 };
 
 function isRecord(body: unknown): body is Record<string, unknown> {
@@ -2187,10 +2109,9 @@ function isRecord(body: unknown): body is Record<string, unknown> {
 function statusAllowsLabel(
   status: number,
   label: string,
-  table: Record<string, ReadonlySet<number>>,
+  table: Record<string, readonly number[]>,
 ): boolean {
-  const allowed = table[label];
-  return allowed != null && allowed.has(status);
+  return Object.hasOwn(table, label) && table[label].includes(status);
 }
 
 function isNonBlankString(value: unknown): value is string {
@@ -2265,7 +2186,7 @@ function validateOperationPublicationEnvelope(
 ): ThreatPublicationOperationResponseV1 | null {
   if (!isRecord(body)) return null;
   if (body.schema !== OPERATION_RESPONSE_SCHEMA) return null;
-  if (typeof body.result_label !== "string" || !OPERATION_RESULT_LABELS.has(body.result_label)) {
+  if (typeof body.result_label !== "string") {
     return null;
   }
   if (!statusAllowsLabel(status, body.result_label, OPERATION_STATUS_BY_LABEL)) return null;
@@ -2286,7 +2207,7 @@ function validateIdentityPublicationEnvelope(
 ): ThreatPublicationIdentityResponseV1 | null {
   if (!isRecord(body)) return null;
   if (body.schema !== IDENTITY_RESPONSE_SCHEMA) return null;
-  if (typeof body.result_label !== "string" || !IDENTITY_RESULT_LABELS.has(body.result_label)) {
+  if (typeof body.result_label !== "string") {
     return null;
   }
   if (!statusAllowsLabel(status, body.result_label, IDENTITY_STATUS_BY_LABEL)) return null;
@@ -2313,7 +2234,7 @@ function validateProposalPublicationEnvelope(
 ): ThreatPublicationProposalResponseV1 | null {
   if (!isRecord(body)) return null;
   if (body.schema !== PROPOSAL_RESPONSE_SCHEMA) return null;
-  if (typeof body.result_label !== "string" || !PROPOSAL_RESULT_LABELS.has(body.result_label)) {
+  if (typeof body.result_label !== "string") {
     return null;
   }
   if (!statusAllowsLabel(status, body.result_label, PROPOSAL_STATUS_BY_LABEL)) return null;
@@ -2334,7 +2255,7 @@ function validateCommitPublicationEnvelope(
 ): ThreatPublicationCommitResponseV1 | null {
   if (!isRecord(body)) return null;
   if (body.schema !== COMMIT_RESPONSE_SCHEMA) return null;
-  if (typeof body.result_label !== "string" || !COMMIT_RESULT_LABELS.has(body.result_label)) {
+  if (typeof body.result_label !== "string") {
     return null;
   }
   if (!statusAllowsLabel(status, body.result_label, COMMIT_STATUS_BY_LABEL)) return null;
