@@ -589,6 +589,7 @@ def test_exact_revision_rejects_stale_digest_with_tampered_mechanics() -> None:
     payload = _reseal_exact_revision_payload(_fixture("exact-revision-response.json"))
     payload = json.loads(json.dumps(payload))
     payload["definition"]["abilities"]["strength"] = 19
+    payload["canonical_definition"] = canonicalize_definition_dict(payload["definition"])
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=payload)
@@ -597,10 +598,7 @@ def test_exact_revision_rejects_stale_digest_with_tampered_mechanics() -> None:
     with pytest.raises(StatblockIntegrationError) as exc_info:
         client.get_exact_revision("sb_000001", "rev_000002")
     assert exc_info.value.category == "downstream_unexpected"
-    assert exc_info.value.message in {
-        "exact revision canonical_definition does not match definition",
-        "exact revision definition_digest does not match definition",
-    }
+    assert exc_info.value.message == "exact revision definition_digest does not match definition"
 
 
 def test_exact_revision_rejects_canonical_definition_mismatch() -> None:
