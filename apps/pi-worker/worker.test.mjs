@@ -78,3 +78,24 @@ test("one host reassessment preserves dialogue and cannot reopen retrieval", () 
   assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"reassess")],1)
     .map(e => e.event), ["write","apply","write"]);
 });
+
+test("only an offered named Pi call with valid arguments reaches the host", () => {
+  const offer = { name: "graph_connect", description: "Connect existing objects",
+    choices: { source: ["a", "b"], target: ["a", "b"], predicate: ["relation"] } };
+  const turn = { ...start, offer };
+  const args = { source: "a", target: "b", predicate: "relation" };
+  const call = { name: offer.name, arguments: args };
+  const signature = createHash("sha256").update(JSON.stringify([offer.name, args])).digest("hex");
+  assert.deepEqual(exchange([turn, answer(1, call), answer(2, { outcome: "committed" }),
+    turn, answer(4, "declined")]), [
+    { event: "decide", sequence: 1, digest: digest(start) },
+    { event: "invoke", sequence: 2, digest: signature },
+    { event: "complete", sequence: 3 },
+    { event: "decide", sequence: 4, digest: digest(start) },
+    { event: "complete", sequence: 5 },
+  ]);
+  for (const invalid of [{...call, name: "apply_selection"}, {...call, arguments: {...args, source: "c"}},
+    {...call, arguments: {source: "a"}}, "selected"]) {
+    assert.deepEqual(exchange([turn, answer(1, invalid)], 1).map(e => e.event), ["decide"]);
+  }
+});

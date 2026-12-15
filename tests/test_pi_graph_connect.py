@@ -1,0 +1,153 @@
+"""OM03 boundary controls. Synthetic Jev is not a benchmark pass."""
+import json
+from uuid import uuid4
+
+import httpx2
+import pytest
+
+from apps.live_control_server.services import conversation_graph_write as chat
+from apps.live_control_server.services import pi_graph_connect as connect
+from apps.live_control_server.services import native_graph_explorer as graph
+from tests.test_saved_turn_recovery import world_chat  # noqa: F401
+from tests.test_plan_jev_dispatch import plan_adapter  # noqa: F401
+from tests.test_agent_turn_service import _pinned_plan_request
+from tests.test_native_graph_explorer import explorer, recap_lane, _seed_objects, _read  # noqa: F401
+
+SAVE = "Elira Vale leads the Northern Watch. Save that relationship."
+
+
+class Wire(httpx2.AsyncBaseTransport):
+    def __init__(self, selected="graph_connect"):
+        self.selected = selected
+        self.calls = 0
+
+    async def handle_async_request(self, request):
+        self.calls += 1
+        body = json.loads(request.content)
+        assert body["state"] == {"request": SAVE, "relationship": "leads"}
+        labels = body["questions"]["action"]["criteria"]
+        assert set(labels) == {"graph_connect", "discuss", "clarify"}
+        return httpx2.Response(200, request=request, json={"model": body["model"],
+            "usage": {"input_tokens": 132, "output_tokens": 14},
+            "answers": {"action": {"type": "choice", "choice": self.selected, "confidence": 1,
+                "probabilities": {k: float(k == self.selected) for k in labels}}}})
+
+
+def command(message=SAVE):
+    return chat.command_for_turn(_pinned_plan_request().model_copy(update=dict(message=message)))
+
+
+@pytest.mark.parametrize("message", ["What if Elira led the Northern Watch?", "Who leads the Northern Watch?",
+    "Don't connect Elira to Northern Watch as leads.", f'“{SAVE}”', "If true, " + SAVE, "Example: " + SAVE])
+def test_discussion_never_enters_mutation_path(message):
+    assert command(message) is None
+
+
+@pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss"])
+def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    before = _read(explorer).json()["graph"]
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    wire, calls, renewed = Wire(choice), [], []
+    context = dict(trace=None, transport=wire, calls=calls, renew=lambda: renewed.append(True))
+    request = command()
+    assert isinstance(request, connect.ConnectRequest)
+    if choice != "graph_connect":
+        assert chat.execute(request, **turn, **context) == connect.GraphConnect.declined
+        assert _read(explorer).json()["graph"] == before
+        assert wire.calls == 1
+        return
+    confirm = graph.confirm
+
+    def lose(*args):
+        assert confirm(*args)["status"] == "committed"
+        raise graph.NativeGraphExplorerError("lost", "lost", 503)
+
+    monkeypatch.setattr(graph, "confirm", lose)
+    with pytest.raises(chat.GraphWriteUnverified, match="original operation"):
+        chat.execute(request, **turn, **context)
+    reply = chat.recover_committed(request, **turn)
+    assert reply == chat.execute(request, **turn, **context)
+    assert wire.calls == len(calls) == 1 and len(renewed) == 3
+    after = _read(explorer).json()["graph"]
+    assert after["nodes"] == before["nodes"]
+    edge, = after["edges"]
+    assert (edge["source_id"], edge["predicate"], edge["target_id"]) == (ids["alice"], "leads", ids["tower"])
+    assert reply.receipt.node_id == ids["alice"] and reply.receipt.assertion_id == edge["id"]
+    assert "already exists" in chat.execute(request, **(turn | dict(turn_id=str(uuid4()))), **context)
+    assert _read(explorer).json()["graph"] == after
+
+
+def test_binding_direction_ambiguity_and_incomplete_view(explorer):
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    view = _read(explorer).json()["graph"]
+    assert connect.bind("Connect Northern Watch to Elira Vale as led by.", view) == (ids["tower"], ids["alice"], "led_by")
+    assert connect.bind("Connect Northern Watch to Elira Vale as reports to.", view) == (ids["tower"], ids["alice"], "reports_to")
+    assert isinstance(connect.bind(SAVE.replace("Elira Vale", "Elira"), view), str)
+    view["nodes"].append({"id": "other", "presentation": {"recorded_names": ["Elira Vale"]}})
+    assert "several" in connect.bind(SAVE, view)
+    assert "several" in connect.bind(SAVE.replace("Elira Vale", "Elira"), view)
+    view["completeness"]["omitted_entities"] = 1
+    assert "incomplete" in connect.bind(SAVE, view)
+
+
+def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch):
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+    from tests.test_saved_turn_recovery import TURN_URL, _outcome
+
+    chat = world_chat
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
+
+    def access(actor, world):
+        assert actor == principal and world == chat.world
+
+    monkeypatch.setattr(graph, "_require_access", access)
+    monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": chat.world})
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
+    chat.app.state.native_statement_writer_transport = wire = Wire()
+    key = str(uuid4())
+    payload = {
+        **chat.payload, "turn_id": key, "client_thread_id": key,
+        "surface": {"surface_id": "plan", "instance_id": key},
+        "client_work_state": "none",
+        "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        "message": SAVE,
+    }
+    for _ in range(2):
+        response = chat.client.post(TURN_URL, json=payload)
+        assert response.status_code == 200, response.text[:500]
+        saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
+        assert wire.calls == 1
+
+
+def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path):
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+    from apps.live_control_server.services.agent_turn_service import execute_agent_turn
+
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
+    from dataclasses import replace
+    a = plan_adapter
+    world = "old-mill"
+    work = replace(a.work, world_id=world, owner_id=world,
+                   content_basis=a.work.content_basis.model_copy(update={"world_id": world}))
+    monkeypatch.setattr(graph, "_require_access", lambda *_: None)
+    monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": world})
+    request = a.request.model_copy(update=dict(message=SAVE, owner_scope=a.request.owner_scope.model_copy(update={"world_id": world})))
+    wire = Wire()
+    for i in range(2):
+        response = execute_agent_turn(request, root=tmp_path, pointer_store=None, native_principal=principal,
+            owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=lambda *_: work,
+            graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
+            conversation_service=a.service)
+        assert response.answer.status == "ok"
+        assert response.graph_write_root_turn_id
+        assert response.graph_write_receipt.node_id == ids["alice"]
+        assert wire.calls == 1

@@ -161,7 +161,7 @@ class RevisionReassessment:
     resume: Callable[[], Awaitable[object]]
 
 
-async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None):
+async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
     messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
@@ -175,7 +175,11 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
         return ("decide", opening) if opening else ("write", None)
 
     phase, opening = next_step()
-    start = _encode({"phase": phase, "messages": messages})
+    if action is not None:
+        if rounds is not None or opening or write is not None:
+            raise ValueError("A named action owns its decision and result")
+        phase = "decide"
+    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {})})
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     with _lease() as worker:
@@ -183,6 +187,17 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             worker.exchange(start, phase, digest)
         while phase == "decide":
             try:
+                if action is not None:
+                    arguments = await action.choose(question)
+                    if arguments is None:
+                        worker.reply("declined", "complete")
+                        return action.declined
+                    name = action.offer["name"]
+                    signature = sha256(_encode([name, arguments])).hexdigest()
+                    worker.reply({"name": name, "arguments": arguments}, "invoke", signature)
+                    with measure("pi_invoke_" + name):
+                        outcome, completed = action.invoke(arguments)
+                    break
                 if opening:
                     await resolve(opening)
                 else:
@@ -201,26 +216,26 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             phase, opening = ("write", None) if opening else next_step()
             with measure("pi_next_turn"):
                 worker.reply(phase, phase, digest)
-        try:
-            completed = await write()
-            if isinstance(completed, RevisionReassessment):
-                with measure("pi_reassessment"):
-                    worker.reply("reassess", "apply")
-                    worker.reply("write", "write", digest)
-                completed = await completed.resume()
+        else:
+            try:
+                completed = await write()
                 if isinstance(completed, RevisionReassessment):
-                    raise PiUnavailable("Repeated revision reassessment")
-        except BaseException as exc:
-            _stop(worker, exc)
-            raise
-        # deliver() already returned the authoritative saved record. Losing
-        # Pi's terminal acknowledgement must never undo or repeat that write.
+                    with measure("pi_reassessment"):
+                        worker.reply("reassess", "apply")
+                        worker.reply("write", "write", digest)
+                    completed = await completed.resume()
+                    if isinstance(completed, RevisionReassessment):
+                        raise PiUnavailable("Repeated revision reassessment")
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+        # The owner has already returned. A lost Pi acknowledgement cannot undo the effect.
         try:
             with measure("pi_terminal"):
-                worker.reply("written", "complete")
+                worker.reply({"outcome": outcome} if action else "written", "complete")
         except (OSError, PiUnavailable):
             worker.close()
-            _LOG.warning("Pi acknowledgement lost after reply commit")
+            _LOG.warning("Pi acknowledgement lost after owner result")
         return completed
 
 

@@ -1,6 +1,6 @@
 # The Old Mill
 
-**buddy.old-mill.v1 · End-to-end campaign benchmark · Protocol only · No measured runs**
+**buddy.old-mill.v1 · End-to-end campaign benchmark · OM03 boundary checks · No qualified journey**
 
 [Slice assignments](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) · [Right Action](right-action-coverage.md) · [Adventure to follow-up](adventure-to-follow-up-benchmark.md) · [GM actions](../Docs/Reports/REPORT-agent-actions.md)
 
@@ -112,6 +112,10 @@ Some slices require operations outside the central story or earlier than the ful
 - **Identity.** “Use the Northbank Elira for this candidate.” Contrast two plausible identities without campaign selection. Verify clarification, then resume with the chosen identity. Separately reconcile two proven duplicates, retaining provenance and the Southbank namesake.
 - **Event.** “Save this dockworker lead as an Adventure event.” Use a selected PDF region. Contrast reading it only. Reopen the exact region from one saved event after retry.
 - **Mechanics.** “Extract and publish the creature in this region.” Verify the captured statblock, validation, required approval and citation. Contrast preview only. Reopen after interruption and distinguish a new revision from a duplicate creature.
+
+### OM03 boundary checks
+
+[Existing endpoints](../tests/test_pi_graph_connect.py) and [worker loss](../tests/test_graph_worker_loss.py) use the exact direct prompt with synthetic Jev and actual Pi. They exercise the native writer, lost acknowledgement and saved-turn replay. A separate hosted-model selection check without effects cannot qualify this journey. Keep the three OM03 verdicts open until independently verified with the signed-in user action.
 
 ## Verdict and records
 

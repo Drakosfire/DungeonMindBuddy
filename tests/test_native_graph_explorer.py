@@ -250,7 +250,7 @@ def _prepare(x, kind, **extra):
     return response
 
 
-def _seed_objects(x):
+def _seed_objects(x, *, person="Alice", location=None):
     repo = x.lane.repo
     space = x.bound["native_world_id"]
     head = repo.get_head(space).head_revision_id
@@ -271,7 +271,7 @@ def _seed_objects(x):
                 wk.CreateFact(
                     "alice-name",
                     "dnd5e:name",
-                    wk.LiteralFactValue.from_json("Alice"),
+                    wk.LiteralFactValue.from_json(person),
                     metadata,
                 ),
                 wk.CreateFact(
@@ -285,6 +285,8 @@ def _seed_objects(x):
         wk.CreateObject(
             "tower",
             (
+                *((wk.CreateFact("tower-name", "dnd5e:name", wk.LiteralFactValue.from_json(location),
+                                 metadata),) if location else ()),
                 wk.CreateFact(
                     "tower-kind",
                     "dnd5e:classification",
