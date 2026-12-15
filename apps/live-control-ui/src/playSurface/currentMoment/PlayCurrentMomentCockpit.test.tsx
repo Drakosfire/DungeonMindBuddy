@@ -609,6 +609,7 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.click(screen.getByRole("button", { name: "Run record" }));
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-glance-collapsed", "false");
     await user.click(screen.getByTestId("play-at-a-glance-toggle"));
+    expect(screen.getByRole("button", { name: "More Play controls" })).toHaveFocus();
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-glance-collapsed", "true");
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-beat-collapsed", "false");
     expect(screen.getByTestId("play-at-a-glance")).toHaveClass("is-collapsed");

@@ -17,7 +17,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useCallback, useEffect, useId, useImperativeHandle, useMemo, type Ref, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, type Ref, useRef, useState, type ComponentProps } from "react";
 
 import {
   LiveApiError,
@@ -526,8 +526,6 @@ export function PlayCurrentMomentCockpit({
   const saveSceneNoteRef = useRef<(scope: string) => void>(() => undefined);
   const sceneNoteDraftsRef = useRef(sceneNoteDrafts);
   const sceneNoteRequestCounterRef = useRef(0);
-  const compactOutlineToggleRef = useRef<HTMLButtonElement | null>(null);
-  const compactOutcomesToggleRef = useRef<HTMLButtonElement | null>(null);
   const notesNavbarToggleRef = useRef<HTMLButtonElement | null>(null);
   const scenesNavbarToggleRef = useRef<HTMLButtonElement | null>(null);
   const moreNavbarToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -960,7 +958,6 @@ export function PlayCurrentMomentCockpit({
       setGlanceCollapsed(true);
     }
     setBeatCollapsed(nextCollapsed);
-    if (!nextCollapsed) queueMicrotask(() => compactOutlineToggleRef.current?.focus());
   }, [beatCollapsed]);
 
   const toggleOutcomes = useCallback(() => {
@@ -970,17 +967,8 @@ export function PlayCurrentMomentCockpit({
       setBeatCollapsed(true);
     }
     setGlanceCollapsed(nextCollapsed);
-    if (!nextCollapsed) queueMicrotask(() => compactOutcomesToggleRef.current?.focus());
+    queueMicrotask(() => moreNavbarToggleRef.current?.focus());
   }, [glanceCollapsed]);
-
-  const dismissSurfacePanelOnEscape = (event: KeyboardEvent<HTMLButtonElement>, panel: "scenes" | "outcomes") => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (panel === "scenes") setBeatCollapsed(true);
-    else setGlanceCollapsed(true);
-    queueMicrotask(() => (panel === "scenes" ? scenesNavbarToggleRef.current : moreNavbarToggleRef.current)?.focus());
-  };
 
   const openInspect = useCallback((scene: NativeRunbookSceneV2) => {
     if (compactLayoutRef.current) {
@@ -1128,7 +1116,12 @@ export function PlayCurrentMomentCockpit({
       ) : null}
 
       <PlaySurfaceContext id="play-cockpit-context" order={20} identity={surfaceIdentity}>
-        <ContentsToggle buttonRef={scenesNavbarToggleRef} className="surface-context-action play-surface-context__outline" label="Contents" controls="play-outline-body" onKeyDown={event => dismissSurfacePanelOnEscape(event, "scenes")} onToggle={toggleOutline} expanded={!beatCollapsed} />
+        <ContentsToggle buttonRef={scenesNavbarToggleRef} className="surface-context-action play-surface-context__outline" label="Contents" controls="play-outline-body" onKeyDown={event => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setBeatCollapsed(true);
+        }} onToggle={toggleOutline} expanded={!beatCollapsed} />
         <AdventureTransport>
         {onStopPlay && <SurfaceNavbarIconButton ref={stopButtonRef} icon="stop" label="Stop play"
           disabled={stopPlayDisabled} onClick={onStopPlay} />}
@@ -1193,7 +1186,7 @@ export function PlayCurrentMomentCockpit({
           setBeatCollapsed(true); setGlanceCollapsed(true);
           queueMicrotask(() => moreNavbarToggleRef.current?.focus());
         }} onClick={() => setMoreOpen(value => !value)}>More</button>}>
-          <SurfaceContextAction type="button" onClick={() => { toggleOutcomes(); setMoreOpen(false); queueMicrotask(() => moreNavbarToggleRef.current?.focus()); }} aria-expanded={!glanceCollapsed}>Run record</SurfaceContextAction>
+          <SurfaceContextAction type="button" onClick={() => { toggleOutcomes(); setMoreOpen(false); }} aria-expanded={!glanceCollapsed}>Run record</SurfaceContextAction>
           <div className="play-surface-context__compact-navigation" role="group" aria-label="Scene navigation">
             <SurfaceContextAction type="button" onClick={() => { toggleOutline(); setMoreOpen(false); queueMicrotask(() => moreNavbarToggleRef.current?.focus()); }}>Browse Contents</SurfaceContextAction>
             <SurfaceContextAction type="button" disabled={!currentScene} onClick={() => { returnInspectionToMoreRef.current = true; browseAdjacentScene(-1); }}>Previous</SurfaceContextAction>
