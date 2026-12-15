@@ -578,6 +578,26 @@ def test_retry_history_hydrates_populated_page(application_state_dsn, monkeypatc
     assert transcript["turns"][:2] == page["turns"]
 
 
+def test_turn_page_checks_parent_only_when_no_turn_proves_membership(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import repository
+    from unittest.mock import Mock
+
+    service = AgentConversationService()
+    cid = archive(service, 1)
+    lookup = Mock(wraps=repository.get_conversation)
+    monkeypatch.setattr(repository, "get_conversation", lookup)
+    assert len(library.read_turns("world-one", cid)["turns"]) == 1
+    assert len(service.list_turns("world-one", cid, opening=True)) == 1
+    lookup.assert_not_called()
+
+    assert service.list_turns("world-one", cid, before_sequence=1) == []
+    lookup.assert_called_once()
+    with pytest.raises(ApplicationStateNotFoundError):
+        library.read_turns("world-two", cid)
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.list_turns("world-one", uuid4())
+
+
 def test_transcript_without_build_turns_uses_one_transaction(
     application_state_dsn, monkeypatch,
 ):
