@@ -1,4 +1,7 @@
 """World-scoped storage for editable PDF statblock review drafts."""
+from dataclasses import dataclass
+
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
@@ -55,27 +58,38 @@ def review_source_ids(regions):
     return [_revision_id(item.get("source_revision_id")) for item in regions]
 
 
-def lock_review_inventory(conn, world_id, source_revision_id):
-    if source_revision_id is not None:
-        _revision_id(source_revision_id)
-    _lock_reviews(conn, world_id, writing=False)
+@dataclass(frozen=True)
+class LockedPdfInventory:
+    """Acquire once per inventory. Valid only inside the caller's current transaction."""
+
+    conn: Connection
+    world_id: str
+    source_revision_id: str | None = None
+
+    def __post_init__(self):
+        if self.source_revision_id is not None:
+            _revision_id(self.source_revision_id)
+        _lock_reviews(self.conn, self.world_id, writing=False)
+
+    def matches_regions(self, regions) -> bool:
+        ids = review_source_ids(regions)
+        return self.source_revision_id is None or self.source_revision_id in ids
 
 
-def locked_review_inventory(conn, *, world_id, source_revision_id=None):
+def locked_review_inventory(scope: LockedPdfInventory):
     """Hold until the caller commits its journal claim. Count each draft once.
 
     The caller verifies exclusive native binding and target bytes separately.
     Include unnamed and withdrawn drafts, even when absent from the picker.
     """
-    lock_review_inventory(conn, world_id, source_revision_id)
-    rows = conn.execute(
+    rows = scope.conn.execute(
         """SELECT review_id, revision,
                   CASE WHEN jsonb_typeof(payload->'regions') = 'array' THEN
                       ARRAY(SELECT DISTINCT crop->'source_revision_id'
                             FROM jsonb_array_elements(payload->'regions') crop)
                   END
            FROM public.pdf_statblock_review WHERE world_id=%s ORDER BY review_id""",
-        (world_id,),
+        (scope.world_id,),
     )
     inventory = []
     for review_id, revision, ids in rows:
@@ -84,7 +98,7 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
             raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
         for value in ids:
             _revision_id(value)
-        if source_revision_id is None or source_revision_id in ids:
+        if scope.source_revision_id is None or scope.source_revision_id in ids:
             inventory.append((str(review_id), revision))
     return inventory
 

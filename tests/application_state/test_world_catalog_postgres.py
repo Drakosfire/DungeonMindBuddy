@@ -615,9 +615,14 @@ def test_pdf_references_require_owner_storage_and_exact_revision(tmp_path, monke
 
     save()
     claim(pdf_intent())
-    with locked_pdf_references(**keys) as (conn, binding, counts):
+    from unittest.mock import patch
+    from application_state import pdf_statblock_review
+
+    with patch.object(pdf_statblock_review, "_lock_reviews", wraps=pdf_statblock_review._lock_reviews) as locks, \
+            locked_pdf_references(**keys) as (conn, binding, counts):
         assert binding.managed_world_id == record.world_id
         assert counts == PdfReferences("one", 1, 0, 1, 0)
+        locks.assert_called_once_with(conn, record.world_id, writing=False)
         assert not conn.closed
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             save()

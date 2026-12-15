@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
 import pytest
+from application_state.pdf_statblock_review import LockedPdfInventory
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import unit_of_work
 from application_state.mechanics_revisions import service
@@ -338,21 +339,21 @@ def test_pdf_inventory_fences_append_and_preserves_recovery(application_state_ds
     record = pdf_intent()
     world = record.world_id
     with psycopg.connect(application_state_dsn) as conn:
-        assert service.locked_pdf_operations(conn, world_id=world) == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world)) == []
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             service.claim(record)
     service.claim(record)
     with psycopg.connect(application_state_dsn) as conn:
-        assert service.locked_pdf_operations(conn, world_id="other") == []
-        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="two") == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, "other")) == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world, "two")) == []
         expected = [(str(record.operation_id), record.request_digest)]
-        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="one") == expected
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world, "one")) == expected
         assert service.claim(record) == (record, False)
         unknown = service.settle(record, state="outcome_unknown")
         service.settle(unknown, state="committed", result=record.origin.model_copy(update={
             "revision_id": "rev_next", "definition_digest": record.definition_digest,
         }))
-        assert service.locked_pdf_operations(conn, world_id=world) == expected
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world)) == expected
         _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
     with pytest.raises(ApplicationStateConflictError, match="being deleted"):
         service.claim(pdf_intent())
@@ -372,7 +373,7 @@ def test_pdf_inventory_rejects_unresolved_history(application_state_dsn):
         conn.execute("""UPDATE mechanics_revision.operation SET payload =
             payload #- '{request_body,accepted_through,buddy_pdf_statblock_review}'""")
         with pytest.raises(ApplicationStateIntegrityError, match="invalid"):
-            service.locked_pdf_operations(conn, world_id=record.world_id)
+            service.locked_pdf_operations(LockedPdfInventory(conn, record.world_id))
 
 
 def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monkeypatch):
