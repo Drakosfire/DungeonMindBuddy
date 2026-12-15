@@ -727,7 +727,11 @@ projection cannot clear the zero-read gate.
 
 For saved Build with deferred source selection, verify the ordinary and
 lost-reply [Pi cases](../tests/test_surface_native_build_ordinary.py) bypass
-the generic invocation and Hermes session pointer. Distinguish the physical
+the generic invocation and Hermes session pointer. For source-dependent
+turns, interrupt the retrieval checkpoints and the final writer authorization.
+Verify the staged event is absent after rollback and present once after lost
+commit acknowledgement. Neither interruption may send to the writer.
+Distinguish the physical
 read that verifies the current Page from any subsequent retrieval.
 
 The mounted clarification and PLAN-CARDS-1 assessments pin
