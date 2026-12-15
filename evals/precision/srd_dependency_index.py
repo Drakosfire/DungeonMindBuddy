@@ -136,6 +136,12 @@ class DependencyIndex:
                         (target, "glossary term") for target in targets
                     )
 
+    def index_fields(self, routes):
+        for node, links in routes.items():
+            for dest, role in links.items():
+                if self.refs[dest] - self.refs[node]:
+                    self.edges[node].add((dest, "field " + role))
+
     def follow(self, query, packet, rank_sources=False):
         current = set(packet)
         frontier = {
@@ -144,6 +150,8 @@ class DependencyIndex:
         trace = []
         query_words = set(words(query))
         priority = {
+            "field references": 5,
+            "field object": 4,
             "named table": 6,
             "requires": 6,
             "mechanics term": 5,

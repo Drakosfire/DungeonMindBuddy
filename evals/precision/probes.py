@@ -86,7 +86,9 @@ def measure():
     if bound != len(core.search_claims):
         raise ValueError("Missing search supports")
     vectors(core.vectors, len(core.claims))
+    from .fields import probe
     counts = walk_counts(core)
+    counts.update(probe(core))
     counts.update(
         dense_rows=vectors(core.passage_vectors, len(core.chunks)),
         lexical_terms=int(np.count_nonzero(index._lexical_scores(query))),

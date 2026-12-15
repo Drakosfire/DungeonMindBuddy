@@ -76,3 +76,35 @@ byte for byte to its archive. Both matched in the offline check. Each had
 E retained the typed-followups declaration despite losing the usable walk.
 This invalidates attribution of the entire citation drop to extraction.
 No benchmark questions, Writer or new extraction were needed for this check.
+
+## Goal 3E · Directed field links
+
+Use the shared contract from DungeonOverMind #143. These are diagnostic
+replacements for dependencies. No arm asserts reviewed mechanics, grants,
+prerequisites or identity equivalence. The original E remains blocked.
+
+| Arm | Start from saved | Replace dependencies with | Change |
+| --- | --- | --- | --- |
+| I | E | proposal-fields-mixed | Directed field links in the protected walk. Reviewed downstream stages remain diagnostic. |
+| J | H | proposal-fields-source | Same walk on automatic inputs and bounded terms, curated hooks off. |
+| K | J | proposal-fields-indexed | Offer the same links to the downstream dependency index too. |
+
+Copy each parent plan. Move dependencies from inherit to changes if needed,
+explain the replacement and repeat, then use the paired substitution command
+with the new arm and the existing verified B control. Reuse archived control
+scores and packets unless the question requires a new measurement.
+
+The adapter reuses exact normalized object and reference matches from the
+accepted graph, skips multiple candidate targets and requires a destination
+with additional physical support. Edges remain directional. The live probe
+requires an actual destination in the walk, with an extra passage in the
+downstream trace for K. Keep field_trace and routes in local packets.
+
+After scoring with the frozen paired evaluator run
+`python -m evals.precision.field_audit RUN PRIOR BENCHMARK` for each pair.
+The audit checks snapshot equality apart from the intervention and records
+all unmet alternatives. Its first matching category describes availability
+from the **final** packet, with the residual shortlist checked first. These
+are optimistic reachability checks. They cannot show what a ranker saw
+earlier or authorize reversing a relationship. Passage additions alone
+do not demonstrate a citation gain.
