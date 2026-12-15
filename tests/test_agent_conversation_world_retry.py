@@ -168,7 +168,8 @@ def test_chat_graph_write_unverified_failure_has_no_fresh_attempt(application_st
     assert outcome["failure_code"] == "conversation_graph_write_unverified"
 
 
-def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
+@pytest.mark.parametrize("assertion_id", ["assertion:g6-edge", None])
+def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str, assertion_id) -> None:
     from application_state.agent_conversation.library import read_active_messages
 
     service = AgentConversationService()
@@ -182,7 +183,7 @@ def test_chat_graph_write_retains_operation_root_after_reload(application_state_
     running = service.begin_turn(
         world_id, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision,
     )
-    receipt = ConversationGraphWriteReceipt(node_id="entity:g6-node", assertion_id="assertion:g6-edge")
+    receipt = ConversationGraphWriteReceipt(node_id="entity:g6-node", assertion_id=assertion_id)
     service.complete_turn(TurnResult(
         world_id=world_id, conversation_id=conversation.conversation_id, turn_id=accepted.turn_id,
         expected_revision=running.revision, assistant_text="The Graph change was saved.",

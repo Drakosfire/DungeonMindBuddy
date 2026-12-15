@@ -29,7 +29,7 @@ export function isConversationGraphWriteReceipt(value: unknown): value is import
   if (!exactObject(value, ['node_id', 'assertion_id'])) return false;
   const receipt = value as Record<string, unknown>;
   return typeof receipt.node_id === 'string' && receipt.node_id.length > 0
-    && typeof receipt.assertion_id === 'string' && receipt.assertion_id.length > 0;
+    && (receipt.assertion_id === null || (typeof receipt.assertion_id === 'string' && receipt.assertion_id.length > 0));
 }
 const path=(world:string)=>'/api/live/agent/worlds/'+encodeURIComponent(world)+'/conversations';
 async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
