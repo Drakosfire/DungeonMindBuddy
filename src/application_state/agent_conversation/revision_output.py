@@ -1,11 +1,12 @@
 """The writer supplies wording only. Selection, authorization and persistence stay on the host."""
 from hashlib import sha256
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .collaboration import Closed
 from .revision_destination import CitedParagraph
-from .revision_objective import recorded_response, requires_destination, settled_destination
+from .revision_objective import NoChange, recorded_response, requires_destination, settled_destination
 from .rules_authority_types import canonical_bytes
 from .source_writer_output import strict_json
 
@@ -30,9 +31,40 @@ class Wording(Closed):
     replacement: str | None = Field(..., strict=True)
 
 
-def output_format():
+NO_CHANGE_TEXT = {
+    "already_present": "The selected passage appears to include that correction already.",
+    "absent_account": "I couldn't find the account you meant in the selected passage.",
+    "needs_detail": "I need more detail to tell which wording you want changed.",
+    "multiple_passages": "The correction appears to span more than one passage.",
+}
+
+
+class Reassessment(Wording):
+    outcome: Literal["revised", NoChange]
+
+    @model_validator(mode="after")
+    def one_result(self):
+        if (self.replacement is None) == (self.outcome == "revised"):
+            raise ValueError("Expected either a replacement or a reason to leave the passage alone")
+        return self
+
+
+def wording(candidate, writer):
+    model = Reassessment if writer.prior_empty_wording is not None else Wording
+    result = model.model_validate(candidate)
+    if result.replacement is None and not isinstance(result, Reassessment):
+        raise ValueError("An empty first assessment cannot complete a revision")
+    return result
+
+
+def no_change_text(reason: NoChange):
+    return NO_CHANGE_TEXT[reason] + " Nothing was saved."
+
+
+def output_format(*, reassessing=False):
     from generationengine.utils.schema_utils import make_schema_strict
-    return dict(name=FORMAT, type="json_schema", strict=True, schema=make_schema_strict(Wording.model_json_schema()))
+    model = Reassessment if reassessing else Wording
+    return dict(name=FORMAT, type="json_schema", strict=True, schema=make_schema_strict(model.model_json_schema()))
 
 
 def eligible(execution):
@@ -49,7 +81,13 @@ REASSESS = INSTRUCTIONS + (
     " Your first pass found no wording. Compare the author's correction clause by clause with "
     "the original. The author has already accepted this edit. Reconcile a paraphrased offer "
     "using the author's own constraints. You may split or combine sentences within this one "
-    "paragraph. If the change is already present or a material choice remains, keep replacement null."
+    "paragraph. Compare meaning first. Equivalent wording already satisfies a factual correction. "
+    "Do not rewrite synonyms unless the author explicitly requested specific wording. "
+    "For a replacement set outcome to revised. Otherwise leave replacement "
+    "null and explain why with exactly one reason. Choose already_present only when the passage "
+    "already conveys every correction, absent_account when the intended subject or event is missing, "
+    "needs_detail when a material choice remains, or multiple_passages when one paragraph cannot "
+    "cover the requested scope."
 )
 
 
@@ -151,9 +189,8 @@ def completion_for(candidate, receipt, execution, authorization):
     from .build_draft_answer import DraftDiscussionV1
     from .native_completion import SurfaceNativeCompletionV1, status_for
 
-    replacement = Wording.model_validate(candidate).replacement
-    text = ("I couldn't apply that correction to a single paragraph. Nothing was saved."
-            if replacement is None else SAVED + replacement)
+    result = wording(candidate, authorization)
+    text = no_change_text(result.outcome) if result.replacement is None else SAVED + result.replacement
     segment = DraftDiscussionV1(kind="discussion", text=text)
     return SurfaceNativeCompletionV1(surface_id=execution.policy.action.intent.surface_id,
         context_receipt_sha256=receipt.context_receipt_sha256, producing_provider_attempt_id=authorization.provider_attempt_id,

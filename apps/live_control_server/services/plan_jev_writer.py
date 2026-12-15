@@ -508,7 +508,7 @@ class PlanJevWriter:
                 self.messages = revision_output.messages(self.provider_frame, rule_frame)
                 self.instructions = (revision_output.REASSESS if self.prior_empty_wording is not None
                                      else revision_output.INSTRUCTIONS)
-                self.output_format = revision_output.output_format()
+                self.output_format = revision_output.output_format(reassessing=self.prior_empty_wording is not None)
                 self.reasoning_effort = "medium"
                 self.prompt_components = self._reply_sink = None
                 self.compact_plan_editor_prose = self.compact_plan_graph_qualifications = None
@@ -1100,11 +1100,11 @@ class PlanJevWriter:
             from .pi_world_loop import RevisionReassessment
 
             async def resume():
-                original = self.provider_frame, self.output_format
+                original = self.provider_frame
                 self.prior_empty_wording = reply.text
                 with measure("writer_packet_composition"):
                     self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure)
-                if (self.provider_frame, self.output_format) != original:
+                if self.provider_frame != original or self.output_format != revision_output.output_format(reassessing=True):
                     raise ValueError("Revision target changed during reassessment")
                 return await self.deliver(transport=original_transport, api_key=api_key)
 

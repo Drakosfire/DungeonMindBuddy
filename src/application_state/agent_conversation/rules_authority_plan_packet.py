@@ -358,7 +358,7 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         from .revision_output import output_format as revision_format
         if creative or execution.budget_use.calls or execution.supports or frame.lookups:
             raise ValueError("A passage revision cannot carry another action or Rules lookup")
-        output_format = revision_format()
+        output_format = revision_format(reassessing=writer.prior_empty_wording is not None)
     elif creative:
         from application_state.build_proposal.types import BuildComposeOutput, BuildProseBoundaryOutput, ImageDirectionV2
         if execution.budget_use.calls or execution.supports or frame.lookups:

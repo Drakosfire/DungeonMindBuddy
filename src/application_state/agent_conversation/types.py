@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serial
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
-from .revision_objective import CompletedRevision, RevisionResponse
+from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .revision_commit import RevisionCommitted
 from .relationship_review import RelationshipCollaboration
@@ -4077,6 +4077,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
+    revision_no_change: NoChange | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["completion_binding"]

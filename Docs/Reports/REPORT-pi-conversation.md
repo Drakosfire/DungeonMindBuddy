@@ -1688,3 +1688,19 @@ Tell the editor which steps the author and Buddy already completed. Preserve the
 A paired isolated check with the empty Rules evidence frame and configured ruleset reproduced the Elmstead refusal. The revised editor changed seven to nine, changed the ferry time while preserving the bell sentence, and returned null for both already-correct and ambiguous departures. The previous editor passed the simple change and ambiguity, rewrote the already-correct wording and returned null on Elmstead. Four gpt-6-luna calls per arm, zero cached input. Old 1,130 input and 598 output tokens, revised 1,182 and 345. At repository planner rates, estimates are $0.000412 and $0.000291. An exploratory null-ruleset control (outside the production contract) passed Elmstead on both arms. Four more calls per arm, old 1,082/717 and revised 1,134/235, zero cached, estimated $0.000467 and $0.000231. Small samples do not establish a general success rate.
 
 A fifth control caught an unsafe addition in the initial draft. When only the north ferry appeared, that draft invented a sentence for the missing south ferry. One additional call per arm, old 266/109 and draft 279/156, estimated $0.000081 and $0.000106. Restored the explicit absent-account rule before delivery. Final paired run with the configured ruleset passed 5/5 on the candidate versus 3/5 on the prior instructions. The candidate left the absent subject, ambiguous case and already-correct text alone. Five calls per arm, old 1,396/687 and candidate 1,491/300, estimated $0.000483 and $0.000299. All requested and returned gpt-6-luna, zero cached input. These are isolated writer checks, separate from mounted action and durable save evidence.
+
+[Elmstead live](https://github.com/Drakosfire/DungeonMindBuddy/pull/7226#issuecomment-7732167027) saved the accepted edit after an offer from an unrelated page. The first attempt changed seven to nine. The link reopened the exact passage. Both pages survived reload. One receipt, one edited revision and [one completed ingestion job](https://github.com/Drakosfire/DungeonMindBuddy/pull/7226#issuecomment-7732328983). Both pages went to recoverable Trash.
+
+## Confirmed no edit
+
+Keep the first request unchanged. Only after a verified empty result may Pi ask the existing second writer to distinguish an applicable edit, already satisfied correction, missing subject, material ambiguity or a change spanning multiple passages. The host records an unsaved reason on the same completion binding that otherwise carries a receipt. The reason describes the inspected text. It grants no authority and triggers no retry. Interrupted attempts and unverified results remain separate. Retain the original page fingerprint and recheck the same input when reassessing.
+
+Isolated writer probes requested and returned gpt-6-luna, zero cached tokens. Repository planner rates give the following approximate costs.
+
+| Second request | Calls | Input | Output | USD | Observation |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Nullable reason | 6 | 2655 | 590 | 0.000561 | Provider schema excluded null from its enum. Two contradictory answers. |
+| Explicit outcome | 6 | 2661 | 607 | 0.000570 | The already-correct ferry departure was needlessly paraphrased. |
+| Compare meaning before editing | 7 | 3254 | 570 | 0.000610 | All seven probes passed. |
+
+The final probes changed the inventory, changed a departure while keeping the adjacent sentence, and honored an explicit synonym request. They left an equivalent fact alone, distinguished two ferries from an absent ferry, and identified a correction requiring another paragraph. Model probes alone cannot prove persistence or production behavior.

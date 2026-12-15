@@ -21,7 +21,7 @@ assessment local.
 
 **Discuss a page without a selection.** Send a question or accept a saved-source revision on a newly created page with a non-text selection. Expect one dispatch with draft context and no local insertion capability. Explicit passage edits still need their target.
 
-**Recover an accepted passage edit.** [Keep the same turn](#objective-recovery) when the first writer explicitly returns no wording. Recheck the selected text and authority, then reassess once with changed instructions. Only the producing response can save. An uncertain result must never trigger another dispatch.
+**Recover an accepted passage edit.** [Keep the same turn](#objective-recovery) when the first writer explicitly returns no wording. Recheck the selected text and authority, then reassess once with changed instructions. Only the producing response can save. A second empty result must explain why and keep the same reason on replay. An uncertain result must never trigger another dispatch.
 
 **Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Use [Reply about this edit](../apps/live-control-ui/src/planSurface/WorldPlanAgentConversation.worldHistory.test.tsx) to restore the selection. Require one native capture with the saved question, no separate submission or automatic Apply and a [matching origin on reload](../apps/live-control-ui/src/api/planAuthoringReviewApi.test.ts). On the [ordinary Plan turn](../tests/test_plan_jev_authoring.py), inspect the decision and writer inputs for both prior messages and absence of host IDs. Retry after completion and after an uncertain writer outcome. Count one action and at most one writer.
 
@@ -399,7 +399,8 @@ Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with a
 | Acknowledged null on an applicable correction | Reassess the original passage within the same turn. One further wording attempt with materially changed input, same authority and the same final evidence as the control. |
 | Timeout after first dispatch | One attempted call, no second dispatch, no receipt and no page change |
 | Timeout after reassessment | Two attempts, no third dispatch, no receipt and no page change |
-| Two acknowledged nulls | Two attempts, explicit unsaved response and no page change |
+| Two acknowledged nulls | Two attempts, explicit reason, no receipt, no page change and the same recorded outcome after replay |
+| Contradictory reassessment | Reject both a replacement coupled with a no-change reason and an empty result labelled revised |
 
 Run the matched `empty_accept_offer`, `empty_prep_accept` and `empty_run_accept` cases in `tests/test_plan_jev_harness.py` alongside their ordinary controls. The second prompt must differ. Keep all existing receipt, access and replay assertions.
 

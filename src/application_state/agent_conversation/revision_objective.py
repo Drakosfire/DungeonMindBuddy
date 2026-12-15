@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from .collaboration import Closed
 from .offer_lineage import AccountCitation, HistoricalOffer
 
+NoChange = Literal["already_present", "absent_account", "needs_detail", "multiple_passages"]
 Reply = Literal["accept", "explain", "preview", "amend", "redirect", "cancel", "new_topic", "unclear"]
 OPTIONS = get_args(Reply)
 QUESTION_TEMPLATE = (
