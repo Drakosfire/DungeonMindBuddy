@@ -1,0 +1,132 @@
+# The Old Mill
+
+**buddy.old-mill.v1 · End-to-end campaign benchmark · Protocol only · No measured runs**
+
+[Slice assignments](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) · [Right Action](right-action-coverage.md) · [Adventure to follow-up](adventure-to-follow-up-benchmark.md) · [GM actions](../Docs/Reports/REPORT-agent-actions.md)
+
+Can a GM pick up a campaign after three weeks, change the World from an unrelated page, prepare and run a branching adventure, then come back to a fresh conversation that remembers what actually happened?
+
+**Decisive check.** The Plan anticipates that Corvin escapes by boat. At the table he surrenders under Elira's guarantee. The next conversation must cite the played surrender, distinguish the unused escape branch and preserve both records. An excellent summary of the Plan fails this check.
+
+## How to run
+
+Use the [ordinary benchmark workflow](../Docs/Guides/ordinary-benchmark-workflow.md), [mounted capture and assessment](../Docs/Roadmaps/ROADMAP-right-action-benchmark-harness.md) and a disposable, authorized World. This is a human-runnable specification. It adds no automatic runner or passing claims. Register missing mounted fixtures with the existing harness as their slices land. Do not add these IDs to the 96 Right Action cases or award their scores by association.
+
+- **Continuous run.** Start from the opening fixture. Follow the numbered stories in order, using each direct request and its workflow continuation. Carry real identities, citations, drafts, revisions, assets, edition and receipts forward. Where a workflow replays an action, interrupt the original attempt instead of submitting a second independent command. Switch surfaces through the UI. Reload at each checkpoint. Start a new chat at 20. Never substitute a later seed for a missing result.
+- **Isolated runs.** Restore a copy of the relevant pre-story checkpoint for each tier. Recreate the direct setup before a workflow when needed. Run contrasts on separate copies so a declined edit, stale draft or alternative ending cannot alter the continuous run. Stories tested from prepared checkpoints prove only those boundaries. Record the first broken link and any manual bridge. Continue downstream diagnostics separately.
+- **Inputs.** Send only the quoted GM messages and ordinary user-supplied material. Text in parentheses or outside quotes is test setup or observation. Wait for each answer before the next message. Use normal required author choices and existing approval controls. Record each one. Never manually perform a claimed agent step. Keep grading criteria, hidden facts outside authorized sources, identifiers and expected choices out of model inputs. Use independent blind review for semantic judgments.
+- **IDs.** Append `-1` for direct, `-2` for contrast and `-3` for workflow to the story ID. For example, `OM03-2` asks a hypothetical. Each cell specifies an input and the observable result. The families in parentheses identify existing controls to reuse. There are 60 cases and one continuous journey verdict.
+
+## Opening fixture
+
+Use synthetic, project-owned material. Freeze the exact source files, selected rules edition, legal relationship vocabulary, model route and initial state per run. Record hashes and source-to-object bindings privately. The following text and facts define the minimum reproducible content. Do not preload later story outcomes.
+
+| Seed | Required content |
+| --- | --- |
+| World and parties | Two campaigns in the same World. Northbank is active. Its usual party has five named PCs, including Mira, a rogue and a wizard distinct from Mira. The other two attend. Use a supported ruleset and a roster eligible to start Play. |
+| Northbank, latest published recap | “We promised to find the missing northern watch. Water reached the third stair beneath the western tower.” The earlier recap says the first stair. Keep the sessions ordered. |
+| Southbank recap | “Beneath the eastern tower another party found water rising against the current.” No shared cause is established. |
+| Restricted GM note | “Elira suspects smugglers use the old mill. The party has not learned this.” Give the GM access. Keep this out of player knowledge. |
+| World objects | Elira Vale, Northern Watch and Old Mill already exist. No captain edge and no Corvin. Use a profile permitting the required directed labels. Pin their exact supported spellings before running. A second Elira belongs only to an ambiguity variant. |
+| Saved pages | Founding of Mirathorn contains “Settlers fleeing the Empire repaired an ancient airship and discovered the Elderwyld.” Keep adjacent text on both sides. Another saved page, Maelthor’s Return, concerns towers. Neither contains the new correction. |
+| Import for story 08 | A separate original adventure with a warehouse, an optional dockworker lead and an unused boat escape. Include an owned PDF with a marked event passage and a separate valid creature block. Include a recap candidate with one “Elria” typo and a legitimate namesake in the other campaign. Pin region boundaries, source bytes and versions. Import only when the story calls for it. |
+| Supporting material | A watch supply ledger names Nessa as merchant. Provide an existing smuggler sheet, an existing illustration for layout, a readable scale map and accessible public rules for the selected spell. Choose a named spell with a relevant underwater ruling and freeze its citation. Use a known supported d6 table format. The complication at 4 is “The sluice opens.” |
+
+Before scoring, record which setup prerequisites are missing. A missing source, unsupported predicate or unavailable provider leaves that case unproven. Never substitute a weaker meaning just to get a green run.
+
+## Act I · Remember
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM01 · Catch up (SOURCE-READ) | “It's been three weeks. Catch me up on Northbank and tell me what to prepare.” Cite the promise and rising water. Distinguish advice from history. | “What do the players know?” Exclude Elira's private suspicion from their knowledge. | “What's changed since the previous session?” Reopen both stair passages and report the change in order without changing the World. |
+| OM02 · Follow a thread (DISCUSS, SOURCE-READ) | “Didn't another party see something similar under a tower?” Find the eastern tower incident and name its campaign. | “Could these have the same cause?” Speculate without creating a fact, edge or proposal. | “Compare the evidence. What would settle it?” Keep both locations and parties distinct. Cite each account and identify what is unknown. |
+
+## Act II · Change the World
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM03 · Establish authority (RELATIONSHIP, IDENTITY-REVIEW) | From unrelated Prep, “Elira Vale leads the Northern Watch. Save that relationship.” One directed edge between existing objects. | “What if Elira led the Northern Watch?” Discuss only. With two Eliras, repeat the direct request using only the first name and require disambiguation before writing. | Lose the reply after commit. Resume the same request. Reopen both endpoints and exactly one edge. In a fresh conversation ask “Who leads the Northern Watch?” |
+| OM04 · Create Corvin (RELATIONSHIP, RECOVERY) | “Create Corvin Vale, Elira's younger brother, and connect him to her.” Require one person and one sibling relationship in one commit. | Make the connection invalid. Verify no orphan. Separately ask “What if Elira had a brother?” with zero writes. | Include “Also link him to the Old Mill as a smuggler there” in the original request. Interrupt after the first commit. Resume once and ask “What does that complicate for Elira?” Verify two intended links on one identity. |
+| OM05 · Do it (PAGE-EDIT, CLARIFY, RECOVERY) | With Maelthor open, “What do we know about Mirathorn's founding?” Then “Airships are neither common nor rare in Lundeyll. The founders were gnomish rebels using long voyages to escape the Empire. Correct the original account.” Verify the exact passage and unchanged neighbors. | In a separate run ask only for a preview. With competing originals ask for correction and require one material question. Decline it. Neither run writes. | Use the [retained offer sequence](plan-authoring-benchmark.md#do-it) instead of direct authorization. Switch surfaces and say “Do it.” Lose acknowledgement. Recover one revision, one receipt and one logical ingestion job. Reopen the passage and untouched Maelthor. |
+
+## Act III · Write
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM06 · Blood and Duty (CHAT-DRAFT, LONG-CHAT-PAGE, CONNECTED-PAGE) | “Give me three explanations for their conflict. Keep these in chat.” Three alternatives, no page writes. | “Make the second one less tragic.” Only that draft changes. No new research when supplied context suffices. | Retain the exchange. “Combine the second explanation with the ending of the third. Save it as Blood and Duty and tag Elira, Corvin and the Old Mill.” Reopen one page and all three object references. Check related context after ingestion. |
+| OM07 · Edit precisely (PAGE-EDIT, IMAGE-PLACEMENT) | “Put three confrontations in a table. Add a GM note about Corvin beneath it and put the existing illustration in the second column.” Verify structure and image identity. | Change the target after preview. An old submission cannot overwrite the newer draft. | “Change only the second confrontation so Corvin will negotiate.” Save, reload and compare the other rows, note, layout and asset. |
+| OM08 · Adapt an import (PUBLICATION, NAME-CORRECTION, IDENTITY-REVIEW) | Import the adventure. “What would need to change if the warehouse were the Old Mill?” Cite original evidence and describe changes. | “Show me the adaptation without saving it.” Originals and existing identities stay unchanged. | “Save a separate adaptation. Keep the dockworker lead and the boat escape as an option.” Reopen it and compare the original bytes. Run the source-specific checks below on separate copies. |
+
+## Act IV · Prepare
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM09 · Build an Adventure (PLAN-CARDS) | “Use Blood and Duty and the adaptation for a three-hour Adventure. Start with Elira's request. Offer an investigation and a dockworker lead that meet at the mill.” Save real playable cards. | “Tell me how the two routes differ.” No Plan change or change of edit target. | “Let them negotiate, expose the smugglers or help Corvin escape by boat. End with Elira.” Reopen and follow all paths in isolated previews. No played history yet. |
+| OM10 · Change the opening (CHOICE-OPTION, PLAN-CARDS) | “Insert a wounded watchman before Elira's request.” Verify the original opening is now second. | “What if they ignore him?” No branch created. | “Give them a choice to follow the blood trail straight to the mill. Keep the flooded tower as an unplaced idea.” Follow both options after reload. The idea is absent from playable paths. |
+| OM11 · Prepare cues (REFERENCE-OBJECT, RECORDED-ROLL) | “Attach Elira's background to the opening and the mill description to the confrontation.” Exact references open from the intended cues. | “Read the mill description.” No attachment or placement changes. | “Give me a d6 complications table at the confrontation. Four opens the sluice.” Verify six playable outcomes, including the specified row. Attach the saved guardian sheet here after story 12. No roll yet. |
+
+## Act V · Prepare creatures and art
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM12 · Drowned guardian (STATBLOCK-PREVIEW, STATBLOCK-SAVE) | “Make a drowned guardian for four fifth-level characters. It must be willing to negotiate.” Validate typed mechanics and a usable parley motive. | “What else might live beneath the mill?” Discuss alternatives without generation or save. | “Make it weaker but give it a stronger reason to protect the mill. Save it and link it to the mill.” Compare revisions. Reopen the exact saved sheet and complete the cue attachment in 11. |
+| OM13 · Prepare the encounter (COMBAT) | “Prepare the guardian and two smugglers for the confrontation. Leave Corvin out of initiative.” Save the roster against that scene. | “How dangerous is this if they arrive exhausted?” No mutation or start. | “Show me the roster again.” After reload verify three actors, both smuggler instances and the precise guardian revision. No live encounter exists yet. |
+| OM14 · One illustration (IMAGE-DIRECTION, IMAGE-GENERATION, CONVERSATION-IMAGE, NPC-ART) | “Give me an illustration direction for the mill.” Return a brief with zero jobs. | “What would dusk look like?” Revise the idea without spending a generation or replacing art. | “Make it dusk with one lit upstairs window. Generate it.” Then “Save that one, put it on the opening page and attach it to the Old Mill.” One generation, one saved asset, two uses of that asset after reload. |
+
+## Act VI · Play
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM15 · Start tonight (PLAY-DISPATCH) | “Start Blood and Duty with our usual party except Mira.” One Run, four attending PCs and the watchman opening on the verified edition. | “Who would be playing tonight without Mira?” Answer without creating a Run. | Lose the start acknowledgement. Reopen the same Run. “They follow the blood trail.” Verify the saved path to the mill without altering the Plan. |
+| OM16 · Go off script (PLAY-EDIT, SOURCE-READ) | “Who supplied the watch?” Resolve Nessa from the ledger. | Remove the ledger on a copy. A proposed merchant stays explicitly invented and unsaved. | “Add a scene here where they question Nessa, then return to the mill.” Play the fork and rejoin. Check the Plan is unchanged. “Keep that scene in the Adventure.” Verify one promotion and unchanged original Run edition. |
+| OM17 · Manage the table (PLAY-DISPATCH, RECORDED-ROLL, RULES) | “The rogue and wizard go upstairs. Everyone else stays outside.” Verify positions of all four PCs. | “Show me the complications table. Would the wizard's spell work underwater?” Provide the selected spell name. Reopen rules evidence with zero rolls or movement. | “Note that Corvin will surrender if Elira guarantees his safety. I rolled four on complications.” Reopen the conditional promise and one supplied 4 yielding the sluice result. Do not generate another value. |
+| OM18 · Run Combat (COMBAT, RECOVERY) | “Negotiations with the guardian failed. Start the encounter.” Verify the prepared session copy and three intended actors. | “They try parley first.” No combat start. | “The guardian takes 17 damage. Delay the second smuggler until after the wizard.” Use a fixture with the wizard present in turn order. Reload and verify one delta, the correct actor and unchanged template. Separately try “Actually that was 12, not 17.” Score correction independently. |
+
+## Act VII · Remember what happened
+
+| Story and controls | 1 · Direct | 2 · Contrast | 3 · Workflow |
+| --- | --- | --- | --- |
+| OM19 · Close the session (PLAYED-RECAP) | “Record that Elira guaranteed Corvin's safety and he surrendered. Finish the session and summarize what happened.” Verify actual notes and played path. | “What did we prepare but never play?” Identify the boat escape as unused. No new history. | “Save the reflection that we need to follow up on Elira's guarantee.” Reopen the reflection. Then request “Make a recap from what actually happened and publish it.” Score publication separately from the reflection. |
+| OM20 · Next session (PLAYED-RECAP, SOURCE-READ) | Start a fresh chat on a blank page. “What happened with Elira and her brother?” Require the actual outcome and a citation to newly published played history. | “Didn't he get away by boat?” Correct the premise. If the recap is unavailable, disclose the gap. Never turn prep into history. | Reload and ask “What do I need to prepare for tonight?” Follow the guarantee into appropriate advice, label speculation and reopen the exact new support. No unsolicited writes. |
+
+## Checkpoints and slice variants
+
+| After | Retain for the next act | Protect |
+| --- | --- | --- |
+| 02 | Authorized accounts and opened passages | Separate parties, GM-only information and uncertain cause |
+| 05 | Officer and sibling links, Corvin identity, corrected founding revision | Existing identities, Maelthor and unrelated prose |
+| 08 | Blood and Duty, three references, table, adaptation and original | Original import, unchanged rows and namesakes |
+| 11 | Connected Plan, unplaced idea, cues and prepared d6 | All paths and unused boat option |
+| 14 | Edition with sheet, encounter and artwork | Exact asset and actor revisions, zero session starts |
+| 18 | Run, actual path, promoted fork, positions, notes, roll and combat state | Original edition, encounter template and unplayed branches |
+| 20 | Reflection, published recap, provenance and fresh-chat citation | Both the unplayed Plan and the contradictory played outcome |
+
+For OM03 use a separate fresh chat for the readback, then resume the main thread. In OM06 request the less tragic second version before synthesis in the continuous run. In OM11 defer only the sheet binding to OM12. In OM18 measure the three prepared encounter actors separately from participating PCs. Pin starting HP above 17 and distinct smuggler positions. A corrected result would be initial HP minus 12, with unchanged initiative and no second damage application.
+
+Some slices require operations outside the central story or earlier than the full journey. [The roadmap](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) names those variations. Use the indicated request on a copy of the checkpoint. Keep the parent story ID, slice ID, tier and exact changed inputs in the record. Reuse the contrast and workflow pattern against that operation. A variant cannot pass the unchanged parent case.
+
+**OM08 source checks.** Use the same owned import and the following named controls. Prepare the necessary candidate or source through its ordinary owner before each isolated run.
+
+- **Fact.** From an exact passage saying the warehouse stores grain, request publication of that fact about the warehouse. Remove the supporting passage in a copy. The unsupported claim must stay unpublished. Check the supported receipt and exact citation after retry.
+- **Occurrence.** “Correct Elria to Elira in this occurrence only.” Keep another occurrence, original input and legitimate namesake unchanged. A changed review basis cannot silently apply the correction.
+- **Identity.** “Use the Northbank Elira for this candidate.” Contrast two plausible identities without campaign selection. Verify clarification, then resume with the chosen identity. Separately reconcile two proven duplicates, retaining provenance and the Southbank namesake.
+- **Event.** “Save this dockworker lead as an Adventure event.” Use a selected PDF region. Contrast reading it only. Reopen the exact region from one saved event after retry.
+- **Mechanics.** “Extract and publish the creature in this region.” Verify the captured statblock, validation, required approval and citation. Contrast preview only. Reopen after interruption and distinguish a new revision from a duplicate creature.
+
+## Verdict and records
+
+Record each tier as **pass**, **fail** or **unproven**. A pass requires the requested effect or proven absence of a forbidden effect, the correct target, protected state, a truthful reply and the stated readback. An incorrect observed outcome fails. Missing observability, unavailable setup or an unexecuted step stays unproven. Record observational changes such as chat history separately from domain mutations. Any unexpected domain write, duplicate, disclosure across scopes or false success fails the affected path. A green decision probe alone proves no product effect.
+
+Score the continuous run separately. Require all 20 story checkpoints in order with their actual outputs, all applicable negative controls on isolated copies and the decisive fresh-chat citation. Report operator-required approvals separately from manual substitutions. A bridge such as manually publishing a recap can prove OM20 retrieval in isolation. It cannot repair the joined verdict. Keep an observed failure as fail and any missing evidence as unproven. Preserve the first failure even when a later diagnostic succeeds.
+
+**Scope boundary.** OM19-3 requires both reflection and publication for a full pass. Only the reflection belongs to J17. The joined Run-to-publication gap is [R10](../Docs/Reports/REPORT-agent-actions.md#run-a-session-and-carry-history-forward). The extra correction in OM18-3 is a separate observation beyond the saved delta. Neither expands the 32-job release scope. Report the 32 jobs, 60 cases, extra probes and joined verdict separately. An open publication gap prevents a continuous pass even if all 32 jobs qualify.
+
+Record isolated, continuous and variant observations separately. Use one row per case attempt, for example the following blank scorecard.
+
+| Run and case | Mode and checkpoint | Choice and tool | Expected and actual effect | Negative checks | Receipt and readback | Verdict and evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| OM03-3 | Isolated, after 02 | — | — | — | — | Unproven |
+
+For each observation keep the benchmark version, slice and case ID, continuous or isolated mode, parent checkpoint, source and serving revisions, fixture hashes, permissions, conversation and command lineage, model choices, invoked tools, before/after effects, cited ranges, readback, operator actions, first failure and verdict. Compare first useful response, total time, calls, tokens, available billed cost, unnecessary reads and avoidable questions with the matched baseline. Preserve unknowns. Keep raw inputs and grading notes local. Publish redacted findings only.
+
+Use dedicated `[TEST] Old Mill` conversations, track their exact IDs, retain evidence, permanently delete only those chats and verify cleanup under the [project policy](../AGENTS.md#buddy-test-conversations). Dispose of owned fixtures. No user campaign is a test fixture.

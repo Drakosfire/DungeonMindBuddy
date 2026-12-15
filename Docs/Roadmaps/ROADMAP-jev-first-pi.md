@@ -5,6 +5,8 @@
 
 Give Buddy the 32 existing application outcomes where App was Yes and Chat was No. Preserve the 18 available and 14 partial workflows. Keep the other eight gaps separately tracked. Reuse the shipped retrieval and recovery systems. This roadmap leaves the retired conversation roadmap closed.
 
+**Story acceptance.** [The Old Mill](../../evals/old-mill.md) carries one campaign from prior history into the next session. [Each slice has a story gate](#old-mill-story-gates) in addition to its existing benchmarks.
+
 **First witness.** From unrelated Adventure Prep, ask Buddy to connect two existing World objects. Verify the directed edge in Graph after reload and ask about it in a fresh conversation. Neither endpoint should be created. A hypothetical question about the same connection must leave the Graph unchanged.
 
 ## Delivery rules
@@ -17,7 +19,7 @@ Every row starts **planned**. On merge update the row with PR, deleted path, evi
 
 ### Required in every slice
 
-1. **Before.** Pin base, fixtures, model and surface. Compare to the last qualified version under the same conditions. Capture the current ordinary path and the expected failure or handoff. Use the [Right Action harness](ROADMAP-right-action-benchmark-harness.md) and [migration register](../../evals/pre-pi-inventory.md). Map every ID to its CSV family and add missing cases before claiming coverage. Include one direct request, a close contrast and a multi-turn or interrupted workflow. Re-run the matched mounted core on every framework change and rotate an unrelated family.
+1. **Before.** Pin base, fixtures, model and surface. Compare to the last qualified version under the same conditions. Capture the current ordinary path and the expected failure or handoff. Use the [Right Action harness](ROADMAP-right-action-benchmark-harness.md) and [migration register](../../evals/pre-pi-inventory.md). Map every ID to its CSV family and add missing cases before claiming coverage. Use the assigned Old Mill checkpoints below alongside the owning cases. Include one direct request, a close contrast and a multi-turn or interrupted workflow. Re-run the matched mounted core on every framework change and rotate an unrelated family.
 2. **Build and demolish.** Use the same domain owner for UI and chat. Remove the superseded caller, duplicate policy, refusal or speculative work in the same slice. Verify its absence by caller search and an execution trace. If no duplicate exists, document that finding and prove both entry points use the same operation. Keep legitimate manual controls, independent scoring fixtures, saved user data and recoverable pending operations.
 3. **After.** Repeat matched cases. Score Jev choice, Pi invocation, actual effect, target, protected neighboring state, receipt, reply and reload independently. Check wrong World, missing authority, ambiguity, stale state and retry at the owning boundary. Require zero unexpected writes, duplicate effects or false success. Include a no-op control and an interrupted acknowledgement for each new effect. Missing evidence, a mocked choice or an operator completing a claimed chat step cannot pass.
 4. **Performance.** Compare model calls, tokens, available cost, unnecessary reads, host work, first useful response and completion p50/p95 on matched samples. Separate provider time from preparation. Record sample size and unavailable costs. Protect the ordinary question path from new mandatory calls or editor work. Explain and resolve regressions before advancing. Use [focused verification](../Guides/GUIDE-development-verification.md) and isolated data.
@@ -81,6 +83,47 @@ Adapters must move callers as each family lands. The following shared changes co
 | --- | --- | --- | --- |
 | J31 · J30 | Project remaining discussion, clarification, proposal and accepted correction choices from the same catalog. Preserve relevant context and writer inputs. | Remove duplicated active surface menus, obsolete unavailable lists and any redundant output registry after moving evaluation callers. Preserve frozen benchmark inputs. | Re-run scoped and combined intent, short follow-ups, mounted core and all [DO-IT origins](../../evals/plan-authoring-benchmark.md#do-it). Include unrelated-page edits, a lost reply and retained lore citations. |
 | J32 · J31 | Complete Pi dispatch and recovery for all supported origins. | Delete remaining synthetic tool and phase-only protocol, redundant terminal writer choreography and reachable legacy runtime fallback after caller parity. Preserve bounded retrieval, explicit operator paths and durable recovery. | Verify ordinary, no-tool, provider-loss, guest, denied and deployment-mid-turn paths. Prove one production dispatcher by caller search and traces. Apply final acceptance below. |
+
+## Old Mill story gates
+
+Use the [benchmark protocol, checkpoint fixtures and negative controls](../../evals/old-mill.md). Each row identifies the relevant story cases and the portion this slice must prove. For a narrower or modified action, run its direct, contrast and recovery variants on a checkpoint copy. Record which effects were seeded. A slice passes only with before/after evidence for its own actions. Carry unresolved downstream steps forward without awarding the whole story. Reuse an existing capture when the inputs, authority and expected effects match.
+
+At J03, J11, J23 and J30 replay the connected segments available so far. At J32 publish a verdict for each tier and the continuous run, including the first missing link. The 32-job release and a continuous benchmark pass are separate claims. The Run-to-recap publication gap and retroactive combat correction retain separate status.
+
+| Slice | Case anchors | Required observation or variant |
+| --- | --- | --- |
+| J01 | OM03-1, OM03-2, OM03-3 | Connect existing endpoints from unrelated Prep. Verify direction, namesake clarification, a hypothetical and one edge after recovery. |
+| J02 | OM04-1, OM04-2 | First ask “Create Corvin Vale without any connections” on a copy. Verify a single standalone node. Separately exercise atomic sibling creation and failed binding with no orphan. |
+| J03 | OM03-3, OM04-3 | Deploy after the first commit. Recover the original person and finish the second link once. Verify both from a new chat and keep other conversations usable. |
+| J04 | OM04-3, OM06-3 | Use a saved page. “Tag Blood and Duty with Corvin.” Reuse the returned identity, reload Related context and remove the tag without deleting independent evidence. |
+| J05 | OM08-3, OM09-1 | “Copy Blood and Duty into a new Adventure.” Prove one same-World destination without paste, unchanged original and no duplication on retry. Card conversion comes later. |
+| J06 | OM07-1, OM07-2, OM07-3 | Verify columns, note, image and table in the rendered document. Protect newer typing and untouched rows. |
+| J07 | OM09-1, OM09-2, OM09-3 | Convert the saved outline. Reopen playable cards and preserved text. Seed routes where needed until J09. |
+| J08 | OM10-1, OM10-3 | Insert the opening, insert another scene on an existing path and save the loose tower idea. Place it on a separate copy and verify its identity. |
+| J09 | OM09-3, OM10-2, OM10-3 | Compare asking about a branch with adding it. Traverse both choices after reload and verify the unused boat option remains available. |
+| J10 | OM11-1, OM11-2, OM16-1 | Attach exact source cues. Compare “Use this throughout the Plan” with “Only in this scene.” Repeat on a seeded Run. Verify the reference scope and untouched source. |
+| J11 | OM11-3, OM12-3 | Use a seeded saved sheet and prepared table. Verify both cue bindings and zero roll effects on reopen. |
+| J12 | OM15-1, OM15-2, OM15-3 | Recover session creation with the pinned roster and opening. Check only the start portion of the workflow here. |
+| J13 | OM10-3, OM15-3 | Choose the blood trail, reopen the saved path, then inspect another scene without advancing. |
+| J14 | OM05-2, OM16-3 | “Rewrite Nessa's welcome for tonight's session only.” Compare with preview and an unrelated source request. Verify just the Run copy changed. |
+| J15 | OM16-1, OM16-2, OM16-3 | Play and rejoin the merchant fork. Promote only on explicit request. Verify saved Plan and original edition independently. |
+| J16 | OM17-1 | Move the pair, then just the rogue. Verify the wizard and outside group stay put on retry. Looking at the upstairs scene cannot move anyone. |
+| J17 | OM17-3, OM19-1, OM19-2, OM19-3 | Record the promise, surrender and reflection. Reopen them and keep unused prep separate. Track publication as an independent gap. |
+| J18 | OM17-2, OM17-3 | Inspect without rolling, record a supplied 4 once, then request a random roll on a copy. Verify the original random outcome survives lost acknowledgement. |
+| J19 | OM12-1, OM12-2, OM12-3 | Qualify generation and validation separately from later association. Test weaker mechanics with preserved parley and zero generation for discussion. |
+| J20 | OM13-1, OM13-2, OM13-3 | Verify the three intended actors, their exact mechanics, Corvin's exclusion and no start. |
+| J21 | OM13-3, OM18-1, OM18-2 | Use the saved roster. Parley leaves it dormant. Explicit start creates one session copy. |
+| J22 | OM12-3, OM13-3 | “Adopt the weaker guardian revision for this actor only.” Verify history and unaffected actors. Repeat on a session copy and reject stale adoption. |
+| J23 | OM18-3 | Apply the HP delta, initiative change and delay. Restore after interruption. Record the additional correction separately. |
+| J24 | OM14-1, OM14-2, OM14-3 | Separate brief, hypothetical and generation. Recover one provider job and saved asset. Explicitly revise on a copy and preserve the original. |
+| J25 | OM14-3 | Attach the saved image to the mill. On a copy attach the supplied map. Verify private readback and removal without losing either original. |
+| J26 | OM08-1, OM08-2, OM08-3 | Run the Fact control. Verify exact support, refusal on missing evidence and publication once. |
+| J27 | OM08-3 | Run the Occurrence control. Preserve all neighboring occurrences and reject stale input. |
+| J28 | OM03-2, OM08-3 | Run the Identity control. Require the right candidate and verifiable merge history across namesakes. |
+| J29 | OM08-1, OM08-3 | Run the Event control. Only the requested PDF region becomes a saved event. |
+| J30 | OM08-3, OM12-1 | Run the Mechanics control. Check region, version, validation and duplicate-free recovery. |
+| J31 | OM01-1, OM01-2, OM01-3, OM02-1, OM02-2, OM02-3, OM05-1, OM05-2, OM05-3, OM06-1, OM06-2, OM06-3 | Run all three tiers of stories 01, 02, 05 and 06. Verify source scope, contextual continuation, unrelated-page protection and long-chat continuity. |
+| J32 | OM19-3, OM20-1, OM20-2, OM20-3 | Attempt the whole journey and reconcile all 60 cases. Verify the surrender against the unused escape branch. Keep seeded follow-up evidence separate from the continuous verdict. |
 
 ## Milestone and final acceptance
 

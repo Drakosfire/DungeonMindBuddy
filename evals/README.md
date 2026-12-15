@@ -39,6 +39,7 @@ Start with the suite that owns the question you are testing.
   checks the resulting source and Graph work.
 - [Right Action at the Right Time coverage matrix](right-action-coverage.md):
   fixture specifications for direct, contrast and multi-step workflow cases. The [harness roadmap](../Docs/Roadmaps/ROADMAP-right-action-benchmark-harness.md) defines the execution and baseline upgrades.
+- [The Old Mill](old-mill.md) follows one campaign through 20 stories and 60 cases. The [Jev-first roadmap](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) assigns slice-level checks.
 - [Adventure-to-follow-up benchmark](adventure-to-follow-up-benchmark.md):
   the joined intake, Plan, Play, Combat, recap and cited follow-up journey.
 
@@ -174,6 +175,7 @@ and `a918a4481d9f90e3af537e1825626722b10b91f47bb6acbfef9a76ae9c461d8e`.
 
 | ID | Status | Protocol |
 | --- | --- | --- |
+| `buddy.old-mill.v1` | Protocol only, no measured baseline | [The Old Mill](old-mill.md) |
 | `buddy.right-action-intent.v1` | Jev baseline captured | [Right Action intent benchmark](right-action-intent.md) |
 | `buddy.right-action-intent.v2` | Jev baseline captured | [Supported-action cohort](right-action-intent.md#v2-supported-action-cohort) |
 | `buddy.jev-short-followup.v1` | Full-context 54-case baseline captured | [Jev short follow-up routing](right-action-short-followup.md) |
