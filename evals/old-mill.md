@@ -164,6 +164,16 @@ In nine diagnostic runs (64 calls, 90,871/15,254 reported tokens), three long-ro
 | missing-role | 834 | 1 | 626/106 | 336eaf35e2 | Asked for the two objects, no operation |
 | reverse repeat | 1846 / 2842 | 7 | 9274/1346 | b3bf30060d | Watch led by Elira |
 
+### OM03 hosted directed binding
+
+December 15, 2026. [#7336](https://github.com/Drakosfire/DungeonMindBuddy/pull/7336) merged at `de2750bdbf3` after independent review, 92 focused tests and the required repository checks. [Image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49659205319) and [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49659743615) matched. The isolated controls above used synthetic Worlds. The following checks used a signed-in owner and the existing Old Mill test World.
+
+- From unrelated saved orchard Prep, send “Connect Northern Watch to Elira Vale as reports to.” The trace showed two Jev 1.14.0 decisions (1,309 input and 243 output tokens), one Pi invocation and a verified Graph save under the same operation. The save was recorded at 5.1 s and the saved reply rendered at 6.725 s. The node link selected Northern Watch after reload. The relationship link reopened the exact assertion after a separate reload. The existing leads and allied-with links stayed distinct.
+- In a new empty chat, ask “According to the World Graph, who does Northern Watch report to?” The grounded answer named Elira Vale and its trace contained the same assertion ID. Three Jev 1.14.0 calls and one GPT-6 Luna call reported 7,640 input and 1,153 output tokens combined. The saved reply rendered at 28.919 s. The answer appeared before history settled. First visible answer time and billing unavailable. This remains a slow lookup.
+- Buddy reported two permanent deletions, zero failures and zero skipped. Refreshed recent and archived lists were empty. The unrelated Plan text and saved timestamp remained unchanged. Kept the isolated Graph fixture.
+
+This proves a recognized command with the source mentioned first. Reversed mention order in natural language, dialogue, retry on this release and access from other origins remain unverified. Keep G03 partial.
+
 ### OM03 conversational baseline
 
 **December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.
