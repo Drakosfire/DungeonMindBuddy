@@ -147,8 +147,9 @@ class GraphConnect:
         start = perf_counter()
         try:
             result = await client.decide(request)
+            duration_ms = (perf_counter() - start) * 1000
             observation = result.observation
-            self.calls[-1].update(status="ok", response_model=observation.response_model,
+            self.calls[-1].update(status="ok", duration_ms=duration_ms, response_model=observation.response_model,
                 usage=dict(status="reported" if observation.input_tokens is not None else "unavailable",
                            input_tokens=observation.input_tokens, output_tokens=observation.output_tokens))
             choice = validated_choice_answers(result, {"action"})["action"]
@@ -157,13 +158,13 @@ class GraphConnect:
             if self.observe:
                 self.observe(dict(kind="provider_call", provider=PROVIDER, model=observation.response_model or MODEL,
                                   outcome="response_received", input_tokens=observation.input_tokens,
-                                  output_tokens=observation.output_tokens, duration_ms=(perf_counter() - start) * 1000))
+                                  output_tokens=observation.output_tokens, duration_ms=duration_ms))
                 record_action(self.observe, self.identity, "selected" if choice == self.name else choice)
             if choice == self.name:
                 return {k: v[0] for k, v in self.offer["choices"].items()}
         finally:
             if self.calls:
-                self.calls[-1]["duration_ms"] = (perf_counter() - start) * 1000
+                self.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
                 if self.trace:
                     self.trace.capture_accounting(model_calls=self.calls)
             await client.aclose()

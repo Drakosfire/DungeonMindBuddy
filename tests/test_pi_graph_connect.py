@@ -103,6 +103,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 @pytest.mark.parametrize("message, choice, expected", [
     (SAVE, "graph_connect", "committed"),
+    (SAVE, "graph_connect", "rejected"),
     (SAVE, "clarify", "clarify"),
     (SAVE, "discuss", "discuss"),
     (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "unbound"),
@@ -123,6 +124,10 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
     monkeypatch.setattr(graph, "_require_access", access)
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": chat.world})
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
+    if expected == "rejected":
+        def stale(*args):
+            raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
+        monkeypatch.setattr(graph, "prepare", stale)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice)
     key = str(uuid4())
     payload = {
@@ -142,7 +147,8 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         assert wire.calls == int(expected != "unbound")
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
-            assert [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"] == [expected]
+            stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
+            assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
             continue
         assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         call, decision, invocation, result = attempt["observations"]

@@ -366,7 +366,7 @@ class TracePiAction(TraceEvent):
     tool: Literal["graph_connect"]
     operation_id: UUID
     stage: Literal["unbound", "selected", "clarify", "discuss", "invoked", "committed", "recovered",
-                   "already_exists", "rejected", "committed_hidden"]
+                   "already_exists", "rejected", "unknown", "committed_hidden"]
     assertion_id: str | None = Field(default=None, min_length=1, max_length=512)
 
     @model_validator(mode="after")

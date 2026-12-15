@@ -29,6 +29,7 @@ export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_a
     committed: 'Graph saved the connection',
     recovered: 'Graph verified the earlier save',
     already_exists: 'The connection already exists',
+    unknown: 'Buddy could not verify the Graph result',
     rejected: 'Graph declined the connection',
     committed_hidden: 'Graph confirmed a save outside the current view',
   }[event.stage]

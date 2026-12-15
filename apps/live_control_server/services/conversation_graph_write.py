@@ -90,6 +90,9 @@ def execute(command, *, principal, world_id: str, turn_id: str, **context) -> st
             return pi_graph_connect.execute(command, connect_identity(world_id, turn_id), principal, **context)
         return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
     except explorer.NativeGraphExplorerError as exc:
+        if isinstance(command, pi_graph_connect.ConnectRequest):
+            pi_graph_connect.record_action(context.get("observe"), connect_identity(world_id, turn_id),
+                                           "rejected" if exc.status < 500 else "unknown")
         if exc.status < 500:
             return f"The Graph change was rejected. {exc}"
         raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.") from exc
