@@ -112,13 +112,18 @@ def offered_revisions(turns, *, world_id, conversation_id):
         sequence = envelope.sequence
         if prior is None:
             continue
-        claims.extend((sequence, prior, text, ref) for text, ref in cited_claims(prior))
+        claims.extend((sequence, text, ref) for text, ref in cited_claims(prior))
         if isinstance(card, RevisionOffer):
             if card.author_quote not in envelope.user_text:
                 raise ValueError("Offer changed the original correction")
-            matches = dict.fromkeys(ref for position, source, text, ref in claims
-                                    if position >= sequence - WORLD_HISTORY_LIMIT
-                                    and matches_account(source, text, ref, card.basis_quote))
+            # The locked opening reopens historical claims by visible text.
+            # A passage behind a paraphrase belongs only to its producing offer.
+            matches = dict.fromkeys(
+                ref for position, text, ref in claims
+                if position >= sequence - WORLD_HISTORY_LIMIT
+                and (matches_account(prior, text, ref, card.basis_quote) if position == sequence
+                     else card.basis_quote in text)
+            )
             # A typed amendment may quote the whole pending question instead of
             # repeating the underlying account. Keep its original quoted basis
             # for destination verification, never as permission to write.

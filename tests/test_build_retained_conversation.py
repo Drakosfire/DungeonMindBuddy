@@ -1415,6 +1415,13 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
             "completion": turn.completion.model_copy(update={"answer_segments": [second, later_offer]})})
         later_ref, = offer_lineage.offered_revisions([turn, later], **scope)[later.turn_id].evidence
         assert later_ref.turn_id == later.turn_id and later_ref.artifact != ref.artifact
+        # Repeating the exact quote behind a paraphrase must give the same
+        # focus with full history and with only the locked opening row.
+        repeated = turn.model_copy(update={"turn_id": uuid4(), "sequence": turn.sequence + 1})
+        full = offer_lineage.offered_revisions([turn, repeated], **scope)[repeated.turn_id]
+        assert full == offer_lineage.offered_revisions([repeated], **scope)[repeated.turn_id]
+        repeated_ref, = full.evidence
+        assert repeated_ref.turn_id == repeated.turn_id
     assert ref.turn_id == turn.turn_id and ref.attempt == turn.attempt
     assert turn.completion.answer_segments[ref.segment_index] == claim
     assert ref.artifact == f"page:{claim.page.document_id}"
