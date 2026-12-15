@@ -189,7 +189,11 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
             raise ValueError("World discussion cannot contain work claims or authoring")
     elif (completion.surface_id in {"plan", "play"} and not adventure_revision_discussion(execution)
           and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)):
-        raise ValueError("Adventure discussion needs its verified opening")
+        digest = getattr(execution.policy.action, "prior_graph_save_sha256", None)
+        from .native_plan_opening import anchored_discussion
+        if (not digest or not anchored_discussion(execution) or len(completion.answer_segments) != 1
+                or digest != t.canonical_sha256(completion.answer_segments[0].text)):
+            raise ValueError("Adventure discussion needs its verified opening")
     # Evidence is freshly reconstructed by this module's entry point, never an
     # arbitrary caller-supplied list or a second persisted inclusion manifest.
     pending_identity = None
@@ -540,6 +544,13 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     pending_identity = None
     offer = None
     for row in rows:
+        if row == {"kind": "prior_graph_save"}:
+            from .native_plan_opening import graph_save_readback
+            text = graph_save_readback(execution, evidence.output_work_frame)
+            if (not text or len(rows) != 1 or review or candidate["limitations"] or candidate["requested_detail_gaps"]):
+                raise ValueError("Prior Graph result requires one verified historical reply")
+            segments.append(DraftDiscussionV1(kind="discussion", text=text))
+            continue
         if (not isinstance(row,dict) or row.get('kind') not in {'authored_excerpt', 'statblock_pdf_claim'}
                 and (not isinstance(row.get('text'),str) or not row['text'].strip())):
             raise ValueError('Native completion contains an invalid segment')

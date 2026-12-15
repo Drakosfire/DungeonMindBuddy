@@ -285,6 +285,9 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
     from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
     from .build_primary_context import NATIVE_WORK_SCHEMA as BUILD_WORK_SCHEMA
     if work_frame.get('schema') == PLAN_WORK_SCHEMA:
+        from .native_plan_opening import graph_save_readback
+        if not rules.lookups and graph_save_readback(execution, work_frame):
+            variants.append(_object({"kind": _literal("prior_graph_save")}))
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))
         related = work_frame.get('related_authored_pages', {}).get('pages', [])
         if related:

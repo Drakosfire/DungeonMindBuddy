@@ -246,6 +246,62 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert response.graph_write_root_turn_id
         assert response.graph_write_receipt.node_id == ids["alice"]
         assert wire.calls == 1
+    from types import SimpleNamespace
+    fixture = SimpleNamespace(world_id=world, work=work, service=a.service)
+    verify_readback(fixture, request, tmp_path, principal, monkeypatch, response.answer.text)
+
+
+def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved):
+    from apps.live_control_server.services.agent_turn_service import execute_agent_turn
+    from tests.test_plan_jev_harness import route_case, Finish
+    from tests.test_plan_jev_writer import WriterWire
+    from application_state.agent_conversation.native_plan_opening import prior_graph_save
+
+    harness, _, capture, kwargs = route_case(adapter, tmp_path)
+    kwargs.update(native_principal=principal, conversation_service=adapter.service,
+                  native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"))
+    monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare",
+                        lambda *_a, **_kw: pytest.fail("unexpected source preparation"))
+
+    class Discuss(Finish):
+        async def handle_async_request(self, req):
+            self.calls.append(req)
+            body = json.loads(req.content)
+            assert saved in json.dumps(body, ensure_ascii=False)
+            answers = {}
+            for name, choice in (("requested_work", "discuss"), ("source_use", "conversation_only")):
+                answers[name] = dict(type="choice", choice=choice, confidence=1,
+                    probabilities={k: float(k == choice) for k in body["questions"][name]["criteria"]})
+            return httpx2.Response(200, request=req, json=dict(model=body["model"], answers=answers,
+                usage=dict(input_tokens=32, output_tokens=10)))
+
+    class Readback(WriterWire):
+        async def handle_async_request(self, req):
+            self.adapter = capture.adapter
+            body = json.loads(req.content)
+            schema = body["text"]["format"]["schema"]
+            assert "prior_graph_save" in json.dumps(schema)
+            assert "prior_graph_save" in body["instructions"]
+            assert "prior_graph_save_sha256" not in req.content.decode()
+            self.text = json.dumps(dict(schema=schema["properties"]["schema"]["const"],
+                answer_segments=[dict(kind="prior_graph_save")], limitations=[], requested_detail_gaps=[]))
+            return await super().handle_async_request(req)
+
+    harness.decision_transport = decisions = Discuss()
+    harness.writer_transport = writer = Readback(None, "")
+    followup = request.model_copy(update=dict(turn_id=str(uuid4()), message="What did I just save?"))
+    for _ in range(2):
+        answer = execute_agent_turn(followup, **kwargs)
+        assert answer.answer.text == f"Your previous Graph result was “{saved}”"
+        assert not answer.graph_write_receipt
+        assert len(decisions.calls) == len(writer.calls) == 1
+    turns = adapter.service.list_turns(adapter.world_id, capture.adapter.turn.conversation_id)
+    assert len(turns) == 2 and prior_graph_save(turns[:1]) and not prior_graph_save(turns)
+    assert not prior_graph_save([turns[0].model_copy(update={"graph_write_receipt": None})])
+    from application_state.agent_conversation.native_plan_opening import graph_save_readback
+    execution = turns[1].graph_context_execution
+    for role, content in [("user", saved), ("assistant", saved + " altered")]:
+        assert graph_save_readback(execution, {"dialogue_reference": [{"role": role, "content": content}]}) is None
 
 
 @pytest.mark.parametrize("name, message", [

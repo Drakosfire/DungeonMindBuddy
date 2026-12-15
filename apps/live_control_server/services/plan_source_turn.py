@@ -222,7 +222,7 @@ def _native_plan_parts(request, basis, playable_target, submitted_intent, *, def
 
 
 def freeze_plan_request(request, work, playable_target, budget, *, authority, native_query,
-        provenance, submitted_intent, dialogue):
+        provenance, submitted_intent, dialogue, prior_graph_save_sha256=None):
     """Admit a real governed request; no provider input exists at this boundary."""
     from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1, NativePlanGraphQueryPendingV1
     from application_state.agent_conversation.native_plan_opening import request_manifest, opening_dialogue_sha256
@@ -234,6 +234,8 @@ def freeze_plan_request(request, work, playable_target, budget, *, authority, na
         defer_catalog=type(native_query) is NativePlanGraphQueryPendingV1)
     roles = t.GraphControllerWriterRolesV1.model_validate(budget['providerRoles'])
     accounting = t.GraphExecutionAccountingV1(kind='conservative_upper_bound', estimator=budget['estimator'])
+    if prior_graph_save_sha256:
+        action = action.model_copy(update={"prior_graph_save_sha256": prior_graph_save_sha256})
     # Pure request-manifest sealing, never a placeholder provider envelope.
     admission = NativePlanRequestAdmissionV1(manifest_sha256='0' * 64,
         submitted_intent_sha256=t.canonical_sha256(action.intent), dialogue_sha256=opening_dialogue_sha256(dialogue),

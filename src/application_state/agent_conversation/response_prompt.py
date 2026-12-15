@@ -155,7 +155,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            single_variant_base=False, build_source_status=False, prior_dialogue=False,
+                            single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False,
                             build_clarification_choices=False, current_draft=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
@@ -219,6 +219,11 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
         if (not world_discussion and not plan_discussion and not run_discussion and task != "build_discussion") or rules_instructions or (current_draft and current_draft.get("requested_change")):
             raise ValueError("Revision offers require ordinary discussion")
         components += (ResponsePromptComponent("revision_offer", "1", GUIDANCE),)
+    if graph_save_readback:
+        components += (ResponsePromptComponent("prior_graph_save", "1",
+            "When asked what was just saved, select prior_graph_save as the only segment. "
+            "Leave limitations and gaps empty. Buddy will show the earlier verified Graph result. "
+            "This is a historical readback. It cannot make a new save or confirm current World state."),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if build_source_status:

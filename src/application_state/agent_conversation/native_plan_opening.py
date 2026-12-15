@@ -875,6 +875,33 @@ def _unresolved_author_scope(first, second):
         and isinstance(first.scope, UnresolvedLocation) and isinstance(second.scope, UnresolvedLocation))
 
 
+def historical_graph_reply(text):
+    return f"Your previous Graph result was “{text}”"
+
+
+def prior_graph_save(turns):
+    """Only the immediately preceding, completed domain receipt can supply a readback."""
+    if not turns:
+        return None
+    turn = turns[-1]
+    if (isinstance(turn, t.Turn) and turn.status == "completed"
+            and turn.provenance.direct_graph_write and turn.graph_write_receipt and turn.assistant_text):
+        return t.canonical_sha256(historical_graph_reply(turn.assistant_text))
+    return None
+
+
+def graph_save_readback(execution, work):
+    """Return exact historical prose only when the admitted final reply matches."""
+    if execution is None:
+        return None
+    digest = getattr(execution.policy.action, "prior_graph_save_sha256", None)
+    dialogue = work.get("dialogue_reference")
+    if not digest or not dialogue or dialogue[-1]["role"] != "assistant" or not anchored_discussion(execution):
+        return None
+    text = historical_graph_reply(dialogue[-1]["content"])
+    return text if t.canonical_sha256(text) == digest else None
+
+
 def opening_dialogue_sha256(dialogue):
     from .jev_retrieval_contract import RetrievalDialogue
     return t.canonical_sha256([RetrievalDialogue.model_validate(
@@ -1180,6 +1207,7 @@ def request_manifest(*, action, work_context, source_authority_sha256, native_qu
             placement_catalog_sha256=action.placement_catalog.sha256 if action.placement_catalog is not None else None,
             related_page_catalog_sha256=(None if action.related_page_catalog is None else
                 t.canonical_sha256([p.model_dump(mode='json', by_alias=True) for p in action.related_page_catalog])),
+            **({'prior_graph_save_sha256': action.prior_graph_save_sha256} if action.prior_graph_save_sha256 else {}),
             **({'document_title': action.document_title} if type(action) is NativePlanActionV3 else {})),
         work_context=work_context.model_dump(mode='json', by_alias=True),
         provenance_sha256=provenance_sha256,
