@@ -61,27 +61,44 @@ export function DocumentTitleSearch({ worldId, inputRef, onResultsReady, visible
   const requestedAt = useRef(performance.now());
   const [searchMs, setSearchMs] = useState<number>();
   const [query, setQuery] = useState('');
-  const [attempt, setAttempt] = useState(0);
   const [current, setCurrent] = useState<Matches>();
   const [loadingMore, setLoadingMore] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const titleQuery = query.trim();
-  useLayoutEffect(() => {
-    if (!titleQuery) return;
+  const timer = useRef<number | undefined>(undefined);
+
+  function cancel() {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    pending.current?.abort();
+    pending.current = null;
+  }
+  useLayoutEffect(() => cancel, [worldId]);
+
+  function search(title: string, immediate: boolean) {
+    cancel();
+    requestedAt.current = performance.now();
+    setSearchMs(undefined);
+    setCurrent(undefined);
+    setLoadingMore(false);
+    if (!title) return;
+    if (immediate) start(title);
+    else timer.current = window.setTimeout(() => start(title), 150);
+  }
+
+  function start(title: string) {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
     const abort = new AbortController();
     pending.current = abort;
-    setLoadingMore(false);
-    const timer = window.setTimeout(() => {
-      const read = async (surface: DocumentReference['surface']): Promise<SearchPage> => {
-        try { return { ...await searchPage(surface, worldId, titleQuery, abort.signal), failed: false }; }
-        catch { return { results: [], next: null, failed: true }; }
-      };
-      void Promise.all([read('build'), read('plan')]).then(([build, plan]) => {
-        if (!abort.signal.aborted) setCurrent({ build, plan });
-      });
-    }, 150);
-    return () => { window.clearTimeout(timer); abort.abort(); };
-  }, [worldId, titleQuery, attempt]);
+    async function read(surface: DocumentReference['surface']): Promise<SearchPage> {
+      try { return { ...await searchPage(surface, worldId, title, abort.signal), failed: false }; }
+      catch { return { results: [], next: null, failed: true }; }
+    }
+    void Promise.all([read('build'), read('plan')]).then(([build, plan]) => {
+      if (!abort.signal.aborted) setCurrent({ build, plan });
+    });
+  }
 
   const hasResults = current && (current.build.results.length > 0 || current.plan.results.length > 0);
   const incomplete = current?.build.failed || current?.plan.failed;
@@ -92,12 +109,6 @@ export function DocumentTitleSearch({ worldId, inputRef, onResultsReady, visible
     const frame = requestAnimationFrame(() => setSearchMs(performance.now() - requestedAt.current));
     return () => cancelAnimationFrame(frame);
   }, [current, onResultsReady, visible, searchMs]);
-
-  function resetSearch() {
-    requestedAt.current = performance.now();
-    setSearchMs(undefined);
-    setCurrent(undefined);
-  }
 
   async function loadMore() {
     const signal = pending.current?.signal;
@@ -124,17 +135,22 @@ export function DocumentTitleSearch({ worldId, inputRef, onResultsReady, visible
     <label>
       Document title
       <input ref={inputRef} type="search" value={query} maxLength={120}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && timer.current !== undefined) start(titleQuery);
+        }}
         onChange={event => {
-          if (event.target.value.trim() !== titleQuery) resetSearch();
+          const title = event.target.value.trim();
+          const input = event.nativeEvent as InputEvent;
+          // Some browsers omit inputType and data on a bulk replacement.
+          const bulk = input.inputType === 'insertFromPaste' || (input.data?.length ?? 0) > 1
+            || Math.abs(event.target.value.length - query.length) > 1;
+          if (title !== titleQuery) search(title, bulk && !input.isComposing);
           setQuery(event.target.value);
         }} />
     </label>
     {titleQuery && !current && <p role="status">Searching this World…</p>}
     {incomplete && <p role="status">Some saved documents could not be searched.{' '}
-      <button type="button" onClick={() => {
-        resetSearch();
-        setAttempt(value => value + 1);
-      }}>Retry search</button>
+      <button type="button" onClick={() => search(titleQuery, true)}>Retry search</button>
     </p>}
     {current && !hasResults && !incomplete && <p role="status">No matching saved documents.</p>}
     {hasResults && <TitleResults current={current} />}
