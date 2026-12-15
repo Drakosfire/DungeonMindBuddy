@@ -50,7 +50,7 @@ class Wire(httpx2.AsyncBaseTransport):
         selected = self.selected
         if body["state"]["request"] == SAVE and selected in {"graph_connect", "clarify"}:
             selected = "connect" if "connect" in labels else ("a_leads" if selected == "graph_connect" else "none")
-        choices = {"action": selected}
+        choices = {"action": selected, "endpoints": "ab", "wording": "describe"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
@@ -125,12 +125,14 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
     assert all(event["assertion_id"] is None for event in actions)
 
 
-@pytest.mark.parametrize("fact", ["b_patron_of", "none"])
+@pytest.mark.parametrize("fact", ["b_patron_of", "none", "missing"])
 def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     """Exercise the effect boundary directly. Discovery is a separate browser gate."""
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     ids = _seed_objects(explorer, person="Zara", location="Harbor")
     message = "Add a connection between Harbor and Zara that Zara is Harbor’s patron."
+    if fact == "missing":
+        message = "Connect Zara to Missing Watch as harbor."
 
     class Select(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
@@ -138,8 +140,9 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
             assert body["state"] == dict(request=message, objects={"a":"Harbor","b":"Zara"},previous_user_messages=[])
             criteria = body["questions"]["action"]["criteria"]
             if "connect" in criteria:
-                selected = {"action": "connect"}
+                selected = {"action": "connect", "wording": "describe", "endpoints": "missing" if fact == "missing" else "ab"}
             else:
+                assert fact != "missing"
                 assert criteria["b_patron_of"] == "Zara → patron of → Harbor"
                 selected = {"action": fact}
             assert set(body["questions"]) == set(selected)
@@ -156,7 +159,10 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     request = connect.ConnectRequest(message)
     reply = chat.execute(request, **turn, **context)
     after = _read(explorer).json()["graph"]
-    if fact == "none":
+    if fact == "missing":
+        assert "couldn't match both names" in reply and before == after
+        assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
+    elif fact == "none":
         assert reply == connect.GraphConnect.declined and before == after
         assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
     else:
@@ -165,7 +171,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
         assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
                             predicate="patron_of", id=reply.receipt.assertion_id)
         assert before["nodes"] == after["nodes"]
-    assert len(calls) == 2
+    assert len(calls) == (1 if fact == "missing" else 2)
     attempts = {e["provider_attempt_id"] for e in events if e["kind"] == "provider_call"}
     assert len(attempts) == len(calls)
 
@@ -181,6 +187,27 @@ def test_binding_requires_independent_mentions_and_keeps_long_labels():
     assert "acting_head_of_security_for" in binding.predicates
     view["nodes"].pop()
     assert connect.bind("Jane leads Mary Jane. Save that relationship.", view).ids == ("Jane", "Mary Jane")
+
+
+@pytest.mark.parametrize("dash", ["-", "‐", "‑", "–"])
+def test_hyphenated_identity_is_not_two_names(dash):
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Mira", "Jane", "Tower")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    compound = f"Mira{dash}Jane"
+    message = f"Connect {compound} to Tower as led by."
+    assert isinstance(connect.bind(message, view), str)
+    view["nodes"].append(dict(id="full", presentation=dict(recorded_names=[compound])))
+    assert connect.bind(message, view).ids == ("full", "Tower")
+
+
+def test_role_name_is_available_only_on_independent_pairs():
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Alice", "Captain", "Tower")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    binding = connect.bind("Connect Alice to Tower as captain.", view)
+    assert "captain" in binding.pairs["Alice", "Tower"]
+    assert "captain" not in binding.pairs["Alice", "Captain"]
 
 
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):

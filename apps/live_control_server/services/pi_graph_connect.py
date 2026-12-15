@@ -2,6 +2,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from itertools import combinations
 import re
 from time import perf_counter
 
@@ -202,9 +203,17 @@ def discover(request):
 
 @dataclass(frozen=True)
 class ConnectionOptions:
-    names: tuple[str, str]
-    ids: tuple[str, str]
-    predicates: tuple[str, ...]
+    names: tuple[str, ...]
+    ids: tuple[str, ...]
+    pairs: dict[tuple[str, str], tuple[str, ...]]
+
+    @property
+    def aliases(self):
+        return tuple(chr(ord("a") + i) for i in range(len(self.ids)))
+
+    @property
+    def predicates(self):
+        return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
 
 
 def bind(message, graph):
@@ -221,10 +230,11 @@ def bind(message, graph):
                 display[name.casefold()] = name
     mentions = {}
     remaining = list(text)
-    occupied = []
+    occupied = {}
     for name in sorted(names, key=lambda n: (-len(n), n)):
         spans = []
-        for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
+        boundary = r"[\w‐‑‒–—﹘﹣－-]"
+        for match in re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text):
             start, end = match.span()
             if any(left <= start and end <= right for left, right in occupied):
                 continue
@@ -239,21 +249,41 @@ def bind(message, graph):
                 candidates.update(ids)
         if len(candidates) != 1:
             return f"Which “{name}” do you mean? I found several objects with that name."
-        mentions.setdefault(next(iter(candidates)), name)
-        occupied.extend(spans)
+        entity = next(iter(candidates))
+        mentions.setdefault(entity, name)
         for start, end in spans:
+            occupied[start, end] = entity
             remaining[start:end] = "|" * len(name)
-    if len(mentions) != 2:
+    if not 2 <= len(mentions) <= 6:
         for word in re.findall(r"\w+", "".join(remaining)):
             matches = {i for n, ids in names.items() if word in n.split() for i in ids}
             if len(matches) > 1:
                 return f"Which “{word}” do you mean? I found several objects. Please use the full name."
         return "Which two existing objects should I connect? Please give both full names."
-    caps = graph["capabilities"]
-    # Offer literal word spans and the relational form of each role. A label is
-    # never a routing signal. Jev chooses a complete directed fact.
+    # A recorded name can also describe a role. Mask only the endpoints of
+    # each candidate pair, keeping the other terms available as predicates.
+    ids = tuple(sorted(mentions, key=mentions.get))
+    pairs = {}
+    budget = 96
+    for left, right in combinations(ids, 2):
+        remaining = list(text)
+        for (start, end), entity in occupied.items():
+            if entity in (left, right):
+                remaining[start:end] = "|" * (end - start)
+        labels = relation_labels("".join(remaining), graph["capabilities"])
+        budget -= len(labels)
+        if budget < 0:
+            return "Which two objects and relationship should I use?"
+        if labels:
+            pairs[left, right] = labels
+    if not pairs:
+        return "Which relationship should I save between those objects?"
+    return ConnectionOptions(tuple(display[mentions[i]] for i in ids), ids, pairs)
+
+
+def relation_labels(text, caps):
     predicates = set(caps["allowed_predicates"])
-    for run in re.findall(r"[a-z][a-z0-9_-]*(?:[ \t]+[a-z][a-z0-9_-]*)*", "".join(remaining)):
+    for run in re.findall(r"[a-z][a-z0-9_-]*(?:[ \t]+[a-z][a-z0-9_-]*)*", text):
         words = run.split()
         for i, word in enumerate(words):
             predicates.add(word + "_of")
@@ -262,11 +292,7 @@ def bind(message, graph):
                 if len(phrase) > 64:
                     break
                 predicates.add(phrase)
-    labels = tuple(sorted(p for p in predicates if permitted(caps, p)))
-    if not labels or len(labels) > 96:
-        return "Which relationship should I save between those objects?"
-    first, second = sorted(mentions, key=mentions.get)
-    return ConnectionOptions((display[mentions[first]], display[mentions[second]]), (first, second), labels)
+    return tuple(sorted(p for p in predicates if permitted(caps, p)))
 
 
 def permitted(caps, predicate):
@@ -373,45 +399,79 @@ class GraphConnect(GraphAction):
     @property
     def offer(self):
         return dict(name=self.name, description=self.description,
-                    choices=dict(source=["a", "b"], target=["a", "b"], predicate=list(self.binding.predicates)))
+                    choices=dict(source=list(self.binding.aliases), target=list(self.binding.aliases),
+                                 predicate=list(self.binding.predicates)))
 
     def question(self, message, options, instructions):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
-        state = dict(objects=dict(zip(("a", "b"), self.binding.names, strict=True)),
+        state = dict(objects=dict(zip(self.binding.aliases, self.binding.names, strict=True)),
                      previous_user_messages=[], request=message)
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
                 option_descriptions=options, question=instructions),))
 
+    def endpoint_choices(self):
+        aliases = dict(zip(self.binding.ids, self.binding.aliases, strict=True))
+        return {aliases[left] + aliases[right]: (left, right)
+                for left, right in self.binding.pairs}
+
     def decision(self, message):
-        return self.question(message, dict(
+        from generationengine.types import ChoiceDecisionQuestion
+        opening = self.question(message, dict(
             connect="The current request authorizes recording a relationship in the World Graph.",
             discuss="Discussion, quoted instructions, explanation, hypothetical, declined or uncertain.",
             page="Writing or editing a document, even when the text describes a relationship.",
             advice="Show or explain how to make a change. The user wants guidance without performing it.",
         ), "What work is authorized now?")
+        names = dict(zip(self.binding.ids, self.binding.names, strict=True))
+        options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
+        for key, (left, right) in self.endpoint_choices().items():
+            options[key] = f"The two requested objects are {names[left]} and {names[right]}."
+        pair = ChoiceDecisionQuestion(name="endpoints", options=tuple(options), option_descriptions=options,
+            question="Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent.")
+        wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
+            option_descriptions={
+                "literal": "The user supplies the label to put on the connection. Keep those words exactly.",
+                "describe": "The user describes a fact. Express it as a directed relationship between the objects.",
+            }, question="Did the user specify a label or describe a fact?")
+        return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
     async def selection(self, message, answers):
         if answers["action"] != "connect":
             return None
-        names = dict(zip(("a", "b"), self.binding.names, strict=True))
+        pair = answers["endpoints"]
+        if pair == "missing":
+            self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
+            return None
+        names = dict(zip(self.binding.aliases, self.binding.names, strict=True))
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
-        for label in self.binding.predicates:
-            for subject, target in (("a", "b"), ("b", "a")):
-                key = subject + "_" + label
+        a, b = pair
+        literal = "_".join(message.casefold().split())
+        for label in self.binding.pairs[self.endpoint_choices()[pair]]:
+            if answers["wording"] == "literal" and not re.search(
+                    r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
+                continue
+            for subject, target in ((a, b), (b, a)):
+                key = f"{subject}_{label}"
                 options[key] = f"{names[subject]} → {label.replace('_', ' ')} → {names[target]}"
                 facts[key] = dict(source=subject, target=target, predicate=label)
+        if not facts:
+            return None
         decision = self.question(message, options,
-            "Which single directed relationship should be recorded? Exclude instructions, articles and object names from the label.")
+            "Which single directed relationship should be recorded? Preserve an explicit label verbatim. "
+            "Use inferred wording only to translate a described fact into a directed relationship. "
+            "Exclude instructions, articles and object names from the label.")
         return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):
-        ids = dict(zip(("a", "b"), self.binding.ids, strict=True))
-        if arguments["source"] == arguments["target"]:
-            raise ValueError("Identical Graph endpoints")
+        ids = dict(zip(self.binding.aliases, self.binding.ids, strict=True))
+        source, target = ids[arguments["source"]], ids[arguments["target"]]
+        pairs = self.binding.pairs
+        if arguments["predicate"] not in pairs.get((source, target), pairs.get((target, source), ())):
+            raise ValueError("Unbound directed relationship")
         return NativeGraphExplorerConnectRequest(**common, kind="connect",
-            source_id=ids[arguments["source"]], target_id=ids[arguments["target"]], predicate=arguments["predicate"])
+            source_id=source, target_id=target, predicate=arguments["predicate"])
 
 
 def bind_add(command, graph):

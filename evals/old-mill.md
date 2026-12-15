@@ -133,6 +133,22 @@ Some slices require operations outside the central story or earlier than the ful
 - **Contrasts.** Ask hypothetically, quote the instruction, decline, request prose on the current page instead, and supply invalid or ambiguous endpoints. Check for zero unintended Graph effects, proposals or edits. Retain the distinct saved-page relationship review control. Test duplicate delivery and a separate repeated request independently.
 - **Evidence.** Record the menu, selected action, identity choices, direction, invocations, effect IDs, links, protected draft and committed revisions, reload and fresh-chat answer per case. Recovery must reuse the original operation IDs. Capture missing cells as unverified. Keep the historical results below as command evidence.
 
+### OM03 directed binding
+
+Isolated Prep Send on the [binding candidate](https://github.com/Drakosfire/DungeonMindBuddy/pull/7336) based on `b49b56d8048`. Use the replay below with these variants. Commands exercise binding after admission only. All saves require one directed assertion, both links, unchanged objects and documents, reload and a separate conversation's lookup. Seed a person called Captain in both role cases. When the requested Watch is missing, require a focused question and no operation.
+
+An early candidate connected Elira to Captain via a spurious predicate when Missing Watch was absent. Separating the endpoint decision stopped this in subsequent runs. The exact label still changed to `captain_of` until Jev distinguished a supplied label from a described fact. Keep exact assertions. Each row includes lookup in total calls and reported tokens. Times separate request and lookup in ms. Parallel runs, billing unavailable.
+
+| Variant | Send / lookup | Calls | Input/output | Result prefix | Observation |
+| --- | --- | --- | --- | --- | --- |
+| command | 1844 / 3863 | 6 | 7973/1236 | 73eb5fa107 | Elira leads the Watch |
+| reverse | 1854 / 3342 | 7 | 9268/1368 | 1e68b67971 | Watch led by Elira |
+| reports | 1358 / 3842 | 8 | 10790/1528 | d3441f821b | Watch reports to Elira |
+| role | 1844 / 3848 | 7 | 10072/1523 | 15631bea98 | Failed snapshot equality. Same nodes, edges and assertion ID, changed revision and digest. Cause unresolved. |
+| role repeat | 1856 / 3847 | 8 | 11130/1614 | 96226a490a | Exact captain label, unchanged revision through lookup |
+| missing-role | 837 | 1 | 615/106 | 6f83346786 | Asked for the two objects, no operation |
+| missing-role repeat | 834 | 1 | 615/106 | 4404d72bc2 | Same refusal to guess, no operation |
+
 ### OM03 conversational baseline
 
 **December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.
