@@ -303,6 +303,9 @@ class PlanJevDispatch:
                 navigation["captured_selection_version"] = (
                     "v2" if getattr(capture, "saved_reply", None) else "v1"
                 )
+                from application_state.agent_conversation.plan_scene import can_promote
+                if author_scope is not None and can_promote(capture):
+                    navigation["selection_format_version"] = "v1"
         elif parent_type is NativePlanOpeningInputV3:
             navigation['column_scope_version'] = 'v1'
             navigation['implicit_caret_version'] = 'v1'

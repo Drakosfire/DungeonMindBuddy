@@ -157,6 +157,10 @@ class SemanticWire(httpx2.AsyncBaseTransport):
                 *(f'ancestor_{i}' for i in range(len(body['state']['section_ancestor_paths'])))}
             if locator is not None:
                 expected_questions.update(f'locator_passage_{i}' for i in range(len(body['state']['paragraph_passages'])))
+        if contextual and scopes:
+            from application_state.agent_conversation.plan_scene import can_promote
+            if can_promote(self.adapter.request.plan_authoring_capture):
+                expected_questions.add("selection_format")
         assert set(body["questions"]) == expected_questions
         assert current.graph_context_execution.events[-1].outcome == "sdk_entered"
         choice = self.choice
@@ -194,6 +198,7 @@ class SemanticWire(httpx2.AsyncBaseTransport):
         answers = {}
         for name, question in body["questions"].items():
             selected = (component_votes[name] if name in component_votes
+                else 'ordinary' if name == 'selection_format'
                 else 'none' if name == 'scope_qualifier'
                 else paragraph_scope if name == 'paragraph_scope' else relation if name == 'placement_relation'
                 else choice if name == "requested_work" else
@@ -2697,3 +2702,33 @@ def test_caret_guidance_version_preserves_historical_scope_wire():
     validate_author_scope_wire(historical, old_wire)
     with pytest.raises(ValueError, match="reconstructed local choices"):
         validate_author_scope_wire(current, old_wire)
+
+
+def test_scene_projection_is_bound_to_the_selected_final_paragraph():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.plan_scene import can_promote, project_fragment
+    from apps.live_control_server.services.play_run_reference_manifest import derive_play_run_reference_elements
+
+    paragraph = "A fox slips past the orchard gate."
+    doc = {"type": "doc", "content": [
+        {"type": "heading", "content": [{"type": "text", "text": "🍂"}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": paragraph}]},
+    ]}
+    capture = SimpleNamespace(target_kind="replace_selection", selected_text=paragraph, saved_reply=None,
+        editor_json=json.dumps(doc), draft_markdown="# 🍂\n\n" + paragraph, from_=5, to=5 + len(paragraph))
+    assert can_promote(capture)
+    for difference in ({"target_kind": "insert_at_caret"}, {"from_": 6}, {"saved_reply": object()},
+                       {"draft_markdown": "<!-- dmb-playable-element:v2 -->\n" + capture.draft_markdown},
+                       {"editor_json": json.dumps(dict(doc, content=doc["content"] * 2))}):
+        assert not can_promote(SimpleNamespace(**(vars(capture) | difference)))
+    text = "### A visitor\n\n" + paragraph
+    assert project_fragment(text, SimpleNamespace(selection_format="ordinary")) == text
+    decision = SimpleNamespace(selection_format="scene", event_id=uuid4())
+    marked = project_fragment(text, decision)
+    assert marked == project_fragment(text, decision)
+    scene, = derive_play_run_reference_elements(marked)
+    assert scene.kind == "scene" and scene.element_id == f"scene:{decision.event_id}"
+    assert marked.startswith(f"<!-- dmb-playable-element:v1 kind=scene id=scene:{decision.event_id} -->\n## A visitor\n")
+    for invalid in (marked, text + "\n\n## Other", "## Title", paragraph):
+        with pytest.raises(ValueError):
+            project_fragment(invalid, decision)
