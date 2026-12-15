@@ -1195,3 +1195,9 @@ Same static manifest measurement as above, nine assets. 636,074 to 634,143 bytes
 Reviewed apps/live-control-ui/src/LocalWorkspace.tsx 18–47, appEntryShared.tsx 23–99, nativeGraphDemo/NativeGraphDemo.tsx 1024–1083, managedNativeGraphApi.ts 278–340, 397–429, 540–552 and 590–599, managedNativeGraphApi.test.ts 64–94 and 373–414. Keep shared warm reads, explicit fresh reads after activation, validator, immutable snapshot and per-client pin checks. Chronology needs the pin alone. Allocate the per-snapshot node membership set on first node inspection.
 
 New regression failed before and passed after. Before inspection or after a pre-aborted call, one ID map pass became zero. Two missing-node inspections shared one pass and sent no requests. Isolated Node 24.22.3 median 0.336 ms for mapping 10,000 frozen synthetic nodes and building the set (101 iterations after 10 warmups). This work moves to first inspection and disappears for uninspected snapshots. No browser latency claim.
+
+### Chronology path preparation at f02cd1b60cc
+
+Reviewed apps/live-control-ui/src/nativeGraphDemo/graphChronologyLayout.ts and graphChronologyLayout.test.ts in full, NativeGraphDemo.tsx 1674–1703 and 2155–2173, GraphChronology.tsx 6–28 and graphChronologyModel.ts 40–80. Keep ordered markers for labels, emit each campaign path during memoized layout, retain only the first linked anchor used for positioning.
+
+Node 24 comparison of 40 campaigns with 50 sequential sessions each in Spiral. Per-render campaign filter comparisons fell from 80,000 to zero. The 40 ordered paths serialized identically (SHA-256 94cdcaf87b4237cd6b8506982e0ec609e02ba64afca65f0dc8dd5e243f77e959). Four focused geometry, sidebar and layout tests passed including multi-anchor and multi-campaign cases. Compiled browser preview with synthetic Willow showed Session 1–3 in order in both modes and a horizontal three-point line changing to a three-point spiral with one chronology request.

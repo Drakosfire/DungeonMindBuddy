@@ -26,6 +26,7 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
 
   const positions = new Map<string, Point>();
   const markers: { campaign: string; session: number; point: Point }[] = [];
+  const paths: { campaign: string; points: string }[] = [];
   let laneTop = 0;
   for (const [campaign, sessions] of [...campaigns].sort(([a], [b]) => a.localeCompare(b))) {
     const ordered = [...sessions].sort(([a], [b]) => a - b);
@@ -34,7 +35,7 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
     const pitch = Math.ceil(Math.hypot(760, spread + 180));
     const outerRadius = pitch * (ordered.length - 1);
     const center = { x: outerRadius + 80, y: laneTop + outerRadius + 80 };
-    ordered.forEach(([session, ids], index) => {
+    const points = ordered.map(([session, ids], index) => {
       const angle = index * 0.8;
       const radius = pitch * index;
       const point = mode === "line"
@@ -47,7 +48,9 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
           y: point.y + (Math.floor(slot / 8) + 1) * 80,
         });
       });
+      return `${point.x},${point.y}`;
     });
+    paths.push({ campaign, points: points.join(" ") });
     laneTop += mode === "line" ? spread + 240 : 2 * (outerRadius + 80) + spread;
   }
   const unplacedMarker = unplaced.length ? { x: 80, y: laneTop + 80 } : null;
@@ -55,15 +58,13 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
     positions.set(id, { x: 80 + slot % 8 * 80, y: laneTop + 160 + Math.floor(slot / 8) * 80 });
   });
 
-  const anchors = new Map<string, Point[]>();
+  const anchors = new Map<string, Point>();
   for (const edge of graph.edges) {
     const source = positions.get(edge.source_id);
     const target = positions.get(edge.target_id);
     if (Boolean(source) === Boolean(target)) continue;
     const id = source ? edge.target_id : edge.source_id;
-    const points = anchors.get(id) ?? [];
-    points.push((source ?? target)!);
-    anchors.set(id, points);
+    if (!anchors.has(id)) anchors.set(id, (source ?? target)!);
   }
 
   // Use a shared grid for non-Events so adjacent anchors cannot place
@@ -81,7 +82,7 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
   const detachedY = laneTop + Math.ceil(unplaced.length / 8) * 80 + 440;
   for (const node of [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id))) {
     if (positions.has(node.id)) continue;
-    const anchor = anchors.get(node.id)?.[0];
+    const anchor = anchors.get(node.id);
     const column = Math.round((anchor?.x ?? 80) / cellSize);
     const row = Math.round((anchor ? anchor.y - 100 : detachedY) / cellSize);
     const columns = anchor ? 5 : 16;
@@ -100,5 +101,5 @@ export function layoutGraphChronology(events: readonly EventRow[], mode: Chronol
     }
   }
 
-  return { positions, markers, unplacedMarker, eventIds: events.map(event => event.node.id) };
+  return { positions, markers, paths, unplacedMarker, eventIds: events.map(event => event.node.id) };
 }
