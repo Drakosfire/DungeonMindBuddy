@@ -166,12 +166,12 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       : await current.current.bridge.captureAuthoring?.(current.current.identity,saved.state==='applying'?application?.application_id:undefined);
     if(!alive(epoch))return;if(!captured)throw new Error('Choose a saved Plan target before continuing.');
     if(saved.state==='applying'){
-      saved=await command(saved,{operation:composed||scene?'resolve_before':'recover_placement',
+      saved=await command(saved,{operation:composed?'resolve_before':'recover_placement',
         application_id:application!.application_id,capture:captured.capture},saved.origin_sha256,epoch);
       await current.current.bridge.reconcileAuthoring?.(action,application!.application_id);
     }else if(saved.state==='editing')saved=await command(saved,{operation:'move',capture:captured.capture},saved.origin_sha256,epoch);
     else throw new Error('This suggestion already has a terminal outcome.');
-    if(alive(epoch)){setReview(saved);setPlacement({...captured,capture:saved.capture});setInspected(false);cache(textRef.current,saved.revision);current.current.onVisible();}
+    if(alive(epoch)){setReview(saved);setPlacement(saved.state==='discarded'?null:{...captured,capture:saved.capture});setInspected(false);cache(textRef.current,saved.revision);current.current.onVisible();}
   });}
   function move(position:number){void work(async(saved,epoch)=>{
     if(saved.state!=='editing'||pending||conflict)throw new Error('Resolve the saved review before moving this suggestion.');
@@ -217,7 +217,7 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       {!scene&&!composed&&!placement&&review?.state==='editing'?<button type="button" disabled={locked||conflict||Boolean(pending)} onClick={choosePlacement}>Use current page placement</button>:null}
       {review?.state==='applying'?<><label><input type="checkbox" checked={inspected} disabled={locked} onChange={event=>setInspected(event.target.checked)}/>I inspected the current draft and retained suggestion.</label>
         <button type="button" disabled={locked||!inspected||Boolean(pending)} onClick={choosePlacement}>
-          {composed||scene?'Retire pending Save from original draft':'Retire pending placement'}
+          {scene?'Retire pending Scene without saving':composed?'Retire pending Save from original draft':'Retire pending placement'}
         </button>
         <button type="button" disabled={locked||Boolean(pending)} onClick={finish}>Finish pending Save</button></>:null}
       {review?.state==='applied'?<button type="button" disabled={locked||Boolean(pending)} onClick={finish}>Acknowledge saved result</button>:null}

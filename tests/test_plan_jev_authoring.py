@@ -2804,3 +2804,42 @@ def test_scene_election_replays_through_plan_dispatch(plan_adapter, tmp_path, mo
     response = _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
         dsn=application_state_dsn, placement_factory=selected, ordinary_caret=True, scene=True)
     assert checked == [response.plan_proposal.origin.selection_event_id]
+
+    # A second client saves between Prepare and Confirm. Inspection may
+    # discharge the hold, never authorize inserting the Scene at a new caret.
+    from tests.application_state.test_plan_authoring_review import command, execute, opened, prepare
+    from application_state.content.service import commit_plan, snapshot_content
+    from application_state.errors import ApplicationStateConflictError
+
+    proposal = response.plan_proposal
+    review = opened(proposal)
+    capture = review.capture
+    content = json.loads(capture.editor_json)["content"][:-1]
+    for kind, level, title in (("beat", 2, "Opening Beat"), ("scene", 3, "Dock")):
+        content.append(dict(type="heading", attrs=dict(level=level, playableElementKind=kind,
+            playableElementVersion="v2", playableElementId=f"{kind}:{checked[0]}"),
+            content=[dict(type="text", text=title)]))
+    content.append(dict(type="paragraph", content=[dict(type="text",
+        text="A proposed arrival, ready for the author to review.")]))
+    editor = json.dumps(dict(type="doc", content=content))
+    after = capture.draft_markdown.removesuffix(capture.selected_text) + review.markdown
+    pending = prepare(proposal, review, after_editor_json=editor, after_editor_sha256=text_digest(editor),
+                      after_markdown=after, after_draft_sha256=text_digest(after))
+    application = pending.applications[-1]
+    obj, rev = commit_plan(capture.document_id, "New draft.\n",
+        expected_revision=capture.base_revision, expected_world_id=capture.world_id)
+    with pytest.raises(ApplicationStateConflictError):
+        execute(proposal, command(proposal, pending, "confirm", application_id=application.application_id))
+    fresh_editor = json.dumps(dict(type="doc", content=[dict(type="paragraph",
+        content=[dict(type="text", text="New draft.")])]))
+    caret = json.dumps(dict(type="text", anchor=1, head=1))
+    fresh = capture.model_copy(update=dict(base_revision=obj.object_revision, base_content_sha256=rev.content_sha256,
+        draft_markdown="New draft.\n", draft_sha256=text_digest("New draft.\n"), editor_json=fresh_editor,
+        editor_sha256=text_digest(fresh_editor), selection_json=caret, selection_sha256=text_digest(caret),
+        from_=1, to=1, selected_text="", target_kind="insert_at_caret"))
+    retire = command(proposal, pending, "recover_placement", application_id=application.application_id, capture=fresh)
+    retired = execute(proposal, retire)
+    assert retired.state == "discarded" and retired.capture == capture
+    assert retired.applications[-1].outcome == "superseded"
+    assert execute(proposal, retire) == retired
+    assert snapshot_content(capture.document_id).markdown == "New draft.\n"

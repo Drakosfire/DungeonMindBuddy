@@ -451,15 +451,17 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                     current.work_revision_id != application.base_work_revision_id
                     or current.revision_n != application.base_revision_n):
                     raise ApplicationStateConflictError("The saved Plan no longer proves the before-copy")
-                if is_scene(proposal):
-                    if not isinstance(command, ResolveBeforeReview):
-                        raise ApplicationStateConflictError("Restore the original Scene paragraph before retrying.")
+                scene = is_scene(proposal)
+                if scene:
+                    # The checked current copy can retire a stale application.
+                    # It is never a new placement for a selected Scene.
                     capture = application.capture
                 # This retires confirmation authority, not browser text. The
                 # original local before/after copies remain inspectable.
                 outcome = "not_applied" if isinstance(command, ResolveBeforeReview) else "superseded"
                 cancelled = application.model_copy(update={"outcome": outcome})
-                updates.update(state="editing", capture=capture,
+                state = "discarded" if scene and outcome == "superseded" else "editing"
+                updates.update(state=state, capture=capture,
                     applications=review.applications[:-1] + (cancelled,))
             else:
                 if review.state == "applying":
