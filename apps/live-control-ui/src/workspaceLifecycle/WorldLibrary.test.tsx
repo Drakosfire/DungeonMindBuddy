@@ -1,4 +1,5 @@
-import { readHomeContinuation, rememberHomeContinuation } from "../home/homeContinuation";
+import { SignedInHome } from "../home/SignedInHome";
+import { rememberHomeContinuation } from "../home/homeContinuation";
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import * as api from "../api/liveApi";
 import WorldLibrary from "./WorldLibrary";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
+vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({children}: {children: React.ReactNode}) => children }));
 vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({status:"authenticated", subject:"owner"}) }));
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
@@ -213,21 +215,34 @@ it("refuses a permanent delete if a pending local write appears after preview", 
   }
 });
 
-it("checks the selected Page and confirms its revision without touching the Adventure route", async () => {
+it("updates mounted Home and persisted Continue only after confirming Page deletion", async () => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValue({...page, records:[{...record,revision:7}]} as never);
-  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("checked").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("cancelled").mockResolvedValueOnce("checked").mockResolvedValueOnce("");
+  const href = "/build?world=w&documentId=a";
+  rememberHomeContinuation("owner", "Willow", href);
+  rememberBuildArticle("w", "a");
+  rememberBuildArticle("other", "a");
+  const home = <SignedInHome createWorld={false} requestedWorldId={null} />;
+  const mounted = render(home);
+  const continuation = () => screen.getByRole("link", {name:"Continue Willow"});
+  expect(continuation()).toHaveAttribute("href", href);
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Pages");
   await click("Delete Brook");
-  rememberBuildArticle("w", "a");
-  rememberHomeContinuation("owner", "Willow", "/build?world=w&documentId=a");
-  rememberBuildArticle("other", "a");
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  expect(continuation()).toHaveAttribute("href", href);
+  await click("Cancel");
+  expect(continuation()).toHaveAttribute("href", href);
+  await click("Delete Brook");
   await screen.findByText(/Published graph data/);
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText("Deleted Brook.");
   expect(readLastBuildArticle("w")).toBeNull();
-  expect(readHomeContinuation("owner")?.href).toBe("/build?world=w");
+  expect(continuation()).toHaveAttribute("href", "/build?world=w");
+  mounted.unmount();
+  render(home);
+  expect(continuation()).toHaveAttribute("href", "/build?world=w");
   localStorage.removeItem("buddy:home-continuation:owner");
   expect(readLastBuildArticle("other")).toBe("a");
   forgetBuildArticle("other","a");
