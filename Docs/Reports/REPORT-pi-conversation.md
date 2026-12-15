@@ -1273,3 +1273,29 @@ The successful run pinned current Buddy and matched all four dependency
 inventories. Both App clones and the isolated Core were removed.
 Local replay `out/pi-q06/saved2` has readback SHA-256 prefix
 `c57fe0d80e91` and context stop prefix `5a7fcef6ffd1`.
+
+## Q06 continuation
+
+On the same isolated Graph and source epoch as the saved Build replay,
+prefer a shorter adjacent hit when two contiguous passages share a term
+but each adds distinct query evidence. Trade only the final unprotected
+single-term match already represented in that pair. Preserve the byte
+budget, original fallback and session-specific selection. The offline
+15-question ranking comparison changed only Q06. The 584-byte follow-on
+replaced a 1,833-byte hit. The other 14 comparisons measure ranking only.
+
+| Writer-disabled Q06 | Items | Exact reopens | Audited ranges | Ready ms | Jev calls | Input / output |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Saved Build | 8/8 | 539 | 823 | 9,160 | 5 | 58,609 / 13,388 |
+| World Build | 8/8 | 432 | 651 | 8,728 | 7 | 110,032 / 22,904 |
+| World Prep | 8/8 | 432 | 651 | 7,449 | 7 | 110,652 / 23,128 |
+| Saved Prep | 8/8 | 410 | 597 | 6,564 | 6 | 70,595 / 14,447 |
+
+Zero audited violations. Saved Build used 3,881 distinct bytes on the
+affected recap. The matched runs differed in Graph selections. Of the
+441 earlier assertion reads, 21 were unavailable and 76 new ones appeared.
+All eight registered items reopened. This does not establish unchanged
+precision or a latency trend. Jev 1.14.0, cost unavailable. Both Core
+inventories matched before and after. See local `out/pi-span` for
+`base2`, `recheck`, `try1` and `routes`. Full 15-question qualification
+on each integrated route remains required.

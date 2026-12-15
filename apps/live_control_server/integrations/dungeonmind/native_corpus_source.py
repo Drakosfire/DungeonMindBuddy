@@ -955,6 +955,40 @@ class NativeRecapTransferBudget:
             return ordered
         return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
 
+    def prefer_continuation(self, ordered, alternatives, *, hits, priority, access):
+        """Trade a redundant last hit for a shorter continuation of two distinct matches."""
+        if len(ordered) < 3:
+            return ordered
+        last = ordered[-1]
+        donor = hits[last.evidence_ref_id]
+        if len(donor) != 1 or last.evidence_ref_id in priority:
+            return ordered
+
+        def source(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        ends = {(source(p), p.end_byte): p for p in ordered[:-1] if len(hits[p.evidence_ref_id]) > 1}
+        if len(ends) < 2:
+            return ordered
+        for pin in alternatives:
+            key = source(pin)
+            second = ends.get((key, pin.start_byte))
+            first = second and ends.get((key, second.start_byte))
+            if first is None or pin.end_byte - pin.start_byte >= last.end_byte - last.start_byte:
+                continue
+            left, right = hits[first.evidence_ref_id], hits[second.evidence_ref_id]
+            if not (left - right and right - left and donor <= left | right
+                    and hits[pin.evidence_ref_id] & left & right):
+                continue
+            if any(_recap_passage_planning(access, p) != 'outside_planning_section'
+                   for p in (first, second, pin)):
+                continue
+            ranges = tuple((p.start_byte, p.end_byte) for p in ordered[:-1] if source(p) == key)
+            with self._lock:
+                if self._reservation(key, (*ranges, (pin.start_byte, pin.end_byte))) is not None:
+                    return (*ordered[:-1], pin)
+        return ordered
+
     def balance_window_shortlist(self, ordered, alternatives, *, matched_terms, source_frequencies, priority=()):
         """Use an existing slot for a new match when the same revision is at its byte limit."""
         from collections import Counter, defaultdict
@@ -1176,7 +1210,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
                        if priority else eligible)
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
-    section_tail_fallback = None
+    fallback = {}
     if budget:
         sibling_priority = priority if over_limit or priority else rare_named_section_handles(user_text, hits)
         shortlist = budget.prioritize_shortlist(shortlist, priority=sibling_priority, matched_terms=hits)
@@ -1185,6 +1219,16 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
             shortlist = budget.refill_shortlist(shortlist,
                 (match.pin for match in prioritized if match.pin.evidence_ref_id not in selected_refs),
                 priority=priority, matched_terms=hits if recap_session_cutoff is not None else None)
+            if not explicit_route and recap_session_cutoff is None:
+                chosen = {p.evidence_ref_id for p in shortlist}
+                extended = budget.prefer_continuation(shortlist,
+                    (m.pin for m in prioritized if m.pin.evidence_ref_id not in chosen),
+                    hits=hits, priority=priority, access=scoped_access)
+                if extended != shortlist:
+                    donor = shortlist[-1].evidence_ref_id
+                    coverage = {p.evidence_ref_id for p in extended if hits[donor] <= hits[p.evidence_ref_id]}
+                    fallback = {'continuation_fallback': (donor, coverage)}
+                    shortlist = extended
             if balance_recap_window and recap_session_cutoff is not None and not explicit_route:
                 window = as_of_passage_handles(scope_text, hits, addresses, displays)
                 if window:
@@ -1217,13 +1261,12 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                                     balanced, replacements = budget.coalesce_section_tails(shortlist, tail_pins,
                                         matched_terms=hits, priority=priority)
                                     if replacements:
-                                        section_tail_fallback = (tuple(pin.evidence_ref_id for pin in shortlist), replacements)
+                                        fallback = {'section_tail_fallback': (tuple(pin.evidence_ref_id for pin in shortlist), replacements)}
                     shortlist = balanced
     selected = tuple(pin.evidence_ref_id for pin in shortlist)
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
-    fallback = {'section_tail_fallback': section_tail_fallback} if section_tail_fallback is not None else {}
     passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, selected,
         reserve_transfer=reserve_transfer, **fallback)
     return passages, incomplete or not complete
@@ -1278,9 +1321,16 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
 
 
 def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
-                         section_tail_fallback=None):
+                         section_tail_fallback=None, continuation_fallback=None):
     batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
     opened = batch.passages
+    if continuation_fallback:
+        donor, coverage = continuation_fallback
+        if opened[-1] is None or not any(ref in coverage and passage is not None
+                                        for ref, passage in zip(order, opened, strict=True)):
+            retry = open_admitted_native_evidence_spans(scoped_access, (donor,), reserve_transfer=reserve_transfer)
+            if retry.passages[0] is not None:
+                opened = (*opened[:-1], retry.passages[0])
     if section_tail_fallback and any(passage is None for passage in opened):
         # Recover only the donors of an unavailable compound. Keep the original
         # offer order and let Core charge the same reservation on the retry.
