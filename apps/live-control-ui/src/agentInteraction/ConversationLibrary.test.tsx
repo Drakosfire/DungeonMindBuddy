@@ -414,18 +414,20 @@ it('reuses the transcript during search and refreshes it on selection and detail
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
  await screen.findByText('Current question');
  const group=vi.spyOn(attempts,'groupRetryLineage');
+ const dates=vi.spyOn(Date.prototype,'toLocaleDateString');
  try {
   fireEvent.click(screen.getByRole('button',{name:'Search conversations'}));
   const search=screen.getByRole('searchbox',{name:'Search loaded conversations'});
   for(const value of ['a','ar',' ArC ']) fireEvent.change(search,{target:{value}});
   expect(screen.queryByRole('button',{name:/Current piece/})).toBeNull();
   expect(screen.getByText('Current question')).toBeVisible();
+  expect(dates).not.toHaveBeenCalled();
   expect(group).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:/Archived piece/}));
   await screen.findByText('Archived question');
   fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
   await screen.findByText('Trace');
- } finally { group.mockRestore(); }
+ } finally { dates.mockRestore(); group.mockRestore(); }
 });
 
 it('keeps the transcript after a failed refresh but clears it when retry returns an empty list',async()=>{
