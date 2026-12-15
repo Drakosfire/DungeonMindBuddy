@@ -5,6 +5,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { StrictMode,useLayoutEffect,useSyncExternalStore, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
+import * as layoutModule from "../tiptap/pageComposer/presentation";
 import { presentationFingerprint, projectPresentation } from "../tiptap/pageComposer/presentation";
 
 vi.mock("../api/buildDocumentProposalApi", async original => ({
@@ -2495,10 +2496,11 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
   expect(create).toHaveBeenCalledTimes(1);
 });
 
-it.each(["matching", "changed-text", "changed-title", "matching-layout", "changed-layout"] as const)(
-  "reopens a newer committed Plan with an older %s recovery draft",
+it.each(["matching", "changed-text", "changed-title", "matching-layout", "changed-layout", "saved-layout"] as const)(
+  "reopens a committed Plan with %s recovery state",
   async (variant) => {
-    const hasLayout = variant === "matching-layout" || variant === "changed-layout";
+    const hasLayout = variant.endsWith("-layout");
+    const hydrate = vi.spyOn(layoutModule, "hydratePresentation");
     const markdown = hasLayout ? "Travel pace is set by the GM.\n\nSecond paragraph.\n"
       : "# Arrival\n\n> [!RULES]\n> Travel pace is set by the GM.\n";
     const record = mockSavedPlanForAgent(savedAgentPlanId, 8, 8, markdown);
@@ -2526,7 +2528,7 @@ it.each(["matching", "changed-text", "changed-title", "matching-layout", "change
     }
     const localMarkdown = variant === "changed-text" ? markdown + "\nPrivate unsaved note.\n" : markdown;
     const localTitle = variant === "changed-title" ? "Unsaved Plan title" : record.title;
-    localStorage.setItem(key, JSON.stringify({
+    if (variant !== "saved-layout") localStorage.setItem(key, JSON.stringify({
       schema_version: "dmb_plan_promotion_recovery_v2",
       scope_mode: "world",
       world_id: worldId,
@@ -2543,7 +2545,12 @@ it.each(["matching", "changed-text", "changed-title", "matching-layout", "change
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     await waitFor(() => expect(surface).toHaveTextContent("Travel pace is set by the GM."));
     const conflict = screen.queryByRole("button", { name: "Use saved Plan version" });
-    if (variant === "matching" || variant === "matching-layout") {
+    const calls = hydrate.mock.calls.length;
+    hydrate.mockRestore();
+    expect(calls).toBe(variant === "saved-layout" ? 1 : hasLayout ? 2 : 0);
+    if (variant === "saved-layout") {
+      expect(conflict).not.toBeInTheDocument();
+    } else if (variant === "matching" || variant === "matching-layout") {
       expect(conflict).not.toBeInTheDocument();
       expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({ revision: 8, markdown, ...savedLayoutFields });
     } else {

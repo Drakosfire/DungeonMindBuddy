@@ -259,13 +259,20 @@ interface PlanPresentationFields {
   page_presentation_sha256?: string | null;
 }
 
-function checkedPlanPresentation(markdown: string, fields: PlanPresentationFields): PagePresentation | null {
+interface PlanLayout {
+  presentation: PagePresentation;
+  verified?: { markdown: string; doc: JSONContent };
+}
+
+function checkedPlanLayout(markdown: string, fields: PlanPresentationFields): PlanLayout | null {
   const presentation = fields.page_presentation ?? null;
   if (presentationFingerprint(presentation) !== (fields.page_presentation_sha256 ?? null)) {
     throw new Error("The Plan layout fingerprint could not be verified.");
   }
-  if (presentation !== null) hydratePresentation(markdown, presentation);
-  return presentation;
+  return presentation && {
+    presentation,
+    verified: { markdown, doc: hydratePresentation(markdown, presentation) },
+  };
 }
 
 interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
@@ -716,12 +723,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const [playableEditTargetGeneration, setPlayableEditTargetGeneration] = useState(0);
   const [composing, setComposing] = useState(false);
   const [layoutAvailabilityVersion, refreshLayoutAvailability] = useState(0);
-  const [presentation, setPresentation] = useState<PagePresentation | null>(null);
+  const [layout, setLayout] = useState<PlanLayout | null>(null);
+  const presentation = layout?.presentation ?? null;
   const presentationRef = useRef<PagePresentation | null>(null);
   const serverPresentationRef = useRef<PagePresentation | null>(null);
-  const updatePresentation = (next: PagePresentation | null) => {
-    presentationRef.current = next;
-    setPresentation(next);
+  const updateLayout = (next: PlanLayout | null) => {
+    presentationRef.current = next?.presentation ?? null;
+    setLayout(next);
   };
   // A first save changes the action target, but keeps the editor and its undo history.
   // Loading, replacing or resetting the document already advances editorGeneration.
@@ -734,7 +742,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       : markdownToTiptapDoc(markdownState.markdown);
   }, [markdownState, editorIdentity]);
   const editorContent = useMemo(() => {
-    if (presentation) return hydratePresentation(markdownState.markdown, presentation);
+    if (layout?.verified?.markdown === markdownState.markdown) return layout.verified.doc;
+    if (layout) return hydratePresentation(markdownState.markdown, layout.presentation);
     // The editor needs a valid text position even before the first keystroke or after Undo.
     if (!composing && !importedMarkdown.doc.content?.length) return blankPage;
     if (!composing) return importedMarkdown.doc;
@@ -747,7 +756,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         attrs: { ...block.attrs, pageBlockId: `block-${index}` },
       })),
     };
-  }, [composing, presentation, markdownState.markdown, importedMarkdown]);
+  }, [composing, layout, markdownState.markdown, importedMarkdown]);
   const fidelityWarnings = useMemo(
     () => markdownFidelityWarnings(importedMarkdown.diagnostics, flattenPresentation(editorContent)),
     [importedMarkdown, editorContent],
@@ -1199,7 +1208,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       ? durableTimestamp(snapshot.record.updated_at)
       : null);
     const nextTitle = recoverLocal ? draft.title : snapshot.record.title;
-    const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+    const savedLayout = checkedPlanLayout(snapshot.markdown, snapshot);
+    const savedPresentation = savedLayout?.presentation ?? null;
     // A final scene separator can leave one extra LF locally after the writer removed it.
     // Only reconcile against the same committed revision outside any recovery operation.
     const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
@@ -1212,10 +1222,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       && !snapshot.markdown.endsWith("\n\n") && !snapshot.markdown.includes("\r")
       && draft.markdown === snapshot.markdown + "\n";
     const nextMarkdown = recoverLocal && !savedWithExtraSeparator ? draft.markdown : snapshot.markdown;
-    const localPresentation = recoverLocal
-      ? checkedPlanPresentation(nextMarkdown, draft)
-        ?? (nextMarkdown === snapshot.markdown ? savedPresentation : null)
-      : savedPresentation;
+    const localLayout = recoverLocal
+      ? checkedPlanLayout(nextMarkdown, draft)
+        ?? (nextMarkdown === snapshot.markdown ? savedLayout : null)
+      : savedLayout;
+    const localPresentation = localLayout?.presentation ?? null;
     const draftMatchesCommit = snapshot.record.content_status === "committed"
       && nextTitle === snapshot.record.title
       && nextMarkdown === snapshot.markdown
@@ -1225,7 +1236,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       && !draft.pending_write
       && !draftMatchesCommit;
     serverPresentationRef.current = savedPresentation;
-    updatePresentation(localPresentation);
+    updateLayout(localLayout);
     setComposing(Boolean(localPresentation || savedPresentation));
     documentIdRef.current = id;
     revisionRef.current = snapshot.loaded_revision;
@@ -1320,9 +1331,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           revisionRef.current = null;
           serverDigestRef.current = null;
           setSavedBasis({ status: "unavailable" });
-          const draftPresentation = checkedPlanPresentation(localDraft.markdown, localDraft);
-          updatePresentation(draftPresentation);
-          setComposing(Boolean(draftPresentation));
+          const draftLayout = checkedPlanLayout(localDraft.markdown, localDraft);
+          updateLayout(draftLayout);
+          setComposing(Boolean(draftLayout));
           persistDraft(localDraft, localDraft, true);
         }
         if (!cancelled) {
@@ -1537,7 +1548,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     serverTitleRef.current = "";
     serverMarkdownRef.current = "";
     serverPresentationRef.current = null;
-    updatePresentation(null);
+    updateLayout(null);
     setComposing(false);
     serverDigestRef.current = null;
     setSavedBasis({ status: "unavailable" });
@@ -1714,7 +1725,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (!matchesActivePlan(snapshot, worldId, exactId)) {
           throw new Error("Pending write recovery could not verify the selected World Plan.");
         }
-        const snapshotPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+        const snapshotPresentation = checkedPlanLayout(snapshot.markdown, snapshot)?.presentation ?? null;
         const snapshotFingerprint = presentationFingerprint(snapshotPresentation);
         const layoutWrite = previousPending.page_presentation_sha256 != null;
         const priorLayoutMatches = snapshotFingerprint === (previousPending.base_page_presentation_sha256 ?? null);
@@ -1822,7 +1833,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       const baseMarkdown = serverMarkdownRef.current;
       const submittedPresentation = isCurrent()
         ? presentationRef.current
-        : savedLocal?.document_id === exactId ? checkedPlanPresentation(submittedMarkdown, savedLocal) : null;
+        : savedLocal?.document_id === exactId ? checkedPlanLayout(submittedMarkdown, savedLocal)?.presentation ?? null : null;
       const submittedPresentationFingerprint = presentationFingerprint(submittedPresentation);
       if (serverPresentationRef.current && !submittedPresentation) {
         throw new Error("Recover the Plan layout before saving.");
@@ -1986,7 +1997,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       throw new Error('The page changed while checking its saved suggestion.');
     if (isRecoveryCurrent && (snapshot.record.content_status !== "committed" || committed.has_divergent_working_copy))
       throw new Error("The current Plan is not an exact saved revision.");
-    const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+    const savedPresentation = checkedPlanLayout(snapshot.markdown, snapshot)?.presentation ?? null;
     if (!matchesActivePlan(snapshot, worldId, exactId)) throw new Error("The saved suggestion returned a different Plan.");
     if(committed.work_revision_id!==application.saved_work_revision_id
       ||committed.revision_n!==application.saved_revision_n||committed.object_revision!==snapshot.loaded_revision
@@ -2132,7 +2143,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     serverTitleRef.current = record.title;
     serverMarkdownRef.current = markdown;
     serverPresentationRef.current = layout ?? null;
-    updatePresentation(serverPresentationRef.current);
+    updateLayout(serverPresentationRef.current && { presentation: serverPresentationRef.current });
     setComposing(Boolean(layout));
     serverDigestRef.current = serverDraft.content_sha256;
     revisionRef.current = revision;
@@ -3415,7 +3426,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                   }
                   if (next === markdownRef.current
                     && presentationFingerprint(nextPresentation) === presentationFingerprint(presentationRef.current)) return;
-                  updatePresentation(nextPresentation);
+                  updateLayout(nextPresentation && { presentation: nextPresentation });
                   markdownRef.current = next;
                   const generation = ++editGenerationRef.current;
                   const pendingRecovery = (pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current;
