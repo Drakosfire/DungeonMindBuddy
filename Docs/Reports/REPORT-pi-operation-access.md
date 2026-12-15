@@ -2,6 +2,8 @@
 
 December 15, 2026 · [Application inventory](REPORT-buddy-operation-inventory.md) · [Filter all 455 operations by access and owner](pi-operation-access.csv)
 
+For GM requests and the difference between existing app features and chat actions, see the [agent action matrix](REPORT-agent-actions.md). The 455 entries below include human controls and are not an agent feature target.
+
 **Pi coordinates bounded conversations. Buddy still owns action selection, access to data and execution.** The worker has one synthetic tool and zero dedicated application tools. A successful result in chat can come from Pi, an earlier command handler or a later human action. For example, asking how a map would look elsewhere went through Pi. Requesting the move reached a review without it. Applying the move still belongs to the editor.
 
 The most significant existing write is **B5.3**. An accepted correction can reach another saved page, verify the replacement and return a link. The writer cannot then take that receipt and independently choose a Graph update. The explicit Graph command **G5.2** is a different route.
