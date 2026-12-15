@@ -19,12 +19,11 @@ from tests.turn_worker_loss import kill_worker_at
 @pytest.mark.parametrize("operation", ["atomic", "connect", "add"])
 def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch, operation):
     chat = world_chat
-    named = operation != "atomic"
-    step = f"{operation}:1" if named else None
-    if named:
-        from tests.test_pi_graph_connect import SAVE, ADD, Wire
-        monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-        chat.app.state.native_statement_writer_transport = Wire("add_person" if operation == "add" else "graph_connect")
+    step = f"{operation}:1" if operation != "atomic" else None
+    from tests.test_pi_graph_connect import SAVE, ADD, Wire
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    chat.app.state.native_statement_writer_transport = Wire(
+        {"add": "add_person", "connect": "graph_connect", "atomic": "graph_create_and_connect"}[operation])
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
@@ -47,24 +46,18 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         "message": f'Create a person named Witness and connect it to "{target["name"]}" as located in.',
     }
-    if named:
+    if operation != "atomic":
         payload.update(message=ADD if operation == "add" else SAVE, surface={"surface_id": "plan", "instance_id": key})
-    else:
-        assert isinstance(commands.parse_command(payload["message"]), commands.CreateAndConnectCommand)
     parent, worker = multiprocessing.Pipe()
-    execute = commands.execute
 
     def ask_owner(command, **kwargs):
         worker.send((command, kwargs))
         worker.recv()  # The supervisor deliberately withholds acknowledgement.
 
     def send():
-        if named:
-            # Run the real worker and decision in the child. Only the native
-            # Graph store survives in the supervisor.
-            graph.prepare = lambda request, principal: ask_owner(request, principal=principal)
-        else:
-            commands.execute = ask_owner
+        # Run the real worker and decision in the child. Only the native
+        # Graph store survives in the supervisor.
+        graph.prepare = lambda request, principal: ask_owner(request, principal=principal)
         response = chat.client.post(TURN_URL, json=payload)
         pytest.fail(response.text[:300])
 
@@ -72,13 +65,9 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         worker.close()
         assert parent.poll(10)
         command, kwargs = parent.recv()
-        if named:
-            assert graph.prepare(command, **kwargs)["status"] == "prepared"
-            op = commands._identity(chat.world, _status(chat.client, chat.world, key).json()["turn_id"], step=step)
-            assert graph.confirm(op, principal)["status"] == "committed"
-        else:
-            result = execute(command, **kwargs)
-            assert isinstance(result, commands.CommittedGraphWrite), result
+        assert graph.prepare(command, **kwargs)["status"] == "prepared"
+        op = commands._identity(chat.world, _status(chat.client, chat.world, key).json()["turn_id"], step=step)
+        assert graph.confirm(op, principal)["status"] == "committed"
         child.kill()
 
     with parent, worker:
@@ -110,18 +99,17 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         assertion = edge["id"]
         if operation == "connect":
             assert after["nodes"] == before["nodes"] and edge["predicate"] == "leads"
-    if named:
-        assert chat.app.state.native_statement_writer_transport.calls == 0
-        from tests.test_pi_graph_connect import graph_attempts
-        lost, recovered = sorted(graph_attempts(chat, identity["turn_id"]), key=lambda row: row["attempt"])
-        assert lost["terminal_status"] == "interrupted"
-        assert lost["observations"][-1]["stage"] == "invoked"
-        assert recovered["terminal_status"] == "completed"
-        receipt, = recovered["observations"]
-        assert receipt["stage"] == "recovered" and receipt.get("assertion_id") == assertion
-        if operation == "add":
-            assert receipt["node_id"] == node["id"]
-        assert receipt["operation_id"] == lost["observations"][-1]["operation_id"]
+    assert chat.app.state.native_statement_writer_transport.calls == 0
+    from tests.test_pi_graph_connect import graph_attempts
+    lost, recovered = sorted(graph_attempts(chat, identity["turn_id"]), key=lambda row: row["attempt"])
+    assert lost["terminal_status"] == "interrupted"
+    assert lost["observations"][-1]["stage"] == "invoked"
+    assert recovered["terminal_status"] == "completed"
+    receipt, = recovered["observations"]
+    assert receipt["stage"] == "recovered" and receipt.get("assertion_id") == assertion
+    if operation != "connect":
+        assert receipt["node_id"] == node["id"]
+    assert receipt["operation_id"] == lost["observations"][-1]["operation_id"]
     assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": assertion}
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT turn_id::text,status,attempt FROM agent.turn WHERE conversation_id=%s",

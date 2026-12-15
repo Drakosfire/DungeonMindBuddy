@@ -542,6 +542,52 @@ def _graph_envelope(
     return envelope
 
 
+def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str) -> dict:
+    """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
+    from dungeonmind.application.vnext.search_normalize import tokenize_search_text
+
+    _require_gm(principal)
+    _require_access(principal, world_id)
+    bound = _resolve_binding(world_id)
+    try:
+        admitted, read, _, pin, profile = native_graph_inspection._pinned(
+            InspectionScope(managed_world_id=world_id), principal,
+            parsed_cache=native_graph_inspection._shared_parsed_cache)
+        if admitted != bound:
+            raise ValueError("World binding changed")
+        index = read.parsed
+        # The native lexical index is ASCII-only. Fall back to the predicate
+        # index for names outside its alphabet, still subject to Core admission.
+        if not message.isascii():
+            witnesses = set(index.lookup_predicate_assertions("dnd5e:name"))
+        else:
+            witnesses = {key for token in set(tokenize_search_text(message))
+                         for key in index.lookup_lexical_assertions(token)}
+        ids = tuple(sorted(key for key in witnesses if index.get_assertion(key).predicate == "dnd5e:name"))
+        subjects = set()
+        if ids:
+            admission, _ = read.evaluate_candidates(ids)
+            subjects = {index.get_assertion(key).subject_entity_id for key in admission.admitted_assertion_ids}
+        nodes = []
+        if subjects:
+            entities = native_graph_inspection.EntityReadService().get_complete_entities(read, tuple(sorted(subjects)))
+            for entity in entities:
+                names = {row.value.value for row in entity.assertions if row.predicate == "dnd5e:name"
+                         and row.value.kind == "literal" and isinstance(row.value.value, str)}
+                terms = {row.value.term for row in entity.assertions if row.predicate == "dnd5e:classification"
+                         and row.value.kind == "term_ref"}
+                nodes.append(dict(id=entity.identity.entity_id, kind=_node_kind(terms),
+                                  presentation=dict(recorded_names=sorted(names))))
+            if {node["id"] for node in nodes} != subjects:
+                raise ValueError("Incomplete name lookup")
+    except Exception as exc:
+        raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
+    _assert_binding(bound, principal, authorize_after_read=True)
+    return dict(native_world_id=pin.native_world_id, binding_version=pin.binding_version,
+                graph=dict(nodes=nodes, revision_id=pin.revision_id, capabilities=_profile_capabilities(profile),
+                           completeness=dict(status="complete")))
+
+
 def graph(
     request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
     *, conditional=None, mark: Callable[[str], None] | None = None,

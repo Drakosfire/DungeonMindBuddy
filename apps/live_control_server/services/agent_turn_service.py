@@ -7914,9 +7914,9 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
-            verified_reply = graph_command if isinstance(graph_command, str) else None
+            verified_reply = None
             if getattr(conversation_service, "continuation", None) is not None:
-                if isinstance(graph_command, str) or not local_turn.provenance.direct_graph_write:
+                if not local_turn.provenance.direct_graph_write:
                     raise ApplicationStateConflictError("No Graph operation to reconcile")
                 try:
                     verified_reply = conversation_graph_write.recover_committed(
@@ -7944,29 +7944,25 @@ def execute_agent_turn(
             ) or graph_write_root_turn_id or local_turn.turn_id
             graph_calls = []
 
-            fence = None
+            fence = _ClaimFence(conversation_service, current, trace=trace)
             try:
                 try:
-                    context = {}
-                    if isinstance(graph_command, conversation_graph_write.pi_graph_connect.GraphRequest):
-                        fence = _ClaimFence(conversation_service, current, trace=trace)
-                        capture = ContextTraceCollector(fence)
-                        context = dict(renew=fence.renewer.renew_now, trace=trace, calls=graph_calls,
-                                       transport=native_statement_transport, observe=capture.observe)
-                        if verified_reply is not None:
-                            identity = conversation_graph_write._identity(
-                                canonical_world_id, str(graph_action_turn_id), step=graph_command.step)
-                            conversation_graph_write.pi_graph_connect.record_action(
-                                capture.observe, identity, "recovered", verified_reply, tool=graph_command.tool)
+                    capture = ContextTraceCollector(fence)
+                    context = dict(renew=fence.renewer.renew_now, trace=trace, calls=graph_calls,
+                                   transport=native_statement_transport, observe=capture.observe)
+                    if verified_reply is not None:
+                        identity = conversation_graph_write._identity(
+                            canonical_world_id, str(graph_action_turn_id), step=graph_command.step)
+                        conversation_graph_write.pi_graph_connect.record_action(
+                            capture.observe, identity, "recovered", verified_reply, tool=graph_command.tool)
                     reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
                         graph_command, principal=native_principal, world_id=canonical_world_id,
                         turn_id=str(graph_action_turn_id), **context,
                     )
                 finally:
-                    if fence is not None:
-                        current, renewal_error = fence.stop()
-                        if renewal_error is not None:
-                            raise ApplicationStateError("Graph turn claim expired") from renewal_error
+                    current, renewal_error = fence.stop()
+                    if renewal_error is not None:
+                        raise ApplicationStateError("Graph turn claim expired") from renewal_error
             except conversation_graph_write.GraphWriteUnverified as exc:
                 conversation_service.fail_turn(TurnFailure(
                     world_id=current.world_id, conversation_id=current.conversation_id,
@@ -7989,7 +7985,7 @@ def execute_agent_turn(
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
         return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace,
-                                      graph_model_calls=graph_calls, graph_tool=getattr(graph_command, "tool", None))
+                                      graph_model_calls=graph_calls, graph_tool=graph_command.tool)
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:

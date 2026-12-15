@@ -1807,11 +1807,11 @@ def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer):
 def test_conversation_graph_command_matches_explicit_whole_message(message, direction):
     from apps.live_control_server.services import conversation_graph_write as chat
 
-    parsed = chat.parse_command(message)
+    parsed = chat.pi_graph_connect.connected_offer(message)
     if direction is None:
         assert parsed is None
     else:
-        assert isinstance(parsed, chat.CreateAndConnectCommand)
+        assert isinstance(parsed, chat.pi_graph_connect.ConnectedRequest)
         assert parsed.new_object_end == direction
         assert parsed.predicate == "located_in"
 
@@ -1821,11 +1821,15 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     from apps.live_control_server.models.native_graph_explorer import NativeGraphExplorerGraphRequest
 
     x = explorer
-    _seed_objects(x)
+    _seed_objects(x, location="Tower")
     read = NativeGraphExplorerGraphRequest(managed_world_id="managed")
     before = service.graph(read, x.principal)["graph"]
     target = next(node for node in before["nodes"] if node["kind"] == "location")
-    command = chat.CreateAndConnectCommand("person", "Chat Witness", target["name"], "source", "located_in")
+    from tests.test_pi_graph_connect import Wire
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    command = chat.pi_graph_connect.connected_offer(
+        f'Create a person named Chat Witness and connect it to "{target["name"]}" as located in.')
+    context = dict(renew=lambda: None, transport=Wire(command.tool), calls=[], trace=None)
     turn = dict(principal=x.principal, world_id="managed", turn_id=str(uuid4()))
     with pytest.raises(chat.GraphWriteUnverified):
         chat.recover_committed(command, **turn)
@@ -1837,7 +1841,7 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
 
     monkeypatch.setattr(service, "confirm", lose_commit_response)
     with pytest.raises(chat.GraphWriteUnverified):
-        chat.execute(command, **turn)
+        chat.execute(command, **turn, **context)
     with monkeypatch.context() as patch:
         patch.setattr(service, "_publication_state", lambda *_: ("uncertain", None))
         with pytest.raises(chat.GraphReceiptUnavailable):
@@ -1857,7 +1861,7 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     assert reply.receipt.node_id == added[0]["id"]
     assert reply.receipt.assertion_id == edges[0]["id"]
     assert reply.receipt.node_id not in reply.text and reply.receipt.assertion_id not in reply.text
-    assert chat.execute(command, **turn) == reply
+    assert chat.execute(command, **turn, **context) == reply
     assert service.graph(read, x.principal)["graph"] == after
 
 
@@ -1867,24 +1871,25 @@ def test_conversation_graph_write_holds_ambiguous_existing_name(explorer, monkey
     x = explorer
     _seed_objects(x)
     before = _read(x).json()["graph"]
-    get_graph = service.graph
+    get_graph = service.action_candidates
 
     def ambiguous_graph(*args, **kwargs):
         envelope = get_graph(*args, **kwargs)
         envelope["graph"]["nodes"] = [
-            node | {"name": "Same Name"} for node in envelope["graph"]["nodes"]
+            node | {"presentation": {"recorded_names": ["Same Name"]}} for node in envelope["graph"]["nodes"]
         ]
         return envelope
 
-    monkeypatch.setattr(service, "graph", ambiguous_graph)
-    command = chat.CreateAndConnectCommand("person", "Chat Witness", "Same Name", "source", "located_in")
-    reply = chat.execute(command, principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    monkeypatch.setattr(service, "action_candidates", ambiguous_graph)
+    command = chat.pi_graph_connect.connected_offer("Create a person Chat Witness and connect it to Same Name as located in.")
+    reply = chat.execute(command, principal=x.principal, world_id="managed", turn_id=str(uuid4()),
+                         trace=None, calls=[], transport=None, renew=lambda: pytest.fail("unexpected call"))
     assert "Which existing object" in reply
-    monkeypatch.setattr(service, "graph", get_graph)
+    monkeypatch.setattr(service, "action_candidates", get_graph)
     assert _read(x).json()["graph"] == before
 
 
 def test_conversation_graph_command_asks_for_a_nonblank_name():
     from apps.live_control_server.services import conversation_graph_write as chat
 
-    assert isinstance(chat.parse_command('Create a person named "   " and connect it to Tower as located in.'), str)
+    assert not chat.pi_graph_connect.connected_offer('Create a person named "   " and connect it to Tower as located in.').name

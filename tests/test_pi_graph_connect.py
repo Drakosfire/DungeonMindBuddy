@@ -29,7 +29,10 @@ class Wire(httpx2.AsyncBaseTransport):
         self.calls += 1
         body = json.loads(request.content)
         labels = body["questions"]["action"]["criteria"]
-        if body["state"]["request"] == ADD:
+        if "graph_create_and_connect" in labels:
+            assert set(body["state"]) == {"request", "new_name", "new_kind", "relationship", "new_object_end"}
+            assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
+        elif body["state"]["request"] == ADD:
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
@@ -343,14 +346,14 @@ def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved, i
 ])
 def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, monkeypatch, name, message):
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
-    original = graph.graph
+    original = graph.action_candidates
 
     def competing(*args):
         view = original(*args)
         view["graph"]["nodes"].append({"id": "other", "presentation": {"recorded_names": [name]}})
         return view
 
-    monkeypatch.setattr(graph, "graph", competing)
+    monkeypatch.setattr(graph, "action_candidates", competing)
     wire = Wire()
     answer = chat.execute(command(message), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           renew=lambda: pytest.fail("unexpected claim renewal"), trace=None, calls=[], transport=wire)
@@ -367,8 +370,8 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     context = dict(trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
     request = command(ADD if operation == "add" else SAVE)
     if operation == "atomic":
-        request = chat.CreateAndConnectCommand("person", "Witness", "Northern Watch", "source", "located_in")
-        context = {}
+        request = command("Create a person named Witness and connect it to Northern Watch as located in.")
+        wire.selected = request.tool
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
 
     def lose(*args, **kwargs):
@@ -384,7 +387,7 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     result = chat.execute(request, **turn, **context)
     assert isinstance(result, chat.CommittedGraphWrite)
     assert chat.recover_committed(request, **turn) == result
-    assert wire.calls == int(operation != "atomic")
+    assert wire.calls == 1
     after = _read(explorer).json()["graph"]
     assert len(after["edges"]) == int(operation != "add")
     if operation == "add":
@@ -467,3 +470,71 @@ def test_add_hints_are_scoped_to_matching_kinds(explorer):
         assert connect.bind_add(request, graph_view).shared_ending_kinds == kinds
     explicit = command("Add a location named Rivers")
     assert connect.bind_add(explicit, graph_view).shared_ending_kinds == ()
+
+
+SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
+
+
+@pytest.mark.parametrize("message", [
+    SIBLING, SIBLING.replace("Elira's", "Elira Vale’s"),
+    "Create a person named Corvin Vale and connect it to Elira Vale as sibling of.",
+    'Create a person named "Corvin Vale" and connect from "Elira Vale" to it as sibling_of.',
+])
+def test_atomic_direction_and_receipts(explorer, monkeypatch, message):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    before = _read(explorer).json()["graph"]
+    request = command(message)
+    wire = Wire("graph_create_and_connect")
+    events = []
+    turn = dict(world_id="managed", principal=explorer.principal, turn_id=str(uuid4()))
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None, observe=events.append)
+    monkeypatch.setattr(graph, "graph", lambda *_: pytest.fail("full-view action scan"))
+    reply = chat.execute(request, **turn, **context)
+    assert isinstance(reply, chat.CommittedGraphWrite), reply
+    assert chat.execute(request, **turn, **context) == chat.recover_committed(request, **turn) == reply
+    assert wire.calls == 1
+    actions = [e for e in events if e["kind"] == "pi_action"]
+    assert [e["stage"] for e in actions] == ["selected", "invoked", "committed", "recovered"]
+    assert {e["operation_id"] for e in actions} == {chat._identity("managed", turn["turn_id"]).operation_id}
+    assert all(e["tool"] == wire.selected for e in actions)
+    after = graph.operation(chat._identity("managed", turn["turn_id"]), explorer.principal)["graph"]["graph"]
+    assert len(after["nodes"]) == len(before["nodes"]) + 1
+    new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
+    edge, = after["edges"]
+    assert new["kind"] == "person" and new["id"] == reply.receipt.node_id
+    assert edge["id"] == reply.receipt.assertion_id and edge["predicate"] == "sibling_of"
+    ends = [new["id"], ids["alice"]]
+    assert [edge["source_id"], edge["target_id"]] == (ends[::-1] if "from" in message else ends)
+
+
+@pytest.mark.parametrize("message", [
+    SIBLING.replace("Elira", "Missing"), SIBLING.replace("Elira", "Northern Watch"),
+    SIBLING.replace("Corvin", "Elira"), "Create a person Corvin and connect it to Elira Vale.",
+])
+def test_invalid_atomic_request_never_adds_an_orphan(explorer, message):
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    before = _read(explorer).json()["graph"]
+    request = command(message)
+    assert isinstance(request, connect.ConnectedRequest)
+    answer = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          renew=lambda: pytest.fail("unexpected call"), trace=None, calls=[], transport=None)
+    assert isinstance(answer, str)
+    assert _read(explorer).json()["graph"] == before
+
+
+@pytest.mark.parametrize("message", ["What if Elira had a brother?", "Don't " + SIBLING, f'"{SIBLING}"',
+                                     SIBLING + " Also link him to the Old Mill as a smuggler there."])
+def test_atomic_contrasts_do_not_authorize_partial_add(message):
+    assert command(message) is None
+
+
+def test_placeholder_is_not_a_recorded_name(explorer):
+    _seed_objects(explorer)
+    before = _read(explorer).json()["graph"]
+    target = next(n["name"] for n in before["nodes"] if n["kind"] == "location")
+    request = command(f'Create a person named Corvin and connect it to "{target}" as located in.')
+    answer = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          renew=lambda: pytest.fail("unexpected call"), trace=None, calls=[], transport=None)
+    assert "Which existing object" in answer
+    assert _read(explorer).json()["graph"] == before

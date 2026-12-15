@@ -7066,12 +7066,12 @@ def test_clarification_cannot_dispatch_a_direct_graph_command():
 
     command = _request(message="Create a person named Witness and connect it to Tower as located in.",
                        surface={"surface_id": "build", "instance_id": "build-main"})
-    assert isinstance(graph.command_for_turn(command), graph.CreateAndConnectCommand)
+    assert isinstance(graph.command_for_turn(command), graph.pi_graph_connect.ConnectedRequest)
     choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
     assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
 
 
-def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tmp_path):
+def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7100,6 +7100,7 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
         return "Saved in one commit."
 
     monkeypatch.setattr(conversation_graph_write, "execute", write)
+    monkeypatch.setattr(service, "ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
     principal = SimpleNamespace(role="gm", auth_method="hosted_owner")
     result = service.execute_agent_turn(
         request, root=tmp_path, pointer_store=None,
@@ -7111,7 +7112,8 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
     )
     assert result is completed
     assert len(calls) == 1
-    assert calls[0][1] == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
+    assert callable(calls[0][1]["renew"])
+    assert {k:calls[0][1][k] for k in ("principal", "world_id", "turn_id")} == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
 
 
 @pytest.mark.parametrize(("world_id", "auth_method", "role"), [
@@ -7204,6 +7206,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     monkeypatch.setattr(service, "_accept_world_turn", accept)
     monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
     monkeypatch.setattr(conversation_graph_write, "execute", write)
+    monkeypatch.setattr(service, "ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
     if not graph_origin:
         class ReachedBuild(Exception):
             pass
