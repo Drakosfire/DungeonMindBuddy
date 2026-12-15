@@ -133,9 +133,15 @@ describe('scoped document reuse', () => {
     const result = { title: 'Exchange', markdown: 'Fresh directions', digest: 'fresh', revisionLabel: 'Saved' };
     pending[1](result);
     await fresh;
-    pending[0]({ ...result, markdown: 'Stale directions', digest: 'stale' });
-    await stale;
     expect(cache.isReopen(target, target.worldId)).toBe(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 15_001);
+    try {
+      pending[0]({ ...result, markdown: "Stale directions", digest: "stale" });
+      await stale;
+      expect(cache.isReopen(target, target.worldId)).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
     expect(load).toHaveBeenCalledTimes(2);
   });
 });
