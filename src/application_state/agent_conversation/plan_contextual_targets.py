@@ -296,6 +296,12 @@ def target_questions(request):
         question='What single relation to an existing page anchor does the requested fragment use? '
             'Ignore ordering inside the new fragment. Multiple page relations must be unresolved.',
         option_descriptions=options),
+        *((ChoiceDecisionQuestion(name="selection_format", options=("ordinary", "scene"),
+            question="What format does the author explicitly request for the selected passage?",
+            option_descriptions={
+                "ordinary": "Normal prose, headings, callouts, a scene description, discussion or anything else.",
+                "scene": "Replace the selection with one playable Scene card in the Adventure."}),)
+            if getattr(request, "selection_format_version", None) else ()),
         ChoiceDecisionQuestion(name='paragraph_scope', options=tuple(scope_modes(request)),
             question='For a paragraph placement, does the author impose one section description? '
                 'Judge section scope separately from paragraph content. Use not_applicable for other relations.',
@@ -364,6 +370,7 @@ def target_answer_keys(request):
     descriptions, headings = description_factors(request)
     locator = paragraph_locator(request)
     return {'placement_relation', 'paragraph_scope', 'scope_qualifier',
+        *(['selection_format'] if getattr(request, 'selection_format_version', None) else []),
         *(f'anchor_{i}' for i in range(len(inventory['direct']))),
         *(f'passage_{i}' for i in range(len(inventory['passages']))),
         *(f'section_{i}' for i in range(len(inventory['sections']))),
@@ -453,7 +460,7 @@ def compatible_selectors(request, answers):
 def contextual_work_choice(request, intent, answers):
     keys = {key for key in answers if key.startswith(
         ('anchor_', 'target_', 'passage_', 'section_', 'ancestor_', 'description_', 'locator_passage_'))
-        or key in {'placement_relation', 'paragraph_scope', 'scope_qualifier'}}
+        or key in {'placement_relation', 'paragraph_scope', 'scope_qualifier', 'selection_format'}}
     if keys != target_answer_keys(request):
         raise ValueError('Incomplete or foreign contextual-anchor judgments')
     relation = answers['placement_relation']
@@ -494,7 +501,7 @@ def contextual_work_choice(request, intent, answers):
             relation = 'unresolved'
         descriptions, excluded = _description_matches(request, answers)
         locator = votes('locator_passage', inventory['passages']) if paragraph_locator(request) is not None else None
-        return dict(author_scope_binding=binding, scope_document_title=request.page_title or None,
+        fields = dict(author_scope_binding=binding, scope_document_title=request.page_title or None,
             source_placement_relation=relation,
             **({"captured_selection_version": request.captured_selection_version}
                if request.captured_selection_version is not None else {}),
@@ -506,6 +513,10 @@ def contextual_work_choice(request, intent, answers):
                 locator_passages=locator, literal_excerpt=literal_paragraph_locator(request), scope_refused=scope_refused,
                 page_edit_intent=page_edit_intent,
                 captured_selection_version=request.captured_selection_version))
+        if ("selection_format" in answers and fields["requested_work"] == "write_current_page"
+                and fields["placement_selector"] == "captured"):
+            fields["selection_format"] = answers["selection_format"]
+        return fields
     return resolve_component_targets(request.original_capture, request.placement_catalog, intent, relation,
         answers['paragraph_scope'], direct, passages, sections, answers['scope_qualifier'], ancestors)
 

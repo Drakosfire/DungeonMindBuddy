@@ -415,6 +415,7 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
     scope_document_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    selection_format: Literal["ordinary", "scene"] | None = Field(default=None, exclude_if=lambda value: value is None)
     captured_selection_version: Literal["v1", "v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     source_placement_relation: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -455,6 +456,11 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
             raise ValueError('Contextual selection requires its original captured catalog')
         capture = PlanAuthoringCaptureV1.model_validate(self.original_capture)
         catalog = decode_plan_placement_catalog(self.placement_catalog)
+        if self.selection_format is not None:
+            from .plan_scene import can_promote
+            if (self.author_scope_binding is None or not can_promote(capture)
+                    or self.requested_work != "write_current_page" or self.placement_selector != "captured"):
+                raise ValueError("Plan format requires the exact captured paragraph")
         if self.author_scope_binding is not None:
             fields = resolve_author_scope_targets(capture, catalog, self.requested_intent,
                 self.source_placement_relation, self.author_scope_binding.observation,

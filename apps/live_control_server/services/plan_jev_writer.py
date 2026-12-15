@@ -688,6 +688,11 @@ class PlanJevWriter:
                     instructions += '\nAsk the specific clarifying question. Do not draft yet.'
                 if getattr(rules,'authoring',None) is not None:
                     instructions += '\n' + AUTHORING_INSTRUCTIONS
+            if getattr(rules, "authoring", None) is not None:
+                from application_state.agent_conversation.plan_contextual_targets import current_resolution
+
+                if getattr(current_resolution(adapter._broker_execution()), "selection_format", None) == "scene":
+                    instructions += "\nStart with a single level-two Markdown heading for the Scene title, then a nonempty body. Use no other headings. The host adds the playable identity."
             if self.shared and self.provider_work.get('related_authored_pages', {}).get('pages'):
                 instructions += '\n' + RELATED_PAGE_RESPONSE + '\n'
             from application_state.agent_conversation.plan_jev_decision import connected_page_review_enabled

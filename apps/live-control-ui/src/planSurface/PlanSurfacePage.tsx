@@ -276,6 +276,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   local_draft_id?: string | null;
   history_scope?: string;
   clean?: boolean;
+  pending_application_draft?: boolean;
   title: string;
   markdown: string;
   revision: number | null;
@@ -423,6 +424,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
       page_presentation: value.page_presentation,
       page_presentation_sha256: value.page_presentation_sha256,
       revision: typeof value.revision === "number" ? value.revision : null,
+      pending_application_draft: value.pending_application_draft === true,
       edit_generation: typeof value.edit_generation === "number" ? value.edit_generation : 0,
       first_save: documentId === null ? value.first_save : undefined,
       create_uncertain: value.create_uncertain === true,
@@ -470,7 +472,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
 
 type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
   & PlanPresentationFields
-  & Partial<Pick<WorldPlanLocalDraftV2, "first_save" | "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
+  & Partial<Pick<WorldPlanLocalDraftV2, "first_save" | "clean" | "pending_application_draft" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
 function persistWorldPlanLocalDraft(
   worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false,
@@ -1241,7 +1243,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setCreateUncertain(false);
     setServerDraft(null);
     if (localPresentation || savedPresentation) setSourceEditing(false);
-    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null);
+    // Retiring an application releases the hold, not permission to autosave
+    // its local after-copy. An explicit Save or another edit replaces it.
+    const pendingDraft = Boolean(recoverLocal && !draftMatchesCommit
+      && (draft.pending_application_draft || authoringHoldRef.current));
+    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null || pendingDraft);
     setTitle(nextTitle);
     setMarkdown(nextMarkdown);
     setEditorGeneration((value) => value + 1);
@@ -1259,6 +1265,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       edit_generation: editGenerationRef.current,
       pending_write: pendingWriteRef.current,
       clean: !recoverLocal || draftMatchesCommit,
+      pending_application_draft: pendingDraft,
       uncertain_create_draft: recovery,
       create_uncertain: false,
     }, draft, true);
@@ -1345,24 +1352,29 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const { action_id: actionId, application_id: applicationId } = hold;
     const epoch = selectionEpochRef.current;
     let cancelled = false;
-    const recoveryIsCurrent = () => {
+    const holdIsCurrent = () => {
       const current = readPlanApplicationHold(worldId, documentId);
       return !cancelled && selectedViewIsCurrent(epoch, documentId)
         && !savingRef.current && pendingWriteRef.current === null
         && !!current && typeof current === "object"
         && "action_id" in current && current.action_id === actionId
-        && "application_id" in current && current.application_id === applicationId
+        && "application_id" in current && current.application_id === applicationId;
+    };
+    const recoveryIsCurrent = () => holdIsCurrent()
         && markdownRef.current === serverMarkdownRef.current
         && titleRef.current === serverTitleRef.current
         && presentationFingerprint(presentationRef.current) === presentationFingerprint(serverPresentationRef.current);
-    };
-    if (!recoveryIsCurrent()) return;
+    if (!holdIsCurrent()) return;
     void (async () => {
       const receipt = await readPlanAuthoringReview(worldId, actionId);
       const application = receipt.review?.applications.find(item => item.application_id === applicationId);
       if (receipt.action_id !== actionId || receipt.world_id !== worldId
-        || application?.outcome !== "saved" || !recoveryIsCurrent()) return;
-      await authoringAckRef.current(application, recoveryIsCurrent);
+        || !application || !holdIsCurrent()) return;
+      if (application.outcome === "superseded" || application.outcome === "not_applied") {
+        await authoringReconcileRef.current(actionId, applicationId);
+      } else if (application.outcome === "saved" && recoveryIsCurrent()) {
+        await authoringAckRef.current(application, recoveryIsCurrent);
+      }
     })().catch(() => {
       // Preserve the hold unless readback can verify its exact Save.
     });
@@ -2027,14 +2039,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     if(application.outcome!=='not_applied'&&application.outcome!=='superseded')
       throw new Error('This application is still unresolved. Inspect its review before continuing.');
     const hold=readPlanApplicationHold(worldId,exactId);
-    if(hold===null){authoringHoldRef.current=null;setAutoSavePaused(false);return;}
+    if(hold===null){
+      if(authoringHoldRef.current!==null){authoringHoldRef.current=null;setAutoSavePaused(hasUnsavedPlan());}
+      return;
+    }
     if(!exactId||typeof hold!=='object'
       ||!('application_id' in hold)||hold.application_id!==applicationId
       ||!('action_id' in hold)||hold.action_id!==actionId)
       throw new Error('Another application owns this draft recovery hold. It was preserved.');
     clearPlanApplicationHold({world_id:worldId,document_id:exactId,action_id:actionId,application_id:applicationId});
-    authoringHoldRef.current=readPlanApplicationHold(worldId,exactId);setAutoSavePaused(authoringHoldRef.current!==null);
-    setMessage('Application reconciled. Your current draft is unchanged.');
+    authoringHoldRef.current=readPlanApplicationHold(worldId,exactId);
+    const dirty=hasUnsavedPlan();
+    setAutoSavePaused(dirty||authoringHoldRef.current!==null);
+    setMessage(dirty?'Pending Save retired. Inspect your draft and save it when ready.':'Application reconciled. Your current draft is unchanged.');
   };
   authoringSaveRef.current=async(target,prepared,application,expected,binding,commit)=>{
     if(composing!==Boolean(target.slotCapture)||savingRef.current||authoringHoldRef.current!==null||pendingWriteRef.current||!isCurrentEditTarget())
@@ -2229,6 +2246,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setUncertainCreateDraft(nextRecovery ?? null);
     const layoutDigest = presentationFingerprint(presentationRef.current);
     persistDraft({
+      pending_application_draft: authoringHoldRef.current !== null,
       clean: nextTitle === serverTitleRef.current && nextMarkdown === serverMarkdownRef.current
         && layoutDigest === presentationFingerprint(serverPresentationRef.current),
       document_id: documentIdRef.current,

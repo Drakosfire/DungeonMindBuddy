@@ -132,3 +132,18 @@ it("shows and submits the same below-title placement for a first suggestion", as
     from: h.editor.state.doc.firstChild!.nodeSize, to: h.editor.state.doc.firstChild!.nodeSize });
   expect(h.command.mock.calls[0]![2]).toMatchObject({ operation: "move", capture });
 });
+
+it('reconciles a retired Scene after a lost response without replaying the command',async()=>{
+  const h=await setup();
+  const id='77777777-7777-4777-8777-777777777777';
+  h.proposal.origin.selection_event_id=id;
+  h.proposal.replacement_markdown=`<!-- dmb-playable-element:v2 kind=beat id=beat:${id} beat_kind=spine -->\n## Opening Beat\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:${id} -->\n### Harbor\n\nLook out.`;
+  const reconcileAuthoring=vi.fn();
+  h.props.bridge.reconcileAuthoring=reconcileAuthoring;
+  h.setSaved({...h.getSaved(),state:'discarded',markdown:h.proposal.replacement_markdown,
+    applications:[{application_id:id,outcome:'superseded'} as api.PlanReviewApplication]});
+  render(<PlanPageProposal {...h.props}/>);
+  await waitFor(()=>expect(reconcileAuthoring).toHaveBeenCalledWith(h.action,id));
+  expect(h.command).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Use current page placement'})).toBeNull();
+});

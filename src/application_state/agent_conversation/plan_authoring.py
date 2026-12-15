@@ -1092,7 +1092,13 @@ def authored_markdown(result, *, execution=None) -> str:
             if keep(result.completion, index)]
     if not texts or any(not text.strip() for text in texts):
         raise ValueError("Plan writing has no nonempty admitted content blocks")
-    return "\n\n".join(texts)
+    fragment = "\n\n".join(texts)
+    from .plan_contextual_targets import current_resolution
+    from .plan_scene import project_fragment
+
+    selection = current_resolution(execution)
+    return (project_fragment(fragment, selection)
+            if getattr(selection, "selection_format", None) else fragment)
 
 
 def require_authoring_completion_owner(turn, proposal) -> None:

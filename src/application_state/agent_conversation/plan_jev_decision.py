@@ -324,6 +324,7 @@ def verify_selection_records(receipt, execution, event, proof, trace, *, questio
                     {k: v.selected for k, v in result.answers.items()}}
                     if type(request) is NativePlanOpeningInputV2 else {}))
             if (any(getattr(event, key) != value for key, value in fields.items())
+                    or getattr(event, "selection_format", None) != fields.get("selection_format")
                     or event.original_capture != (request.original_capture.model_dump(mode='json',by_alias=True) if request.original_capture is not None else None)
                     or event.placement_catalog != (request.placement_catalog.model_dump(mode='json',by_alias=True) if request.placement_catalog is not None else None)
                     or event.original_capture_sha256 != request.target_capture_sha256
