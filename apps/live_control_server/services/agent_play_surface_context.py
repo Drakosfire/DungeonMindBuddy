@@ -42,8 +42,6 @@ from apps.live_control_server.services.play_run_reference_manifest import (
     derive_play_run_reference_elements_v2,
     get_play_run_reference_manifest,
     get_world_play_run_reference_manifest,
-    parse_manifest_payload,
-    PlayRunReferenceManifestError,
 )
 from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
@@ -708,10 +706,8 @@ def resolve_world_play_turn_snapshot(
 def _session_manifest(snapshot: RunContextSnapshot) -> PlayRunReferenceManifestV2:
     run, content = snapshot.run, snapshot.content
     origin = content.origin
-    try:
-        manifest = parse_manifest_payload(snapshot.manifest, run_id=str(run.run_id))
-    except PlayRunReferenceManifestError as exc:
-        raise WorldPlaySurfaceContextError("World Play Run reference manifest is unavailable") from exc
+    # The locked snapshot already verified membership and the full edition chain.
+    manifest = snapshot.manifest
     if (
         run.world_id != content.world_id
         or run.campaign_id is not None
@@ -724,7 +720,6 @@ def _session_manifest(snapshot: RunContextSnapshot) -> PlayRunReferenceManifestV
         or manifest.playable_artifact_id != origin.playable_artifact_id
         or manifest.playable_revision != origin.playable_revision
         or manifest.playable_content_sha256 != origin.playable_content_sha256
-        or compare_v2_sealed_structure(content.markdown, manifest) is not None
     ):
         raise WorldPlaySurfaceContextError(
             "Saved session copy does not match the sealed Run structure"
