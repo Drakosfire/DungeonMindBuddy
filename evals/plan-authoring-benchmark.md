@@ -758,3 +758,9 @@ Hosted #7134 recovered the same proposal through Trace and saved it once.
 Check that a retained review can also be reopened directly from the saved
 reply. Require the original World, active conversation and Plan. Preserve
 the selected-source gate independently of editor and persistence checks.
+
+For a rewrite explicitly restricted to the selected passage, inspect the
+actual writer request. Expect one copy of the selection, no surrounding draft,
+saved Plan blocks, prior conversation or other sources. Contrast the same
+selection without that restriction. Retain the host revision and confirm the
+proposal still targets the captured range. Check acquisition separately.

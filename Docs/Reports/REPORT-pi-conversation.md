@@ -1007,3 +1007,17 @@ At `6c2f4e7d78c`, mounted `scene3-7ed4999d` passed scene rendering, exact select
 The original response took about 14.4 s to report final writer usage. The writer reported 3,771 input and 270 output tokens. Total cost unavailable. These deployment checks do not establish worker loss during an active provider call or prove selected-source exclusivity. Keep both gates open.
 
 History still hides retained Plan suggestions behind Trace. The light row renders the answer. Only inspection loads the full proposal and mounts the review. Expose a scoped resume action on eligible saved replies without loading full history or resubmitting the request.
+
+## Selection-only Plan writing
+
+For an explicit sole-source rewrite of a captured selection, Jev can choose
+`selection_only` on the existing Plan intent call. This uses the existing
+no-search path. The host retains the complete editor and saved revision for
+placement and conflict checks. The writer receives the current request and
+selected text without history, source aliases, saved blocks or surrounding
+draft. Ordinary edits retain their context. This restriction concerns writing.
+The earlier intent decision can still see the Plan title and dialogue.
+
+Check the outbound writer request and replay for ordinary prose and Scene
+replacement. Keep PLAN-CARDS-1 open until a mounted observation independently
+establishes both writer input and absence of unrelated acquisitions.

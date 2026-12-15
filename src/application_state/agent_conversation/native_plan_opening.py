@@ -135,7 +135,7 @@ class NativePlanIntentInputV1(Strict):
     dialogue: tuple[RetrievalDialogue, ...] = ()
     requested_operation: Literal["discuss", "write_current_page"] | None = None
 
-    source_use_version: Literal["v1", "v2", "v3", "v4", "v5"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
@@ -150,13 +150,13 @@ class NativePlanIntentInputV1(Strict):
         if self.requested_operation is not None:
             state["explicit_editor_operation"] = self.requested_operation
         request = prepare_opening_intent(
-            "plan", state, plan_operation=self.requested_operation, retained_plan_menu=self.source_use_version != "v5",
+            "plan", state, plan_operation=self.requested_operation, retained_plan_menu=self.source_use_version not in {"v5", "v6"},
         )
         if self.source_use_version is None:
             return request
         from generationengine.types import ChoiceDecisionQuestion
         question = "Does satisfying this request require consulting sources outside the supplied conversation and current Plan?"
-        if self.source_use_version == "v5":
+        if self.source_use_version in {"v5", "v6"}:
             descriptions = _PLAN_SOURCE_USE
             question = (
                 "Choose where the answer must come from. No campaign facts, session history or evidence are supplied "
@@ -175,6 +175,13 @@ class NativePlanIntentInputV1(Strict):
             }
             if self.source_use_version == "v2":
                 descriptions["saved_page_only"] = "Read a saved authored page. No recap, World Graph facts, or Rules are requested."
+        if self.source_use_version == "v6":
+            if not self.selected_text:
+                raise ValueError("Selection source scope requires selected text")
+            descriptions = descriptions | {"selection_only": (
+                "For a requested rewrite explicitly limited to the selected passage as its sole source. "
+                "Do not choose for an ordinary selection edit or when other context is requested."
+            )}
         source_use = ChoiceDecisionQuestion(
             name="source_use",
             options=tuple(descriptions),
@@ -207,6 +214,7 @@ class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    selection_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_use: Literal["conversation_only", "source_needed", "uncertain", "saved_page_only"] | None = Field(default=None, exclude_if=lambda value: value is None)
     relation: str
     selected_alias: str
@@ -475,7 +483,7 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
         objective = request.revision_objective
         if objective is None:
             return decision
-        if intent_input.requested_operation or intent_input.source_use_version != "v5":
+        if intent_input.requested_operation or intent_input.source_use_version not in {"v5", "v6"}:
             raise ValueError("Revision replies require an ordinary Prep opening")
         from .revision_objective import with_revision_questions
         return with_revision_questions(decision, objective)
@@ -709,7 +717,12 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
             raise ValueError("Plan did not offer this requested work")
         source_use = answers.get("source_use")
-        if intent_input.source_use_version in {"v3", "v4", "v5"} and source_use not in _PLAN_SOURCE_USE:
+        limited = source_use == "selection_only"
+        if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):
+            raise ValueError("Plan did not offer this source scope")
+        if limited:
+            source_use = "conversation_only"
+        if intent_input.source_use_version in {"v3", "v4", "v5", "v6"} and source_use not in _PLAN_SOURCE_USE:
             raise ValueError("Plan did not offer this source scope")
         from .native_retrieval import revision_response
         reply = revision_response(request, result)
@@ -717,6 +730,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
+            selection_only=True if limited and choice == "write_current_page" else None,
             relation="unresolved", selected_alias="none",
             scope=UnscopedLocation(),
         )

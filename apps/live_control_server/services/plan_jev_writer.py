@@ -601,7 +601,10 @@ class PlanJevWriter:
                  if item["role"] == "assistant" and "proposed_work" in item else {})}).decode()}
             for item in dialogue
         ]
-        self.messages = history + self.messages
+        from application_state.agent_conversation.native_plan_work_view import selection_only
+        limited = self.shared and selection_only(turn.graph_context_execution)
+        if not limited:
+            self.messages = history + self.messages
         self.prompt_components = None
         task = (_conversation_response_task(adapter._broker_execution())
                 if self.shared and getattr(rules, 'authoring', None) is None else None)
@@ -687,7 +690,12 @@ class PlanJevWriter:
                 if self.work_frame.get('requested_work') == 'clarify':
                     instructions += '\nAsk the specific clarifying question. Do not draft yet.'
                 if getattr(rules,'authoring',None) is not None:
-                    instructions += '\n' + AUTHORING_INSTRUCTIONS
+                    if limited:
+                        instructions += ("\nUse focused_edit_target.selected_text as the sole source. "
+                                         "Return only the replacement as complete Markdown blocks in reading order. "
+                                         "Treat new writing as proposed material.")
+                    else:
+                        instructions += '\n' + AUTHORING_INSTRUCTIONS
             if getattr(rules, "authoring", None) is not None:
                 from application_state.agent_conversation.plan_contextual_targets import current_resolution
 

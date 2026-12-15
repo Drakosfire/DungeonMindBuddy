@@ -358,7 +358,14 @@ class PlanJevDispatch:
         review = tuple(NativePlanOpeningScopeBindingV1(
             observation_event_id=event.event_id, observation=event.scope_observation) for event in review_scope)
         dispatch = cls(adapter, (), dialogue=dialogue)
-        editor_focus = author_editor_focus(turn.graph_context_execution.policy.action)
+        from application_state.agent_conversation.native_execution import NativePlanActionV3
+        action = turn.graph_context_execution.policy.action
+        editor_focus = author_editor_focus(action)
+        source_version = None
+        if type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1:
+            exact_selection = (type(action) is NativePlanActionV3 and editor_focus == 'text_selection'
+                               and not action.authoring_capture.saved_reply)
+            source_version = 'v6' if exact_selection else 'v5'
         objective = getattr(adapter, "revision_objective", None)
         if not (intent_opening and objective and adapter.request.plan_requested_operation is None
                 and not getattr(adapter.request.authored_references, "references", ())
@@ -380,8 +387,7 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=('v5' if type(turn.graph_context_receipt.source_authority)
-                                    is NativePlanSourcePendingV1 else None)) if intent_opening else None)
+                source_use_version=source_version) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):

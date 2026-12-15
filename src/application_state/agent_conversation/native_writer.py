@@ -564,8 +564,15 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
             authored=(), idempotency_key=idempotency_key, saved_sections=(), related_pages=(),
             draft_record=None, body_excerpts=(), native_statements=(), native_assertions=(),
             revision_input=packet)
-    validate_dialogue_request(prefix, body)
+    from .native_plan_work_view import selection_only
+    limited = selection_only(prefix)
     messages = body.get('input')
+    if limited:
+        if (not isinstance(messages, list) or len(messages) != 3
+                or any(set(row) != {"role", "content"} or row["role"] != "user" for row in messages)):
+            raise ValueError("Selection-only writing excludes conversation history")
+    else:
+        validate_dialogue_request(prefix, body)
     prose_host = prose_frame = prose_work = None
     if type(prefix.policy.action) in (NativePlanActionV2, NativePlanActionV3) and isinstance(messages, list):
         prose = [message.get('content') for message in messages
@@ -629,6 +636,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .native_plan_work_view import is_semantic_frame as semantic_work, semantic_frame as plan_work_view
     from .native_play_work import is_semantic_frame as semantic_play, semantic_frame as play_work_view
     play_local = semantic_play(work_frame)
+    if limited and not semantic_work(work_frame):
+        raise ValueError("Selection-only writing requires projected Plan work")
     authored_local = semantic_work(work_frame) or play_local
     from .native_build_work_view import is_semantic_frame as semantic_build, semantic_frame as build_work_view
     from .native_build_work_view import VARIANT_CARRIED_CONDITION_FORMAT, VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_WRITER_FORMAT, VARIANT_PASSAGE_FORMATS, VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT
@@ -664,6 +673,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         from .surface_evidence_answer import producing_plan_authored_records
         authored=producing_plan_authored_records(receipt.work_context.plan_basis,
             provenance.supporting_work,expected_work,idempotency_key)
+        if limited:
+            authored = ()
     elif play_local:
         from .native_play_work import producing_authored_records
         authored=producing_authored_records(receipt.work_context,provenance,expected_work,idempotency_key)
