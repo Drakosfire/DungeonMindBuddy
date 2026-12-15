@@ -146,6 +146,12 @@ for relation in walk_source["relations"]:
         causal[a][b] = 3
 
 
+field_routes = bundle.get("field_routes", {})
+for origin, links in field_routes.items():
+    for dest in links:
+        causal[origin][dest] = 3
+
+
 def values(obj):
     if isinstance(obj, dict):
         for value in obj.values():
@@ -164,7 +170,7 @@ for claim in walk_source["claims"]:
             causal[node["id"]][ref] = 5
 
 
-def traverse(question, seeds):
+def traverse(question, seeds, trace=None):
     from functools import lru_cache
 
     tokens = native._tokenize(question)
@@ -180,14 +186,21 @@ def traverse(question, seeds):
     visited = set(frontier)
     reached = set(frontier)
     picked = list(frontier)
-    for _ in range(2):
+    for depth in (1, 2):
+        via = {}
         candidates = defaultdict(int)
         for node in frontier:
             for target, weight in causal.get(node, {}).items():
                 if target not in visited:
+                    if trace is not None and weight > candidates[target]:
+                        via[target] = (node, field_routes[node][target])
                     candidates[target] = max(candidates[target], weight)
         reached.update(candidates)
         frontier = sorted(candidates, key=lambda n: (-candidates[n], -score(n), n))[:12]
+        if trace is not None:
+            for target in frontier:
+                parent, role = via[target]
+                trace.append(dict(source=parent, target=target, role=role, depth=depth))
         visited.update(frontier)
         picked.extend(frontier)
     return picked, reached
@@ -341,6 +354,8 @@ for identity in indexed:
 
 
 dependency_index = DependencyIndex(source, chunks)
+if bundle.get("index_fields"):
+    dependency_index.index_fields(field_routes)
 
 
 def retrieve(query):
@@ -355,7 +370,14 @@ def retrieve(query):
     second, seeds = walk(query, initial, terms)
     primary = packet(initial, first_seeds) + first
     expanded = packet(initial, seeds) + second
-    typed, _ = traverse(query, seeds)
+    field_trace = [] if field_routes else None
+    typed, _ = traverse(query, seeds, field_trace)
+    if field_trace is not None:
+        seen = set(primary) | set(expanded)
+        for route in field_trace:
+            ids = supports[route["target"]]
+            route["added_ids"] = sorted(set(ids) - seen)
+            seen.update(ids)
     base = list(dict.fromkeys([*primary, *expanded, *packet(initial, typed)]))
     perf_counter_ns()
     rrf = defaultdict(float)
@@ -417,6 +439,7 @@ def retrieve(query):
         "ids": sorted(now),
         "elapsed_ms": (perf_counter_ns() - start) / 1e6,
         "routes": trace,
+        **({"field_trace": field_trace} if field_trace is not None else {}),
         "before_dependencies": before_dependencies,
         "shortlist": menu,
         "scorer_ms": scorer_ms,

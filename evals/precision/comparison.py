@@ -21,6 +21,14 @@ CACHE = {
 
 
 def profile(arm):
+    if arm in ("I", "J", "K"):
+        actual = profile("E" if arm == "I" else "H")
+        actual["dependencies"] = {
+            "I": "proposal-fields-mixed",
+            "J": "proposal-fields-source",
+            "K": "proposal-fields-indexed",
+        }[arm]
+        return actual
     if arm not in tuple("BCDEFGH"):
         raise ValueError("Unknown arm")
     actual = PROFILE.copy()
@@ -70,6 +78,8 @@ def rebind(reviewed, chunks, units, crosswalk):
 def prepare(gate, arm, fixture, folder, cache, out):
     import numpy as np
 
+    variant = arm
+    arm = {"I": "E", "J": "H", "K": "H"}.get(arm, arm)
     if arm < "F":
         verify(gate, fixture, CONTROL)
     if arm == "B":
@@ -98,6 +108,12 @@ def prepare(gate, arm, fixture, folder, cache, out):
             data["walk_source"] = generated["source"]
     else:
         shutil.copyfile(cache / "claim.npy", target)
+    if variant in ("I", "J", "K"):
+        from .fields import field_routes
+
+        data["field_routes"] = field_routes(generated["source"], generated["supports"])
+    if variant == "K":
+        data["index_fields"] = True
     data["source_only"] = arm == "H"
     shutil.copyfile(folder / "vectors.npy", out / "passage-vectors.npy")
     (out / "inputs.json").write_text(json.dumps(data, ensure_ascii=False))

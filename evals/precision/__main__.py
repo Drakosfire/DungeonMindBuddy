@@ -37,7 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "fixture", "benchmark", "evidence", "output"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--arm", choices=list("BCDEFGH"))
+    parser.add_argument("--arm", choices=list("BCDEFGHIJK"))
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--control", type=Path)
     parser.add_argument(
