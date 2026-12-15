@@ -1358,3 +1358,19 @@ two-page regression observed one shortcut write before and zero after,
 with both full pages still submitted. Keep existing stored entries since an
 explicit full-page selection is indistinguishable from the old shortcut.
 57 viewer and extraction cases passed after this change.
+
+### Removing an active PDF region at cd642186f56
+
+Reviewed apps/live-control-ui/src/buildSurface/BuildPdfPreview.tsx 18–29,
+232–282, 400–478 and 481–518, BuildPdfCaptureReview.test.tsx 129–211 and
+310–332, and StartPdfStatblockReview.tsx 93–128. On deployment 49484749894
+removing the sole page-five entry left the capture active. Extraction would
+append it again. Clear a matching active selection when removing its row,
+keeping other selections on that page and saved shortcuts intact. Share the
+captured locator across previews and reduce two list scans per render to
+one for the button label and disabled state.
+
+Three retention configurations reproduced the stale Extract statblock action.
+After the change all 57 focused cases passed, including removing the other
+crop first and clearing a restored selection before capture. Both TypeScript
+checks passed. No change to whole-file extraction or service availability.
