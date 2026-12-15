@@ -185,6 +185,23 @@ def insert_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> Play
     return _manifest_from_row(row)
 
 
+def ended_run_ids(conn: psycopg.Connection, run_ids: list[UUID]) -> set[UUID]:
+    """Read only the latest review status for each scoped chooser candidate."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT candidate.run_id FROM unnest(%s::uuid[]) AS candidate(run_id)
+            WHERE (
+                SELECT payload->>'status' FROM play.session_review_revision AS review
+                WHERE review.run_id = candidate.run_id
+                ORDER BY revision_n DESC LIMIT 1
+            ) = 'ended'
+            """,
+            (run_ids,),
+        )
+        return {row["run_id"] for row in cur}
+
+
 def list_manifests(conn: psycopg.Connection, run_ids: list[UUID]) -> dict[UUID, PlayRunManifest]:
     if not run_ids:
         return {}

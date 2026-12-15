@@ -62,7 +62,6 @@ import { PlayCurrentMomentCockpit } from "./currentMoment/PlayCurrentMomentCockp
 import { buildPlaySurfaceAgentContext } from "./playSurfaceAgentContext";
 import {SessionEvidenceViewer} from "./review/SessionEvidenceViewer";
 import { SessionReviewPanel } from "./review/SessionReviewPanel";
-import {readSessionReview} from "./review/sessionReviewApi";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
@@ -403,6 +402,7 @@ function PlayChooser({
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "recovery_pending">("loading");
   const [detail, setDetail] = useState<string | null>(null);
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
+  const [endedIds, setEndedIds] = useState<string[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
   const [guestExample, setGuestExample] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
@@ -464,9 +464,10 @@ function PlayChooser({
           return;
         }
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, signal: controller.signal })
+          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, chooser: true, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
+        setEndedIds("ended_run_ids" in listed ? listed.ended_run_ids ?? [] : []);
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
         setRecords(listed.records.filter(record => selectedWorldId
           ? record.schema_version === "dmb_world_play_run_record_v2" && record.world_id === selectedWorldId
@@ -514,16 +515,6 @@ function PlayChooser({
     return () => { cancelled = true; };
   }, [showStartPanel, example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
-  const recommendedId = recommended?.run_id;
-  const [endedRunId, setEndedRunId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!selectedWorldId || !recommendedId) return;
-    let canceled = false;
-    void readSessionReview(recommendedId, selectedWorldId).then(({ review }) => {
-      if (!canceled) setEndedRunId(review?.status === "ended" ? recommendedId : null);
-    }).catch(() => { /* The run remains openable without review metadata. */ });
-    return () => { canceled = true; };
-  }, [recommendedId, selectedWorldId]);
   const dateLabel = (value: string) => {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString(undefined, {
@@ -531,13 +522,14 @@ function PlayChooser({
     });
   };
   const title = (record: AnyPlayRunRecord) => titles[record.playable_artifact_id] || "Saved session";
-  const sessionLink = (record: AnyPlayRunRecord, primary = false) => {
+  const sessionLink = (record: AnyPlayRunRecord) => {
+    const ended = endedIds.includes(record.run_id);
     const noteCount = Object.values(record.progress.notes_by_element_id).filter(note => note.trim()).length;
     return <li key={record.run_id}>
-      <a className={primary ? "play-session-resume" : undefined}
-        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (endedRunId === record.run_id?"&review=1":"")}
-        onClick={event => { if(endedRunId !== record.run_id){event.preventDefault(); navigateToRun(record.run_id);} }}>
-        <strong>{endedRunId === record.run_id?"Session reflections":primary ? "Resume session" : "Open session"} · {title(record)}</strong>
+      <a className="play-session-resume"
+        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (ended ? "&review=1" : "")}
+        onClick={event => { if (!ended){event.preventDefault(); navigateToRun(record.run_id);} }}>
+        <strong>{ended ? "Session reflections" : "Resume session"} · {title(record)}</strong>
         <span className="play-muted">Last played {dateLabel(record.updated_at)} · {noteCount} saved {noteCount === 1 ? "note" : "notes"}</span>
       </a>
       <details className="play-session-details"><summary>Session details</summary>
@@ -573,7 +565,7 @@ function PlayChooser({
         {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
           {recoveryRunId ? "This saved run is unavailable." : "You haven’t played this Plan yet."}
         </p> : null}
-        {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
+        {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended)}</ul> : null}
       </section>}
       {showStartPanel ? <details className="play-session-group" open>
         <summary>Start this Adventure</summary>

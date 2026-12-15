@@ -47,6 +47,7 @@ class WorldPlayRunAggregate(BaseModel):
     manifest: PlayRunManifest
     world_id: str
     active_source_title: str | None = None
+    review_ended: bool = False
 
 
 class PlayActiveRun(BaseModel):
