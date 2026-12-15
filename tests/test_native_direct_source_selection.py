@@ -1731,6 +1731,7 @@ def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_sta
         row['authorization_event_id'] for row in reads[:2]]
     assert all(event.failure_code == 'native_body_unavailable'
                for event in updated.graph_context_execution.events[-2:])
+    assert all(event.passage_policy == "short_prose_v1" for event in updated.graph_context_execution.events[-2:])
     assert settle(updated, reads[:2]) == (updated, False)
     for changed in (reads, reads[2:], tuple(reversed(reads[:2]))):
         with pytest.raises(ApplicationStateValidationError):
@@ -1760,6 +1761,13 @@ def test_direct_source_callback_cannot_mutate_retained_grant(application_state_d
     assert fresh
     retained = next(e for e in updated.graph_context_execution.events if e.event_id == grant['event_id'])
     assert retained.source_revision_id == grant['source_revision_id']
+    stored = case.service.inspect_turn(world_id=updated.world_id, turn_id=updated.turn_id)
+    assert stored.graph_context_execution.events[-1].passage_policy == "short_prose_v1"
+    replay, fresh = case.service.observe_native_direct_source(
+        updated.world_id, updated.conversation_id, updated.turn_id, expected_revision=updated.revision,
+        expected_attempt=updated.attempt, event_id=stored.graph_context_execution.events[-1].event_id,
+        authorization_event_id=grant["event_id"], read=lambda _: pytest.fail("Replayed source read"))
+    assert not fresh and replay == stored
     assert updated.graph_context_execution.events[-1].failure_code == 'native_body_unavailable'
 
 
