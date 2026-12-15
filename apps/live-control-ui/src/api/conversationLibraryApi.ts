@@ -26,8 +26,11 @@ export function isSavedPassage(value: unknown): value is import('./types').Saved
 }
 
 export function isConversationGraphWriteReceipt(value: unknown): value is import('./types').ConversationGraphWriteReceipt {
-  if (!exactObject(value, ['node_id', 'assertion_id'])) return false;
+  const more = Object.hasOwn(value ?? {}, 'additional_assertion_id');
+  if (!exactObject(value, ['node_id', 'assertion_id', ...(more ? ['additional_assertion_id'] : [])])) return false;
   const receipt = value as Record<string, unknown>;
+  const second = receipt.additional_assertion_id;
+  if (more && (typeof second !== 'string' || !second.length || !receipt.assertion_id || second === receipt.assertion_id)) return false;
   return typeof receipt.node_id === 'string' && receipt.node_id.length > 0
     && (receipt.assertion_id === null || (typeof receipt.assertion_id === 'string' && receipt.assertion_id.length > 0));
 }

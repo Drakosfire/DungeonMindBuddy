@@ -19,3 +19,9 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 Reply with `cancel` or `failed` to terminate at any request boundary. Terminal events are `complete`, `cancelled` and `failed`. Never acknowledge a terminal event. On a protocol violation, process loss, in-flight cancellation or timeout discard the lease. Reconcile through Buddy's ledger. A lost terminal event cannot invalidate a saved outcome or authorize another dispatch.
 
 Only the host can request reassessment, once per invocation, after confirming that the first wording response had no effect. Pi returns through `apply` to `write` with the original dialogue digest. The host continuation owns fresh validation and changed input. The worker never receives proof or invokes a provider. Ordinary completions, failure and cancellation cannot resume.
+
+## Named Graph operations
+
+A named start includes an `offer` with finite argument choices. A dependent request may also include one distinct `nextOffer`. The host provides the selected name and aliases or declines. Pi validates the call before emitting `invoke` with the digest of the name and arguments. A verified `committed` outcome with explicit `advance: true` unlocks that next offer once. Every other status terminates the request. Neither a second call first nor a repeated first call is valid.
+
+The initial Jev choice covers the complete explicit pair. The host stores the additional target, predicate and operation key in the native creation journal before committing. Only the verified created ID can fill the second source. Recovery checks the native receipt under the first key, then reconciles the dependent key. A missing second operation enters Pi with only the remaining bound connection. The host uses the original child revision so intervening Graph changes cannot silently change the target. No further provider call is needed.

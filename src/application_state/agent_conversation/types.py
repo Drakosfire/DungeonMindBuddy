@@ -7294,6 +7294,13 @@ class ConversationGraphWriteReceipt(StrictModel):
     # deliberate node-only receipt from a truncated relationship receipt.
     node_id: str = Field(min_length=1)
     assertion_id: str | None = Field(min_length=1)
+    additional_assertion_id: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def distinct_edges(self):
+        if self.additional_assertion_id and self.assertion_id in (None, self.additional_assertion_id):
+            raise ValueError("A second edge requires a distinct first edge")
+        return self
 
 
 class Turn(StrictModel):

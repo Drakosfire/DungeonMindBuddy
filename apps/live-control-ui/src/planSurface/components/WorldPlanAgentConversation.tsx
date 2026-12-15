@@ -7718,7 +7718,10 @@ export function WorldPlanAgentConversation({
       <p>{turn.assistant_text}</p>
       <p className="world-plan-agent-conversation__source-actions">
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
-        {graphWrite.assertion_id && <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>}
+        {[graphWrite.assertion_id, graphWrite.additional_assertion_id].map((edge, i) => edge &&
+          <a key={edge} href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge})}>
+            Open saved relationship{graphWrite.additional_assertion_id ? " " + (i + 1) : ""}
+          </a>)}
       </p>
     </> : null;
     const notice = deliveryNotice(turn.lifecycle_status);

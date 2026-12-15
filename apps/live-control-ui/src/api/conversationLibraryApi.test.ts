@@ -140,12 +140,18 @@ it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
   };
   response(page);
   expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(receipt);
+  const pair = { ...receipt, additional_assertion_id: 'assertion:second' };
+  response({ ...page, messages: [{ ...message, graph_write_receipt: pair }] });
+  expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(pair);
   const standalone = { ...receipt, assertion_id: null };
   response({ ...page, messages: [{ ...message, graph_write_receipt: standalone }] });
   expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(standalone);
   for (const change of [
     { status: 'running' },
     { graph_write_receipt: { node_id: receipt.node_id } },
+    { graph_write_receipt: { ...pair, assertion_id: null } },
+    { graph_write_receipt: { ...pair, additional_assertion_id: receipt.assertion_id } },
+    { graph_write_receipt: { ...pair, additional_assertion_id: null } },
     { graph_write_receipt: { ...receipt, assertion_id: '' } },
     { graph_write_receipt: { ...receipt, href: '/graph?world=foreign' } },
   ]) {

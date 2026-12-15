@@ -30,7 +30,11 @@ class Wire(httpx2.AsyncBaseTransport):
         body = json.loads(request.content)
         labels = body["questions"]["action"]["criteria"]
         if "graph_create_and_connect" in labels:
-            assert set(body["state"]) == {"request", "new_name", "new_kind", "relationship", "new_object_end"}
+            fields = {"request", "new_name", "new_kind", "relationship", "new_object_end"}
+            if "Also link" in body["state"]["request"]:
+                fields.add("additional_relationship_from_new_object")
+                assert body["state"]["additional_relationship_from_new_object"] == "smuggler at"
+            assert set(body["state"]) == fields
             assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
         elif body["state"]["request"] == ADD:
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
@@ -99,7 +103,7 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
         return {"status": "unknown"}
 
     monkeypatch.setattr(graph, "confirm", uncertain)
-    monkeypatch.setattr(graph, "operation", lambda *_: {"status": "unknown" if confirmations else "not_found"})
+    monkeypatch.setattr(graph, "operation", lambda *_, **kwargs: {"status": "unknown" if confirmations else "not_found"})
     key = str(uuid4())
     for _ in range(2):
         with pytest.raises(chat.GraphWriteUnverified):
@@ -524,7 +528,7 @@ def test_invalid_atomic_request_never_adds_an_orphan(explorer, message):
 
 
 @pytest.mark.parametrize("message", ["What if Elira had a brother?", "Don't " + SIBLING, f'"{SIBLING}"',
-                                     SIBLING + " Also link him to the Old Mill as a smuggler there."])
+                                     SIBLING + " Also link him to the Old Mill as a smuggler there?"])
 def test_atomic_contrasts_do_not_authorize_partial_add(message):
     assert command(message) is None
 
@@ -577,3 +581,155 @@ def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
     monkeypatch.setattr(graph, "operation", committed)
     reply = chat.recover_committed(request, principal=object(), world_id="managed", turn_id=turn_id)
     assert reply.receipt.node_id == "person" and reply.receipt.assertion_id == "saved"
+
+
+COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
+
+
+@pytest.mark.parametrize("interruption", ["none", "first", "second", "stale"])
+def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, interruption):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    wire, events, confirms = Wire("graph_create_and_connect"), [], []
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None, observe=events.append)
+    request = command(COMPOUND)
+    root = chat._identity("managed", turn["turn_id"])
+    confirm, prepare = graph.confirm, graph.prepare
+
+    def save(identity, principal):
+        confirms.append(identity.operation_id)
+        result = confirm(identity, principal)
+        if (interruption, len(confirms)) in (("first", 1), ("second", 2)):
+            assert result["status"] == "committed"
+            raise graph.NativeGraphExplorerError("lost", "lost", 503)
+        return result
+
+    def stage(operation, principal):
+        if operation.kind == "connect" and interruption == "stale":
+            raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
+        return prepare(operation, principal)
+
+    monkeypatch.setattr(graph, "confirm", save)
+    monkeypatch.setattr(graph, "prepare", stage)
+    if interruption in {"first", "second"}:
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(request, **turn, **context)
+        first = chat.recover_committed(request, **turn)
+        monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound names on recovery"))
+        result = chat.execute(request, **turn, **context, verified=first)
+    else:
+        result = chat.execute(request, **turn, **context)
+    assert isinstance(result, chat.CommittedGraphWrite), result
+    assert wire.calls == 1
+    after = _read(explorer).json()["graph"]
+    assert len(after["nodes"]) == 3
+    corvin, = [node for node in after["nodes"] if node["name"] == "Corvin Vale"]
+    assert corvin["id"] == result.receipt.node_id
+    assert all(edge["source_id"] == corvin["id"] for edge in after["edges"])
+    edges = {edge["predicate"]: (edge["id"], edge["target_id"]) for edge in after["edges"]}
+    assert edges["sibling_of"] == (result.receipt.assertion_id, ids["alice"])
+    if interruption == "stale":
+        assert "couldn't save the additional" in result.text
+        assert confirms == [root.operation_id]
+        assert len(after["edges"]) == 1 and result.receipt.additional_assertion_id is None
+        return
+    assert len(after["edges"]) == 2
+    assert edges["smuggler_at"] == (result.receipt.additional_assertion_id, ids["tower"])
+    assert chat.execute(request, **turn, **context) == result
+    assert confirms == [root.operation_id, connect.dependent_id(root)]
+    assert _read(explorer).json()["graph"] == after
+    assert wire.calls == 1
+
+
+@pytest.mark.parametrize("variation", ["missing", "duplicate", "ambiguous", "prefix", "pronoun", "reverse", "invalid", "conditional"])
+def test_compound_contrasts_never_dispatch_a_partial_request(explorer, monkeypatch, variation):
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    before = _read(explorer).json()["graph"]
+    text = {
+        "missing": COMPOUND.replace("Old Mill", "Workshop"),
+        "duplicate": COMPOUND.replace("the Old Mill as a smuggler there", "Elira Vale as sibling of"),
+        "ambiguous": COMPOUND,
+        "prefix": COMPOUND,
+        "pronoun": COMPOUND.replace("Also link him", "Also link her"),
+        "reverse": "Create a person named Corvin Vale and connect from Elira Vale to it as sibling of."
+                   " Also link her to the Old Mill as a smuggler there.",
+        "invalid": COMPOUND.replace("smuggler there", "guard--captain"),
+        "conditional": COMPOUND.replace("smuggler there", "guard if possible"),
+    }[variation]
+    if variation in {"prefix", "ambiguous"}:
+        original = graph.action_candidates
+
+        def namesake(*args):
+            view = original(*args)
+            view["graph"]["nodes"].append({"id": "other", "presentation": {"recorded_names": ["The Old Mill Farm" if variation == "prefix" else "The Old Mill"]}})
+            return view
+        monkeypatch.setattr(graph, "action_candidates", namesake)
+    request = command(text)
+    assert request.link
+    reply = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                         renew=lambda: pytest.fail("unexpected dispatch"), trace=None, calls=[], transport=None)
+    assert isinstance(reply, str)
+    assert _read(explorer).json()["graph"] == before
+
+
+@pytest.mark.parametrize("step", [1, 2])
+@pytest.mark.parametrize("phase", ["prepare", "confirm"])
+def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
+    from tests.test_native_graph_explorer import InMemoryExplorerStore as Store
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    root = chat._identity("managed", turn["turn_id"])
+    key = root.operation_id if step == 1 else connect.dependent_id(root)
+    wire = Wire("graph_create_and_connect")
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None)
+    request = command(COMPOUND)
+    mark, checkpoint = Store.mark_prepared, Store.checkpoint
+
+    def interrupt_prepare(store, operation_id, **kwargs):
+        if operation_id == key:
+            raise RuntimeError("interrupted preparation")
+        mark(store, operation_id, **kwargs)
+
+    def interrupt_confirm(store):
+        checkpoint(store)
+        record = store.get_operation(key)
+        if record and record["status"] == "unknown" and record["prepared"] is not None:
+            raise graph.NativeGraphExplorerError("lost", "interrupted dispatch", 503)
+
+    with monkeypatch.context() as patch:
+        if phase == "prepare":
+            patch.setattr(Store, "mark_prepared", interrupt_prepare)
+        else:
+            patch.setattr(Store, "checkpoint", interrupt_confirm)
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(request, **turn, **context)
+    assert len(_read(explorer).json()["graph"]["edges"]) == step - 1
+    if phase == "confirm":
+        identity = root.model_copy(update=dict(operation_id=key))
+        assert "recovery_action" not in graph.operation(identity, explorer.principal)
+        with monkeypatch.context() as patch:
+            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            state = graph.operation(identity, explorer.principal, resume=True)
+            assert state["status"] == "unknown" and "recovery_action" not in state
+    monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound endpoints"))
+    result = chat.execute(request, **turn, **context)
+    assert result.receipt.additional_assertion_id
+    assert chat.execute(request, **turn, **context) == result
+    assert wire.calls == 1
+    assert len(_read(explorer).json()["graph"]["edges"]) == 2
+
+
+def test_hidden_initial_commit_reports_unverified_second_link(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    wire = Wire("graph_create_and_connect")
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None)
+    request = command(COMPOUND)
+    monkeypatch.setattr(chat, "committed_reply", lambda *_: "The original save is hidden.")
+    answer = chat.execute(request, **turn, **context)
+    assert "couldn't verify the additional connection" in answer
+    assert chat.execute(request, **turn, **context) == answer
+    assert len(_read(explorer).json()["graph"]["edges"]) == 1
