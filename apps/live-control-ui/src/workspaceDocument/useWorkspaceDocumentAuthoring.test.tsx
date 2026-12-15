@@ -1581,3 +1581,58 @@ describe("useWorkspaceDocumentAuthoring", () => {
     expect(result.current.snapshot?.loaded_revision).toBe(1);
   });
 });
+
+describe("saved passage refresh", () => {
+  const committed = (revision: number) => {
+    const text = revision === 1 ? "Two lamps." : "Four lamps.";
+    const digest = String(revision).repeat(64);
+    const base = buildSnapshot();
+    return buildSnapshot({record:{...base.record,world_id:"world",revision,content_status:"committed"},
+      loaded_revision:revision, markdown:text, committed_markdown:text,
+      content_sha256:digest, committed_content_sha256:digest});
+  };
+
+  it.each(["clean", "already dirty", "edited during read", "switched", "older", "unavailable"] as const)(
+    "accepts only a newer snapshot for the same clean editor (%s)", async scenario => {
+      localStorage.clear();
+      let resolve!: (snapshot: WorkspaceDocumentSnapshot) => void;
+      const readSnapshot = vi.fn().mockResolvedValueOnce(committed(1))
+        .mockImplementationOnce(()=>new Promise<WorkspaceDocumentSnapshot>(done=>{resolve=done;}));
+      const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
+        documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,
+      }));
+      await waitFor(()=>expect(result.current.phase).toBe("ready_clean"));
+      const key=result.current.documentKey;
+      if(scenario==="already dirty") act(()=>result.current.markDirty());
+      let active=true;
+      const refreshing=result.current.refreshSavedPassage("world",()=>active);
+      if(scenario==="edited during read") act(()=>result.current.markDirty());
+      if(scenario==="switched") active=false;
+      await act(async()=>{
+        if (scenario!=="already dirty") resolve(scenario==="unavailable"
+          ? {...committed(2),record:{...committed(2).record,world_id:"elsewhere"}}
+          : committed(scenario==="older"?1:2));
+        await refreshing;
+      });
+      expect(readSnapshot).toHaveBeenCalledTimes(scenario==="already dirty"?1:2);
+      expect(result.current.snapshot?.markdown).toBe(scenario==="clean"?"Four lamps.":"Two lamps.");
+      expect(result.current.documentKey===key).toBe(scenario!=="clean");
+      expect(result.current.dirty).toBe(["already dirty","edited during read"].includes(scenario));
+    });
+
+  it.each([true,false])("keeps the newest overlapping refresh (first read finishes first: %s)",async first=>{
+    localStorage.clear();
+    const finish: Array<(snapshot:WorkspaceDocumentSnapshot)=>void>=[];
+    const readSnapshot=vi.fn().mockResolvedValueOnce(committed(1))
+      .mockImplementation(()=>new Promise<WorkspaceDocumentSnapshot>(done=>finish.push(done)));
+    const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
+      documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,
+    }));
+    await waitFor(()=>expect(result.current.phase).toBe("ready_clean"));
+    const reads=[0,1].map(()=>result.current.refreshSavedPassage("world",()=>true));
+    for(const i of first?[0,1]:[1,0]) {
+      await act(async()=>{finish[i]!(committed(i+2));await reads[i];});
+    }
+    expect(result.current.snapshot?.loaded_revision).toBe(3);
+  });
+});

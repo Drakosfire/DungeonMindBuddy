@@ -82,6 +82,7 @@ export interface ProposalInspection {
 export class NoProsePlacement extends Error {}
 
 export interface BuildComposeBridge {
+  onSavedPassage?: (worldId: string, documentId: string) => void;
   captureImageMoves?: () => CapturedAgentImageMoves;
   applyImageMove?: (capture: CapturedAgentImageMoves, alias: string) => void;
   captureImageMoveTurn?: (conversationId: string, pointerRevision: number) => Promise<BuildImageMoveCapture | null>;

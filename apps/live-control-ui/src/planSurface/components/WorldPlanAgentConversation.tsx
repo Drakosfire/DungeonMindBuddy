@@ -1,4 +1,4 @@
-import { newestMessage } from "../../agentInteraction/turnDelivery";
+import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
 import {conversationAccount} from "../../agentInteraction/workingTarget";
@@ -3999,6 +3999,10 @@ export function WorldPlanAgentConversation({
         }
         observePublication(light, "active-messages");
         publishMessages({ source: light, history: metadata });
+        const refresh = buildMode?.composeBridge?.onSavedPassage;
+        if (refresh) {
+          for (const id of newlySavedDocuments(previous?.source, light)) refresh(light.world_id, id);
+        }
         let page: WorldAgentConversationHistoryResponseV4 = {
           ...metadata,
           schema: 'dmb_agent_conversation_history_v4',

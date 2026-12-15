@@ -137,6 +137,7 @@ export interface MarkdownCanvasSessionValue extends CanvasDocumentState {
   markDirty: () => void;
   saveMarkdown: () => Promise<void>;
   reloadFromSnapshot: () => Promise<void>;
+  refreshSavedPassage: (worldId: string, stillCurrent: () => boolean) => Promise<void>;
   discardLocalDraft: () => Promise<void>;
   getAdmittedDocument: (policy: DocumentAdmissionPolicy) => AdmittedDocumentEnvelope | null;
   lookupAdmission: (policy: DocumentAdmissionPolicy) => AdmissionLookupResult;

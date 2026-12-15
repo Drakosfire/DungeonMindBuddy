@@ -1468,3 +1468,17 @@ blank selection. An ordinary question or acceptance can use that snapshot
 alone. Withhold local prose authority when placement is unavailable.
 Keep explicit selection retries, stale snapshot errors and image handling
 separate. Verify ordinary Send before reloading a newly saved page.
+
+### Show the saved revision in Build
+
+After #7179 the signed-in Reedglass conversation sent the question, correction
+and acceptance without selecting prose. The passage link and reloaded page
+agreed. The original editor still showed the earlier revision. Use a newly
+completed passage receipt in active history to read the matching clean
+page once. Verify the World, document, revision and editor state again after
+the read. Retain local work and the saved link if adoption fails.
+
+Nine focused checks passed, including late completion behind a newer question
+and both overlapping read orders. The initial wider run passed 104 checks.
+The remaining queued starter test also failed on untouched 8f2d99ef712
+with an obsolete unscoped session key.

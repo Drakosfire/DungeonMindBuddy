@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Show the saved revision.** After “Do it”, check the open clean Build page before reload and again after reload. Require the corrected sentence, unchanged neighbors and a working passage link. Switching pages, editing during the read or replaying history must leave the editor untouched.
+
 **Discuss a page without a selection.** Send a question or accept a saved-source revision on a newly created page with a non-text selection. Expect one dispatch with draft context and no local insertion capability. Explicit passage edits still need their target.
 
 **Recover an accepted passage edit.** [Keep the same turn](#objective-recovery) when the first writer explicitly returns no wording. Recheck the selected text and authority, then reassess once with changed instructions. Only the producing response can save. An uncertain result must never trigger another dispatch.

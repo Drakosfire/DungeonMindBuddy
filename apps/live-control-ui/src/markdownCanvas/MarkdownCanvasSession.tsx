@@ -340,6 +340,7 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
       markDirty: authoring.markDirty,
       saveMarkdown,
       reloadFromSnapshot: authoring.reloadFromSnapshot,
+      refreshSavedPassage: authoring.refreshSavedPassage,
       discardLocalDraft: authoring.discardLocalDraft,
       getAdmittedDocument,
       lookupAdmission,

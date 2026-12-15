@@ -398,10 +398,21 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
     documentId: conversationContext?.documentId ?? null, revision: conversationContext?.revision ?? null,
     dirty: session.dirty,
   });
-  const composeBridge = useMemo(() => createBuildComposeBridge(() => composeCurrent.current,
-    editor => composeChanged.current(editor.getJSON(), editor, { programmatic: false }),
-    (basis,afterEditor,afterDraft,savedProjection,proseTarget)=>saveBuildProposal(
-      ()=>saveOwner.current,basis,afterEditor,afterDraft,savedProjection,proseTarget)), []);
+  const composeBridge = useMemo(() => ({
+    ...createBuildComposeBridge(() => composeCurrent.current,
+      editor => composeChanged.current(editor.getJSON(), editor, { programmatic: false }),
+      (basis,afterEditor,afterDraft,savedProjection,proseTarget)=>saveBuildProposal(
+        ()=>saveOwner.current,basis,afterEditor,afterDraft,savedProjection,proseTarget)),
+    onSavedPassage(worldId: string, documentId: string) {
+      const owner = saveOwner.current;
+      const matches = () => {
+        const live = saveOwner.current;
+        return !!live && live.record?.world_id === worldId && live.record.document_id === documentId
+          && live.editor === owner?.editor && !live.activeCommand && live.lookupAdmission("committed_clean").ok;
+      };
+      if (owner && matches()) void owner.refreshSavedPassage(worldId, matches);
+    },
+  }), []);
   const acceptedDocumentCampaignId = session.record?.campaign_id
     && (session.record.campaign_id === session.record.world_id
       || getWorldIdForCampaign(session.record.campaign_id) === session.record.world_id)

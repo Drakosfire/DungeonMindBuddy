@@ -114,6 +114,7 @@ export interface WorkspaceDocumentAuthoringValue {
   saveMarkdown: () => Promise<void>;
   flushLocalDraft: () => Promise<void>;
   reloadFromSnapshot: () => Promise<void>;
+  refreshSavedPassage: (worldId: string, stillCurrent: () => boolean) => Promise<void>;
   discardLocalDraft: () => Promise<void>;
   /**
    * Adopt a successful metadata-only server mutation (e.g. title PATCH) without
@@ -882,6 +883,49 @@ export function useWorkspaceDocumentAuthoring(
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
   }, [editor,openFromSnapshot]);
 
+  // Unlike an explicit reload, keep the editor usable until a newer committed
+  // snapshot has been verified. Never discard an intervening edit or save.
+  const refreshGeneration = useRef(0);
+  const refreshSavedPassage = useCallback(async (worldId: string, stillCurrent: () => boolean) => {
+    const before = snapshotRef.current;
+    const local = localStateRef.current;
+    const generation = editorMutationGenerationRef.current;
+    const opening = openGenerationRef.current;
+    const saving = saveGenerationRef.current;
+    const refresh = ++refreshGeneration.current;
+    const current = () => refreshGeneration.current === refresh && recoveryMounted.current
+      && requestedDocument.current === args.documentId && phaseRef.current === "ready_clean" && !localDirtyRef.current && !local?.dirty
+      && snapshotRef.current === before && localStateRef.current === local
+      && editorMutationGenerationRef.current === generation && openGenerationRef.current === opening
+      && saveGenerationRef.current === saving && stillCurrent();
+    if (!before || !local || before.record.world_id !== worldId || !current()) return;
+    try {
+      const next = await readSnapshot(args.documentId);
+      if (!current() || next.record.document_id !== args.documentId || next.record.world_id !== worldId
+        || next.loaded_revision <= before.loaded_revision || next.record.content_status !== "committed"
+        || next.committed_content_sha256 !== next.content_sha256 || next.committed_markdown !== next.markdown) return;
+      const opened = openWorkspaceDocumentAuthoringState({
+        documentId: args.documentId, snapshot: next, stored: local,
+        surface: args.surface, kind: args.kind, emptyMarkdownFallback,
+      });
+      if (!opened.localState || opened.localState.dirty || opened.status === "conflict" || opened.status === "reject") return;
+      await draftWriter.write(opened.localState, current);
+      if (!current()) return;
+      expectedRevisionRef.current = next.loaded_revision;
+      snapshotRef.current = next;
+      localStateRef.current = opened.localState;
+      setSnapshot(next);
+      setLocalState(opened.localState);
+      setReconciliation(opened.reconciliation);
+      setLastCommitReceipt(null);
+      setDocumentKey(`${args.documentId}:${next.loaded_revision}:clean`);
+      dispatch({type:"OPEN_READY",dirty:false});
+    } catch {
+      // The conversation still owns the saved link. Draft storage errors are
+      // surfaced by the coordinator. Never retry the write or clear the editor.
+    }
+  }, [args.documentId, args.kind, args.surface, readSnapshot, draftWriter, emptyMarkdownFallback, dispatch]);
+
   const reloadFromSnapshot = useCallback(async () => {
     dispatch({ type: "RELOAD_STARTED" });
     await openFromSnapshot();
@@ -1061,6 +1105,7 @@ export function useWorkspaceDocumentAuthoring(
     saveMarkdown,
     flushLocalDraft: () => draftWriter.drain(),
     reloadFromSnapshot,
+    refreshSavedPassage,
     discardLocalDraft,
     adoptMetadataUpdate,
   };

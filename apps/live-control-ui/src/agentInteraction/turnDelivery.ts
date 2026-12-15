@@ -88,6 +88,24 @@ export function newestMessage<T extends {sequence:number}>(rows: readonly T[]): 
     !latest || row.sequence > latest.sequence ? row : latest, undefined);
 }
 
+type MessagePage = import('../api/conversationLibraryApi').ActiveConversationMessages;
+
+/** Only a new commit in the already open conversation can refresh an editor. */
+export function newlySavedDocuments(previous: MessagePage | undefined, page: MessagePage) {
+  const documents = new Set<string>();
+  if (!previous || previous.world_id !== page.world_id || !page.conversation_id
+    || page.conversation_id !== page.active_conversation_id || previous.conversation_id !== page.conversation_id) return documents;
+  const prior = new Map(previous.messages.map(row => [row.turn_id, row]));
+  const lastSequence = newestMessage(previous.messages)?.sequence ?? 0;
+  for (const row of page.messages) {
+    if (!row.saved_passage || row.status !== "completed" || row.saved_passage.turn_id !== row.turn_id) continue;
+    const old = prior.get(row.turn_id);
+    if (old ? old.status === "completed" || old.sequence !== row.sequence : row.sequence <= lastSequence) continue;
+    documents.add(row.saved_passage.document_id);
+  }
+  return documents;
+}
+
 /** A page identifies a candidate, never authorizes execution. Ignore archived,
  * unrelated and older work. Receipt validation stays with its surface. */
 export async function recoverSavedDelivery(page: import('../api/conversationLibraryApi').ActiveConversationMessages,
