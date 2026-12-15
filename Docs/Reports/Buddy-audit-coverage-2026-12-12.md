@@ -1657,3 +1657,9 @@ ConversationLibrary.test.tsx 8–52, 186–219 and added cases. Two regressions 
 Reviewed apps/live-control-ui/src/buildSurface/BuildCompose.integration.test.tsx 1–15, 38–48, 54–65, 125–137, 175–206 and 209–235. Traced planSurface/components/WorldPlanAgentConversation.tsx 392–443, 479–499, 5188–5230 and 7263–7290, agentInteraction/pendingTurnSlot.ts 1–52 and 64–87, test/setup.ts 1–7 and combat/testLocks.ts in full. Both click and Enter tests previously sampled the busy state after automatic retention could finish. Queue behind the World lock, verify neither submission route dispatches, release and verify Send recovers with byte-identical retained and original records. Keep the storage and lock implementation unchanged. Wait for Save in the current review region because the region can mount first.
 
 On base both pending cases failed. First revision passed both and exposed the separate missing Save timing issue. All 11 BuildCompose tests passed twice after adjusting that helper. tsc -b passed. No shipping change. Remaining history failures from #7261 require separate investigation.
+
+### Rejected Build replies at 42ff8325d16
+
+Reviewed agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx 1897–1968 and 2030–2063 against planSurface/components/WorldPlanAgentConversation.tsx 5194–5220, 5355–5368, 5510–5575 and 8522–8559. Reproduced the chat mismatch alone. By assertion time the request was already in Kept for later. Build renders a generic confirmation failure while pending and clears it after retention. The previous tests expected internal diagnostic text.
+
+Queue the retention lock inside the mocked dispatch, check the visible warning and original request, then release and verify exact bytes under the retained key, absence of the active key and one send. All 15 focused pending and fresh cases passed including nine rejected responses. No runtime change. Other history failures remain open.
