@@ -614,7 +614,7 @@ def test_world_play_context_v2_resolves_exact_world_run_revision_and_pin(
     assert resolution.context.current_play.current_scene.element_id == "scene:gate-line"
     rendered = render_agent_surface_context(resolution.context)
     assert rendered is not None and "Current World: \"World A\"" in rendered
-    get_run.assert_called_once_with(tmp_path, world_id="world-a", run_id=RUN_ID)
+    get_run.assert_called_once_with(world_id="world-a", run_id=RUN_ID)
     get_revision.assert_called_once_with(
         DOC_ID,
         revision_n=1,
@@ -716,7 +716,7 @@ def test_world_play_context_v2_rejects_campaign_run_even_when_ids_match(
             validate_agent_play_world_surface_context_v2(
                 _world_play_request(), root=tmp_path, outer_world_id="world-a"
             )
-    get_run.assert_called_once_with(tmp_path, world_id="world-a", run_id=RUN_ID)
+    get_run.assert_called_once_with(world_id="world-a", run_id=RUN_ID)
 
 
 def _create_real_world_play_context(
@@ -768,21 +768,34 @@ def test_real_world_play_pin_survives_plan_edits_and_run_progress(
     from application_state.content.service import (
         commit_plan, commit_runbook, update_plan_metadata, update_runbook_metadata,
     )
+    from application_state.agent_conversation.types import PlayContentBasis, PlayRunTurnContextReceiptV1
     from apps.live_control_server.services.agent_play_surface_context import (
-        resolve_world_play_turn_snapshot, resolve_historical_world_play_turn_snapshot,
+        resolve_world_play_session_turn_snapshot, resolve_historical_world_play_turn_snapshot,
     )
     from apps.live_control_server.services.play_run_registry import replace_world_play_run_progress
 
     assert application_state_dsn
     world, obj, revision, run = _create_real_world_play_context(tmp_path, kind=kind)
     args = dict(root=tmp_path, world_id=world.world_id, run_id=run.run_id,
-                run_revision=run.run_revision)
-    original, receipt = resolve_world_play_turn_snapshot(**args)
+                run_revision=run.run_revision, content_basis=PlayContentBasis(
+                    edition_revision=0, edition_revision_id=None, content_sha256=revision.content_sha256,
+                ))
+    opening, admitted = resolve_world_play_session_turn_snapshot(**args)
+    # Older conversations retain the origin pin without session-copy fields.
+    receipt = PlayRunTurnContextReceiptV1(
+        schema="dmb_play_run_turn_context_receipt_v1", run_id=run.run_id,
+        run_revision=run.run_revision, runbook_object_id=str(obj.work_object_id),
+        runbook_object_revision=obj.object_revision, runbook_work_revision_id=revision.work_revision_id,
+        runbook_revision_n=revision.revision_n, runbook_content_sha256=revision.content_sha256,
+        beat_id=run.progress.current_beat_id, scene_id=run.progress.current_scene_id,
+    )
     request = _world_play_request(world_id=world.world_id, run_id=run.run_id,
                                   run_revision=run.run_revision)
-    assert resolve_agent_play_world_surface_context_v2(
+    original = resolve_agent_play_world_surface_context_v2(
         request, root=tmp_path, outer_world_id=world.world_id,
-    ).context == original
+    ).context
+    assert original is not None
+    assert admitted.runbook_work_revision_id == receipt.runbook_work_revision_id
     assert receipt.runbook_work_revision_id == revision.work_revision_id
     frozen = receipt.model_dump(mode="json")
     metadata = update_plan_metadata if kind == "plan" else update_runbook_metadata
@@ -793,8 +806,8 @@ def test_real_world_play_pin_survives_plan_edits_and_run_progress(
     ) == original
     obj, _ = commit(str(obj.work_object_id), C2S27_SHAPED_V2_MARKDOWN + "\nLATER BODY MARKER\n",
                     expected_revision=obj.object_revision)
-    current, new_receipt = resolve_world_play_turn_snapshot(**args)
-    assert current.current_play == original.current_play
+    current, new_receipt = resolve_world_play_session_turn_snapshot(**args)
+    assert current.current_play == opening.current_play
     assert new_receipt.runbook_work_revision_id == receipt.runbook_work_revision_id
     assert new_receipt.runbook_content_sha256 == receipt.runbook_content_sha256
     assert new_receipt.runbook_object_revision > receipt.runbook_object_revision
@@ -803,8 +816,8 @@ def test_real_world_play_pin_survives_plan_edits_and_run_progress(
         expected_run_revision=run.run_revision,
         progress=run.progress.model_copy(update={"current_scene_id": None}),
     )
-    with pytest.raises(WorldPlaySurfaceContextError, match="run_revision is stale"):
-        resolve_world_play_turn_snapshot(**args)
+    with pytest.raises(WorldPlaySurfaceContextError, match="Run revision is stale"):
+        resolve_world_play_session_turn_snapshot(**args)
     historical = resolve_historical_world_play_turn_snapshot(
         root=tmp_path, world_id=world.world_id, receipt=receipt,
     )
