@@ -675,7 +675,7 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
             assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
 
 
-@pytest.mark.parametrize('mode', ['amend', 'excerpt', 'topic', 'clipped', 'competing', 'different_world'])
+@pytest.mark.parametrize('mode', ['amend', 'excerpt', 'topic', 'clipped', 'competing', 'different_world', 'redirected_detail'])
 def test_amending_the_pending_question_keeps_its_cited_account(mode):
     from application_state.agent_conversation.dialogue_projection import opening_dialogue
     from application_state.agent_conversation.revision_objective import RevisionResponse
@@ -697,6 +697,11 @@ def test_amending_the_pending_question_keeps_its_cited_account(mode):
         parent = parent.model_copy(update={"world_id": "foreign"})
     if mode == 'competing':
         parent = parent.model_copy(update={"awaiting_source": "cited"})
+    if mode == "redirected_detail":
+        from application_state.agent_conversation.revision_destination import CitedParagraph
+        target = CitedParagraph(document_id=uuid4(), object_revision=1, work_revision_id=uuid4(),
+            working_copy_revision=1, content_sha256="a"*64, start_byte=0, end_byte=24, paragraph_sha256="b"*64)
+        parent = parent.model_copy(update={"target": target, "detail_replies": ("Use the ledger instead.",)})
     amendment.user_text = "Make that two couriers."
     amendment.assistant_text = "Change the toll to pearls for two couriers?"
     quote = offer.assistant_text[:-1] if mode == 'excerpt' else offer.assistant_text
@@ -733,6 +738,11 @@ def test_amending_the_pending_question_keeps_its_cited_account(mode):
         event.revision_receipt = None
         event.revision_destination = "competing"
         assert retry_offer(history, failed.turn_id, **scope) is None
+    if mode == "redirected_detail":
+        assert not objective.detail_replies and not objective.citations
+        assert objective.target == target and objective.pending_prompt() == amendment.assistant_text
+        assert opening_dialogue([amendment], **scope)[1] == objective
+        assert RevisionResponse(objective=objective, relation="accept").objective.target == target
     if mode in ('amend', 'clipped'):
         assert objective.citations == parent.citations
         assert objective.proposal.basis_quote == parent.proposal.basis_quote

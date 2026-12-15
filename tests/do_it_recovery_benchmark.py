@@ -339,3 +339,77 @@ def test_choice_in_one_candidate(lane, tmp_path, monkeypatch, dusk_present):
     assert case.writer.revision_input["original_paragraph"] == text
     assert snapshot().revision.markdown == case.writer.replacement
     assert snapshot().page.object_revision == original.page.object_revision + 1
+
+
+@pytest.mark.parametrize("answer", ["detail", "changed", "unclear", "cancel", "further", "dirty", "revoked"])
+def test_detail_after_empty(lane, tmp_path, monkeypatch, answer):
+    case, send, snapshot, before, offer_id, source, old, new, correction = prepare(lane, tmp_path, monkeypatch)
+    service = AgentConversationService()
+
+    def submit(text):
+        data = case.request | dict(turn_id=str(uuid4()), message=text)
+        result = send(case.client, case.world, data, case.decisions)
+        assert result.status_code == 200, result.text[:300]
+        counts = len(case.writer.calls), len(case.decisions.calls)
+        assert send(case.client, case.world, data, case.decisions).status_code == 200
+        assert counts == (len(case.writer.calls), len(case.decisions.calls))
+        return service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+
+    first = submit("Do it.")
+    assert first.graph_context_execution.events[-1].revision_no_change == "needs_detail"
+    assert snapshot() == before
+    def focus():
+        return service.list_build_dialogue(case.world, first.conversation_id, with_objective=True)[1]
+
+    replies = ["Do it."]
+    assert focus().pending_prompt() == dict(correction=correction, offer=case.writer.discussion_segment["text"],
+                                            awaiting="wording_detail", prior_author_replies=replies)
+    if answer == "further":
+        case.writer.revision_relation = "passage"
+        second = submit("The last sentence.")
+        assert second.graph_context_execution.events[-1].revision_no_change == "needs_detail"
+        replies.append("The last sentence.")
+        assert snapshot() == before
+    if answer == "changed":
+        save_page(tmp_path, str(before.page.work_object_id), source + "\n\nChanged.")
+    if answer == "dirty":
+        doc = str(before.page.work_object_id)
+        current = pages.snapshot_page(doc, world_id=case.world)
+        pages.save_draft(doc, "A private draft.", world_id=case.world,
+            expected_revision=current.page.object_revision,
+            expected_working_copy_revision=current.working_copy_revision)
+        draft = pages.snapshot_page(doc, world_id=case.world)
+    if answer == "revoked":
+        from dataclasses import replace
+        from apps.live_control_server.services import native_statement_clause_reads as reads
+        readers = reads.revision_readers
+        monkeypatch.setattr(reads, "revision_readers", lambda principal: replace(
+            readers(principal), may_search_pages=lambda world: False))
+    basis = snapshot()
+    case.writer.replacement = new
+    if answer in ("unclear", "cancel"):
+        case.writer.revision_relation = answer
+        turn = submit("Do it." if answer == "unclear" else "Forget it.")
+        assert snapshot() == before and revision_commit.receipt(turn) is None
+        if answer == "cancel":
+            assert focus() is None
+            return
+    case.writer.revision_relation = "passage"
+    turn = submit("The oath itself.")
+    if answer in ("dirty", "revoked", "changed"):
+        if answer == "dirty":
+            assert pages.snapshot_page(doc, world_id=case.world) == draft
+        assert snapshot() == basis and revision_commit.receipt(turn) is None
+        assert case.writer.revision_input["latest_author_reply"] == "Do it."
+        return
+    assert case.writer.revision_input == dict(original_paragraph=old, author_correction=correction,
+        accepted_offer=case.writer.discussion_segment["text"], prior_author_replies=replies,
+        latest_author_reply="The oath itself.")
+    receipt = revision_commit.receipt(turn)
+    assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == turn.turn_id
+    assert snapshot().revision.markdown == source.replace(old, new)
+    assert snapshot().page.object_revision == before.page.object_revision + 1
+    assert focus().completed and focus().target is None
+    with pages.page_read_snapshot() as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
+            (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)

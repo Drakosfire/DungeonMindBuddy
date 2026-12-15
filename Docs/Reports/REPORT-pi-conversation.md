@@ -1704,3 +1704,11 @@ Isolated writer probes requested and returned gpt-6-luna, zero cached tokens. Re
 | Compare meaning before editing | 7 | 3254 | 570 | 0.000610 | All seven probes passed. |
 
 The final probes changed the inventory, changed a departure while keeping the adjacent sentence, and honored an explicit synonym request. They left an equivalent fact alone, distinguished two ferries from an absent ferry, and identified a correction requiring another paragraph. Model probes alone cannot prove persistence or production behavior.
+
+[Seabrook production proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/7230#issuecomment-7732935982) confirmed the already satisfied case from an unrelated Build page. The explanation survived reload. The source had no additional revision, receipt or ingestion job.
+
+### Continue a wording question
+
+A verified request for detail used to end the accepted edit. The next message lost both the offer and the paragraph. Keep the original correction and the author's successive answers with the active objective. The host keeps the exact paragraph identity private and checks World access, working copy and saved bytes again. A short answer can complete the edit without a new search or another approval.
+
+The controlled Build cases in [objective recovery](../../evals/plan-authoring-benchmark.md#objective-recovery) cover a direct answer, another wording question, inconclusive assent, cancellation, changed content and exact replay. This does not resolve missing accounts or edits spanning passages.
