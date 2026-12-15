@@ -4561,16 +4561,31 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(box).toHaveValue("");
       fireEvent.change(box,{target:{value:"New idea"}});
     }
+    let release: (() => void) | undefined;
     if (mode === "remount" || mode === "stalled") {
       await screen.findByText("Recovering your reply…");
       mounted.unmount();
+      if (mode === "remount") {
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        onTestFinished(() => release?.());
+        void navigator.locks.request(pendingTurnSlotLock(WORLD), () => gate);
+      }
       render(<Harness blank />);
       fireEvent.click(await screen.findByRole("button",{name:"Open"}));
     }
     expect(await screen.findByText(row.assistant_text,{}, {timeout:2500})).toBeVisible();
+    if (mode === "remount") {
+      const composer = screen.getByLabelText("Message DungeonBuddy");
+      expect(composer).toHaveValue("");
+      fireEvent.change(composer,{target:{value:"Next question"}});
+      const send = () => screen.getByRole("button",{name:"Send message"});
+      expect(send()).toBeDisabled();
+      release!();
+      await waitFor(() => expect(send()).toBeEnabled());
+    }
     await waitFor(() => expect(screen.queryByText("Recovering your reply…")).toBeNull());
     expect(screen.queryByRole("button",{name:"Check reply"})).toBeNull();
-    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(mode === "unseen" ? "New idea" : "");
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(mode === "unseen" ? "New idea" : mode === "remount" ? "Next question" : "");
     expect(screen.queryByText(/couldn’t send your question/)).toBeNull();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "peer" ? 0 : mode === "poll" || mode === "unseen" ? 3 : 2);

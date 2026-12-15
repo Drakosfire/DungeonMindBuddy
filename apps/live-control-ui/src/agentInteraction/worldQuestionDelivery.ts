@@ -282,10 +282,12 @@ export async function recoverWorldQuestion(account: string, world: string, signa
   return {status: 'completed', conversationId: turn.conversation_id, turnId: turn.turn_id, answer: turn.assistant_text} as const;
 }
 
-export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {
+export function forgetWorldQuestion(account: string, request: WorldQuestionRequest, current?: (key: string) => boolean) {
   const world = request.owner_scope.world_id;
-  return withPendingTurnSlot(world, () =>
-    removeConversationRequest(localStorage, matchingKey(account, request), JSON.stringify(request)));
+  return withPendingTurnSlot(world, () => {
+    const key = matchingKey(account, request);
+    return (!current || current(key)) && removeConversationRequest(localStorage, key, JSON.stringify(request));
+  });
 }
 
 

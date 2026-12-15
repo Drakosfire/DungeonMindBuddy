@@ -127,7 +127,10 @@ export function useConversationRecovery(account: string | null, world: string | 
 
   const waiting = pending === 'error' || (!!pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
-  const historyKey = !history?.savedWork && (waiting || pending === 'checking') ? null : history?.key;
+  // Checking and waiting share one history settlement. Restarting it on the
+  // status response can orphan a removal already queued behind the World lock.
+  const settling = waiting || pending === 'checking';
+  const historyKey = !history?.savedWork && settling ? null : history?.key;
   const busy = history?.busy;
   const [pausedHistory, setPausedHistory] = useState<string | null>(null);
   // An exact read replaces the matching history poll. Separate saved
@@ -171,7 +174,7 @@ export function useConversationRecovery(account: string | null, world: string | 
   // A verified matching message can settle delivery, never grant edit or
   // retry authority. Graph commands still require their full receipt.
   useEffect(() => {
-    if ((!waiting && pending !== 'checking') || !account || !world
+    if (!settling || !account || !world
         || page?.world_id !== world || !page.conversation_id) return;
     let stale = false;
     void (async () => {
@@ -186,13 +189,14 @@ export function useConversationRecovery(account: string | null, world: string | 
         && m.provenance.surface_instance_id === req.turn_id && m.provenance.primary_work.resolution === 'absent'
         && !m.provenance.direct_graph_write);
       if (!row || row.idempotency_key !== await correlation(world,req.turn_id) || stale) return;
-      if (await forgetWorldQuestion(account,req) && !stale) {
+      const ownsCopy = (key: string) => !stale && key === item.key && watching.current === key;
+      if (await forgetWorldQuestion(account,req,ownsCopy) && ownsCopy(item.key)) {
         stop();
         setPending(null);
       }
     })().catch(() => { /* The exact outcome read remains authoritative. */ });
     return () => { stale = true; };
-  }, [waiting,pending === 'checking',page,account,world,correlation,stop,scope]);
+  }, [settling,page,account,world,correlation,stop,scope]);
 
   const clearInterruption = () => setPending(value =>
     value && typeof value !== 'string' && value.status === 'failed' ? null : value);

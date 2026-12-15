@@ -1,3 +1,4 @@
+import {pendingTurnSlotLock} from './pendingTurnSlot';
 import {createTestLocks} from '../combat/testLocks';
 import {act, renderHook} from '@testing-library/react';
 import {useConversationRecovery} from './useConversationRecovery';
@@ -563,4 +564,52 @@ it.each(['new', 'replaced'])('checks a %s question again under the World lock af
   };
   await expect(deliverWorldQuestion('gm', {...request, truncated:true, hasInstance}, vi.fn())).rejects.toThrow('previous');
   expect(postWorldQuestion).not.toHaveBeenCalled();
+});
+
+it.each(['same','replacement','unmounted','moved'])('keeps one answer cleanup under contention as checking becomes running (%s)', async mode => {
+  const locks = createTestLocks();
+  vi.stubGlobal('navigator', {locks});
+  const key = 'dmb:world-question:v2:gm:managed:' + id;
+  const saved = {...request, turn_id:id, client_thread_id:id, surface:{...request.surface, instance_id:id}};
+  const bytes = JSON.stringify(saved);
+  localStorage.setItem(key, bytes);
+  const page = {world_id:world, conversation_id:conversation, messages:[{
+    status:'completed', assistant_text:'Saved answer', user_text:saved.message, idempotency_key:'match',
+    provenance:{surface_id:'build', surface_instance_id:id, primary_work:{resolution:'absent'}},
+  }]} as unknown as ActiveConversationMessages;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  const slot = pendingTurnSlotLock(world);
+  const held = locks.request(slot, () => gate);
+  const calls = vi.spyOn(locks, 'request');
+  let running!: () => void;
+  vi.mocked(getWorldTurnOutcome).mockImplementationOnce(() => new Promise(resolve => {
+    running = () => resolve({world_id:world, client_turn_id:id, turn_id:conversation, conversation_id:conversation,
+      surface_id:'build', surface_instance_id:id, graph_write:false, revision:1, status:'running'});
+  }));
+  const refresh = vi.fn(), correlation = vi.fn(async () => 'match');
+  const hook = renderHook(() => useConversationRecovery('gm', world, refresh, page, correlation));
+  try {
+    await act(async () => {});
+    expect(hook.result.current.pending).toBe('checking');
+    expect(calls.mock.calls.filter(([name]) => name === slot)).toHaveLength(1);
+    await act(async () => running());
+    expect(hook.result.current.pending).toMatchObject({status:'pending'});
+    expect(hook.result.current.blocking).toBe(true);
+    expect(localStorage.getItem(key)).toBe(bytes);
+    const replacement = JSON.stringify({...saved, message:'Another copy'});
+    if (mode === 'replacement') localStorage.setItem(key, replacement);
+    const legacy = 'dmb:world-question:v1:gm:managed';
+    if (mode === 'moved') {
+      localStorage.removeItem(key);
+      localStorage.setItem(legacy, bytes);
+    }
+    if (mode === 'unmounted') hook.unmount();
+    await act(async () => {release(); await held;});
+    expect(localStorage.getItem(key)).toBe(mode === 'replacement' ? replacement : mode === 'unmounted' ? bytes : null);
+    if (mode === 'moved') expect(localStorage.getItem(legacy)).toBe(bytes);
+    if (mode !== 'unmounted') expect(hook.result.current.blocking).toBe(mode !== 'same');
+    expect(calls.mock.calls.filter(([name]) => name === slot)).toHaveLength(1);
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+  } finally {release(); hook.unmount();}
 });
