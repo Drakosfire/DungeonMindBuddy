@@ -308,8 +308,6 @@ def test_large_saved_play_source_crosses_actual_ipc_without_truncation(applicati
     assert note not in (runtime.mapped.surface_context_block or "")
     assert read_retained() == retained
 
-pytestmark = pytest.mark.usefixtures("application_state_dsn")
-
 
 # Envelope tests exercise this owner's real guard before its durable delegate;
 # the existing parent cases above exercise the actual delegate, claim and capture.
