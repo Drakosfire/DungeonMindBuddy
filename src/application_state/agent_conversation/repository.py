@@ -527,7 +527,7 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
     root = dict(after.storage[0])
     updated = previous.model_copy(update={"revision": root["revision"],
         "updated_at": root["updated_at"], "graph_context_execution": execution})
-    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
+    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text, provenance=updated.provenance)
     _join_turn_lifecycle(updated)
     return updated, after
 
@@ -655,7 +655,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
         "graph_context_execution": execution,
     })
     _join_turn_fields(settled.graph_context_receipt, execution,
-                      settled.completion, settled.assistant_text)
+                      settled.completion, settled.assistant_text, provenance=settled.provenance)
     _join_turn_lifecycle(settled)
     return settled
 
@@ -2543,7 +2543,7 @@ def acknowledge_plan_opening_outcome(conn, turn, execution):
         raise ApplicationStateIntegrityError("Plan outcome changed its historical references")
     updated = turn.model_copy(update=dict(revision=ack["revision"], updated_at=ack["updated_at"],
                                           graph_context_execution=execution))
-    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
+    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text, provenance=updated.provenance)
     _join_turn_lifecycle(updated)
     return updated
 

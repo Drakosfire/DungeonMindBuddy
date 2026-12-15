@@ -159,6 +159,17 @@ def _lore_save_followup(request: AgentTurnRequest) -> bool:
     )
 
 
+def defer_plan_sources(request: AgentTurnRequest) -> bool:
+    """Resolve ordinary Prep evidence only after the opening selects a source scope."""
+    from application_state.agent_conversation.types import PlanContextPolicyV2
+
+    return (request.surface.surface_id == "plan" and request.retry_of is None
+            and isinstance(request.plan_context_policy, PlanContextPolicyV2)
+            and request.authored_references is None and request.graph_selection is None
+            and request.selected_knowledge is None and (request.graph_request.mode == "none"
+                or request.graph_request.focus.kind == "none"))
+
+
 def _governed_graph_turn(request: AgentTurnRequest) -> bool:
     native_play = (
         request.surface.surface_id == "play"
@@ -8439,12 +8450,7 @@ def execute_agent_turn(
         source_revision = getattr(frozen.source_authority, "revision_id", None) if frozen is not None else None
         # A fresh ordinary Plan turn may decide whether Graph is needed before
         # discovery. Explicit human Graph selections retain their existing path.
-        can_defer_plan = (durable_turn is None and request.retry_of is None
-            and request.surface.surface_id == 'plan'
-            and isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)
-            and request.authored_references is None and request.graph_selection is None
-            and request.selected_knowledge is None and (request.graph_request.mode == 'none'
-                or request.graph_request.focus.kind == 'none'))
+        can_defer_plan = durable_turn is None and defer_plan_sources(request)
         from application_state.agent_conversation.native_context import (
             NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )

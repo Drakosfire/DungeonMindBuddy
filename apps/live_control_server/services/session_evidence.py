@@ -26,6 +26,38 @@ def planning_session_evidence(world_id,provenance=None):
     return resolve_evidence_refs(world_id,refs)
 
 
+def capture_plan_sessions(adapter):
+    """Freeze ended reviews alongside the admitted Plan catalog, once per opening."""
+    from dataclasses import replace
+    from application_state.agent_conversation.build_related_pages import PlanSessionPin
+
+    turn = adapter.fence.turn
+    if any(ref.kind == REFERENCE_KIND for ref in turn.provenance.supporting_work):
+        return ()  # Already frozen by the original admission.
+    bundle = planning_session_evidence(turn.provenance.world_id)
+    adapter.work = replace(adapter.work, session_evidence=bundle)
+    return tuple(PlanSessionPin(world_id=row["world_id"], run_id=row["run_id"],
+                               review_revision=row["review_revision"], sha256=row["sha256"])
+                 for row in bundle["sessions"])
+
+
+def plan_writer_sessions(adapter):
+    """On recovery reopen only the recorded reviews, never today's latest three."""
+    from application_state.agent_conversation.build_related_pages import plan_session_pins
+
+    sessions = (adapter.work.session_evidence or {}).get("sessions", [])
+    if sessions:
+        return sessions
+    turn = adapter.fence.turn
+    pins = plan_session_pins(turn.graph_context_execution)
+    if not pins:
+        return []
+    return resolve_evidence_refs(turn.provenance.world_id, [
+        dict(run_id=str(pin.run_id), review_revision=pin.review_revision, sha256=pin.sha256)
+        for pin in pins
+    ])["sessions"]
+
+
 def render_session_evidence(bundle):
     if not bundle or not bundle.get("sessions"):return ""
     bounded=[];remaining=18000

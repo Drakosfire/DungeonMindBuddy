@@ -94,7 +94,10 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
             if not saved_page_only:
                 source_decision, = (e for e in execution.events
                     if type(e) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1))
+            from .session_evidence import capture_plan_sessions
+            sessions = capture_plan_sessions(adapter) if scope.source_use == "source_needed" else ()
             event = PlanPageCatalogObservedV1(
+                sessions=sessions,
                 event_id=uuid4(), sequence=len(execution.events), source_decision_event_id=source_decision.event_id,
                 pages=tuple(PagePointer.model_validate(row) for row in discover(adapter.request)),
             )

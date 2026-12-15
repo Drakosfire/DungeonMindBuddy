@@ -26,12 +26,41 @@ class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class PlanSessionPin(Frozen):
+    world_id: str = Field(min_length=1)
+    run_id: UUID
+    review_revision: int = Field(strict=True, ge=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PlanPageCatalogObservedV1(Frozen):
     kind: Literal["plan_page_catalog_observed_v1"] = "plan_page_catalog_observed_v1"
     event_id: UUID
     sequence: int = Field(strict=True, ge=0)
     source_decision_event_id: UUID
     pages: tuple[PagePointer, ...]
+    # Host-only review identities. Never offer a session as an editable page.
+    sessions: tuple[PlanSessionPin, ...] = Field(default=(), max_length=3, exclude_if=lambda pins: not pins)
+
+
+def plan_session_pins(execution):
+    return tuple(pin for event in execution.events if type(event) is PlanPageCatalogObservedV1
+                 for pin in event.sessions)
+
+
+def plan_session_references(execution, provenance):
+    """Use one set of exact references without changing the admission fingerprint."""
+    from .types import HistoricalReference
+
+    pins = plan_session_pins(execution)
+    existing = tuple(ref for ref in provenance.supporting_work if ref.kind == "session_evidence_v1")
+    if not pins:
+        return existing
+    if existing or any(pin.world_id != provenance.world_id for pin in pins):
+        raise ValueError("Plan session evidence has conflicting owners")
+    return tuple(HistoricalReference(resolution="resolved", kind="session_evidence_v1",
+                 object_id=str(pin.run_id), revision=str(pin.review_revision), content_sha256=pin.sha256)
+                 for pin in pins)
 
 
 class RelatedPagesSelection(Frozen):

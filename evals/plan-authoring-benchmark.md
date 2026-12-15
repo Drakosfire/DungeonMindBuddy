@@ -776,3 +776,7 @@ requirement even when the messages are clean.
 On the selected-only Plan case check reader attempts as well as messages.
 A recent-session query counts even with zero ended sessions. The mandatory
 saved Plan revision check remains separate.
+
+For ordinary Prep, a saved-page or selected-only turn must skip recent
+sessions. On a source-needed turn verify that recovery after a newer review
+still uses the originally captured revision and digest.

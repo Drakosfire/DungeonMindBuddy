@@ -526,8 +526,9 @@ def native_writer_work_proof(adapter, dialogue):
         return {}  # Build's work is carried by its captured App records.
     if surface == 'play':
         return play_work_proof(adapter.request, adapter.work, dialogue)
+    from .session_evidence import plan_writer_sessions
     return dict(plan_markdown=adapter.work.plan_markdown,
-        session_evidence=(adapter.work.session_evidence or {}).get('sessions', []), dialogue=dialogue)
+        session_evidence=plan_writer_sessions(adapter), dialogue=dialogue)
 
 
 def play_work_proof(request,work,dialogue):
