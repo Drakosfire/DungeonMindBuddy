@@ -101,6 +101,11 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       && canonical(saved.capture) !== canonical(proposal.capture))
       throw new Error('The saved suggestion refers to a different composed slot. Send a new request.');
     setReview(saved);setPlacement(null);
+    const retired=saved.applications.at(-1);
+    if(scene&&saved.state==='discarded'&&retired?.outcome==='superseded'){
+      await current.current.bridge.reconcileAuthoring?.(action,retired.application_id);
+      if(!alive(epoch))return;
+    }
     const raw=sessionStorage.getItem(key),local=raw?JSON.parse(raw):null;
     if(local&&(local.action!==action||JSON.stringify(local.origin)!==JSON.stringify(proposal.origin)||typeof local.markdown!=='string'))
       throw new Error('The local suggestion copy belongs to another result. Both copies were preserved.');
