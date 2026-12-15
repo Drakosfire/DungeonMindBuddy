@@ -1372,7 +1372,7 @@ def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, m
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4
 
 
-@pytest.mark.parametrize("change", [None, "dirty", "stale", "same_text"])
+@pytest.mark.parametrize("change", [None, "dirty", "stale", "same_text", "missing_choice"])
 def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, change):
     from application_state.content import pages
     from tests.page_fixtures import save_page
@@ -1381,9 +1381,11 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     from application_state.agent_conversation import offer_lineage
     from application_state.agent_conversation.dialogue_projection import semantic_pairs
 
+    missing = change == "missing_choice"
     case = _fresh_case(lane, tmp_path, monkeypatch, "related_offer", True, False, False,
         message="The note needs a correction. Check the optional page and offer to revise it.",
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        extra_optional_pages={"Optional lore": "At dawn the linen inventory lists six towels."} if missing else {},
         cite_optional_page=True, finish_after_reads=True, capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     turn = case.turn
@@ -1418,7 +1420,17 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     before = pages.snapshot_page(document_id, world_id=case.world)
     case.writer.revision_relation = "accept"
     case.writer.saved_offer = None
-    request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    replies = []
+    respond = case.writer.output_response
+
+    def record_reply(req, body, candidate):
+        if "replacement" in candidate:
+            assert candidate["replacement"] is None
+            replies.append(case.writer.revision_input["latest_author_reply"])
+        return respond(req, body, candidate)
+
+    monkeypatch.setattr(case.writer, "output_response", record_reply)
+    request = case.request | dict(turn_id=str(uuid4()), message="Do it, the one at dusk." if missing else "Do it.")
     result = case.client.post("/api/live/agent/turn", json=request)
     assert result.status_code == 200, result.text[:300]
     accepted = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
@@ -1426,9 +1438,10 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert pages.snapshot_page(document_id, world_id=case.world) == before
     target = opening.revision_destination
     assert opening.requested_work == "discuss"
-    if change:
+    if change and not missing:
         assert target == ("stale" if change == "same_text" else change)
         return
+    assert replies == [request["message"]] * 2
     assert target.work_revision_id == before.committed_revision.work_revision_id
     assert target.working_copy_revision == before.working_copy_revision
     assert target.document_id == claim.page.document_id
