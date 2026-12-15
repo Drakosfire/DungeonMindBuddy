@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createWorldContainer, listWorldContainers } from "../api/liveApi";
+import { createWorldContainer, listWorldContainers, LiveApiError } from "../api/liveApi";
 import { SelectedWorldProvider } from "./SelectedWorldContext";
 import { HostedAuthGate } from "../auth/HostedAuthGate";
 import { WorldSelector } from "./WorldSelector";
 
-vi.mock("../api/liveApi", () => ({
+vi.mock("../api/liveApi", async (importOriginal) => ({
+  LiveApiError: (await importOriginal<typeof import("../api/liveApi")>()).LiveApiError,
   invalidateHostedGraphAccess: vi.fn(),
   listWorldContainers: vi.fn(),
   createWorldContainer: vi.fn(),
@@ -212,6 +213,19 @@ describe("World selector", () => {
 
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it("offers sign-in on Home when the World list session ends without replaying the request", async () => {
+  window.history.replaceState({}, "", "/adventure?auth_error=old#start");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
+  vi.mocked(listWorldContainers).mockRejectedValueOnce(new LiveApiError("Expired", 401, { code: "authentication_required" }));
+  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/adventure"><WorldSelector homeActions /></SelectedWorldProvider></HostedAuthGate>);
+  fireEvent.click(await screen.findByRole("button", { name: /Load World/ }));
+  expect(await screen.findByRole("link", { name: "Sign in to access your Worlds" }))
+    .toHaveAttribute("href", "/api/auth/login?return_to=%2Fadventure%23start");
+  expect(screen.queryByRole("button", { name: "Retry World list" })).toBeNull();
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
+  expect(createWorldContainer).not.toHaveBeenCalled();
+});
 
 it("offers only already-owned existing Worlds in hosted mode, with no creation shortcut", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
