@@ -175,7 +175,7 @@ function installAppShellFixtureApi(): () => void {
     }
     if (url.pathname === `/api/live/world-play-runs/v2/${run.run_id}`) return json(run);
     if (url.pathname === `/api/live/world-play-runs/v2/${run.run_id}/opening`) {
-      return json({ run, manifest });
+      return json({ run, manifest, source_kind: committed.kind });
     }
     if (url.pathname === `/api/live/workspace-documents/${run.playable_artifact_id}/committed-revision/${run.playable_revision}`) {
       return json({ detail: "Synthetic fixture has no legacy Plan revision." }, 404);

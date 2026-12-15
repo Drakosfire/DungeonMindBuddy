@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 from uuid import UUID
 
 from application_state.content.playable_admission import (
@@ -41,6 +41,7 @@ class WorldRunRead(NamedTuple):
     aggregate: WorldPlayRunAggregate
     manifest: AnyPlayRunReferenceManifest
     progress: PlayRunProgress
+    source_kind: Literal["plan", "runbook"]
 
 
 EMPTY_PROGRESS: dict = {
@@ -439,12 +440,13 @@ def read_world_run(run_id: UUID | str, *, world_id: str) -> WorldRunRead:
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
+        pin = _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         stored, manifest, progress = _verified_aggregate(run, repo.get_manifest(conn, canonical_run_id))
         return WorldRunRead(
             WorldPlayRunAggregate(run=run, manifest=stored, world_id=canonical_world_id),
             manifest,
             progress,
+            pin.source_kind,
         )
 
 
