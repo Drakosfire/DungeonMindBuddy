@@ -573,9 +573,12 @@ def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     )
     path = "/api/live/workspace-documents"
     pages = {"kind": "worldbuilding_source", "world_id": world_id}
-    available = client.get(path, params=pages)
-    assert available.status_code == 200, available.text
-    assert [row["document_id"] for row in available.json()["records"]] == [page.document_id]
+    filters = ({}, {"kind": "plan"}, {"kind": "runbook"}, {"kind": "worldbuilding_source"}, pages)
+    for params in filters:
+        available = client.get(path, params=params)
+        assert available.status_code == 200, (params, available.text)
+        ids = {row["document_id"] for row in available.json()["records"]}
+        assert (page.document_id in ids) == (params.get("kind") in (None, "worldbuilding_source"))
 
     monkeypatch.setenv(
         "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL",
@@ -584,7 +587,7 @@ def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     with pytest.raises(WorkspaceDocumentRegistryError) as excinfo:
         list_workspace_documents(tmp_path)
     assert excinfo.value.status_code == 503
-    for params in ({}, {"kind": "plan"}, {"kind": "runbook"}, {"kind": "worldbuilding_source"}, pages):
+    for params in filters:
         unavailable = client.get(path, params=params)
         assert unavailable.status_code == 503, (params, unavailable.text)
         assert page.document_id not in unavailable.text
