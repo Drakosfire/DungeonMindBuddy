@@ -1258,9 +1258,29 @@ def test_hosted_cache_headers_follow_asset_fingerprints(tmp_path, monkeypatch):
     response = client.get("/assets/index-Abc_1234.js")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    partial = client.get("/assets/index-Abc_1234.js", headers={"Range": "bytes=1-3"})
+    assert partial.status_code == 206 and partial.content == b"xpo"
+    assert partial.headers["content-range"] == "bytes 1-3/10"
+    assert partial.headers["etag"] == response.headers["etag"]
+    head = asyncio.run(client._request("HEAD", "/adventure", headers={"Accept": "text/html"}))
+    assert head.status_code == 200 and head.content == b""
+    assert int(head.headers["content-length"]) == len(b"<html>Buddy</html>")
+    (dist / "index.html").write_text("<html>New build</html>")
+    updated = client.get("/", headers={"Accept": "text/html"})
+    assert updated.content == b"<html>New build</html>"
+    assert updated.headers["etag"] != head.headers["etag"]
+    assert client.get("/", headers={"Accept": "application/json"}).status_code == 404
     response = client.get("/assets/missing-Abc_1234.js", headers={"Accept": "text/html"})
     assert response.status_code == 404
     assert "cache-control" not in response.headers
+    outside = tmp_path / "outside.html"
+    outside.write_text("outside")
+    (dist / "assets" / "outside.js").symlink_to(outside)
+    assert client.get("/assets/outside.js", headers={"Accept": "text/html"}).status_code == 404
+    (dist / "index.html").unlink()
+    assert client.get("/assets/stable.js").status_code == 503
+    (dist / "index.html").symlink_to(outside)
+    assert client.get("/graph", headers={"Accept": "text/html"}).status_code == 503
 
 
 @pytest.mark.parametrize("outcome", ["acquired", "busy", "unavailable"])

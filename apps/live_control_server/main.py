@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import stat
 from pathlib import Path
 from time import monotonic
 from urllib.parse import urlencode
@@ -897,27 +898,40 @@ def create_app() -> FastAPI:
             )
         return {"status": "ready"}
 
+    static_root = (Path(__file__).resolve().parents[1] / "live-control-ui" / "dist").resolve()
+    index_path = static_root / "index.html"
+
+    def regular_file(path: Path) -> os.stat_result | None:
+        # FileResponse skips its own regular-file check when supplied a stat result.
+        try:
+            metadata = path.lstat()
+        except OSError:
+            return None
+        return metadata if stat.S_ISREG(metadata.st_mode) else None
+
     async def serve_frontend(request: Request, spa_path: str = "") -> Response:
         if deployment_environment() != PRODUCTION_ENVIRONMENT:
             return PlainTextResponse("Not found", status_code=404)
-        static_root = (Path(__file__).resolve().parents[1] / "live-control-ui" / "dist").resolve()
-        index_path = static_root / "index.html"
-        if not index_path.is_file():
+        index_stat = regular_file(index_path)
+        if index_stat is None:
             return PlainTextResponse("Frontend build is unavailable", status_code=503)
-        requested = (static_root / spa_path).resolve()
+        requested = (static_root / spa_path).resolve() if spa_path else static_root
         if not requested.is_relative_to(static_root):
             return PlainTextResponse("Not found", status_code=404)
-        if requested.is_file():
+        metadata = None
+        if spa_path:
+            metadata = index_stat if requested == index_path else regular_file(requested)
+        if metadata is not None:
             cache_control = "no-cache"
             if requested.parent == static_root / "assets" and re.fullmatch(
                 r".+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+", requested.name
             ):
                 cache_control = "public, max-age=31536000, immutable"
-            return FileResponse(requested, headers={"Cache-Control": cache_control})
+            return FileResponse(requested, stat_result=metadata, headers={"Cache-Control": cache_control})
         if spa_path == "assets" or spa_path.startswith("assets/"):
             return PlainTextResponse("Not found", status_code=404)
         if request.headers.get("accept", "").lower().find("text/html") >= 0:
-            return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+            return FileResponse(index_path, stat_result=index_stat, headers={"Cache-Control": "no-cache"})
         return PlainTextResponse("Not found", status_code=404)
 
     application.add_api_route(
