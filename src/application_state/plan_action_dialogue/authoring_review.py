@@ -26,7 +26,7 @@ from application_state.agent_conversation.plan_authoring import (
 )
 from application_state.agent_conversation.plan_slot_layout import require_exact_slot_insertion
 from application_state.content import page_presentation
-from application_state.agent_conversation.plan_scene import require_scene_review
+from application_state.agent_conversation.plan_scene import is_scene, require_scene_review
 from application_state.content.page_presentation import PagePresentation
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -451,6 +451,10 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                     current.work_revision_id != application.base_work_revision_id
                     or current.revision_n != application.base_revision_n):
                     raise ApplicationStateConflictError("The saved Plan no longer proves the before-copy")
+                if is_scene(proposal):
+                    if not isinstance(command, ResolveBeforeReview):
+                        raise ApplicationStateConflictError("Restore the original Scene paragraph before retrying.")
+                    capture = application.capture
                 # This retires confirmation authority, not browser text. The
                 # original local before/after copies remain inspectable.
                 outcome = "not_applied" if isinstance(command, ResolveBeforeReview) else "superseded"
@@ -494,7 +498,6 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             review.capture, PlanAuthoringSlotBoundaryCaptureV1
                         ):
                             raise ApplicationStateValidationError("Plan review Prepare differs from its captured layout type")
-                        require_scene_review(proposal, review.capture, review.markdown, application=command)
                         current = _locked_capture(conn, review.capture)
                         if normalize_markdown(command.after_markdown) != command.after_markdown:
                             raise ApplicationStateValidationError("Plan application requires canonical newlines")
@@ -518,6 +521,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             )
                         else:
                             application = PlanReviewApplicationV1(**application_data)
+                        require_scene_review(proposal, review.capture, review.markdown, application=application)
                         updates.update(state="applying", applications=review.applications + (application,))
             candidate = PlanAuthoringReviewV1.model_validate(
                 review.model_dump(mode="python", by_alias=True) | updates

@@ -76,7 +76,8 @@ def test_foreign_or_stale_plan_capture_is_rejected_before_provider_dispatch(chan
 
 
 class SemanticWire(httpx2.AsyncBaseTransport):
-    def __init__(self, adapter, choice, compatible_selectors=None, *, expect_examined=True):
+    def __init__(self, adapter, choice, compatible_selectors=None, *, expect_examined=True, scene=False):
+        self.scene = scene
         self.adapter, self.choice = adapter, choice
         self.compatible_selectors = compatible_selectors
         self.expect_examined = expect_examined
@@ -198,7 +199,7 @@ class SemanticWire(httpx2.AsyncBaseTransport):
         answers = {}
         for name, question in body["questions"].items():
             selected = (component_votes[name] if name in component_votes
-                else 'ordinary' if name == 'selection_format'
+                else ('scene' if self.scene else 'ordinary') if name == 'selection_format'
                 else 'none' if name == 'scope_qualifier'
                 else paragraph_scope if name == 'paragraph_scope' else relation if name == 'placement_relation'
                 else choice if name == "requested_work" else
@@ -1699,7 +1700,7 @@ def test_saved_question_rejoins_plan_turn(plan_adapter, tmp_path, monkeypatch, f
 def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
-    ordinary_caret=False, author_scope_calls=None, first_intent=None,
+    ordinary_caret=False, author_scope_calls=None, first_intent=None, scene=False,
 ):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_plan_statements import (
@@ -1866,6 +1867,7 @@ def _shared_plan_authoring_case(
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
+                    if scene: relation = 'replace_explicit_selection'
                 scope = 'none'
                 if relation in {'before_paragraph', 'after_paragraph'} and 'the Preparation paragraph about' in body['state']['current_request']:
                     scope = next(alias for alias, candidate in body['state']['scope_hypotheses'].items()
@@ -1893,7 +1895,7 @@ def _shared_plan_authoring_case(
                 return await SemanticWire(
                     wire.adapter, semantic_intent or (("write_current_page" if routing == "write_without_capture" else routing)
                     if routing else "write:" + placement), compatible_selectors=semantic_compatible,
-                    expect_examined=not source_free,
+                    expect_examined=not source_free, scene=scene,
                 ).handle_async_request(request)
             if mode != "base":
                 self.calls.append(request)
@@ -2025,7 +2027,7 @@ def _shared_plan_authoring_case(
                     dict(
                         kind="proposal",
                         label="invented_idea",
-                        text="A proposed arrival, ready for the author to review.",
+                        text=("## Dock\n\n" if scene else "") + "A proposed arrival, ready for the author to review.",
                     )
                 ],
                 limitations=[],
@@ -2288,7 +2290,9 @@ def _shared_plan_authoring_case(
             assert footer not in response.plan_proposal.replacement_markdown
         else:
             assert footer in response.plan_proposal.replacement_markdown
-    if mode != "rules_only":
+    if scene:
+        assert "### Dock" in response.plan_proposal.replacement_markdown
+    elif mode != "rules_only":
         assert response.plan_proposal.replacement_markdown.startswith(
             "A proposed arrival, ready for the author to review."
         )
@@ -2754,7 +2758,49 @@ def test_scene_projection_is_bound_to_the_selected_final_paragraph():
         with pytest.raises(ApplicationStateValidationError):
             require_scene_review(proposal, capture, altered)
     for difference in ({"after_editor_json": capture.editor_json},
+                       {"after_editor_json": "{}"}, {"after_editor_json": "null"},
+                       {"after_editor_json": json.dumps(dict(doc, content=content+[heading("scene", 3)]))},
+                       {"after_markdown": saved.after_markdown.replace("visitor", "traveler")},
+                       {"after_markdown": saved.after_markdown.replace("fox", "badger")},
+                       {"after_markdown": saved.after_markdown.replace("🍂\n\n", "🍂")},
                        {"after_markdown": marked}, {"after_markdown": saved.after_markdown + marked}):
         with pytest.raises(ApplicationStateValidationError):
             require_scene_review(proposal, capture, marked,
                                  application=SimpleNamespace(**(vars(saved) | difference)))
+
+
+def test_scene_election_replays_through_plan_dispatch(plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+    from application_state.agent_conversation.plan_authoring import text_digest
+    from tests.application_state.test_plan_placement import native_paragraph_placement_fixture
+
+    def selected(original):
+        target, catalog = native_paragraph_placement_fixture(original)
+        text = "The gate is locked."
+        end = sum(len(node["content"][0]["text"]) + 2
+                  for node in json.loads(target.editor_json)["content"]) - 1
+        selection = json.dumps(dict(type="text", anchor=end-len(text), head=end))
+        target = target.model_copy(update=dict(from_=end-len(text), to=end, selected_text=text,
+            selection_json=selection, selection_sha256=text_digest(selection), target_kind="replace_selection"))
+        entry = catalog.entries[0].model_copy(update=dict(target_capture_sha256=target.sha256,
+            label="Replace only the captured selection"))
+        return target, catalog.model_copy(update=dict(original_capture_sha256=target.sha256,
+            entries=(entry,)))
+
+    plan_adapter.request = plan_adapter.request.model_copy(update={"message": "Make this selection a playable Scene titled Dock."})
+    from application_state.agent_conversation import plan_jev_decision
+
+    verify = plan_jev_decision.verify_selection
+    checked = []
+
+    def verify_with_negative_controls(turn, event, proof, trace):
+        if getattr(event, "selection_format", None) == "scene":
+            for altered in ("ordinary", None):
+                with pytest.raises(ValueError, match="Plan placement differs"):
+                    verify(turn, event.model_copy(update={"selection_format": altered}), proof, trace)
+            checked.append(event.event_id)
+        return verify(turn, event, proof, trace)
+
+    monkeypatch.setattr(plan_jev_decision, "verify_selection", verify_with_negative_controls)
+    response = _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
+        dsn=application_state_dsn, placement_factory=selected, ordinary_caret=True, scene=True)
+    assert checked == [response.plan_proposal.origin.selection_event_id]

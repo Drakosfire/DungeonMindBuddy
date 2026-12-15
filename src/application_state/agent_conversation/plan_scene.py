@@ -69,29 +69,42 @@ def project_fragment(markdown, selection):
             + scene_marker(selection.event_id) + "\n" + fragment)
 
 
+def is_scene(proposal):
+    return proposal.replacement_markdown.startswith(beat_marker(proposal.origin.selection_event_id) + "\n")
+
+
 def require_scene_review(proposal, capture, markdown, *, application=None):
     """Keep the host identity and exact target through editable review."""
     from application_state.errors import ApplicationStateValidationError
 
     identity = proposal.origin.selection_event_id
     beat, scene = beat_marker(identity), scene_marker(identity)
-    if not proposal.replacement_markdown.startswith(beat + "\n"):
+    if not is_scene(proposal):
         return
     if (not can_promote(capture) or capture.editor_sha256 != proposal.capture.editor_sha256
             or capture.draft_sha256 != proposal.capture.draft_sha256):
         raise ApplicationStateValidationError("The original Scene paragraph changed. Request a new suggestion.")
 
-    def valid(fragment):
-        return (fragment.startswith(beat + "\n## ")
-                and "\n" + scene + "\n### " in fragment
-                and fragment.casefold().count("dmb-playable-element:") == 2)
+    from markdown_it import MarkdownIt
 
-    if not valid(markdown):
-        raise ApplicationStateValidationError("Keep the original Beat and Scene headings and identities.")
+    tokens = MarkdownIt().parse(markdown)
+    if (len(tokens) < 9 or not markdown.startswith(beat + "\n## ")
+            or markdown.casefold().count("dmb-playable-element:") != 2
+            or any(token.type == "heading_open" for token in tokens[8:])
+            or any(tokens[i].type != "html_block" or tokens[i].content.strip() != marker
+                   or tokens[i+1].type != "heading_open" or tokens[i+1].tag != tag
+                   or not tokens[i+2].content.strip()
+                   for i, marker, tag in [(0, beat, "h2"), (4, scene, "h3")])):
+        raise ApplicationStateValidationError("Keep the original Beat and Scene headings, identities and body.")
     if application is None:
         return
     before = json.loads(capture.editor_json)["content"][:-1]
-    after = json.loads(application.after_editor_json)["content"]
+    from .plan_authoring import strict_json
+
+    editor = strict_json(application.after_editor_json)
+    after = editor.get("content") if isinstance(editor, dict) else None
+    if not isinstance(after, list):
+        raise ApplicationStateValidationError("Missing Scene editor content")
 
     def matches(index, kind, level):
         if len(after) <= index or not isinstance(after[index], dict):
@@ -104,8 +117,11 @@ def require_scene_review(proposal, capture, markdown, *, application=None):
                 and attrs.get("playableElementVersion") == "v2")
 
     prefix = capture.draft_markdown.rstrip().rpartition("\n")[0]
-    saved_prefix, marker, fragment = application.after_markdown.partition(beat)
+    expected = (prefix + "\n" if prefix else "") + markdown.rstrip("\n")
     if (after[:len(before)] != before or not matches(len(before), "beat", 2)
             or not matches(len(before) + 1, "scene", 3)
-            or saved_prefix.rstrip() != prefix.rstrip() or not valid(marker + fragment)):
+            or len(after) <= len(before) + 2
+            or any(node.get("attrs", {}).get("playableElementId")
+                   for node in after[len(before)+2:] if isinstance(node, dict) and isinstance(node.get("attrs"), dict))
+            or application.after_markdown.rstrip("\n") != expected):
         raise ApplicationStateValidationError("Scene placement changed. The Plan was left unchanged.")

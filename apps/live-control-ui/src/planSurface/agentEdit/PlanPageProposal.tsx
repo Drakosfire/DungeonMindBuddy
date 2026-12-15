@@ -18,6 +18,10 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
   const current=useRef({scope,disabled,bridge,identity,expectedBinding,getBinding,onVisible});
   current.current={scope,disabled,bridge,identity,expectedBinding,getBinding,onVisible};
   const [review,setReview]=useState<PlanAuthoringReview|null>(null);
+  const sceneId=proposal.origin.selection_event_id;
+  const scenePrefix=`<!-- dmb-playable-element:v2 kind=beat id=beat:${sceneId} beat_kind=spine -->\n## Opening Beat\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:${sceneId} -->\n`;
+  const scene=proposal.replacement_markdown.startsWith(scenePrefix);
+  const staleScene='The original Scene paragraph changed. Request a new suggestion on the current Plan.';
   const [text,setText]=useState(proposal.replacement_markdown);
   const [placement,setPlacement]=useState<CapturedPlanAuthoringTarget|null>(null);
   const [error,setError]=useState<string|null>(null),[busy,setBusy]=useState(false);
@@ -75,7 +79,7 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       ||capture.capture.draft_sha256!==saved.capture.draft_sha256
       ||capture.capture.base_revision!==saved.capture.base_revision
       ||capture.capture.base_content_sha256!==saved.capture.base_content_sha256){
-      setPlacement(null);throw new Error('The page changed. Inspect the current draft, then choose where this suggestion should go.');
+      setPlacement(null);throw new Error(scene?staleScene:'The page changed. Inspect the current draft, then choose where this suggestion should go.');
     }
     if(saved.capture.schema==='dmb_plan_authoring_boundary_capture_v1'
       &&planRootBoundaryPosition(capture.target.editor,saved.capture.root_boundary)!==saved.capture.from)
@@ -162,7 +166,7 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       : await current.current.bridge.captureAuthoring?.(current.current.identity,saved.state==='applying'?application?.application_id:undefined);
     if(!alive(epoch))return;if(!captured)throw new Error('Choose a saved Plan target before continuing.');
     if(saved.state==='applying'){
-      saved=await command(saved,{operation:composed?'resolve_before':'recover_placement',
+      saved=await command(saved,{operation:composed||scene?'resolve_before':'recover_placement',
         application_id:application!.application_id,capture:captured.capture},saved.origin_sha256,epoch);
       await current.current.bridge.reconcileAuthoring?.(action,application!.application_id);
     }else if(saved.state==='editing')saved=await command(saved,{operation:'move',capture:captured.capture},saved.origin_sha256,epoch);
@@ -193,11 +197,12 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
   return <>
     {placement&&review?.state==='editing'&&!conflict?<SurfacePageProposal editor={placement.target.editor} position={composed ? placement.target.from : previewPlacement?.from ?? review.capture.from}
       editorJson={review.capture.editor_json} placementId={`plan-proposal:${action}`} revealKey={1} busy={locked}
-      onMove={!composed&&bridge.captureAuthoringAt?move:undefined}
-      onStale={()=>{if(running.current)return;setPlacement(null);setError('The page changed. Inspect it and choose a new placement for this retained suggestion.');}}>
+      onMove={!scene&&!composed&&bridge.captureAuthoringAt?move:undefined}
+      onStale={()=>{if(running.current)return;setPlacement(null);setError(scene?staleScene:'The page changed. Inspect it and choose a new placement for this retained suggestion.');}}>
       {firstDraftBelowTitle && <p className="plan-proposal-placement">This suggestion goes below the Adventure title.</p>}
-      <SurfaceProposalReview markdown={text} busy={locked||Boolean(pending)} error={error}
-        onChange={next=>{try{cache(next,review.revision);setText(next);textRef.current=next;}catch(reason){setError(String(reason));}}}
+      {scene && <p className="plan-proposal-placement">This scene replaces the selected paragraph under a new Opening Beat.</p>}
+      <SurfaceProposalReview markdown={scene && text.startsWith(scenePrefix) ? text.slice(scenePrefix.length) : text} busy={locked||Boolean(pending)} error={error}
+        onChange={value=>{const next=scene?scenePrefix+value:value;try{cache(next,review.revision);setText(next);textRef.current=next;}catch(reason){setError(String(reason));}}}
         onSave={keep} onDiscard={()=>{void work(async(saved,epoch)=>{const result=await command(saved,{operation:'discard'},saved.origin_sha256,epoch);
           if(alive(epoch)){setReview(result);setPlacement(null);sessionStorage.removeItem(key);}});}}/>
     </SurfacePageProposal>:null}
@@ -209,10 +214,10 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
         <button type="button" disabled={locked||Boolean(pending)} onClick={()=>{if(review){cache(review.markdown,review.revision);setText(review.markdown);textRef.current=review.markdown;setConflict(false);void show(review,generation.current).catch(reason=>setError(String(reason)));}}}>Use saved review</button></>:null}
       {pending?<button type="button" disabled={locked} onClick={()=>{const epoch=generation.current;setBusy(true);void dispatch(pending,epoch)
         .then(()=>check(epoch)).catch(reason=>{if(alive(epoch))setError(String(reason));}).finally(()=>{if(alive(epoch))setBusy(false);});}}>Retry exact {pending.operation} operation</button>:null}
-      {!composed&&!placement&&review?.state==='editing'?<button type="button" disabled={locked||conflict||Boolean(pending)} onClick={choosePlacement}>Use current page placement</button>:null}
+      {!scene&&!composed&&!placement&&review?.state==='editing'?<button type="button" disabled={locked||conflict||Boolean(pending)} onClick={choosePlacement}>Use current page placement</button>:null}
       {review?.state==='applying'?<><label><input type="checkbox" checked={inspected} disabled={locked} onChange={event=>setInspected(event.target.checked)}/>I inspected the current draft and retained suggestion.</label>
         <button type="button" disabled={locked||!inspected||Boolean(pending)} onClick={choosePlacement}>
-          {composed?'Retire pending Save from original draft':'Retire pending placement'}
+          {composed||scene?'Retire pending Save from original draft':'Retire pending placement'}
         </button>
         <button type="button" disabled={locked||Boolean(pending)} onClick={finish}>Finish pending Save</button></>:null}
       {review?.state==='applied'?<button type="button" disabled={locked||Boolean(pending)} onClick={finish}>Acknowledge saved result</button>:null}
