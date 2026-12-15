@@ -24,6 +24,7 @@ class GraphRequest:
 @dataclass(frozen=True)
 class ConnectRequest(GraphRequest):
     dialogue: tuple[dict, ...] = ()
+    follows_unsaved: Callable[[], bool] | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -200,6 +201,7 @@ class ConnectionOptions:
     names: tuple[str, ...]
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
+    label_request: str | None = None
 
     @property
     def aliases(self):
@@ -210,7 +212,50 @@ class ConnectionOptions:
         return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
 
 
+@dataclass(frozen=True)
+class IdentityQuestion:
+    question: str
+    span: tuple[int, int]
+    candidates: set[str]
+
+
+def name_matches(name, text):
+    boundary = r"[\w‐‑‒–—﹘﹣－-]"
+    return re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text)
+
+
 def bind(message, graph):
+    result = binding_or_question(message, graph)
+    return result.question if isinstance(result, IdentityQuestion) else result
+
+
+def bind_followup(command, graph, prior):
+    # Never flatten an unresolved name into a possible relationship label.
+    original = binding_or_question(prior, graph)
+    if not isinstance(original, IdentityQuestion):
+        return bind(prior + "\n" + command.message, graph)
+    if len(command.dialogue) != 2 or not command.follows_unsaved or not command.follows_unsaved():
+        return original.question
+    answer = command.message.casefold()
+    matches = {}
+    for node in graph["nodes"]:
+        if node["id"] in original.candidates:
+            for alias in node["presentation"]["recorded_names"]:
+                name = alias.strip().casefold()
+                if name and any(name_matches(name, answer)):
+                    matches.setdefault(node["id"], []).append(name)
+    if len(matches) != 1:
+        return original.question
+    (entity, aliases), = matches.items()
+    start, end = original.span
+    text = prior.casefold()
+    resolved = bind(text[:start] + max(aliases, key=len) + text[end:], graph)
+    if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
+        return replace(resolved, label_request=prior)
+    return original.question
+
+
+def binding_or_question(message, graph):
     """Resolve identities without inferring their roles from mention order."""
     if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
@@ -227,8 +272,7 @@ def bind(message, graph):
     occupied = {}
     for name in sorted(names, key=lambda n: (-len(n), n)):
         spans = []
-        boundary = r"[\w‐‑‒–—﹘﹣－-]"
-        for match in re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text):
+        for match in name_matches(name, text):
             start, end = match.span()
             if any(left <= start and end <= right for left, right in occupied):
                 continue
@@ -242,17 +286,20 @@ def bind(message, graph):
             if alias.startswith(name + " ") or alias == "the " + name or name == "the " + alias:
                 candidates.update(ids)
         if len(candidates) != 1:
-            return f"Which “{name}” do you mean? I found several objects with that name."
+            return IdentityQuestion(f"Which “{name}” do you mean? I found several objects with that name.",
+                                    spans[0], candidates)
         entity = next(iter(candidates))
         mentions.setdefault(entity, name)
         for start, end in spans:
             occupied[start, end] = entity
             remaining[start:end] = "|" * len(name)
     if not 2 <= len(mentions) <= 6:
-        for word in re.findall(r"\w+", "".join(remaining)):
+        for match in re.finditer(r"\w+", "".join(remaining)):
+            word = match.group()
             matches = {i for n, ids in names.items() if word in n.split() for i in ids}
             if len(matches) > 1:
-                return f"Which “{word}” do you mean? I found several objects. Please use the full name."
+                return IdentityQuestion(f"Which “{word}” do you mean? I found several objects. Please use the full name.",
+                                        match.span(), matches)
         return "Which two existing objects should I connect? Please give both full names."
     # A recorded name can also describe a role. Mask only the endpoints of
     # each candidate pair, keeping the other terms available as predicates.
@@ -438,7 +485,7 @@ class GraphConnect(GraphAction):
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        literal = "_".join(message.casefold().split())
+        literal = "_".join((self.binding.label_request or message).casefold().split())
         for label in self.binding.pairs[self.endpoint_choices()[pair]]:
             if answers["wording"] == "literal" and not re.search(
                     r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
@@ -771,7 +818,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             # expand the search to the dialogue when it cannot stand alone.
             binding = bind(command.message, graph)
             if isinstance(binding, str) and prior:
-                binding = bind(mentions, graph)
+                binding = bind_followup(command, graph, prior[-1])
             else:
                 prior = ()
         if isinstance(binding, str):

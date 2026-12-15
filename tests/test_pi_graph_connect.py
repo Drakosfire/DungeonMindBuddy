@@ -261,6 +261,43 @@ def test_hyphenated_identity_is_not_two_names(dash):
     assert connect.bind(message, view).ids == ("full", "Tower")
 
 
+@pytest.mark.parametrize("answer,adjacent,expected", [
+    ("Elira Vale.", True, "Elira Vale"),
+    ("I meant Elira Reed, thanks.", True, "Elira Reed"),
+    ("Elira Reed and Elira Vale", True, None),
+    ("Elira Reed-Smith", True, None),
+    ("Someone else.", True, None),
+    ("Elira Reed", False, None),
+])
+def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Reed", "Elira Vale", "Northern Watch", "Other")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Northern Watch to Elira as led by."
+    question = connect.bind(prior, view)
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content=question))
+    command = connect.ConnectRequest(answer, dialogue, lambda: adjacent)
+    binding = connect.bind_followup(command, view, prior)
+    if not expected:
+        assert binding == question
+        return
+    assert binding.ids == (expected, "Northern Watch")
+    assert "elira" not in binding.predicates
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+
+    async def decide(request):
+        question, = request.questions
+        options = question.option_descriptions
+        assert not any("→ elira →" in text for text in options.values())
+        return {"action": next(k for k, text in options.items() if text == f"Northern Watch → led by → {expected}")}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal")))
+    assert args == dict(source="b", target="a", predicate="led_by")
+
+
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
     import asyncio
 

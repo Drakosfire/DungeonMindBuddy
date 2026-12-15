@@ -174,6 +174,21 @@ December 15, 2026. [#7336](https://github.com/Drakosfire/DungeonMindBuddy/pull/7
 
 This proves a recognized command with the source mentioned first. Reversed mention order in natural language, dialogue, retry on this release and access from other origins remain unverified. Keep G03 partial.
 
+### OM03 identity clarification
+
+From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed beside Northern Watch. Send “Connect Elira to Northern Watch as leads.” Require one question about Elira with no Graph change. Use independent fixtures for each answer.
+
+| Variant | Reply | Required effect |
+| --- | --- | --- |
+| resolve | Elira Vale. | Elira Vale → leads → Northern Watch |
+| resolve-other | Elira Reed. | Elira Reed → leads → Northern Watch |
+| resolve-natural | I meant Elira Reed, thanks. | Elira Reed → leads → Northern Watch |
+| cancel | Never mind, don't save that. | No write or invocation |
+
+Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. Score the endpoint IDs and predicate, both links after reload, the cited assertion in a fresh conversation and unchanged authoring state. Run the discussion-then-save control separately. A correct first question alone earns no completion credit.
+
+**Before, on `a473df56f2e`.** The four name-only Vale answers all saved the wrong predicate `elira`. Each cancellation protected Graph. The original case-sensitive question assertion also rejected lowercase “elira”. Compare actual receipts and Graph state independently of that harness error. Eight disposable runs used Jev 1.14.0 (40 calls, 46712 input and 6699 output) and GPT-6 Luna (8 calls, 10037 input and 1726 output). Cost unavailable.
+
 ### OM03 shared opening
 
 **Signed-in, December 15.** [App 0245 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49673191775) served `422373646c3`. [A subsequent title search release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49674739616) served `0b6983d722b` during verification. The Graph code was unchanged. Each origin used a separate ordinary Send without selecting a passage or opening Graph first in the conversation. Each trace showed three Jev 1.14.0 calls and one Pi invocation with the same operation ID through commit. Both links appeared in each reply. Times below are the trace offset to the Graph save and the browser's saved reply render where captured. List-rate estimates are not invoices.
