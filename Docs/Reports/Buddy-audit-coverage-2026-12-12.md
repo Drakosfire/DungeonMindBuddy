@@ -1451,3 +1451,9 @@ The first unsaved note edit in the page fixture called sceneProse twice before a
 Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCockpitPanels.tsx 12–22, 86 and 138 and PlayCurrentMomentCockpit.tsx 601–617, 888–902, 974–1016 and 1136–1175. Return the inspected scene and parent together, reuse until the beats or requested ID change, and defer group destinations until the menu opens. Keep current membership validation and lookup on explicit selection. No additional deck index.
 
 An unchanged render with two saved groups and Courtyard inspected made four find calls and one some call on the beat's scenes before, one find after. PlayCurrentMomentCockpit.test.tsx checks the closed menu, both destinations after opening and changed prose under the same ID. 162 focused tests and both TypeScript checks passed. This counts searches only.
+
+### Run record saved choices at f304e0aa4bb
+
+Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCockpitPanels.tsx 90–end and decisionInteractionModel.ts 40–47. Keep valid selection checks, deck order, note trimming, first-match scene identity, beat fallback and inspection actions. Resolve selected targets while scanning notes once. A closed record or one without scene-linked choices allocates no lookup map.
+
+PlayCurrentMomentCockpit.test.tsx measured 900 scene ID reads before and 40 after for 40 rooms with one recorded choice each plus a missing target. Verified the last room opens and the missing target has no action. Both focused files (163 cases) and both TypeScript checks passed. Counts exclude browser rendering costs.

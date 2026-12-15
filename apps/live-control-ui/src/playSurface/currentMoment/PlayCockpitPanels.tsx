@@ -99,12 +99,18 @@ export const PlayRecordedOutcomes = memo(function PlayRecordedOutcomes({
   onInspect: (scene: NativeRunbookSceneV2) => void;
 }) {
   const selections = deck.run.progress.selections;
+  // Resolve only saved targets during the notes scan. Null marks an unresolved scene.
+  let targets: Map<string, NativeRunbookSceneV2 | null> | undefined;
   const decisions = collapsed ? [] : deck.beats.flatMap((beat) => beat.choices.flatMap((choice) => {
     const option = selectedOptionForChoice(choice, selections);
-    return option ? [{ beat, choice, option }] : [];
+    if (!option) return [];
+    if (choice.sceneId) (targets ??= new Map()).set(choice.sceneId, null);
+    return [{ beat, choice, option }];
   }));
   const sceneNotes = collapsed ? [] : deck.beats.flatMap((beat) => beat.scenes.flatMap((scene) => {
-    const note = deck.run.progress.notes_by_element_id[scene.id]?.trim();
+    const id = scene.id;
+    if (targets?.get(id) === null) targets.set(id, scene);
+    const note = deck.run.progress.notes_by_element_id[id]?.trim();
     return note ? [{ beat, scene, note }] : [];
   }));
 
@@ -135,7 +141,7 @@ export const PlayRecordedOutcomes = memo(function PlayRecordedOutcomes({
             ) : (
               <ol className="play-outcome-list" data-testid="play-recorded-choices">
                 {decisions.map(({ beat, choice, option }) => {
-                  const scene = choice.sceneId ? sceneInAnyBeat(deck, choice.sceneId) : null;
+                  const scene = choice.sceneId ? targets?.get(choice.sceneId) : null;
                   return (
                     <li key={choice.id} data-choice-id={choice.id}>
                       <span className="play-outcome-label">{choice.title}</span>
