@@ -28,8 +28,8 @@ async function run() {
     });
     page.on("request", request => {
       if (request.url() !== origin + "/api/live/agent/turn") return;
-      const {turn_id, surface, primary_work, client_work_state} = request.postDataJSON();
-      posts.push({turn_id,surface:surface.surface_id,work:primary_work?.object_id,state:client_work_state});
+      const {turn_id, surface, primary_work, plan_authoring_capture, client_work_state} = request.postDataJSON();
+      posts.push({turn_id,capture:!!plan_authoring_capture,surface:surface.surface_id,work:primary_work?.object_id,state:client_work_state});
     });
     await page.goto(origin + env.ENTRY);
     if (env.SURFACE === "world") await page.getByRole("heading", {name:"New Adventure",exact:true}).waitFor();
@@ -82,6 +82,7 @@ async function run() {
       return saved;
     }
     await send("What do we know about the founding of Mirathorn?");
+    if (env.SURFACE === "empty") return;
     await send("Airships were neither common nor rare in Lundeyll. The founders were gnomish rebels who used long-haul voyages to search for a place to escape the Empire.");
     await send("Do it.");
     const link = page.getByRole("link",{name:/^Open saved passage in /});
