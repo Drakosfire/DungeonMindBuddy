@@ -1415,3 +1415,9 @@ Inventory refresh against 767fe504f92 found 9973 blobs, 2750139 text lines, 116 
 Under apps/live-control-ui/src reviewed playSurface/currentMoment/PlayCurrentMomentCockpit.tsx 229–289, 602–625, 1248–1264 and 1337–1354, its test 457–479, worldContext/worldContextReferences.ts 1–end, PartyLocations.tsx and PartyLocations.test.tsx 1–end and worldContextPanel.css 66–87. Keep group and character summaries, current location, native named details and keyboard behavior. Mount the movement controls on row expansion. Closing an individual row removes its controls. The outer disclosure retains the chosen row on reopening.
 
 40 people, 40 locations and one group mounted 1761 options on entry before, zero after, 43 for one expanded person and zero on row collapse. Real Vite fixture at 300px panel width showed readable summaries, distinct focus outline and contained selects. Enter opened the roster and Scout, keyboard selected Dock, opening Crew closed Scout while retaining Dock in its summary and only three group location options remained. Updated the cockpit test to open the actual row before checking refresh. 85 focused cases and both TypeScript checks passed.
+
+### Party groups dialog at 7d192cce7f9
+
+Production Home → World library → Adventure audit 6566 → Sessions → Session membership 7159 → Party showed only the dialog title. Reviewed playSurface/playSurface.css 605–631 and currentMoment/PlayCurrentMomentCockpit.tsx 889–910 and 1143–1181, plus its test 896–933. In 1449d609b28 deleting the Toolbox selector also deleted the declaration for both preceding Party selectors. Restore their grid and hide only the empty list.
+
+With the real Party rules the existing two-group reopen test failed on the missing Group name field before the fix. The test loads that CSS section because Vitest stubs stylesheet imports and jsdom misparses unrelated :has() rules with colon-bearing scene IDs. Both TypeScript checks and all 85 cockpit and location tests passed.

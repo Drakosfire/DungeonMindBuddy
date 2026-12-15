@@ -610,7 +610,7 @@
   text-overflow: ellipsis;
 }
 .play-party-menu__groups,
-.play-party-menu__form,
+.play-party-menu__form { display: grid; gap: .45rem; }
 .play-party-menu__groups:empty { display: none; }
 .surface-context-host .play-party-menu__groups button.surface-context-action {
   display: grid;

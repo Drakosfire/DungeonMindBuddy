@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import * as contextReferences from "../../worldContext/worldContextReferences";
 import * as contextMedia from "../../worldContext/worldContextMedia";
 import { fireEvent, render as rtlRender, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
@@ -894,6 +896,11 @@ describe("PlayCurrentMomentCockpit", () => {
   });
 
   it("resumes both groups at their saved scenes after reopening Play", async () => {
+    // Limit jsdom to the Party rules. Its :has() implementation misparses scene IDs containing colons.
+    const css = readFileSync(new NodeURL("../playSurface.css", import.meta.url), "utf8");
+    const start = css.indexOf(".play-party-menu {");
+    expect(start).toBeGreaterThan(-1);
+    render(<style>{css.slice(start, css.indexOf("@media", start))}</style>);
     const user = userEvent.setup();
     const initialRun = worldRunRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) });
     let saved = initialRun;
@@ -906,6 +913,7 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.click(screen.getByRole("button", { name: "Party groups", exact: true }));
     const dialog = screen.getByRole("dialog", { name: "Party groups" });
     const name = within(dialog).getByRole("textbox", { name: "Group name" });
+    expect(name).toBeVisible();
     name.focus();
     await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
@@ -925,6 +933,7 @@ describe("PlayCurrentMomentCockpit", () => {
     view.unmount();
     render(<WorldHarness initialRun={saved} />);
     await user.click(screen.getByRole("button", { name: "Party groups · Courtyard team", exact: true }));
+    expect(screen.getByRole("button", { name: "Resume Tunnel team" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Resume Tunnel team" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
     await user.click(screen.getByRole("button", { name: "Party groups · Tunnel team" }));
