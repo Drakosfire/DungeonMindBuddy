@@ -1343,7 +1343,17 @@ def _committed_response(
         # when the caller can still see it in the current projection.
         assertion_id = receipt["assertion_id"]
         if assertion_id and _existing_edge(record["request"], current, assertion_id=assertion_id):
-            response["assertion_id"] = assertion_id
+            child = receipt["child_revision_id"]
+            exact = current if current["graph"]["revision_id"] == child else _graph_envelope(
+                bound, principal, revision_id=child,
+            )
+            if exact is not current and not _existing_edge(record["request"], exact, assertion_id=assertion_id):
+                return response
+            labels = {node["id"]: node["name"] for node in exact["graph"]["nodes"]}
+            source, target = record["request"]["source_id"], record["request"]["target_id"]
+            if source in labels and target in labels:
+                response["assertion_id"] = assertion_id
+                response["connection_at_commit"] = [labels[source], record["request"]["predicate"], labels[target]]
         return response
     created_node_id = (record.get("committed") or {}).get("created_node_id")
     if not isinstance(created_node_id, str):

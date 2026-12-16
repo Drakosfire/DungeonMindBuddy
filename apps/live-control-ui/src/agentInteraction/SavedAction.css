@@ -1,0 +1,27 @@
+.buddy-saved-action {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.buddy-saved-action summary {
+  cursor: pointer;
+  padding-block: .45rem;
+  font-size: .9rem;
+  width: fit-content;
+}
+.buddy-saved-action :is(summary, a):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.buddy-saved-action dl {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: .75rem;
+  margin: .25rem 0;
+}
+.buddy-saved-action dt {
+  font-weight: 600;
+  font-size: .85rem;
+}
+.buddy-saved-action dd {
+  white-space: pre-wrap;
+  margin: .2rem 0 .5rem;
+}

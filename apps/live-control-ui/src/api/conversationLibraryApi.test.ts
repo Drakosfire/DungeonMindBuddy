@@ -149,6 +149,9 @@ it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
   for (const change of [
     { status: 'running' },
     { provenance: { ...message.provenance, capability_reply: true } },
+    { graph_write_receipt: { ...receipt, change: { before: null } } },
+    { graph_write_receipt: { ...standalone, change: { before: null, after: 'Invented' } } },
+    { graph_write_receipt: { ...receipt, change: { before: null, after: 'Fact', href: '/foreign' } } },
     { graph_write_receipt: { node_id: receipt.node_id } },
     { graph_write_receipt: { ...pair, assertion_id: null } },
     { graph_write_receipt: { ...pair, additional_assertion_id: receipt.assertion_id } },

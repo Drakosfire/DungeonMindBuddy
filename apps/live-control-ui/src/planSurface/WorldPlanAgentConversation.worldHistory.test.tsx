@@ -6893,7 +6893,8 @@ it('renders both saved Graph links on reopening from lightweight messages', asyn
     const light = api.messages(page);
     return {
       ...light, messages: light.messages.map(row => ({
-        ...row, graph_write_receipt: { node_id: 'entity:node', assertion_id: 'assertion:edge' },
+        ...row, graph_write_receipt: { node_id: 'entity:node', assertion_id: 'assertion:edge',
+          change: {before:null, after:'Elira → leads → Northern Watch'} },
       })),
     };
   });
@@ -6903,6 +6904,11 @@ it('renders both saved Graph links on reopening from lightweight messages', asyn
     .toHaveAttribute('href', '/graph?' + new URLSearchParams({ world: worldId, node: 'entity:node' }));
   expect(screen.getByRole('link', { name: 'Open saved relationship' }))
     .toHaveAttribute('href', '/graph?' + new URLSearchParams({ world: worldId, edge: 'assertion:edge' }));
+  const toggle = screen.getByText('View changes');
+  expect(toggle.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(toggle);
+  expect(toggle.closest('details')).toHaveAttribute('open');
+  expect(screen.getByText('Elira → leads → Northern Watch')).toBeVisible();
   expect(api.getHistory).not.toHaveBeenCalled();
 });
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
-from application_state.agent_conversation.types import ConversationGraphWriteReceipt
+from application_state.agent_conversation.types import ConversationGraphWriteReceipt, VerifiedChange
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
@@ -219,7 +219,12 @@ def committed_reply(result, tool):
         if node_id not in (source, target):
             raise GraphWriteUnverified("The saved object doesn't match the connection.")
         label = "Saved in one Graph commit" if atomic else "Saved in Graph"
+        fact = " → ".join((names[source], edge["predicate"], names[target]) if atomic
+                           else result["connection_at_commit"])
+        # Connect rejects an existing tuple before reservation. Only the owner
+        # can return the new assertion after verifying the exact native child.
+        change = VerifiedChange(before=None, after=fact) if tool == pi_graph_connect.CONNECT.key else None
         return CommittedGraphWrite(
-            f'{label} — {names[source]} → {edge["predicate"]} → {names[target]}.',
-            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion))
+            f'{label} — {fact}.',
+            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion, change=change))
     return HiddenCommit("The connection was committed. It isn't visible in the current Graph view.")
