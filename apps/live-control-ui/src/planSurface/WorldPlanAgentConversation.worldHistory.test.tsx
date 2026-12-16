@@ -7200,8 +7200,9 @@ it('drops stale saved Graph links after full inspection when only the undo recei
   expect(screen.queryByRole('link',{name:'Open saved relationship'})).toBeNull();
 });
 
-it.each(['unavailable','stale','saved','lost acknowledgement','foreign history','wrong scene','foreign','missing owner'])('only answers an offered question from the current Run, %s', async outcome => {
+it.each(['unavailable','stale','saved','lost acknowledgement','foreign history','wrong key','wrong instance','wrong scene','foreign','missing owner'])('only answers an offered question from the current Run, %s', async outcome => {
   const eligible = outcome !== 'unavailable';
+  const historyReply=['lost acknowledgement','foreign history','wrong key','wrong instance'].includes(outcome);
   const {nativePlaySourceFixture} = await import('../test/nativePlayContextFixture');
   const {default:wire}=await import('../test/surface-native-play-http.json');
   const id='33333333-3333-4333-8333-333333333331';
@@ -7220,10 +7221,13 @@ it.each(['unavailable','stale','saved','lost acknowledgement','foreign history',
     if (outcome==='stale') throw new liveApi.LiveApiError('Changed',409,{code:'question_answer_stale'});
     const {context,provenance} = nativePlaySourceFixture(outcome==='wrong scene'||outcome==='foreign history'
       ? {...request,play_target:{...request.play_target,scene_id:'scene:different'}} : request);
-    if (outcome==='lost acknowledgement'||outcome==='foreign history') {
+    if (historyReply) {
+      if (outcome==='wrong instance') provenance.surface_instance_id='another-instance';
       const saved={...page,schema:'dmb_agent_conversation_history_v4',turns:[...page.turns,{
         schema:'dmb_agent_conversation_history_play_source_turn_v1',
-        turn_id:request.turn_id,idempotency_key:id,sequence:2,lifecycle_status:'completed',
+        turn_id:outcome==='wrong key'?request.turn_id:'33333333-3333-4333-8333-333333333332',
+        idempotency_key:outcome==='wrong key'?id:await expectedHistoryCorrelationKey(worldId,request.turn_id),
+        sequence:2,lifecycle_status:'completed',
         user_text:request.message,assistant_text:'Recovered Run answer.',
         provenance:{...provenance,capability_reply:true},play_source_context:{...context,delivery_replay:true},
       }]} as WorldAgentConversationHistoryResponse;
@@ -7268,7 +7272,7 @@ it.each(['unavailable','stale','saved','lost acknowledgement','foreign history',
     await waitFor(()=>expect(localStorage.getItem(retainedKey)).toBeNull());
     expect(post).toHaveBeenCalledOnce();
   } else if (outcome!=='stale' && outcome!=='saved') {
-    if (outcome==='foreign history') await waitFor(()=>expect(api.getHistory).toHaveBeenCalled());
+    if (historyReply) expect(await screen.findByText('Recovered Run answer.')).toBeVisible();
     await waitFor(()=>expect(localStorage.getItem(retainedKey)).not.toBeNull());
     expect(JSON.parse(localStorage.getItem(retainedKey)!).request).toEqual(request);
     expect(post).toHaveBeenCalledOnce();

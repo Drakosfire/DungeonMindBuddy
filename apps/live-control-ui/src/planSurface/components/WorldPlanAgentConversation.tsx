@@ -2398,7 +2398,10 @@ async function confirmedReadOnlyTurn(
     const runSource = request.primary_work.kind !== "run" ? null : turn.provenance.capability_reply
       ? ownerRunBasis(request as WorldPlayAgentTurnRequestV1)
       : request.graph_request.mode === "none" ? request as WorldPlayAgentTurnRequestV1 : null;
-    return (turn.turn_id === request.turn_id || (key && "idempotency_key" in turn && turn.idempotency_key === key))
+    // The server assigns its own turn ID. Only the persisted World key
+    // correlates the saved reply with this submission.
+    return key && "idempotency_key" in turn && turn.idempotency_key === key
+      && turn.provenance.surface_instance_id === request.surface.instance_id
       && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status)
       && turn.user_text === request.message && turn.provenance.world_id === request.owner_scope.world_id
       && turn.provenance.surface_id === request.surface.surface_id && basis.kind === request.primary_work.kind
