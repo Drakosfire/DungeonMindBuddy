@@ -236,6 +236,17 @@ Independent review found that a raw vote could mask a split cancellation. The sc
 
 Two follow-up samples exposed three failures. Prep repeated the identity question when asked to connect the alternatives to each other. After clarifying that option, Prep saved the correct sibling edge but saved Build interrupted the replacement. The claim had recorded the draft before the paused opening resumed. Bind that opening to its own single validated draft event and reject any other advance. Adventure without a Plan returned an unresolved split role vote for a restated inverse. The original scorer also misclassified that case. `redirect` changes direction while retaining the fixed object and predicate, so it must resolve by reversal with **zero** new openings. Only `replace-pair` drops the fixed object. Neither an interruption nor another clarification passes either case.
 
+#### OM03 whole facts
+
+The two intermediate scoped runs passed 3/4 and 6/8. Together they used 64 Jev calls (77,747 input, 15,013 output) and six gpt-6-luna calls (8,759 input, 559 output). The final parent sample at `b626565e490` passed 9/11. Both replacements, two restated reversals, four namesake cases and cancellation passed. The Mira/Myra cases wrote Mira on the first turn. The role and reversal replies were never exercised. The sample used 72 Jev calls (94,569 input, 17,796 output) and eight gpt-6-luna calls (12,279 input, 1,284 output).
+
+| Local whole-fact comparison | Result and failure | Jev calls (input / output) | gpt-6-luna calls (input / output) |
+| --- | --- | --- | --- |
+| Structured custom labels | 2/4. Both conflicts asked first. Reversal and namesake passed. Split role vote repeated the question. Restated inverse saved `report_to` instead of `reports_to`. | 20 (28,599 / 4,493) | 7 (6,130 / 1,038) |
+| Quoted role and separate form | 2/6. Restated inverse and cancel passed. Two `patron` writes lost `_of`. Role vote split. Replacement began without the required identity question. | 30 (41,577 / 6,220) | 11 (9,875 / 1,944) |
+
+Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
+
 #### OM03 conversation admission
 
 Run `patron-namesakes` from a World with no active conversation on saved Build, blank Build, unrelated Prep and Adventure without a Plan. Reload after the identity question. Compare the actual browser POST to the authenticated owner's binding and the saved turn for every Send, including fresh cited readback. Require exactly one admission per new turn, the observed reply, the original pending question on the answer, and no inherited objective on readback. Run `cancel` from a preexisting conversation and require no Graph effect. Keep the original direction, link, citation and protected-content checks. The separate J01b decision gate still fails if the opening vote repeats.

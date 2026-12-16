@@ -60,10 +60,13 @@ class Continuation(BaseModel):
     turn_id: UUID
     change: Literal["select", "reverse", "role", "unresolved", "cancel"]
     participant: str | None = None
+    replacement: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
 
     def validate_for(self, pending, turn_id):
         if pending is None or self.question_turn != pending.question_turn or self.turn_id != turn_id:
             raise ValueError("Stale Connect continuation")
+        if (self.change == "role") != (self.replacement is not None):
+            raise ValueError("Only a role correction supplies a new relationship")
         if self.change in {"cancel", "unresolved"}:
             if self.participant is not None:
                 raise ValueError("No identity may be selected")

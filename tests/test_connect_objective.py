@@ -53,11 +53,11 @@ def test_surname_in_a_longer_fixed_name_does_not_reopen_that_endpoint(monkeypatc
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     action = SimpleNamespace(envelope=dict(graph=view, native_world_id="world", binding_version=1))
 
-    async def decide(action, state, options, instruction):
-        return next(k for k, value in options.items() if value == "vale → sibling → Nolan Vale")
-
-    monkeypatch.setattr(connect, "identity_decision", decide)
-    result = asyncio.run(connect.begin_identity(command, action, connect.binding_or_question(command.message, view)))
+    from apps.live_control_server.services import pi_connect_evidence as facts
+    refs = facts.references(view, command.message)
+    assert refs.labels == {"a": "Nolan Vale", "b": "vale"}
+    result = facts.directed(command, action.envelope, refs,
+        dict(action="connect", source="b", target="a", predicate="sibling"))
     assert result.pending.fixed.name == "Nolan Vale"
     assert {p.name for p in result.pending.alternatives} == {"Rowan Vale", "Elira Vale"}
 
@@ -87,7 +87,7 @@ def test_new_instruction_and_selected_pair_ignore_removed_alternative(monkeypatc
         assert result.change == "cancel" and result.participant is None
     else:
         bound = asyncio.run(connect.answer_identity(replace(command, continuation=result), action))
-        assert bound.ids == ("vale", "weaver")
+        assert (bound.source.object_id, bound.target.object_id) == ("vale", "weaver")
 
 
 @pytest.mark.parametrize("mutation", ["question", "turn", "unknown", "cancel", "predicate", "direction"])
@@ -182,3 +182,18 @@ def test_split_cancellation_and_unclassified_replacement_cannot_pass():
     answer["observations"].clear()
     with pytest.raises(AssertionError, match="Missing"):
         check_workflow(turns, "replace-pair", 1)
+
+
+def test_role_is_the_only_transition_that_can_supply_replacement():
+    from application_state.agent_conversation.connect_objective import Continuation
+
+    question, turn = pending(), uuid4()
+    base = dict(question_turn=question.question_turn, turn_id=turn, participant="vale")
+    role = Continuation(**base, change="role", replacement="director")
+    role.validate_for(question, turn)
+    assert role.model_dump(mode="json")["replacement"] == "director"
+    for change in ("select", "reverse", "cancel", "unresolved"):
+        with pytest.raises(ValueError, match="role correction"):
+            role.model_copy(update=dict(change=change)).validate_for(question, turn)
+    with pytest.raises(ValueError, match="role correction"):
+        Continuation(**base, change="role").validate_for(question, turn)

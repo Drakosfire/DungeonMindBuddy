@@ -1,4 +1,4 @@
-"""Exclusive local Pi leases. Buddy alone owns decisions, tools and durable results."""
+"""Pi schedules local turns. Buddy authorizes inference, tools and durable results."""
 import atexit
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -170,6 +170,19 @@ class RevisionReassessment:
     resume: Callable[[], Awaitable[object]]
 
 
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class ToolObservation:
+    """Only a successful read may replace the current offer without a commit."""
+    evidence: dict
+    offers: tuple[dict, ...]
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
@@ -189,7 +202,8 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             raise ValueError("A named action owns its decision and result")
         phase = "decide"
     next_offer = getattr(action, "next_offer", None)
-    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {}),
+    offers = (action.offer,) if action else ()
+    start = _encode({"phase": phase, "messages": messages, **({"offer": offers[0]} if action else {}),
                      **({"nextOffer": next_offer} if next_offer else {})})
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
@@ -199,21 +213,32 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
         while phase == "decide":
             try:
                 if action is not None:
-                    arguments = await action.choose(question)
-                    if arguments is None:
+                    call = await action.choose(question)
+                    if call is None:
                         worker.reply("declined", "complete")
                         return action.declined
-                    name = action.offer["name"]
-                    signature = sha256(_encode([name, arguments])).hexdigest()
-                    worker.reply({"name": name, "arguments": arguments}, "invoke", signature)
-                    with measure("pi_invoke_" + name):
-                        outcome, completed = action.invoke(arguments)
+                    if not isinstance(call, ToolCall) or call.name not in {o["name"] for o in offers}:
+                        raise PiUnavailable("Tool outside active offer")
+                    signature = sha256(_encode([call.name, call.arguments])).hexdigest()
+                    worker.reply({"name": call.name, "arguments": call.arguments}, "invoke", signature)
+                    with measure("pi_invoke_" + call.name):
+                        result = await action.invoke(call)
+                    if isinstance(result, ToolObservation):
+                        offers = result.offers
+                        update = dict(outcome="observed", observation=result.evidence, offers=offers)
+                        if not offers or next_offer or len(_encode(update)) > 1024 * 1024 - 128:
+                            raise PiUnavailable("Invalid continuation")
+                        bound = sha256(_encode([pairs, [result.evidence, offers]])).hexdigest()
+                        worker.reply(update, "decide", bound)
+                        continue
+                    outcome, completed = result
                     if next_offer and outcome == "committed":
                         following = action.following(completed)
                         if following is not None:
                             if following.offer != next_offer:
                                 raise PiUnavailable("Unbound dependent action")
                             worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
+                            offers = (next_offer,)
                             action, next_offer = following, None
                             continue
                         completed = action.incomplete(completed)

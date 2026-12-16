@@ -58,9 +58,15 @@ The conversation owner now records the question and partially bound relationship
 
 ### J01b scoped answers
 
-The durable opening originally permitted only an attempt, a receipt and execution evidence. The first integration attempt rejected the new field. Migration `0247` retains those requirements and admits a scoped continuation tied to the exact question and answering turn. This migration, the shared opening and the scorer ship together. Review the Pi worker and whole-fact changes separately on that merge. Both rows must pass before J01b.1.
+The durable opening originally permitted only an attempt, a receipt and execution evidence. The first integration attempt rejected the new field. Migration `0247` retains those requirements and admits a scoped continuation tied to the exact question and answering turn. This migration, the shared opening and the scorer ship together. Review the Pi worker and whole-fact changes in a dependent PR. Both rows must pass before J01b.1.
 
 See the [scoped answer comparison](../../evals/old-mill.md#om03-scoped-answers). The original request, directed predicate and fixed endpoint remain on the question. The answering claim can consume only an offered identity, scoped correction, cancellation or unresolved result. A new topic returns to the ordinary opening. The draft observation loop in #7378 remains experimental.
+
+### J01b whole facts and observations
+
+**Release hold.** [#7386](https://github.com/Drakosfire/DungeonMindBuddy/pull/7386#issuecomment-7761721621) passed 9/11 mounted cases. The existing pair election saved Mira twice before a user could distinguish Mira from Myra. Keep the scoped-answer PR and its whole-fact child together for qualification. Merge the parent first, rebase the child onto its verified squash, then deploy only the combined tree. A premature write fails even when another turn could repair it.
+
+The child removes the pair, wording and direction elections and the second discussion ballot. Pi consumes a bound tool observation. Python validates a complete directed fact or keeps a question open. See [the failed controls and reruns](../../evals/old-mill.md#om03-whole-facts). Require a verified operation, matching stored predicate, no unaccounted participant and protected state. Replay all four origins before lifting the hold. Preserve #7378 as experimental evidence until replacement is proved. Interactive questions and frozen execution remain separate gates.
 
 ### J01 decision checks
 

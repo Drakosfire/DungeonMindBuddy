@@ -209,8 +209,8 @@ def assert_connect_owner(turns, *, expected_change=None):
     assert evidence["question_turn"] == question["saved"]["turn_id"], "Stale clarification"
     selected, offered = evidence["selected"], evidence["offered"]
     assert selected in offered and len(offered) == len(set(offered))
-    assert all(key in {"unresolved", "cancel", "new"} or
-               (key.partition("_")[0] in {"select", "reverse", "role"} and key.partition("_")[2].isdigit())
+    assert all(key in {"unresolved", "cancel", "new", "role"} or
+               (key.partition("_")[0] in {"select", "reverse"} and key.partition("_")[2].isdigit())
                for key in offered), "Reopened a settled decision"
     assert evidence["effective"] == selected, "A split vote did not settle the expected choice"
     assert selected.partition("_")[0] == expected_change, "Wrong transition for the user instruction"

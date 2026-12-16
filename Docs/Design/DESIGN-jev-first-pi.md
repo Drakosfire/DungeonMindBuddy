@@ -99,6 +99,14 @@ For each tool result, expose an outcome and only the relevant evidence, candidat
 
 A single candidate here is insufficient. Pi can offer a narrower inspection or request additional evidence. A complete result with one matching identity can instead unlock Connect. This difference is a required test of continuation.
 
+### Resolving the directed fact
+
+An identity alias can represent several candidates. Keep that set intact while resolving the direction and role. A proposal that simply omits a competing name cannot authorize a write. Account for a name used as the relationship itself, as when an object named Captain exists and the user specifies that role.
+
+Offer registered relationships as whole directed facts. For open wording the reasoning provider must return a structured proposal with a phrase grounded in the request or relevant dialogue. Preserve inflection. Possessive roles can use the corresponding `_of` relationship. For an explicit role change Jev selects one correction. The reasoning model supplies the unresolved participant alias and replacement role together. The stored correction cannot change direction or the fixed endpoint.
+
+Pi binds the current offer and observation to its next turn. Inspection may yield a clarification, a targeted search, or a singleton write offer. A search result nominates candidates. Recheck identity against the authorized index at the same revision before offering a write. Partial coverage, changed bindings and repeated gaps confer no write authority. Keep tool observations separate from the original dialogue.
+
 ### Asking the user in Pi
 
 **Design decision · J01.** Register `ask_user` as an ordinary Pi `AgentTool`. Use it when the user must choose between plausible interpretations. If another authorized read can settle a factual gap, do that first. A complete request goes straight to its existing operation. No routine confirmation.
