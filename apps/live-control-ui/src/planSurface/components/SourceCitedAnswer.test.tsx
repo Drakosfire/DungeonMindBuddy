@@ -40,7 +40,7 @@ it('renders each statement once and numbers all source families in reply order w
  const buttons=screen.getAllByRole('button');expect(buttons.map(b=>b.textContent)).toEqual(['1','2','3']);
  for(const segment of props.completion.answer_segments)expect(document.querySelector('.world-plan-agent-answer')!.textContent!.split(segment.text)).toHaveLength(2);
  fireEvent.mouseEnter(buttons[0]!);fireEvent.focus(buttons[0]!);expect(getAgentSavedSection).not.toHaveBeenCalled();expect(getAgentRelatedPage).not.toHaveBeenCalled();expect(getAgentSourcePassage).not.toHaveBeenCalled();
- expect(buttons[0]).toHaveAttribute('title','Current page · saved revision 2 · lines 1–1');
+ expect(buttons[0]).toHaveAccessibleDescription('Current page · saved revision 2 · lines 1–1');
  fireEvent.click(buttons[0]!);await screen.findByText('orchids');expect(getAgentSavedSection).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByRole('button',{name:'Read full document · Workshop · saved revision 3'}));await screen.findByText(related);expect(screen.getByRole('region',{name:'Opened source document'})).toBeVisible();expect(screen.queryByText('orchids')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Read World record · lines 1–1'}));await screen.findByText(world);expect(screen.queryByText(related)).toBeNull();

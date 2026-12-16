@@ -6,42 +6,46 @@ import './SourceCitation.css';
 export function SourceCitation({number,title,label,onOpen,onIntent,expanded,controls}:{
   number:string;title:string;label?:string;onOpen:()=>void;onIntent?:()=>void;expanded?:boolean;controls?:string;
 }) {
-  const tooltip=useId(),tooltipRef=useRef<HTMLSpanElement>(null);
-  const [anchor,setAnchor]=useState<{left:number;top:number}|null>(null);
-  const shown=anchor!==null;
+  const tooltip=useId();
+  const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
+  const shown=anchor && !expanded;
+  return <span className="source-citation">
+    <button type="button" className="source-citation__button" aria-label={label ?? `Open source ${number}`}
+      title={shown || expanded ? undefined : title} aria-describedby={shown ? tooltip : undefined}
+      aria-description={expanded ? title : undefined} aria-expanded={expanded} aria-controls={controls}
+      onClick={()=>{setAnchor(null);onOpen();}}
+      onMouseEnter={e=>{if(!expanded)setAnchor(e.currentTarget);}} onMouseLeave={()=>setAnchor(null)}
+      onFocus={e=>{if(!expanded)setAnchor(e.currentTarget);}} onBlur={()=>setAnchor(null)}
+      onKeyDown={e=>{if(e.key==='Escape')setAnchor(null);}}>{number}</button>
+    {shown && <CitationTooltip id={tooltip} anchor={anchor} title={title} onIntent={onIntent} setAnchor={setAnchor}/>}
+  </span>;
+}
+
+/** Keep positioning and intent listeners off idle markers, including closed Graph groups. */
+function CitationTooltip({id,anchor,title,onIntent,setAnchor}:{
+  id:string;anchor:HTMLButtonElement;title:string;onIntent?:()=>void;setAnchor:(value:null)=>void;
+}) {
+  const ref=useRef<HTMLSpanElement>(null);
+  const intent=useRef(onIntent);
+  useLayoutEffect(()=>{intent.current=onIntent;},[onIntent]);
   useEffect(()=>{
-    if(!shown)return;
     const dismiss=()=>setAnchor(null);
     window.addEventListener('resize',dismiss);
     window.addEventListener('scroll',dismiss,true);
-    return()=>{window.removeEventListener('resize',dismiss);window.removeEventListener('scroll',dismiss,true);};
-  },[shown]);
-  const intent=useRef(onIntent);
-  useLayoutEffect(()=>{intent.current=onIntent;});
-  useEffect(()=>{
-    if(!shown || !intent.current)return;
-    const timer=window.setTimeout(()=>intent.current?.(),100);
-    return()=>window.clearTimeout(timer);
-  },[shown]);
+    const timer=intent.current ? window.setTimeout(()=>intent.current?.(),100) : undefined;
+    return()=>{
+      window.clearTimeout(timer);
+      window.removeEventListener('resize',dismiss);
+      window.removeEventListener('scroll',dismiss,true);
+    };
+  },[setAnchor]);
   useLayoutEffect(()=>{
-    if(!anchor || !tooltipRef.current)return;
-    const height=tooltipRef.current.getBoundingClientRect().height;
-    const top=Math.max(8,Math.min(anchor.top,window.innerHeight-height-8));
-    if(top!==anchor.top)setAnchor({...anchor,top});
-  });
-  function show(button:HTMLButtonElement){
-    const rect=button.getBoundingClientRect();
-    const rootSize=Number.parseFloat(getComputedStyle(document.documentElement).fontSize)||16;
-    const width=Math.min(18*rootSize,window.innerWidth-16);
-    setAnchor({left:Math.max(8,Math.min(rect.left,window.innerWidth-width-8)),top:rect.bottom+8});
-  }
-  return <span className="source-citation">
-    <button type="button" className="source-citation__button" aria-label={label ?? `Open source ${number}`}
-      title={title} aria-describedby={tooltip} aria-expanded={expanded} aria-controls={controls} onClick={onOpen}
-      onMouseEnter={e=>show(e.currentTarget)} onMouseLeave={()=>setAnchor(null)}
-      onFocus={e=>show(e.currentTarget)} onBlur={()=>setAnchor(null)}
-      onKeyDown={e=>{if(e.key==='Escape')setAnchor(null);}}>{number}</button>
-    {createPortal(<span ref={tooltipRef} role="tooltip" id={tooltip} className="source-citation__tooltip" hidden={!anchor}
-      style={anchor ?? undefined}>{title}</span>,document.body)}
-  </span>;
+    const tip=ref.current!;
+    const rect=anchor.getBoundingClientRect();
+    const {width,height}=tip.getBoundingClientRect();
+    tip.style.left=`${Math.max(8,Math.min(rect.left,window.innerWidth-width-8))}px`;
+    tip.style.top=`${Math.max(8,Math.min(rect.bottom+8,window.innerHeight-height-8))}px`;
+  },[anchor,title]);
+  return createPortal(<span ref={ref} role="tooltip" id={id} className="source-citation__tooltip">{title}</span>,
+    anchor.closest('dialog[open]') ?? document.body);
 }

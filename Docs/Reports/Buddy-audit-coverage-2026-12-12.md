@@ -2131,3 +2131,9 @@ Build the supporting ID set once per loaded detail and access mode. Keep per-sta
 ### Graph relationship grouping at bc4d37b3ba69
 
 10,088 paths, 2,771,998 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/nodeExplorerModel.ts 1–124 and nativeGraphDemo/graphNodeExplorerModel.test.ts 1–112. Append rows directly and keep the first unmatched inverse for each neighbor, normalized family relation and metadata key. Preserve nonempty evidence, direction, sort order and distinct neighbor counts. In a 1,000-row group the old spreads copied 499,500 earlier entries. Direct appends eliminate those explicit copies. Sorting remains. Unknown predicates that coincide with inherited JavaScript properties now keep their recorded label instead of displaying undefined. Checked repeated inverse pairs, direction reversal and the 1,000-row case. 131 focused tests and TypeScript passed.
+
+### Graph citation disclosure at f27d85cdd0dd
+
+10,088 paths, 2,772,046 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/planSurface/components/SourceCitation.tsx 1–47, SourceCitation.css 1–24, SourceCitationEvidence.tsx 14–148, WorldPlanAgentAnswer.tsx 1–24, graphLens/NativeGraphInspection.css 80–116 and LoadedWorldGraphExplorer.css 1–27. The shared citation had one hidden portal per marker, including collapsed connections, and its tooltip overlapped an open passage. Render only an active tooltip, inside the nearest open dialog when applicable, and retire it on activation. Use darker numbers on the fixed light Graph card.
+
+The 24-marker case now has zero idle tooltip elements and one while focused. Three regression cases failed before. 122 focused Graph and answer tests and TypeScript passed, including disclosure, positioning, keyboard dismissal and cancellation of delayed intent. Passage authorization and retention are unchanged.
