@@ -60,11 +60,25 @@ CASES = {
     "resolve": [IDENTITY, "Elira Vale."],
     "resolve-other": [IDENTITY, "Elira Reed."],
     "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
+    "contrast-short": [IDENTITY, "Elira Vale, not Elira Reed."],
+    "correct-collision": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
+    "correct-inverse": ["Connect Northern Watch to Elira as led by.", "Elira Vale, but change the relationship to reports to."],
+    "correct-role": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
+    "caretaker": ["Connect Elira to Old Mill as caretaker.", "I meant Elira Vale, thanks."],
+    "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
+    "redirect": ["Connect Elira to Northern Watch as reports to.",
+                 "Instead connect Northern Watch to Elira Vale as reports to."],
+    "repeat-fixed": [IDENTITY, "Elira Vale, not Elira Reed, for Northern Watch."],
+    "contrast-reverse": [IDENTITY, "Not Elira Vale. I meant Elira Reed."],
     "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "replace-pair", "undecided", "cancel"}
+IDENTITY_CASES = {
+    "correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous",
+    "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
+    "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
+}
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
@@ -99,8 +113,19 @@ def exercise(out, bundle, surface, variant):
         lookup = "Who is the Weaver’s patron?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
-    if variant in {"resolve-other", "resolve-natural"}:
+    if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
         source = "Elira Reed"
+    if variant == "correct-collision":
+        names.append(("Captain", "person"))
+    if variant in {"correct-inverse", "redirect"}:
+        source, label, target = "Northern Watch", "reports_to", "Elira Vale"
+        lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
+    if variant in {"correct-role", "correct-collision"}:
+        label = "captain"
+        lookup = "Who is the captain of the Northern Watch?"
+    if variant == "caretaker":
+        label, target = "caretaker", "Old Mill"
+        lookup = "Who is the caretaker of the Old Mill?"
     if variant == "replace-pair":
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"

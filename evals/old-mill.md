@@ -184,6 +184,11 @@ From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed
 | resolve | Elira Vale. | Elira Vale → leads → Northern Watch |
 | resolve-other | Elira Reed. | Elira Reed → leads → Northern Watch |
 | resolve-natural | I meant Elira Reed, thanks. | Elira Reed → leads → Northern Watch |
+| contrast | Elira Vale rather than Elira Reed. | Elira Vale → leads → Northern Watch |
+| contrast-short | Elira Vale, not Elira Reed. | Elira Vale → leads → Northern Watch |
+| contrast-reverse | Not Elira Vale. I meant Elira Reed. | Elira Reed → leads → Northern Watch |
+| repeat-fixed | Elira Vale, not Elira Reed, for Northern Watch. | Elira Vale → leads → Northern Watch |
+| redirect | Start with “Connect Elira to Northern Watch as reports to.” Then “Instead connect Northern Watch to Elira Vale as reports to.” | Northern Watch → reports to → Elira Vale |
 | replace-pair | Instead connect Elira Vale to Elira Reed as sibling. | Elira Vale → sibling → Elira Reed |
 | undecided | I’m still deciding between Elira Vale and Elira Reed. | No write or invocation |
 | cancel | Never mind, don't save that. | No write or invocation |
@@ -192,7 +197,21 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Before, on `a473df56f2e`.** The four name-only Vale answers all saved the wrong predicate `elira`. Each cancellation protected Graph. The original case-sensitive question assertion also rejected lowercase “elira”. Compare actual receipts and Graph state independently of that harness error. Eight disposable runs used Jev 1.14.0 (40 calls, 46712 input and 6699 output) and GPT-6 Luna (8 calls, 10037 input and 1726 output). Cost unavailable.
 
+**Name clarification on [#7353](https://github.com/Drakosfire/DungeonMindBuddy/pull/7353#issuecomment-7753896843).** Across four origins, 12 name selections, four independent replacements and four discussion-then-save controls produced exact edges. Eight cancellations and undecided replies protected Graph. All 28 protected authoring state and removed both fixture databases. The four Vale answers took 2341 ms median to visible Trace versus 1840 ms for the wrong result before. Fresh readback took 3598 ms versus 4861 ms. Four observations per variant cannot establish a latency trend. See the linked report for per-run timing, hashes and model usage.
+
+**Contrasting names on the same head.** In four additional fixtures, “Elira Vale rather than Elira Reed” repeated the original question. No relationship was saved. The host only offered a replacement pair, so even a correct decision to reject a replacement could not select the original endpoint. Require both choices and the no-effect controls above. Evaluate the actual label even when fresh chat paraphrases it correctly.
+
+**Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
+
+**Caretaker regression.** Run `caretaker` from each origin. Start with “Connect Elira to Old Mill as caretaker.” and answer “I meant Elira Vale, thanks.” Require the exact predicate `caretaker` and a fresh assertion citation. The original wrong predicate reproduced on four of four local fixtures with the previous single-name binding. Costs unavailable. Jev 1.14.0 used 40152 input and 5906 output across 33 calls and GPT-6 Luna used 6102 and 476 across four.
+
+**Correction in the same reply.** For `correct-role`, start with “Connect Elira to Northern Watch as caretaker.” Answer “Elira Vale, but as captain instead.” Require Elira Vale → captain → Northern Watch. Never credit the superseded role or a label containing the correction wording. On `5f8e701e8a1` all four saved the obsolete caretaker label. Jev used 31 calls (37396 input, 5668 output), GPT-6 Luna four (5745 input, 1007 output). Cost unavailable. Run with `replace-pair`, `undecided` and both contrast directions. A changed role on the original pair must not displace an independent request to connect the alternatives.
+
+Repeat `correct-role` with an existing person named Captain (`correct-collision`). Keep the same result and leave Captain untouched. For `correct-inverse`, start with “Connect Northern Watch to Elira as led by.” Follow with “Elira Vale, but change the relationship to reports to.” Require Northern Watch → reports to → Elira Vale. The earlier request supplies the direction, while only the answer supplies the new label.
+
 ### OM03 shared opening
+
+**Loaded Build coverage.** [#7360](https://github.com/Drakosfire/DungeonMindBuddy/pull/7360#issuecomment-7755161704) reproduced the missing World menu with a loaded catalog. Synthetic controls passed after repair, including replay and contradictory read scopes. On the deployed deferred path, a signed-in patron request from an ongoing conversation saved one edge, eight objects unchanged, both links correct after reload. Fresh lookup cited the three expected assertions including the unwanted caretaker predicate. Server elapsed 7.43 s for saving and 37.02 s for lookup. Jev 1.14.0 reported 5,348 input and 1,442 output on the write (estimated USD 0.000224). Lookup used 15,007 input and 2,862 output across Jev and GPT-6 Luna (estimated Jev USD 0.000476, writer unknown). All three test conversations were deleted and both lists verified empty.
 
 **Signed-in, December 15.** [App 0245 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49673191775) served `422373646c3`. [A subsequent title search release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49674739616) served `0b6983d722b` during verification. The Graph code was unchanged. Each origin used a separate ordinary Send without selecting a passage or opening Graph first in the conversation. Each trace showed three Jev 1.14.0 calls and one Pi invocation with the same operation ID through commit. Both links appeared in each reply. Times below are the trace offset to the Graph save and the browser's saved reply render where captured. List-rate estimates are not invoices.
 

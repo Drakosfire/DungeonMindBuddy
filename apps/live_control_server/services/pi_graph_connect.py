@@ -201,8 +201,9 @@ class ConnectionOptions:
     names: tuple[str, ...]
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
-    label_request: str | None = None
     competing_question: str | None = None
+    original_pairs: frozenset[tuple[str, str]] = frozenset()
+    revised_labels: tuple[str, ...] = ()
 
     @property
     def aliases(self):
@@ -210,7 +211,7 @@ class ConnectionOptions:
 
     @property
     def predicates(self):
-        return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
+        return tuple(sorted({p for labels in self.pairs.values() for p in labels} | set(self.revised_labels)))
 
 
 @dataclass(frozen=True)
@@ -239,25 +240,67 @@ def bind_conversation(command, graph, prior):
     if isinstance(current, ConnectionOptions):
         # An independent request owns its own names and label spans. Two
         # alternatives for the same unresolved endpoint don't supply a pair.
-        if not ambiguous or not set(current.ids) <= original.candidates:
+        if not ambiguous or original.candidates.isdisjoint(current.ids):
             return current, ()
     # A discussion followed by a name-free save request needs no history read.
-    mentions = binding_or_question(command.message, graph, identities_only=True)
+    identities = binding_or_question(command.message, graph, identities_only=True)
+    if not isinstance(identities, tuple):
+        return (identities.question if isinstance(identities, IdentityQuestion) else identities), ()
+    mentions, occupied = identities
     if not ambiguous and mentions == {}:
         return bind(prior[-1] + "\n" + command.message, graph), prior
     pending = len(command.dialogue) == 2 and command.follows_unsaved and command.follows_unsaved()
-    if isinstance(current, ConnectionOptions):
-        if pending:
-            return replace(current, competing_question=original.question), prior
-        return current, ()
     if not pending:
+        if isinstance(current, ConnectionOptions):
+            return current, ()
         if ambiguous:
             return original.question, ()
         return bind(prior[-1] + "\n" + command.message, graph), prior
     if not ambiguous:
         # The current World may no longer contain the original alternatives.
         return "Which two existing objects should I connect, and how?", ()
-    return resolve_identity(mentions, graph, prior[-1], original), prior
+    if 2 <= len(mentions) <= 6 and not original.candidates.isdisjoint(mentions):
+        # A contrast need not supply any new relationship words.
+        replacement = current if isinstance(current, ConnectionOptions) else ConnectionOptions((), (), {})
+        options = competing_pairs(replacement, mentions, graph, prior[-1], original)
+    else:
+        options = resolve_identity(mentions, graph, prior[-1], original)
+    if isinstance(options, ConnectionOptions) and options.original_pairs:
+        # Keep the two label sources separate until Jev decides whether the
+        # reply changes the role. A name alone contributes no new label.
+        endpoints = {entity for pair in options.original_pairs for entity in pair}
+        text = list(command.message.casefold())
+        for (start, end), entity in occupied.items():
+            if entity in endpoints or entity in original.candidates:
+                text[start:end] = "|" * (end - start)
+        remaining = "".join(text)
+        choices = relation_labels(remaining, graph["capabilities"])
+        options = replace(options, revised_labels=tuple(label for label in choices if literal_label(label, remaining)))
+    return options, prior
+
+
+def literal_label(label, message):
+    literal = "_".join(message.casefold().split())
+    return bool(re.search(r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal))
+
+
+def competing_pairs(current, mentions, graph, prior, original):
+    """Offer each valid completion alongside the independent replacement."""
+    names = dict(zip(current.ids, current.names, strict=True))
+    completions = {}
+    for entity, alias in mentions.items():
+        option = resolve_identity({entity: alias}, graph, prior, original)
+        if isinstance(option, ConnectionOptions):
+            names.update(zip(option.ids, option.names, strict=True))
+            completions.update(option.pairs)
+    if not current.pairs and not completions:
+        return original.question
+    # Repeating the fixed endpoint still completes the original pair, even
+    # under a different alias. A changed role comes from revised_labels.
+    completed = {frozenset(pair) for pair in completions}
+    replacements = {pair: labels for pair, labels in current.pairs.items() if frozenset(pair) not in completed}
+    return ConnectionOptions(tuple(names.values()), tuple(names), replacements | completions,
+                             competing_question=original.question, original_pairs=frozenset(completions))
 
 
 def resolve_identity(mentions, graph, prior, original):
@@ -270,7 +313,7 @@ def resolve_identity(mentions, graph, prior, original):
     text = prior.casefold()
     resolved = bind(text[:start] + alias + text[end:], graph)
     if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
-        return replace(resolved, label_request=prior)
+        return replace(resolved, original_pairs=frozenset(resolved.pairs))
     return original.question
 
 
@@ -313,7 +356,7 @@ def binding_or_question(message, graph, *, identities_only=False):
             occupied[start, end] = entity
             remaining[start:end] = "|" * len(name)
     if identities_only:
-        return mentions
+        return mentions, occupied
     if not 2 <= len(mentions) <= 6:
         for match in re.finditer(r"\w+", "".join(remaining)):
             word = match.group()
@@ -461,10 +504,14 @@ class GraphConnect(GraphAction):
                     choices=dict(source=list(self.binding.aliases), target=list(self.binding.aliases),
                                  predicate=list(self.binding.predicates)))
 
-    def question(self, message, options, instructions):
+    def question(self, message, options, instructions, *, selected_pair=None, revised=False):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
         state = dict(objects=dict(zip(self.binding.aliases, self.binding.names, strict=True)),
                      previous_user_messages=list(self.previous_user_messages), request=message)
+        if selected_pair:
+            state["objects"] = {alias: state["objects"][alias] for alias in selected_pair}
+            if not revised:
+                state["previous_user_messages"] = []
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
                 option_descriptions=options, question=instructions),))
@@ -483,57 +530,98 @@ class GraphConnect(GraphAction):
             advice="Show or explain how to make a change. The user wants guidance without performing it.",
         )
         if self.binding.competing_question:
-            actions["connect"] = "A new instruction to link the two alternatives to EACH OTHER, replacing the previous request."
-            actions["clarify"] = "Identifies, contrasts or rules out alternatives for one endpoint of the previous request."
+            actions["connect"] = "Chooses one object for the outstanding request, or explicitly asks to connect the alternatives to each other."
+            actions["clarify"] = "Still undecided, or no single choice is clear."
         opening = self.question(message, actions, "What work is authorized now?")
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
-            options[key] = f"The two requested objects are {names[left]} and {names[right]}."
+            both = f"{names[left]} and {names[right]}"
+            if (left, right) in self.binding.original_pairs:
+                options[key] = f"Complete the earlier request with {both}. Keep the original relationship label."
+                if self.binding.revised_labels:
+                    options[f"revise_{key}"] = f"Keep {both} but use a new role or relationship label explicitly supplied in the reply."
+            elif self.binding.competing_question:
+                options[key] = f"Replace the earlier request with a new relationship between {both} themselves."
+            else:
+                options[key] = f"The two requested objects are {both}."
         pair = ChoiceDecisionQuestion(name="endpoints", options=tuple(options), option_descriptions=options,
-            question="Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent.")
+            question=(
+                "Which pair does the user want now? The previous message supplied one fixed endpoint. "
+                "Keep that object when the reply resolves the other name or changes a role. "
+                "Exclude a name used only as a role. Replace the pair only on an independent instruction."
+                if self.binding.original_pairs else
+                "Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent."
+            ))
         wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
             option_descriptions={
                 "literal": "The user supplies a label, role or verb phrase of any length, without stating a full fact.",
                 "describe": "A sentence supplies a fact to translate, even within an instruction to link the objects.",
             }, question="Does the request include a statement of fact to translate or just a label?")
-        return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
+        questions = (*opening.questions, pair, wording)
+        if self.binding.revised_labels:
+            # Decide the source alongside identity, before showing any candidate labels.
+            sources = {alias: name for alias, name in zip(self.binding.aliases, self.binding.names, strict=True)}
+            sources["unclear"] = "No single source is established."
+            questions += (ChoiceDecisionQuestion(name="source", options=tuple(sources), option_descriptions=sources,
+                question="Which object starts the directed connection? Resolve the earlier request using the reply. "
+                         "A replacement label keeps the original direction unless the user explicitly reverses it."),)
+        return opening.model_copy(update={"questions": questions})
 
     async def selection(self, message, answers):
         if answers["action"] == "clarify" and self.binding.competing_question:
             self.declined = self.binding.competing_question
         if answers["action"] != "connect":
             return None
-        pair = answers["endpoints"]
+        choice = answers["endpoints"]
+        pair = choice.removeprefix("revise_")
+        revised = choice != pair
         if pair == "missing":
             self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
-        # Jev selected an independent replacement. The superseded request
-        # contributes neither a label nor examples for the directed fact.
-        if self.binding.competing_question:
-            self.previous_user_messages = ()
+        # Only the selected pair and the request supplying its relationship
+        # belong in the label decision once Jev has resolved alternatives.
+        endpoints = self.endpoint_choices()[pair]
+        completing = endpoints in self.binding.original_pairs
         names = dict(zip(self.binding.aliases, self.binding.names, strict=True))
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        literal = "_".join((self.binding.label_request or message).casefold().split())
-        for label in self.binding.pairs[self.endpoint_choices()[pair]]:
-            if answers["wording"] == "literal" and not re.search(
-                    r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
+        if revised and (not completing or not self.binding.revised_labels):
+            self.declined = self.binding.competing_question or self.declined
+            return None
+        label_request = self.previous_user_messages[-1] if completing and not revised else message
+        labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
+        directions = ((a, b), (b, a))
+        if completing and self.binding.revised_labels:
+            directions = tuple(d for d in directions if d[0] == answers["source"])
+            if not directions:
+                return None
+        literal = revised or answers["wording"] == "literal"
+        for label in labels:
+            if literal and not literal_label(label, label_request):
                 continue
-            for subject, target in ((a, b), (b, a)):
-                key = f"{subject}{len(facts) // 2}" if answers["wording"] == "literal" else f"{subject}_{label}"
+            for subject, target in directions:
+                key = f"{subject}{len(facts) // len(directions)}" if literal else f"{subject}_{label}"
                 options[key] = f"{names[subject]} → {label.replace('_', ' ')} → {names[target]}"
                 facts[key] = dict(source=subject, target=target, predicate=label)
-        if not facts or len(facts) > 2 * 96:
+        if not facts or len(facts) > len(directions) * 96:
             return None
-        decision = self.question(message, options,
+        decision = self.question(label_request, options,
             "Which single directed relationship should be recorded? " + (
-                "Preserve an explicit label verbatim. Use inferred wording only to translate a described fact into a directed relationship. "
-                "Keep internal modifiers. Exclude introductory words and the instructions from the label."
-                if answers["wording"] == "literal" else
-                "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."))
-        return facts.get((await self.decide(decision))["action"])
+                "Choose only the corrected role noun or verb phrase. Omit the preposition introducing a role "
+                "and adverbs signaling a correction. Preserve meaningful modifiers and trailing prepositions."
+                if revised else
+                "Choose the standalone role title or verb phrase. Omit any preposition introducing the label. "
+                "Preserve all modifiers and any trailing preposition that belongs to the relationship. "
+                "Keep the direction requested by the user."
+                if literal else
+                "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."),
+            selected_pair=pair if completing or self.binding.competing_question else None, revised=revised)
+        selected = facts.get((await self.decide(decision))["action"])
+        if revised and selected:
+            self.binding = replace(self.binding, pairs={endpoints: (selected["predicate"],)})
+        return selected
 
     def request(self, arguments, **common):
         ids = dict(zip(self.binding.aliases, self.binding.ids, strict=True))
