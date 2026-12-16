@@ -254,6 +254,7 @@ def get_runbook_optional(document_id: str) -> WorkObject | None:
 
 def list_world_plan_options(*, world_id: str) -> list[tuple[str, str, int]]:
     with checked_unit_of_work() as conn:
+        repo.require_inventory_world(conn, world_id)
         return repo.list_world_plan_options(conn, world_id=world_id)
 
 
@@ -271,6 +272,8 @@ def list_plans(
             "campaign_id and world_id are mutually exclusive scopes"
         )
     with checked_unit_of_work() as conn:
+        if world_id is not None:
+            repo.require_inventory_world(conn, world_id)
         return repo.list_work_objects(
             conn, kind="plan", campaign_id=campaign_id, world_id=world_id, status=status,
             limit=limit, before=before,

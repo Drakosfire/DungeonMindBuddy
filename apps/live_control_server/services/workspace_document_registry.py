@@ -713,7 +713,7 @@ def get_world_plan_options(world_id: str) -> WorldPlanOptions:
     from application_state.content.service import list_world_plan_options
     from application_state.errors import ApplicationStateError
 
-    cleaned_world = _managed_document_world(world_id)
+    cleaned_world = _validate_world_id(world_id)
     try:
         rows = list_world_plan_options(world_id=cleaned_world)
     except ApplicationStateError as exc:
@@ -739,7 +739,7 @@ def list_world_owned_plans_v2(
     from application_state.content.service import list_plans
     from application_state.errors import ApplicationStateError
 
-    cleaned_world = _managed_document_world(world_id)
+    cleaned_world = _validate_world_id(world_id)
     try:
         records = [
             _record_from_work_object(obj)

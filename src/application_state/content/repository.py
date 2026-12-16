@@ -11,7 +11,9 @@ from psycopg.rows import dict_row, tuple_row
 from application_state.content.types import (
     AuthoredPageObject, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
 )
-from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.errors import (
+    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError,
+)
 
 _WORK_OBJECT_COLUMNS = """
     work_object_id, kind, campaign_id, world_id, title, target_session,
@@ -102,6 +104,12 @@ def lock_work_objects(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, _
             (ids,),
         )
         return {row["work_object_id"]: _work_object_from_row(row) for row in cur}
+
+
+def require_inventory_world(conn: psycopg.Connection, world_id: str) -> None:
+    """Distinguish an empty World from an unknown one without loading its metadata."""
+    if conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s", (world_id,)).fetchone() is None:
+        raise ApplicationStateNotFoundError(f"world container not found: {world_id}")
 
 
 def list_world_plan_options(
