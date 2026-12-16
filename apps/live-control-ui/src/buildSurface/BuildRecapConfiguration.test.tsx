@@ -1,14 +1,23 @@
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {useState} from 'react';
-import {BuildRecapConfiguration} from './BuildRecapConfiguration';
-import * as evidenceApi from '../playSurface/review/sessionEvidenceApi';
-beforeEach(()=>{localStorage.clear();vi.spyOn(evidenceApi,'listSessionEvidence').mockResolvedValue([]);vi.spyOn(evidenceApi,'readSessionEvidence').mockRejectedValue(new Error('must choose explicitly'));});
+import type {BuildRecapConfiguration as Configuration} from './BuildRecapConfiguration';
+let BuildRecapConfiguration: typeof Configuration;
+let evidenceApi: typeof import('../playSurface/review/sessionEvidenceApi');
+beforeEach(async()=>{
+ vi.resetModules();
+ ({BuildRecapConfiguration} = await import('./BuildRecapConfiguration'));
+ evidenceApi = await import('../playSurface/review/sessionEvidenceApi');
+ localStorage.clear();vi.spyOn(evidenceApi,'listSessionEvidence').mockResolvedValue([]);vi.spyOn(evidenceApi,'readSessionEvidence').mockRejectedValue(new Error('must choose explicitly'));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function Harness(){const [campaign,setCampaign]=useState(''),[session,setSession]=useState('');return <BuildRecapConfiguration documentId="doc-a" worldId="world-a"
  campaignId={campaign} session={session} evidence={[]} onCampaign={setCampaign} onSession={setSession} onEvidence={()=>undefined} disabled={false}/>;}
 it('reads the World session index once while campaign/session inputs change',async()=>{
- render(<Harness/>);await waitFor(()=>expect(evidenceApi.listSessionEvidence).toHaveBeenCalledExactlyOnceWith('world-a'));
+ render(<Harness/>);
+ const summary = await screen.findByText(/Supplemental session evidence/);
+ expect(evidenceApi.listSessionEvidence).not.toHaveBeenCalled();
+ fireEvent.click(summary);
+ await waitFor(()=>expect(evidenceApi.listSessionEvidence).toHaveBeenCalledExactlyOnceWith('world-a'));
  fireEvent.change(screen.getByLabelText('Recap source campaign'),{target:{value:'longmont'}});
  fireEvent.change(screen.getByLabelText('Recap source campaign'),{target:{value:'longmont-c2'}});
  fireEvent.change(screen.getByLabelText('Recap source session'),{target:{value:'3'}});
@@ -37,6 +46,7 @@ it("retains recap inputs when session evidence fails and is retried", async () =
   expect(evidenceApi.listSessionEvidence).not.toHaveBeenCalled();
   loader.fail = false;
   fireEvent.click(retry);
+  fireEvent.click(await screen.findByText(/Supplemental session evidence/));
   await waitFor(() => expect(evidenceApi.listSessionEvidence).toHaveBeenCalledExactlyOnceWith("world-a"));
   expect(screen.getByLabelText("Recap source campaign")).toHaveValue("longmont");
   expect(screen.getByLabelText("Recap source session")).toHaveValue(3);

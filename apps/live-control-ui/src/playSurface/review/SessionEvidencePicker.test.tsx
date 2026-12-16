@@ -11,6 +11,31 @@ const indexItem={run_id:"run-a",review_revision:54,title:"Played session",ended_
 const indexItemB={...indexItem,run_id:"run-b",citation_url:"/play?world=elderwyld&run=run-b&evidence_revision=54"};
 beforeEach(()=>{localStorage.clear();vi.resetAllMocks();vi.mocked(listSessionEvidence).mockResolvedValue([indexItem]);vi.mocked(readSessionEvidence).mockResolvedValue(item)});
 afterEach(()=>{vi.unstubAllGlobals()});
+it("restores saved pins while closed and loads once on first expansion per World", async () => {
+ const refs = [{run_id:"run-a",review_revision:54,sha256:"a".repeat(64)}];
+ localStorage.setItem("dmb.ingestion.session-evidence.elderwyld.c2:30", JSON.stringify(refs));
+ const change = vi.fn();
+ const view = render(<SessionEvidencePicker worldId="elderwyld" targetKey="c2:30" onChange={change}/>);
+ expect(change).toHaveBeenLastCalledWith(refs);
+ expect(listSessionEvidence).not.toHaveBeenCalled();
+ const summary = screen.getByText(/Supplemental session evidence/);
+ fireEvent.click(summary);
+ expect(await screen.findByRole("checkbox")).toBeChecked();
+ fireEvent.click(summary);
+ fireEvent.click(summary);
+ expect(await screen.findByRole("checkbox")).toBeChecked();
+ expect(listSessionEvidence).toHaveBeenCalledExactlyOnceWith("elderwyld");
+ view.rerender(<SessionEvidencePicker worldId="another" targetKey="c2:30" onChange={change}/>);
+ expect(change).toHaveBeenLastCalledWith([]);
+ expect(screen.queryByText(/Played session/)).not.toBeInTheDocument();
+ expect(listSessionEvidence).toHaveBeenCalledTimes(1);
+ vi.mocked(listSessionEvidence).mockResolvedValue([]);
+ fireEvent.click(screen.getByText(/Supplemental session evidence/));
+ await screen.findByText(/No ended sessions/);
+ expect(listSessionEvidence).toHaveBeenLastCalledWith("another");
+ expect(readSessionEvidence).not.toHaveBeenCalled();
+});
+
 it("requires explicit attachment and emits exact pinned references",async()=>{
  const change=vi.fn();render(<SessionEvidencePicker worldId="elderwyld" targetKey="c2:30" onChange={change}/>);
  fireEvent.click(screen.getByText(/Supplemental session evidence/));const box=await screen.findByRole("checkbox");expect(box).not.toBeChecked();expect(readSessionEvidence).not.toHaveBeenCalled();
@@ -57,6 +82,7 @@ it("does not restore saved refs when initial hydration settles after clear",asyn
  vi.mocked(listSessionEvidence).mockReturnValue(pending);
  const change=vi.fn();render(<SessionEvidencePicker worldId="elderwyld" targetKey="c2:30" onChange={change}/>);
  fireEvent.click(screen.getByText(/Supplemental session evidence/));
+ await waitFor(()=>expect(listSessionEvidence).toHaveBeenCalledTimes(1));
  fireEvent.click(await screen.findByRole("button",{name:"Clear selected session evidence"}));expect(change).toHaveBeenLastCalledWith([]);
  await act(async()=>{resolvePending([indexItem]);await pending});
  expect(change).toHaveBeenLastCalledWith([]);expect(localStorage.getItem("dmb.ingestion.session-evidence.elderwyld.c2:30")).toBeNull();
@@ -67,6 +93,7 @@ it("keeps the recent-session index when clear interrupts saved-ref hydration",as
  vi.mocked(listSessionEvidence).mockReturnValue(pendingIndex);
  const change=vi.fn();render(<SessionEvidencePicker worldId="elderwyld" targetKey="c2:30" onChange={change}/>);
  fireEvent.click(screen.getByText(/Supplemental session evidence/));
+ await waitFor(()=>expect(listSessionEvidence).toHaveBeenCalledTimes(1));
  fireEvent.click(await screen.findByRole("button",{name:"Clear selected session evidence"}));
  await act(async()=>{resolveIndex([indexItem]);await pendingIndex});
  expect(await screen.findByText(/Played session · ended/)).toBeInTheDocument();expect(change).toHaveBeenLastCalledWith([]);
@@ -77,6 +104,7 @@ it("surfaces an index failure that arrives after clear",async()=>{
  vi.mocked(listSessionEvidence).mockReturnValue(pendingIndex);
  const change=vi.fn();render(<SessionEvidencePicker worldId="elderwyld" targetKey="c2:30" onChange={change}/>);
  fireEvent.click(screen.getByText(/Supplemental session evidence/));
+ await waitFor(()=>expect(listSessionEvidence).toHaveBeenCalledTimes(1));
  fireEvent.click(await screen.findByRole("button",{name:"Clear selected session evidence"}));
  await act(async()=>{rejectIndex(new Error("Index offline"));await Promise.resolve()});
  expect(await screen.findByRole("alert")).toHaveTextContent("Index offline");expect(screen.queryByText(/No ended sessions/)).not.toBeInTheDocument();
