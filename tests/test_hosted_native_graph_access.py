@@ -3406,6 +3406,7 @@ def test_plan_context_rechecks_ownership_after_admission(hosted, monkeypatch):
 
 
 def test_hosted_plan_inventory_reopens_an_exact_owned_plan(hosted, application_state_dsn, tmp_path):
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
     from apps.live_control_server.services.workspace_document_registry import create_world_owned_plan_v2
 
     plan = create_world_owned_plan_v2(tmp_path, world_id="managed", title="Hosted session plan")
@@ -3530,6 +3531,7 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
 
 
 def test_hosted_owner_creates_lists_and_reopens_plan(hosted, application_state_dsn):
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
     base = "/api/live/workspace-documents"
     create = f"{base}/world-plans"
     body = {

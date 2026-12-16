@@ -341,3 +341,27 @@ def test_plan_options_match_active_world_inventory_with_tied_drafts(
     assert [r.model_dump() for r in options] == [
         r.model_dump(include={"document_id", "title", "revision"}) for r in full
     ]
+
+
+@pytest.mark.parametrize("view", ["inventory", "options", "search"])
+def test_plan_listing_checks_existing_world_on_the_content_connection(view, tmp_path):
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.services.workspace_document_registry import (
+        WorkspaceDocumentRegistryError, get_world_plan_options, list_world_owned_plans_v2,
+    )
+
+    def read(world_id):
+        if view == "options":
+            return get_world_plan_options(world_id)
+        query = "Missing" if view == "search" else None
+        return list_world_owned_plans_v2(tmp_path, world_id=world_id, title_query=query)
+
+    world = create_world_container(name="Empty").world_id
+    with observe_storage() as counters:
+        assert read(world).records == []
+    assert counters["connection"].count == 1
+    assert counters["sql_select"].count == 3
+    for invalid, status in [("unknown-world", 404), ("../invalid", 422)]:
+        with pytest.raises(WorkspaceDocumentRegistryError) as error:
+            read(invalid)
+        assert error.value.status_code == status
