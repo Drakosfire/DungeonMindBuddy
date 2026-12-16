@@ -1194,6 +1194,23 @@ class BuildJevDriver:
         self._pending = projection
         return projection
 
+    def claim_opening(self, prepared, plan):
+        """Bind this prepared opening to its own claim before classifying a reply."""
+        from dataclasses import replace
+        from .build_jev_dispatch import prepared_driver_view
+
+        a = self._adapter
+        if plan is not self._pending or a.fence is not None or plan.event_sequence != 0:
+            raise ValueError("Expected an unclaimed opening")
+        view = prepared_driver_view(prepared, plan, accounting=a._build_jev_accounting)
+        a.claim_build_opening(view, plan, prepared.attempt_id)
+        events = a._broker_execution().events
+        if events:
+            if (len(events) != 1 or not isinstance(events[0], ledger.BuildDraftContextCapturedV1)
+                    or events[0].record != a.build_draft_record):
+                raise ValueError("Unexpected events during opening claim")
+            self._pending = replace(plan, event_sequence=1)
+
     def authorize(self, prepared) -> bool:
         from .build_jev_dispatch import prepared_driver_view
 

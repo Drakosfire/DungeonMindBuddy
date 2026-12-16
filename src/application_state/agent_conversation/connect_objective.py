@@ -52,6 +52,27 @@ class PendingIdentity(BaseModel):
         return self.fixed.object_id, self.predicate, object_id
 
 
+class Continuation(BaseModel):
+    """A bounded decision for this particular claim, never a new write grant."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    question_turn: UUID
+    turn_id: UUID
+    change: Literal["select", "reverse", "role", "unresolved", "cancel"]
+    participant: str | None = None
+
+    def validate_for(self, pending, turn_id):
+        if pending is None or self.question_turn != pending.question_turn or self.turn_id != turn_id:
+            raise ValueError("Stale Connect continuation")
+        if self.change in {"cancel", "unresolved"}:
+            if self.participant is not None:
+                raise ValueError("No identity may be selected")
+        elif self.change in {"select", "reverse", "role"}:
+            pending.resolve(question_turn=self.question_turn, object_id=self.participant)
+        else:
+            raise ValueError("Unknown Connect continuation")
+
+
 class Transition(BaseModel):
     """An append-only change. The conversation turn owns the triggering instruction."""
 

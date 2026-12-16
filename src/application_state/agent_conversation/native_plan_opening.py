@@ -137,7 +137,7 @@ class NativePlanIntentInputV1(Strict):
 
     source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
-    offer_connect: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    offer_connect: Literal[True, "scoped"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent

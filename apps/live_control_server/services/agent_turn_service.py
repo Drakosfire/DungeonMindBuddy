@@ -3608,6 +3608,17 @@ class _PolicyExecutionAdapter:
             build_section_bindings=source_bindings, **proof))
         return self.turn
 
+    def claim_build_opening(self, view, projection, attempt_id):
+        from .build_jev_driver import capture_draft_context
+
+        self._active_build_driver_projection = projection
+        try:
+            self._ensure_claimed(view)
+            capture_draft_context(self)
+            self._claimed_build_opening = attempt_id
+        finally:
+            self._active_build_driver_projection = None
+
     def authorize_native_build_decision(self, prepared, view, projection, *, graph_reference_decision=None):
         """Admit the actual Build semantic SDK request through the existing APP owner."""
         from .build_jev_dispatch import prepared_driver_view
@@ -3631,21 +3642,18 @@ class _PolicyExecutionAdapter:
             and self.last_provider_attempt_id is None)
         if (self.failure is not None or not self._is_build_turn()
                 or self.fence is not None and view.get('contextPhase') not in {'writer_selection', 'graph_reference'} and not reviewed_auxiliary
+                and getattr(self, '_claimed_build_opening', None) != prepared.attempt_id
                 or (view.get('contextPhase') == 'graph_reference') != (graph_reference_decision is not None)
                 or (self.native_source_authority is None and not pending)
                 or canonical(view) != canonical(prepared_driver_view(prepared,projection,accounting=self._build_jev_accounting))):
             return False
-        self._active_build_driver_projection = projection
-        try:
-            if self.fence is None:
-                self._ensure_claimed(view)
-                from .build_jev_driver import capture_draft_context
-                capture_draft_context(self)
-        except AgentTurnServiceError as exc:
-            self.failure=exc
-            return False
-        finally:
-            self._active_build_driver_projection = None
+        if self.fence is None:
+            try:
+                self.claim_build_opening(view, projection, prepared.attempt_id)
+            except AgentTurnServiceError as exc:
+                self.failure = exc
+                return False
+        self._claimed_build_opening = None
         execution = self._broker_execution()
         event = _app_state_graph_execution_types().ProviderAttemptAuthorizedEventV5(
             kind='provider_attempt_authorized_v5',event_id=uuid4(),sequence=len(execution.events),provider_attempt_id=UUID(prepared.attempt_id),

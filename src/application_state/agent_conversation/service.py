@@ -2407,10 +2407,10 @@ class AgentConversationService:
         return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
 
     def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor, admission):
+                              expected_revision, expected_attempt, observation_id, actor, admission, continuation=None):
         """Transfer an unopened source request to the Graph owner under the same live claim."""
         from .retry import require_leaf
-        from .surface_action_catalog import CANCEL_CONNECT, require_connect_selection
+        from .surface_action_catalog import require_connect_selection
         from .connect_objective import Transition, append_transition, claim_question
 
         with self._transaction(_ready_dsn()) as conn:
@@ -2425,12 +2425,21 @@ class AgentConversationService:
                     or turn.revision != expected_revision or turn.attempt != expected_attempt):
                 raise ApplicationStateConflictError("The Graph request lost its claim")
             require_leaf(conn, turn)
-            choice = require_connect_selection(turn, observation_id)
             if world_turn_key(world_id, admission.client_turn_id) != turn.idempotency_key:
                 raise ApplicationStateConflictError("The admission belongs to another turn")
             pending, seen = claim_question(conn, turn, actor, admission.question_turn)
-            claimed = repo.claim_opening_connect(conn, turn, seen)
-            if choice == CANCEL_CONNECT:
+            if continuation is None:
+                require_connect_selection(turn, observation_id)
+            else:
+                from .connect_objective import Continuation
+                if type(continuation) is not Continuation or observation_id is not None:
+                    raise ApplicationStateConflictError("Conflicting Connect authority")
+                try:
+                    continuation.validate_for(pending, turn.turn_id)
+                except ValueError as exc:
+                    raise ApplicationStateConflictError("Invalid Connect continuation") from exc
+            claimed = repo.claim_opening_connect(conn, turn, seen, continuation=continuation)
+            if continuation is not None and continuation.change == "cancel":
                 # A no-write decision must never expose a resumable Graph command.
                 from .rules_authority_store import close_unused_locked
                 close_unused_locked(conn, claimed)
@@ -2438,8 +2447,7 @@ class AgentConversationService:
                     actor_key=actor, previous_question=seen, outcome="cancelled"))
                 completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                     expected_revision=claimed.revision, expected_attempt=claimed.attempt,
-                    assistant_text=("Cancelled. Nothing changed." if pending else
-                                    "No connection is pending. Nothing changed."), completion=None)
+                    assistant_text="Cancelled. Nothing changed.", completion=None)
                 if completed is None:
                     raise ApplicationStateConflictError("The Connect cancellation lost its claim")
                 return completed, True, None

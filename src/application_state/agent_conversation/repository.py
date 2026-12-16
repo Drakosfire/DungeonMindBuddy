@@ -2285,15 +2285,17 @@ def graph_opening_excerpt(conn, turn):
     return WorkingText.model_validate(row[0]) if row and row[0] is not None else None
 
 
-def claim_opening_connect(conn, turn, answer_to):
+def claim_opening_connect(conn, turn, answer_to, *, continuation=None):
     """Close the unused read path. Keep the submitted fingerprint, attempt, trace and turn key."""
     finish_retrieval_checkpoint(conn, turn)
     conn.execute(
         """INSERT INTO agent.turn_graph_write (turn_id, root_turn_id, answer_to, opening)
            SELECT turn_id, turn_id, %s, jsonb_build_object(
                'attempt', attempt, 'receipt', graph_context_receipt, 'execution', graph_context_execution)
+               || %s::jsonb
            FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
-        (answer_to, turn.world_id, turn.turn_id),
+        (answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
+         turn.world_id, turn.turn_id),
     )
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(

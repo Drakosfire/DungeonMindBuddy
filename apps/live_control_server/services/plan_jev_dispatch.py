@@ -115,12 +115,17 @@ class _ObservedJevTransport(httpx2.AsyncBaseTransport):
         await self.transport.aclose()
 
 
-def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None):
+def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None, opening=None):
     with trace.phase("jev_client_setup") if trace is not None else nullcontext():
         from generationengine import GenerationClient
         from generationengine.decision_dispatch import DecisionDispatchGate
         from generationengine.providers.typesafe_decision import TypeSafeDecisionProvider
 
+        pending = None
+        if opening is not None and opening.pending():
+            from .conversation_opening import PendingOpening
+            pending = PendingOpening(opening, transport, authorize, record)
+            authorize, record = pending.authorize_wire, pending.record_wire
         if trace is not None or on_dispatch is not None:
             transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), trace, on_dispatch)
 
@@ -132,7 +137,11 @@ def decision_client(*, authorize, record, transport=None, api_key=None, select_c
         options = {"dispatch_gate": DecisionDispatchGate(authorize, observed_record, select_context), "transport": transport}
         if api_key is not None:
             options["api_key"] = api_key
-        return GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
+        client = GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
+        if pending is not None:
+            pending.client = client
+            return pending
+        return client
 
 
 def verify_initial_input(view, request, work, parent):
@@ -248,7 +257,7 @@ class PlanJevDispatch:
             from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
             if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates
                     and can_connect(adapter.request, getattr(adapter, "native_principal", None))):
-                fields["offer_connect"] = True
+                fields["offer_connect"] = "scoped"
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -394,7 +403,7 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=source_version, offer_connect=offer_connect or None) if intent_opening else None)
+                source_use_version=source_version, offer_connect="scoped" if offer_connect else None) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
@@ -416,6 +425,22 @@ class PlanJevDispatch:
                 raise ValueError("Native Build decision counter differs from its actual policy")
             self._prepared_capacity = PreparedDecisionCapacity.measure(prepared, accounting, host_phase=self._host_phase())
             return self._prepared_capacity.request.context_mode
+
+    def claim_opening(self, prepared):
+        self._claim_view(self._wire_view(prepared))
+
+    @staticmethod
+    def _wire_view(prepared):
+        return {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
+                "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
+                "payloadUtf8Bytes": prepared.body_size}
+
+    def _claim_view(self, view):
+        self.adapter._active_plan_jev_request = self.parent
+        try:
+            self.adapter._ensure_claimed(view)
+        finally:
+            self.adapter._active_plan_jev_request = None
 
     def authorize(self, prepared):
         # This callback follows SDK preparation of the actual wire request.
@@ -442,9 +467,7 @@ class PlanJevDispatch:
                     or getattr(a, "_plan_graph_read_services", None) is not None):
                 return False
             native_build = self._native_accounting() is not None
-            view = {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
-                "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
-                "payloadUtf8Bytes": prepared.body_size}
+            view = self._wire_view(prepared)
             if native_build:
                 from .build_jev_dispatch import prepared_view
                 if a._build_jev_accounting.descriptor != self._native_accounting():
@@ -461,14 +484,11 @@ class PlanJevDispatch:
                         status_code=413, provider_dispatched=False)
                     return False
             elif not author_scope:
-                a._active_plan_jev_request = self.parent
                 try:
-                    a._ensure_claimed(view)
+                    self._claim_view(view)
                 except AgentTurnServiceError as exc:
                     a.failure = exc
                     raise
-                finally:
-                    a._active_plan_jev_request = None
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             play_opening = type(self.parent) is NativePlayIntentDecisionInputV1
@@ -775,7 +795,7 @@ class PlanJevDispatch:
         self.call.update(status=status, response_model=raw.get("response_model") or raw.get("resolved_model"),
             duration_ms=elapsed, api_duration=elapsed / 1000, usage=usage, inference_observation=raw)
 
-    async def run(self, *, transport=None, api_key=None, client=None):
+    async def run(self, *, transport=None, api_key=None, client=None, opening=None):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -785,7 +805,7 @@ class PlanJevDispatch:
             owns_client = client is None
             if owns_client:
                 client = decision_client(authorize=authorize, record=record, transport=transport,
-                    api_key=api_key, select_context=self.select_context, trace=trace)
+                    api_key=api_key, select_context=self.select_context, trace=trace, opening=opening)
             started = perf_counter()
             try:
                 with trace.measure_host_work("plan_jev_request_preparation") if trace is not None else nullcontext():
@@ -801,6 +821,10 @@ class PlanJevDispatch:
                 with self._sdk_preparation as preparation:
                     preparation.enter_context(measure("controller_sdk_preparation"))
                     result = await client.decide(request)
+                    from application_state.agent_conversation.connect_objective import Continuation
+                    if isinstance(result, Continuation):
+                        self.selection_event = result
+                        return result, None
                     if trace is not None and self.prepared is not None:
                         observe_jev_sdk_result(trace, self.prepared.attempt_id)
                 observation = result.observation

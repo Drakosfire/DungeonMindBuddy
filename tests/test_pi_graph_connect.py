@@ -29,7 +29,8 @@ class Wire(httpx2.AsyncBaseTransport):
         self.calls += 1
         body = json.loads(request.content)
         if "action" not in body["questions"]:
-            work = "cancel_connection" if self.selected == "cancel_connection" else "graph_connect"
+            work = "graph_connect"
+            assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             choices = {"operation": work, "requested_work": work,
                        "source_use": "conversation_only", "source_need": "anchored"}
             assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
@@ -289,11 +290,17 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         if len(calls) == 2:
             assert choice == "role" and "elira" not in options and "director" in options
             return "director"
-        assert not any("leads" in value for value in options.values())
+        assert options["reverse_0"] == "Explicit reversal to Northern Watch → leads → Elira Vale"
+        assert not any("leads" in value for key, value in options.items() if not key.startswith("reverse_"))
         return choice if choice in options else choice + "_0"
 
     monkeypatch.setattr(connect, "identity_decision", decide)
-    result = asyncio.run(connect.answer_identity(command, action))
+    from dataclasses import replace
+    decision = asyncio.run(connect.classify_continuation(action, pending, command.turn_id, answer))
+    if choice == "cancel":
+        assert decision.change == "cancel" and decision.participant is None
+        return
+    result = asyncio.run(connect.answer_identity(replace(command, continuation=decision), action))
     assert len(calls) == 1 + (choice == "role")
     if expected:
         assert result.ids == (expected[0], expected[2]) and result.predicates == (expected[1],)
@@ -334,14 +341,15 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         offers.append(options)
         if "unknown" in options:
             return next(k for k, value in options.items() if value == "elira → leads → Northern Watch")
-        if scenario == "cancel":
+        if scenario in {"cancel", "lost_cancel"}:
             return "cancel"
         if scenario == "repeat" and len(offers) == 2:
             return "unresolved"
         return next(k for k, value in options.items() if value == "Choose Elira Vale")
 
     monkeypatch.setattr(connect, "identity_decision", decide)
-    session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire())
+    opening_wire = Wire()
+    session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=opening_wire)
     key = str(uuid4())
     payload = {
         **session.payload, "turn_id": key, "client_thread_id": key,
@@ -452,7 +460,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         monkeypatch.setattr(service, "complete_connect_turn", receipt_only)
     cancelling = scenario in {"cancel", "lost_cancel"}
     if cancelling:
-        session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire("cancel_connection"))
+        # The ordinary opening cannot authorize this cancellation.
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
     if scenario == "lost_cancel":
@@ -484,7 +492,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         assert service.pending_connect(scope, actor) is None
-        assert len(offers) == 2 + (scenario == "repeat") - (scenario == "restart" or cancelling)
+        assert opening_wire.calls == 1 - (scenario == "restart")
+        assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"})
 
     if scenario in {"answer", "cancel"}:
         # A new client request can still be answering the old question in another tab.
@@ -497,6 +506,20 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             with pytest.raises(ApplicationStateConflictError, match="does not belong"):
                 claim_question(conn, late, actor, pending.question_turn)
             assert claim_question(conn, late, actor, None) == (None, None)
+            evidence, = conn.execute(
+                "SELECT opening->'continuation' FROM agent.turn_graph_write WHERE turn_id=%s",
+                (saved["turn_id"],),
+            ).fetchone()
+            assert evidence == {
+                "turn_id": saved["turn_id"], "question_turn": str(pending.question_turn),
+                "change": "cancel" if cancelling else "select", "participant": None if cancelling else ids["alice"],
+            }
+        from application_state.agent_conversation.types import ConversationDeleteCommand
+        service.delete_conversation(ConversationDeleteCommand(
+            command_id=uuid4(), world_id=scope.world_id, conversation_id=scope.conversation_id,
+            expected_pointer_revision=pointer.revision, expected_active_conversation_id=scope.conversation_id,
+        ))
+        assert service.pending_connect(scope, actor) is None
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
@@ -875,6 +898,7 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
     request.owner_scope = SimpleNamespace(kind="world", world_id=adapter.world_id)
     request.retry_of = SimpleNamespace(question_only=True) if mode == "question_only" else None
     request.plan_requested_operation = request.clarification_choice = request.native_statement_selection = None
+    request._admission = SimpleNamespace(pointer=state.pointer, question_turn=None)
     request.message = "Mira is the Weaver’s patron. Record their relationship."
     catalog = [dict(world_id=adapter.world_id, document_id=str(uuid4()), registry_revision=1,
                     title="Other page", visibility="internal")]
@@ -894,7 +918,7 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
         assert "related_page_0" in questions
 
 
-@pytest.mark.parametrize("loaded", [False, True])
+@pytest.mark.parametrize("loaded", [False, True, "new_after_question"])
 def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path, loaded):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_agent_build_governed_graph import execute
@@ -935,6 +959,17 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
     request = request.model_copy(update=dict(conversation_baseline=t.ConversationBaseline(
         expected_active_conversation_id=pointer.active_conversation_id,
         expected_pointer_revision=pointer.revision, observed_reply_id=None)))
+    resolutions = []
+    if loaded == "new_after_question":
+        from apps.live_control_server.services import conversation_opening
+
+        async def new_request(adapter, calls, transport):
+            assert adapter.fence is not None
+            resolutions.append(adapter.turn.turn_id)
+            return None
+
+        monkeypatch.setattr(conversation_opening.Opening, "pending", lambda self: True)
+        monkeypatch.setattr(conversation_opening, "resolve_question", new_request)
     wire = Wire()
     for _ in range(2):
         from apps.live_control_server.services.build_jev_harness import BuildJevHarness
@@ -944,6 +979,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 3
+        assert len(resolutions) == int(loaded == "new_after_question")
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",

@@ -107,7 +107,7 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation; shared relevance wording appears once."""
-    offer_connect: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    offer_connect: Literal[True, "scoped"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_objective: RevisionObjective | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_native_retrieval_decision_input_v2"] = Field(
         default="dmb_native_retrieval_decision_input_v2", alias="schema")
@@ -286,7 +286,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         state = {"surface": "world", "user_utterance": request.question}
         if request.dialogue:
             state["prior_dialogue"] = [row.model_dump() for row in request.dialogue]
-        decision = prepare_opening_intent("world", state, offer_connect=True)
+        decision = prepare_opening_intent("world", state, offer_connect=request.offer_connect)
         return with_revision_questions(decision, request.revision_objective)
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
@@ -528,7 +528,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         from .surface_action_catalog import GRAPH_LOOKUP, opening_action_menu
 
         work = choices["requested_work"]
-        if work not in opening_action_menu("world", offer_connect=True):
+        if work not in opening_action_menu("world", offer_connect=request.offer_connect):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
             operation="discover_more" if work in ("read_source", GRAPH_LOOKUP) else "finish_retrieval",
@@ -538,10 +538,12 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 
 
 def selected_world_action(request, result):
-    from .surface_action_catalog import CONNECT_ACTIONS, conversation_work
+    from .surface_action_catalog import CANCEL_CONNECT, CONNECT_ACTIONS, conversation_work
     if type(request) is NativeRetrievalDecisionInputV2 and request.offer_connect:
         answer = result.answers["requested_work"]
-        if conversation_work(answer.selected, answer.probabilities) not in CONNECT_ACTIONS:
+        choice = conversation_work(answer.selected, answer.probabilities)
+        recorded_cancel = request.offer_connect is True and choice == CANCEL_CONNECT
+        if not recorded_cancel and choice not in CONNECT_ACTIONS:
             return None
         if request.revision_objective is not None:
             from .native_retrieval import revision_response
