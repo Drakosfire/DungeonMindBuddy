@@ -2126,3 +2126,7 @@ def test_literal_label_is_independent_of_an_earlier_possessive(label):
                        for n in ("Ash", "Briar")], completeness={})
     refs = facts.references(view, text)
     assert facts.supported_role_target(text, refs, "mentor_of", {"b"})
+    mixed = f"Save Ash as Briar’s mentor using the label {label}."
+    bound = facts.references(view, mixed)
+    assert not facts.supported_role_target(mixed, bound, "mentor_of", {"a"})
+    assert facts.supported_role_target(mixed, bound, "mentor_of", {"b"})

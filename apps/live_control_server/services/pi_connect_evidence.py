@@ -174,19 +174,32 @@ def supported_role_target(message, refs, predicate, targets):
     if not predicate.endswith("_of"):
         return True
     text = message.casefold()
+
     def occurrences(term):
         return {match.start() for form in {term, term.replace("_", " ")}
                 for match in name_matches(form, text)}
 
-    if occurrences(predicate):
-        return True  # Literal labels require no possessive derivation.
     starts = occurrences(predicate.removesuffix("_of"))
     possessive = re.compile(r"['’]s?\s+")
-    witnessed = {
-        alias for alias, spans in refs.positions.items() for _, end in spans
+    contradictions = {
+        end for alias, spans in refs.positions.items() if alias not in targets for _, end in spans
         if (suffix := possessive.match(text, end)) and suffix.end() in starts
     }
-    return not witnessed or witnessed <= targets
+    if not contradictions:
+        return True
+    # A literal label alone cannot overrule direction. A separate statement
+    # must independently name both participants and the literal relationship.
+    literals = occurrences(predicate)
+    if not literals or len(refs.explicit) != 2:
+        return False
+    for statement in re.finditer(r"[^.!?\n]+", text):
+        def contains(offset):
+            return statement.start() <= offset < statement.end()
+
+        if (any(map(contains, literals)) and not any(map(contains, contradictions))
+                and all(any(contains(start) for start, _ in refs.positions[key]) for key in refs.explicit)):
+            return True
+    return False
 
 
 def directed(command, envelope, refs, decision):
