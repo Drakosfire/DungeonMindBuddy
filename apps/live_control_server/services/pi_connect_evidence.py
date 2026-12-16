@@ -84,9 +84,13 @@ def references(graph, message, *, context="", hits=None):
         # Never discard an unverified hit to manufacture a unique survivor.
         if any(set(names.get(label.casefold(), {})) != {key} for key, label in hits.items()):
             return "I couldn't verify all search matches. Which objects did you mean?"
-        nominated = frozenset(hits).difference(*found)
-        if not nominated:
+        nominated = frozenset(hits)
+        if not nominated.difference(*found):
             return "The search found no new matches. Which objects did you mean?"
+        # A previous mention proves neither preference nor exclusion.
+        for group in list(found):
+            if group <= nominated and group not in explicit:
+                del found[group]
         found[nominated] = " / ".join(sorted(hits[k] for k in nominated)).casefold()
     groups, labels, required = {}, {}, {}
     search_alias = None

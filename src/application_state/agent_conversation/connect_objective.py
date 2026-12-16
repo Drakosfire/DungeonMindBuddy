@@ -97,14 +97,21 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
     # Filter by outcome *after* choosing the latest transition. A terminal
     # transition retires the question even when no receipt was produced.
     row = conn.execute(
-        """SELECT c.pending, t.completed_at FROM agent.turn t JOIN agent.connect_transition c USING (turn_id)
+        """SELECT c.pending, t.completed_at, origin.user_text
+           FROM agent.turn t JOIN agent.connect_transition c USING (turn_id)
+           LEFT JOIN agent.turn origin ON origin.turn_id=(c.pending->>'origin_turn')::uuid
+             AND origin.world_id=t.world_id AND origin.conversation_id=t.conversation_id
            WHERE t.world_id=%s AND t.conversation_id=%s AND c.actor_key=%s
            ORDER BY t.sequence DESC LIMIT 1""",
         (world_id, conversation_id, actor_key),
     ).fetchone()
     if row and accepted_at is not None and row[1] > accepted_at:
         raise ApplicationStateConflictError("The Connect question changed after this reply was sent")
-    return PendingIdentity.model_validate(row[0]) if row and row[0] is not None else None
+    if not row or row[0] is None:
+        return None, None
+    if not row[2]:
+        raise ApplicationStateConflictError("Missing originating Connect request")
+    return PendingIdentity.model_validate(row[0]), row[2]
 
 
 def visible_question(conn, world_id, conversation_id, actor, observed_reply_id, *, before_sequence=None):
@@ -130,7 +137,7 @@ def visible_question(conn, world_id, conversation_id, actor, observed_reply_id, 
     return row[0]
 
 
-def claim_question(conn, turn, actor, question_turn):
+def claim_question(conn, turn, actor, question_turn, *, continuation=None):
     """Caller holds the conversation lock through the transfer to Graph ownership."""
     if conn.execute(
         """SELECT 1 FROM agent.turn t JOIN agent.turn_graph_write g USING (turn_id)
@@ -139,9 +146,12 @@ def claim_question(conn, turn, actor, question_turn):
         (turn.world_id, turn.conversation_id),
     ).fetchone():
         raise ApplicationStateConflictError("A Graph request is already being handled in this conversation")
-    pending = current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
+    pending, instruction = current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
     if question_turn != (pending.question_turn if pending else None):
         raise ApplicationStateConflictError("This reply does not belong to the current Connect question")
+    if pending and getattr(turn, "user_text", None) == instruction and (
+            continuation is None or continuation.change != "unresolved"):
+        raise ApplicationStateConflictError("An unchanged request cannot settle a pending question")
     return pending, question_turn
 
 
@@ -156,14 +166,14 @@ def recovered_transition(conn, turn):
     ).fetchone()
     if not row:
         return None
-    current = current_question(conn, turn.world_id, turn.conversation_id, row[1])
+    current, _ = current_question(conn, turn.world_id, turn.conversation_id, row[1])
     if current is not None and current.question_turn == row[0]:
         return Transition(actor_key=row[1], previous_question=row[0], outcome="committed")
     return None
 
 
 def append_transition(conn, turn, change: Transition):
-    previous = current_question(conn, turn.world_id, turn.conversation_id, change.actor_key)
+    previous, _ = current_question(conn, turn.world_id, turn.conversation_id, change.actor_key)
     if (previous.question_turn if previous else None) != change.previous_question:
         raise ApplicationStateConflictError("The Connect question has changed")
     pending = change.pending

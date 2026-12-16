@@ -389,6 +389,8 @@ class ConnectChoice(TraceModel):
 
 
 class TraceProviderCall(TraceEvent):
+    connect_resolution: Literal["connect", "role", "identify", "search", "missing_relationship",
+                                "ungrounded_predicate"] | None = Field(default=None, exclude_if=lambda v: v is None)
     connect_choice: ConnectChoice | None = Field(default=None, exclude_if=lambda v: v is None)
     kind: Literal["provider_call"] = "provider_call"
     provider_attempt_id: UUID | None = None

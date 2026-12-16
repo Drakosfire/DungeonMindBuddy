@@ -249,6 +249,8 @@ The two intermediate scoped runs passed 3/4 and 6/8. Together they used 64 Jev c
 
 Independent review of the 4/4 candidate found three untested failures. Preserve the matched name when an object has a longer alias. Treat partial words shared by other names as candidates without requiring them as endpoints. Keep a search tie together, including when the provider selects only one of the matches. Reject unverifiable hits and unchanged results before reconsidering a fact.
 
+The wider run at `4fd1c05860d` passed 14/16 (77 Jev calls with 108,681 input and 16,883 output tokens, 34 gpt-6-luna calls with 30,276 input and 4,729 output). Prep returned a generic role question instead of a durable identity choice. Saved Build wrote Myra when the original contradiction was repeated unchanged. The deployed version was untouched. The replacement must restore the same question on an exact repeat, with no provider call or graph change. Separate review found prior dialogue could exclude a candidate from an otherwise equal search tie. Check for new information without subtracting earlier mentions from the supplied matches.
+
 Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
 
 #### OM03 conversation admission

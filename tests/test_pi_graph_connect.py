@@ -364,7 +364,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     pointer = service.get_world_pointer(session.world)
     scope = SimpleNamespace(world_id=session.world, conversation_id=pointer.active_conversation_id)
     actor = sha256(principal.subject.encode()).hexdigest()
-    pending = service.pending_connect(scope, actor)
+    pending = service.pending_connect(scope, actor)[0]
     assert len(offers) == int(scenario != "restart")
     if scenario == "rollback":
         assert response.status_code != 200 and pending is None
@@ -374,15 +374,15 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     saved = _outcome(session.client, session.world, key).json()["saved_turn"]
     assert str(pending.question_turn) == saved["turn_id"]
     assert pending.fixed.object_id == ids["tower"] and pending.predicate == "allied_with"
-    assert service.pending_connect(scope, "another actor") is None
-    assert service.pending_connect(SimpleNamespace(world_id=session.world, conversation_id=uuid4()), actor) is None
-    assert service.pending_connect(SimpleNamespace(world_id="another", conversation_id=scope.conversation_id), actor) is None
+    assert service.pending_connect(scope, "another actor")[0] is None
+    assert service.pending_connect(SimpleNamespace(world_id=session.world, conversation_id=uuid4()), actor)[0] is None
+    assert service.pending_connect(SimpleNamespace(world_id="another", conversation_id=scope.conversation_id), actor)[0] is None
     session.app.state.agent_conversation_service = service
 
     def next_message(message):
         current = service.get_world_pointer(session.world)
         payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
-            "observed_reply_id": str(service.pending_connect(scope, actor).question_turn),
+            "observed_reply_id": str(service.pending_connect(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
     if scenario == "answer":
@@ -406,7 +406,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             rejected = session.client.post(TURN_URL, json={**payload, "conversation_baseline": bad})
             assert rejected.status_code == 422, rejected.text[:250]
         assert session.client.post(TURN_URL, json={**payload, "observed_reply_id": saved["turn_id"]}).status_code == 422
-        assert service.pending_connect(scope, actor) == pending and len(offers) == 1
+        assert service.pending_connect(scope, actor)[0] == pending and len(offers) == 1
     if scenario == "restart":
         next_message("What is a good name for a bakery?")
         with monkeypatch.context() as ordinary:
@@ -416,12 +416,21 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                 "conversation_baseline": payload["conversation_baseline"]})
             assert result.status_code == 200, result.text[:500]
             intervening = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]["turn_id"]
-        assert service.pending_connect(scope, actor) == pending
+        assert service.pending_connect(scope, actor)[0] == pending
     if scenario == "repeat":
+        pending, original = service.pending_connect(scope, actor)
+        assert original == payload["message"]
+        next_message(original)
+        with monkeypatch.context() as repeat:
+            repeat.setattr(graph, "action_candidates", lambda *args: pytest.fail("repeated instruction read Graph"))
+            response = session.client.post(TURN_URL, json=payload)
+            assert response.status_code == 200 and len(offers) == 1
+        pending, repeated = service.pending_connect(scope, actor)
+        assert repeated == original and pending.question_turn != pending.origin_turn
         next_message("I'm still deciding.")
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
-        newer = service.pending_connect(scope, actor)
+        newer = service.pending_connect(scope, actor)[0]
         assert newer.question_turn != pending.question_turn
         assert newer == pending.model_copy(update={"question_turn": newer.question_turn})
         from application_state.agent_conversation.connect_objective import append_transition, claim_question, Transition
@@ -437,6 +446,11 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                 with pytest.raises(ApplicationStateConflictError, match="does not belong"):
                     claim_question(conn, late, actor, stale)
             assert claim_question(conn, late, actor, newer.question_turn) == (newer, newer.question_turn)
+            late.user_text = original
+            forged = connect.Continuation(question_turn=newer.question_turn, turn_id=uuid4(),
+                                          change="select", participant=newer.alternatives[0].object_id)
+            with pytest.raises(ApplicationStateConflictError, match="unchanged"):
+                claim_question(conn, late, actor, newer.question_turn, continuation=forged)
     if scenario == "receipt":
         # Only the owner receipt and durable root survive a lost response.
         def receipt_only(result, transition):
@@ -466,7 +480,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             session.client.post(TURN_URL, json=payload)
 
         kill_worker_at(lose_handoff)
-        assert service.pending_connect(scope, actor) is None
+        assert service.pending_connect(scope, actor)[0] is None
     if scenario == "restart":
         payload["conversation_baseline"]["observed_reply_id"] = intervening
     for _ in range(2):
@@ -477,7 +491,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             assert not saved.get("graph_write_receipt") and "Cancelled" in saved["assistant_text"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
-        assert service.pending_connect(scope, actor) is None
+        assert service.pending_connect(scope, actor)[0] is None
         assert opening_wire.calls == 1 - (scenario == "restart")
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"})
 
@@ -505,7 +519,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             command_id=uuid4(), world_id=scope.world_id, conversation_id=scope.conversation_id,
             expected_pointer_revision=pointer.revision, expected_active_conversation_id=scope.conversation_id,
         ))
-        assert service.pending_connect(scope, actor) is None
+        assert service.pending_connect(scope, actor)[0] is None
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
@@ -1359,9 +1373,9 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 @pytest.mark.parametrize(
     "decision",
     [
-        dict(action="connect", source="b", target="a", wording="reports to", predicate="reports_to"),
-        dict(action="connect", source="b", target="a", wording="report to", predicate="reports_to"),
-        dict(action="connect", source="b", target="a", wording="patron", predicate="patron_of"),
+        dict(action="connect", source="b", target="a", predicate="reports_to"),
+        dict(action="connect", source="b", target="a", predicate="report_to"),
+        dict(action="connect", source="b", target="a", predicate="patron_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
     ],
@@ -1373,7 +1387,7 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
 
     provider = plan_jev_writer.PlanWriterProvider
     calls, renewals = [], []
-    state = dict(request="Raven reports to Taylor" if decision.get("wording") != "patron" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
+    state = dict(request="Raven reports to Taylor" if decision.get("predicate") != "patron_of" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
     def respond(request):
         body = json.loads(request.content)
@@ -1421,8 +1435,8 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
             asyncio.run(reasoning.interpret(action, state))
     else:
         result = asyncio.run(reasoning.interpret(action, state))
-        if decision.get("wording") in {"reports to", "patron"}:
-            expected = "patron_of" if decision["wording"] == "patron" else "reports_to"
+        if decision.get("predicate") in {"reports_to", "patron_of"}:
+            expected = "patron_of" if decision["predicate"] == "patron_of" else "reports_to"
             assert result == dict(action="connect", source="b", target="a", predicate=expected)
         else:
             assert result == dict(action="missing_relationship")
@@ -1443,3 +1457,17 @@ def test_incidental_shared_word_is_not_a_required_participant():
         dict(action="connect", source=aliases["mira"], target=aliases["Weaver"], predicate="patron_of"))
     assert {p.name for p in result.pending.alternatives} == {"Mira Vale", "Mira Quill"}
     assert result.pending.fixed.name == "Weaver"
+
+
+@pytest.mark.parametrize("context", ["Tell me about Nia.", "Tell me about Lio.", ""])
+def test_prior_dialogue_cannot_break_a_search_tie(context):
+    command = connect.ConnectRequest("Dara advises the guildmaster. Record it.", turn_id=uuid4())
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Dara", "Nia", "Lio")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    refs = facts.references(view, command.message, context=context, hits={"Nia": "Nia", "Lio": "Lio"})
+    assert {p.name for p in refs.groups[refs.search_alias]} == {"Nia", "Lio"}
+    dara, = refs.explicit
+    result = facts.directed(command, dict(graph=view, native_world_id="world", binding_version=1), refs,
+        dict(action="connect", source=dara, target=refs.search_alias, predicate="advises"))
+    assert {p.name for p in result.pending.alternatives} == {"Nia", "Lio"}

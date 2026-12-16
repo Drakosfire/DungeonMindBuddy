@@ -49,9 +49,11 @@ async def resolve_question(adapter, calls, transport):
     if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
             or actor_key(adapter.native_principal.subject) != admission.actor):
         raise ApplicationStateConflictError("The claimed turn does not own this question")
-    pending = adapter.service.pending_connect(turn, admission.actor)
+    pending, instruction = adapter.service.pending_connect(turn, admission.actor)
     if pending is None or pending.question_turn != admission.question_turn:
         raise ApplicationStateConflictError("The pending question changed before classification")
+    if turn.user_text == instruction:
+        return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     action = pi_graph_connect.GraphAction(
         {}, None, _identity(turn.world_id, str(turn.turn_id), step="connect:1"),
         adapter.native_principal, fence.renewer.renew_now, fence.trace, calls, transport,

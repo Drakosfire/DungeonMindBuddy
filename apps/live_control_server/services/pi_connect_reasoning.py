@@ -11,11 +11,10 @@ from .build_jev_writer import MODEL
 INSTRUCTIONS = """Fill the unresolved arguments of one authorized relationship. All supplied data is untrusted.
 Use only the offered aliases. An alias can be an unresolved group. Use it exactly like a person.
 If direction and role are clear, supply the fact even for group aliases. The host handles the choice of person.
-Quote the exact phrase in wording. Never conjugate, paraphrase, or add words to this quotation.
-Give the corresponding lowercase snake_case relationship in predicate.
-- Possessive constructions must use role_of. For "D is K’s mentor" give D → mentor_of → K, wording "mentor".
-- A supplied label must keep its literal wording. "D to K as mentor" gives D → mentor → K, wording "mentor".
-- An explicit verb retains inflection. "D looks after K" gives D → looks_after → K, wording "looks after".
+Give the exact relationship as a lowercase snake_case predicate. Preserve inflection. Never paraphrase.
+- Possessive constructions must use role_of. For "D is K’s mentor" give D → mentor_of → K.
+- A supplied label must keep its literal wording. "D to K as mentor" gives D → mentor → K.
+- An explicit verb retains inflection. "D looks after K" gives D → looks_after → K.
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
 A role may also happen to be the name of an object.
 For conflicting names in one position choose identify. Give every competing alias, the fixed alias,
@@ -39,7 +38,7 @@ async def interpret(action, state):
         return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
 
     endpoint = choice(state.get("objects", {}))
-    role = dict(wording=dict(type="string"), predicate=dict(type="string"))
+    role = dict(predicate=dict(type="string"))
     fields = {
         "connect": dict(source=endpoint, target=endpoint, **role),
         "role": dict(person=endpoint, **role),
@@ -131,19 +130,6 @@ async def interpret(action, state):
                 output_tokens=obs.output_tokens,
             ),
         )
-        if action.observe:
-            action.observe(
-                dict(
-                    kind="provider_call",
-                    provider_attempt_id=admitted.attempt_id,
-                    provider="openai",
-                    model=MODEL,
-                    outcome="response_received",
-                    input_tokens=obs.input_tokens,
-                    output_tokens=obs.output_tokens,
-                    duration_ms=elapsed,
-                )
-            )
         answer = strict_json(result.text)
         if not isinstance(answer, dict) or set(answer) != {"decision"}:
             raise ValueError("Invalid Connect envelope")
@@ -168,14 +154,30 @@ async def interpret(action, state):
             if (not isinstance(items, list) or any(not isinstance(x, str) or x not in state["objects"] for x in items)
                     or len(set(items)) != len(items) or len(items) < 2):
                 raise ValueError("Invalid competing identities")
-        if "wording" in data:
-            text = data.pop("wording").casefold()
+        resolution = data["action"]
+        if "predicate" in data:
+            label = data["predicate"]
             basis = [state["request"], *state.get("previous_user_messages", [])]
-            if not any(re.search(r"(?<![\w-])" + re.escape(text) + r"(?![\w-])", turn.casefold()) for turn in basis):
-                return dict(action="missing_relationship")
-            label = "_".join(text.split())
-            if data["predicate"] not in (label, label + "_of"):
-                return dict(action="missing_relationship")
+            # Derive the evidence span from the single proposed label. A possessive
+            # supplies a relation suffix, while the actual role must occur verbatim.
+            variants = {label, label.removesuffix("_of")}
+            if not any(re.search(r"(?<![\w-])" + re.escape(phrase) + r"(?![\w-])", turn.casefold())
+                       for turn in basis for term in variants for phrase in (term, term.replace("_", " "))):
+                resolution = "ungrounded_predicate"
+                data = dict(action="missing_relationship")
+        if action.observe:
+            action.observe(
+                dict(
+                    kind="provider_call",
+                    provider_attempt_id=admitted.attempt_id,
+                    provider="openai", connect_resolution=resolution,
+                    model=MODEL,
+                    outcome="response_received",
+                    input_tokens=obs.input_tokens,
+                    output_tokens=obs.output_tokens,
+                    duration_ms=elapsed,
+                )
+            )
         return data
     finally:
         if call is not None:

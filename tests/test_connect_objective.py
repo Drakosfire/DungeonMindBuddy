@@ -197,3 +197,22 @@ def test_role_is_the_only_transition_that_can_supply_replacement():
             role.model_copy(update=dict(change=change)).validate_for(question, turn)
     with pytest.raises(ValueError, match="role correction"):
         Continuation(**base, change="role").validate_for(question, turn)
+
+
+def test_no_new_evidence_fails_on_repeated_decision_or_changed_question():
+    from evals.buddy_benchmark.old_mill_access import check_workflow
+
+    action = dict(action="opening_validated", choice="graph_connect")
+    clarify = dict(kind="pi_action", stage="clarify")
+    saved = dict(conversation_id="c", user_text="Same request", assistant_text="Which one?")
+    answer = dict(observations=[clarify], decision_actions=[])
+    turns = [dict(saved=saved, trace=dict(attempts=[dict(decision_actions=[action])])),
+             dict(saved=saved.copy(), trace=dict(attempts=[answer]))]
+    check_workflow(turns, "patron-repeat", None)
+    answer["observations"].append(dict(kind="provider_call"))
+    with pytest.raises(AssertionError, match="Reinterpreted"):
+        check_workflow(turns, "patron-repeat", None)
+    answer["observations"].pop()
+    turns[1]["saved"]["assistant_text"] = "What relationship?"
+    with pytest.raises(AssertionError):
+        check_workflow(turns, "patron-repeat", None)

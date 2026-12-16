@@ -346,6 +346,8 @@ class GraphConnect(GraphAction):
             raise ValueError("Unbound Graph call")
         if self.binding:
             return await super().invoke(call)
+        if self.command.continuation and self.command.continuation.change == "unresolved":
+            return self.stop(await answer_identity(self.command, self))
         world = self.identity.managed_world_id
         hits = None
         if self.query:

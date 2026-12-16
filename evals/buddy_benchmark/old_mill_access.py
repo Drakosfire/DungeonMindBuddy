@@ -200,6 +200,13 @@ def assert_connect_owner(turns, *, expected_change=None):
     else:
         assert not openings(answer), "Continuation reclassified requested work"
     assert question["saved"]["conversation_id"] == answer["saved"]["conversation_id"]
+    if expected_change == "unchanged":
+        assert answer["saved"]["user_text"] == question["saved"]["user_text"]
+        assert answer["saved"]["assistant_text"] == question["saved"]["assistant_text"]
+        events = [o for attempt in answer["trace"]["attempts"] for o in attempt["observations"]]
+        assert not any(o["kind"] == "provider_call" for o in events), "Reinterpreted unchanged instruction"
+        assert [o["stage"] for o in events if o["kind"] == "pi_action"] == ["clarify"]
+        return
     calls = [o for attempt in answer["trace"]["attempts"] for o in attempt["observations"]
              if o["kind"] == "provider_call" and o.get("connect_choice")]
     assert len(calls) == 1, "Missing or repeated continuation"
@@ -224,7 +231,7 @@ def check_workflow(observed, variant, write_index):
         expected = {
             "replace-pair": "new", "redirect": "reverse",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
-            "patron-repeat": "unresolved", "patron-reverse": "reverse", "correct-role": "role",
+            "patron-repeat": "unchanged", "patron-reverse": "reverse", "correct-role": "role",
             "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",
         }.get(variant, "select")
         return assert_connect_owner(observed[:2], expected_change=expected)
