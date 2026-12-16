@@ -2223,3 +2223,7 @@ Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraph
 ### Explorer source search at 2b6ec7f29a1d
 
 10,092 paths, 2,773,988 text lines and 116 binary candidates. Reviewed graphLens/NativeSourceInspection.tsx 1–75 and NativeSourceInspection.test.tsx 1–57. Share the incremental matcher without object ranking. Keep campaign and session choices independent of query text. Filtering previously rebuilt normalized source text for every eligible row on each render. The regression verifies zero hidden-label reads across campaign changes, one catalog request and zero body requests. 20 focused checks and TypeScript passed.
+
+### Source browser labels at 805403794c56
+
+10,092 paths, 2,774,024 text lines and 116 binary candidates. Traced services/native_source_display.py 5–70, native_source_inspection.py 58–70 and native_graph_explorer.py 793–807 and 1517–1528 through graphLens/NativeSourceInspection.tsx 9–99 and its tests 35–66. Registered Page and recap titles are optional. Display a catalog number and origin type for untitled rows and preserve search for unnamed sources. Never infer a title from body text or carry a temporary number into an authored reference. Twelve focused checks and TypeScript passed including exact selection after filtering.

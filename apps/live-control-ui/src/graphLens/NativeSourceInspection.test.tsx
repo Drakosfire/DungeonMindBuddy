@@ -55,10 +55,35 @@ it('narrows source metadata once per catalog and preserves order across filter c
  expect(getNativeSourceCatalog).toHaveBeenCalledTimes(1);
  expect(readNativeSource).not.toHaveBeenCalled();
 });
+it('keeps source numbers stable across filters and out of saved references',async()=>{
+ const choose=vi.fn();
+ const sources=[item(1),item(2,'c2','worldbuilding'),item(3,'c2','worldbuilding')];
+ for(const s of sources.slice(1)){
+  s.navigation.label=null;
+  s.navigation.status='unavailable';
+  s.origin={namespace:'dungeonbuddy.native_graph_explorer',object_id:'operation',revision_id:'revision'};
+ }
+ vi.mocked(getNativeSourceCatalog).mockResolvedValue({...catalog(sources),navigation_complete:false});
+ vi.mocked(readNativeSource).mockResolvedValue(body(sources[2]));
+ render(<NativeSourceInspection worldId="w" onChoose={choose}/>);
+ expect(await screen.findByRole('button',{name:/Session 1 recap/})).toBeVisible();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:'c2'}});
+ expect(screen.getByRole('button',{name:/Source 2 · Graph edit/})).toBeVisible();
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'source 3'}});
+ expect(screen.getByText('1 matching sources')).toBeVisible();
+ expect(readNativeSource).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:/Source 3 · Graph edit/}));
+ expect(await screen.findByRole('heading',{name:'Source 3 · Graph edit'})).toBeVisible();
+ fireEvent.click(await screen.findByRole('button',{name:'Include source'}));
+ expect(choose).toHaveBeenCalledWith(expect.objectContaining({
+  label:'Unnamed source',source_artifact_id:'sc23-worldbuilding',source_revision_id:'src23-worldbuilding',
+ }));
+});
+
 it('keeps unnamed sources readable and reports incomplete label/filter coverage',async()=>{
  const s=item();s.navigation.label=null;s.navigation.status='unavailable';const c=catalog([s]);c.navigation_complete=false;c.catalogue.complete=false;
  vi.mocked(getNativeSourceCatalog).mockResolvedValue(c);render(<NativeSourceInspection worldId="w"/>);
- fireEvent.click(await screen.findByRole('button',{name:/Unnamed source/}));
+ fireEvent.click(await screen.findByRole('button',{name:/Source 1 · Recap/}));
  expect(screen.getByText(/filtered results may omit them/)).toBeVisible();expect(screen.getByText(/Partial source view/)).toBeVisible();
  expect(await screen.findByText('Exact retained source text')).toBeVisible();
 });
