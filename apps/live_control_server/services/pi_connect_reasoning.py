@@ -19,7 +19,8 @@ Give the exact relationship as a lowercase snake_case predicate. Preserve inflec
 - A supplied label must keep its literal wording. "D to K as mentor" gives D → mentor → K.
 - An explicit verb retains inflection. "D looks after K" gives D → looks_after → K.
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
-A role may also happen to be the name of an object.
+If a role is itself the name of an object, use named_role. Only this form can use the extra
+explicit object as part of the predicate. Never turn a competing participant into a role.
 For conflicting names in one position choose identify. Give every competing alias, the fixed alias,
 the missing position and predicate. Never choose one spelling over another. An ambiguous alias already
 stands for all its alternatives. Never pick one member. If a fact would discard a conflicting name, identify.
@@ -42,11 +43,18 @@ async def interpret(action, state):
 
     objects = state.get("objects", {})
     endpoint = choice(objects)
-    pairs = {f"{left} → {right} ({a},{b})": (a, b) for a, left in objects.items()
-             for b, right in objects.items() if a != b} if "connect" in state["actions"] else {}
+    # Two positions have exactly two possible directions. With additional
+    # references the proposal must describe how the other aliases participate.
+    pairs = {}
+    if "connect" in state["actions"]:
+        (a, left), (b, right) = objects.items()
+        pairs = {f"{left[:200]} → {right[:200]} ({a},{b})": (a, b),
+                 f"{right[:200]} → {left[:200]} ({b},{a})": (b, a)}
     role = dict(predicate=dict(type="string"))
     fields = {
         "connect": dict(pair=choice(pairs), **role),
+        "named_role": dict(source=endpoint, target=endpoint, role_alias=endpoint, **role),
+        "resolve": dict(source=endpoint, target=endpoint, **role),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),
         "identify": dict(alternatives=dict(type="array", items=endpoint), common=endpoint,

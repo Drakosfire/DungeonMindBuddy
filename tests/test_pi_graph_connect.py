@@ -1378,6 +1378,7 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         dict(action="connect", pair="Raven → Taylor (b,a)", predicate="patron_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
+        dict(action="connect", pair=("R"*200)+" → Taylor (b,a)", predicate="reports_to"),
     ],
 )
 def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
@@ -1389,11 +1390,15 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     calls, renewals = [], []
     state = dict(request="Raven reports to Taylor" if decision.get("predicate") != "patron_of" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
+    if len(decision.get("pair", "")) > 200:
+        state["objects"]["b"] = "R"*532
+
     def respond(request):
         body = json.loads(request.content)
         assert json.loads(body["input"][0]["content"]) == state
         options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
-        assert options[0]["properties"]["pair"]["enum"] == ["Taylor → Raven (a,b)", "Raven → Taylor (b,a)"]
+        name = state["objects"]["b"][:200]
+        assert options[0]["properties"]["pair"]["enum"] == [f"Taylor → {name} (a,b)", f"{name} → Taylor (b,a)"]
         assert not body["tools"]
         return httpx.Response(
             200,
@@ -1473,3 +1478,26 @@ def test_prior_dialogue_cannot_break_a_search_tie(context):
     result = facts.directed(command, dict(graph=view, native_world_id="world", binding_version=1), refs,
         dict(action="connect", source=dara, target=refs.search_alias, predicate="advises"))
     assert {p.name for p in result.pending.alternatives} == {"Nia", "Lio"}
+
+
+def test_three_explicit_references_require_accounting_for_the_third(monkeypatch):
+    from types import SimpleNamespace
+
+    message = "Link the Weaver and Mira because Myra is the Weaver’s patron."
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Mira", "Myra", "Weaver")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    envelope = dict(graph=view, native_world_id="world", binding_version=1)
+    action = SimpleNamespace(envelope=envelope, previous_user_messages=())
+    command = connect.ConnectRequest(message, turn_id=uuid4())
+
+    async def interpret(action, state):
+        assert set(state["actions"]) == {"identify", "named_role", "search", "missing_relationship"}
+        return dict(action="identify", alternatives=["a", "b"], common="c", missing="source", predicate="patron_of")
+
+    monkeypatch.setattr(facts, "interpret", interpret)
+    result = asyncio.run(facts.resolve(action, command))
+    assert {p.name for p in result.pending.alternatives} == {"Myra", "Mira"}
+    refs = facts.references(view, message)
+    assert isinstance(facts.directed(command, envelope, refs, dict(action="named_role", source="a",
+        target="c", role_alias="b", predicate="patron_of")), str)

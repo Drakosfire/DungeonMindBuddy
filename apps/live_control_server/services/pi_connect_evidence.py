@@ -128,7 +128,10 @@ def directed(command, envelope, refs, decision):
     # Never drop a third participant. A named object can also be the supplied role.
     if refs.search_alias and refs.search_alias not in used:
         return "Which search match did you mean? Nothing changed."
-    for alias in refs.explicit.keys() - used:
+    omitted = refs.explicit.keys() - used
+    if decision["action"] == "named_role" and omitted != {decision["role_alias"]}:
+        return "Which object names refer to the role? Nothing changed."
+    for alias in omitted:
         if not any(any(name_matches(name, predicate.replace("_", " "))) for name in refs.explicit[alias]):
             return "Which names belong in the relationship? Nothing changed."
     if len(fixed) == 1 and len(options) > 1:
@@ -178,10 +181,15 @@ async def resolve(action, command, hits=None):
     actions = ["missing_relationship"]
     if hits is None:
         actions.append("search")
-    if len(refs.groups) >= 2:
+    if len(refs.groups) == 2:
         actions.append("connect")
-    if len(refs.groups) >= 3:
+    elif len(refs.groups) > 2:
         actions.append("identify")
+        if len(refs.explicit) > 2:
+            actions.append("named_role")
+        else:
+            # Optional fragments and contextual references need not participate.
+            actions.append("resolve")
     if len(actions) == 1:
         return "Which existing objects should I use? Nothing changed."
     decision = await interpret(action, dict(state, actions=actions))
