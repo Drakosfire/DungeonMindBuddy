@@ -20,6 +20,13 @@ describe("arrow phrases", () => {
     expect(result.text).toMatch(/^🌍+…$/u);
     expect(result.text.length).toBeLessThan(50);
   });
+  it("uses the other side only if sliding fails and skips fully blocked arrows", () => {
+    const path = "M 0 0 Q 200 0 400 0";
+    const above = { left: 0, right: 400, top: -40, bottom: -4 };
+    const label = edgeCaption(path, "travels_to", 1, candidate => overlaps(above, candidate.bounds));
+    expect(label).toMatchObject({ x: 200, y: 8, text: "travels to" });
+    expect(edgeCaption(path, "travels_to", 1, () => true)).toBeNull();
+  });
   it("detects overlapping caption rectangles", () => {
     expect(overlaps({ left: 0, top: 0, right: 20, bottom: 20 }, { left: 10, top: 10, right: 30, bottom: 30 })).toBe(true);
     expect(overlaps({ left: 0, top: 0, right: 20, bottom: 20 }, { left: 21, top: 0, right: 30, bottom: 20 })).toBe(false);
