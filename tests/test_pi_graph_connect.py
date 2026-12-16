@@ -380,18 +380,25 @@ def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
         assert "rather_than" not in options.pairs[pair]
 
 
-def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch):
+@pytest.mark.parametrize("collision", [False, True])
+def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch, collision):
     import asyncio
 
     view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
                        for name in ("Rowan Vale", "Elira Vale", "Old Mill")],
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    if collision:
+        view["nodes"].append(dict(id="Captain", presentation=dict(recorded_names=["Captain"])))
     prior = "Connect Vale to Old Mill as caretaker."
     answer = "Elira Vale, but as captain instead."
     dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Vale?"))
     command = connect.ConnectRequest(answer, dialogue, lambda: True)
     binding, history = connect.bind_conversation(command, view, (prior,))
     action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
+    pair = next(key for key, ids in action.endpoint_choices().items() if ids == ("Elira Vale", "Old Mill"))
+    if collision:
+        assert ("Captain", "Elira Vale") in binding.pairs
+        assert "captain" not in binding.pairs["Captain", "Elira Vale"]
     assert "revise" in action.decision(answer).questions[0].options
     assert "captain" in action.offer["choices"]["predicate"]
     assert "elira" not in binding.revised_labels
@@ -399,14 +406,14 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
     async def decide(request):
         question, = request.questions
         assert request.state["request"] == answer
-        assert request.state["previous_user_messages"] == []
+        assert request.state["previous_user_messages"] == [prior]
         assert all("caretaker" not in text for text in question.option_descriptions.values())
         return {"action": next(k for k, text in question.option_descriptions.items()
                                if text == "Elira Vale → captain → Old Mill")}
 
     monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="revise", endpoints="ab", wording="literal")))
-    assert args == dict(source="a", target="b", predicate="captain")
+    args = asyncio.run(action.selection(answer, dict(action="revise", endpoints=pair, wording="literal")))
+    assert args == dict(source=pair[0], target=pair[1], predicate="captain")
     with pytest.raises(ValueError, match="Unbound directed relationship"):
         action.request(dict(args, predicate="caretaker"))
 

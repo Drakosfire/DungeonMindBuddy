@@ -61,6 +61,8 @@ CASES = {
     "resolve-other": [IDENTITY, "Elira Reed."],
     "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
     "contrast-short": [IDENTITY, "Elira Vale, not Elira Reed."],
+    "correct-collision": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
+    "correct-inverse": ["Connect Northern Watch to Elira as led by.", "Elira Vale, but change the relationship to reports to."],
     "correct-role": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
     "caretaker": ["Connect Elira to Old Mill as caretaker.", "I meant Elira Vale, thanks."],
     "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
@@ -69,7 +71,7 @@ CASES = {
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"correct-role", "caretaker", "ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
+IDENTITY_CASES = {"correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
@@ -106,7 +108,12 @@ def exercise(out, bundle, surface, variant):
         names.append(("Elira Reed", "person"))
     if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
         source = "Elira Reed"
-    if variant == "correct-role":
+    if variant == "correct-collision":
+        names.append(("Captain", "person"))
+    if variant == "correct-inverse":
+        source, label, target = "Northern Watch", "reports_to", "Elira Vale"
+        lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
+    if variant in {"correct-role", "correct-collision"}:
         label = "captain"
         lookup = "Who is the captain of the Northern Watch?"
     if variant == "caretaker":
