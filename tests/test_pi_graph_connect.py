@@ -663,6 +663,38 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
             chat._identity("managed", turn["turn_id"], step="add:1").operation_id}
 
 
+@pytest.mark.parametrize("choice,vote,expected", [
+    ("inspect_relationship", "anchored", "source_lookup"),
+    ("how_to_connect", "source_lookup", "anchored"),
+    ("write_current_page", "source_lookup", "source_lookup"),
+])
+def test_loaded_build_scope_respects_relationship_intent(choice, vote, expected):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_intentional_response as build
+    from application_state.agent_conversation.build_related_pages import PagePointer
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    def reply(wire, **choices):
+        return DecisionResult(answers={key: ChoiceDecisionAnswer(selected=choices[key],
+            probabilities={k: float(k == choices[key]) for k in q["criteria"]})
+            for key, q in wire["questions"].items()}, observation=InferenceObservation(
+                provider="typesafe", resolved_model=MODEL, response_model=MODEL,
+                latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)).model_dump(mode="json")
+
+    opening = dict(model=MODEL, state=dict(user_question="The patron?", interaction={}),
+                   questions=dict(requested_work=build.opening_work_question(build.WORLD_MENU)))
+    response = reply(opening, requested_work=choice)
+    pages = (PagePointer(world_id="test", document_id=str(uuid4()), title="Other page",
+                         registry_revision=1, visibility="internal"),)
+    work = build.verify_build_intent_opening(opening, response, menu_digest=build.WORLD_MENU)
+    wire = build.build_source_followup_wire(opening["state"], work, menu_digest=build.WORLD_MENU, related_pages=pages)
+    assert wire["state"]["interaction"]["related_page_labels"] == ["Other page"]
+    assert build.verify_build_source_followup(opening, response, menu_digest=build.WORLD_MENU, wire=wire,
+        response=reply(wire, source_need=vote, related_page_0="skip"), related_pages=pages,
+        policy=SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=None)))) == expected
+
+
 @pytest.mark.parametrize("mode", ["owner", "no_principal", "question_only"])
 def test_loaded_build_catalog_does_not_decide_world_access(mode):
     from types import SimpleNamespace
