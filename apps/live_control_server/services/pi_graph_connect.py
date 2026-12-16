@@ -529,7 +529,7 @@ async def classify_continuation(action, pending, turn_id, message):
         people[f"person_{number}"] = item
         source, target = (name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, name)
         for change, label in (("select", f"Choose {name} only. Keep the role and direction unchanged."),
-                              ("reverse", f"Explicit reversal to {target} → {pending.predicate.replace('_', ' ')} → {source}")):
+                              ("reverse", f"Choose {name} and reverse the direction. Keep the role. Result: {target} → {pending.predicate.replace('_', ' ')} → {source}")):
             key = f"{change}_{number}"
             choices[key] = label
             selections[key] = item, change

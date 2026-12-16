@@ -138,6 +138,10 @@ Keep the distinction between permission and topic. The opening records Jev’s g
 
 [#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) and [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) deployed together at `b4fd4046540`. [Signed-in guidance passed, but a lookup cited the inverse relationship](../../evals/old-mill.md#om03-relationship-perspective). The full mounted repeat passed 64/65 effects and 56/57 Connect audits. **Hold J01.** The new reciprocal lookup fixture caught one reversed write in an isolated no-Plan run. Retain the benchmark, discard the unsuccessful presentation experiments and repair directed selection before resuming readback. Keep the saved Build split reversal, hosted direction, device recovery and cleanup gates open.
 
+### J01d whole pair selection
+
+[#7409](https://github.com/Drakosfire/DungeonMindBuddy/pull/7409) merged the reciprocal regression at `b0e64f14aa6` without changing production. Replace ambiguous two-name arrow choices with explicitly labelled roles in the existing single interpretation. Name the chosen alternative in reversal choices. [Separate receipt and lookup checks](../../evals/old-mill.md#om03-whole-pair-selection) must both pass before closure.
+
 ### J01 decision checks
 
 Extend the [Old Mill OM03 runner](../../evals/buddy_benchmark/old_mill_access.py) and [interruption control](../../evals/buddy_benchmark/old_mill_connect.py). Define allowed changes and forbidden calls per turn in the offline scorer. Keep gold and host metadata out of model inputs. Join actual provider dispatches, Pi tools and owner receipts by attempt. Count each dispatch once. Record each decision’s purpose, offered choices, objective revision before and after, settled fields, invalidation evidence and remaining gap. Fail on missing evidence, a redundant offer or vote, unexpected field changes or a duplicate read without a new gap. Include negative tests where a second vote agrees with the first and the edge is correct, and where an invalidation is fabricated or stale.

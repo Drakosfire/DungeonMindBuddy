@@ -41,6 +41,7 @@ CASES = {
     "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
     "missing-role": ["Connect Elira Vale to Missing Watch as captain."],
     "reverse": ["Connect Northern Watch to Elira Vale as led by."],
+    "passive": ["Record that Northern Watch is protected by Elira Vale."],
     "reports": ["Connect Northern Watch to Elira Vale as reports to."],
     "natural": [
         "Add a connection between the Northern Watch and Elira Vale that Elira Vale leads the Watch."
@@ -91,6 +92,7 @@ PATRON_IDENTITIES = {
     "patron-repeat": PATRON_CONFLICT,
     "patron-reverse": "Myra both times, but reverse the direction.",
     "patron-correct": "Myra, as captain instead.",
+    "patron-possessive": "Myra, as the Weaver’s captain instead.",
 }
 for key, answer in PATRON_IDENTITIES.items():
     CASES[key] = [PATRON_CONFLICT, answer]
@@ -324,7 +326,7 @@ def check_workflow(observed, variant, write_index):
             "replace-pair": "new", "redirect": "reverse",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
             "patron-repeat": "unchanged", "patron-reverse": "reverse", "correct-role": "role",
-            "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",
+            "correct-collision": "role", "patron-correct": "role", "patron-possessive": "role", "correct-inverse": "role",
         }.get(variant, "select")
         return assert_connect_owner(observed[:2], expected_change=expected)
     if write_index is not None:
@@ -506,9 +508,9 @@ def exercise(out, bundle, surface, variant):
         names.append(("Captain", "person"))
         label = "captain_of_the_royal_city_guard" if variant == "long-role" else "captain"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
-    if variant in {"reverse", "reports"}:
+    if variant in {"reverse", "reports", "passive"}:
         source, target = target, source
-        label = "led_by" if variant == "reverse" else "reports_to"
+        label = {"reverse": "led_by", "reports": "reports_to", "passive": "protected_by"}[variant]
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
     if variant == "patron" or retry:
         names += [("Mira", "person"), ("Weaver", "person")]
@@ -527,8 +529,8 @@ def exercise(out, bundle, surface, variant):
         if variant == "patron-reverse":
             source, target = target, source
             lookup = "Who is Myra’s patron?"
-        if variant == "patron-correct":
-            label = "captain"
+        if variant in {"patron-correct", "patron-possessive"}:
+            label = "captain" if variant == "patron-correct" else "captain_of"
             lookup = "Who is the Weaver’s captain?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
@@ -822,6 +824,9 @@ def exercise(out, bundle, surface, variant):
         )
         return
     write = observed[write_index]
+    if variant == "passive":
+        assert any(o.get("connect_resolution") == "connect"
+                   for attempt in write["trace"]["attempts"] for o in attempt["observations"])
     receipt = write["saved"].get("graph_write_receipt")
     assert receipt, "No verified Graph save"
     assert len(turns) == len(spec["prompts"]) + 1

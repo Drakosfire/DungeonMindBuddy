@@ -414,14 +414,14 @@ def check_patron_question(result, audit, *, namesakes):
 # These expectations describe only Connect turns. Incidental chat and the fresh
 # readback are checked by the existing fixture and never receive this mapping.
 CASES = {
-    **dict.fromkeys(("command", "dense-patron", "network-incoming", "network-outgoing", "role", "long-role", "reverse", "reports", "natural", "patron",
+    **dict.fromkeys(("command", "dense-patron", "network-incoming", "network-outgoing", "role", "long-role", "reverse", "reports", "passive", "natural", "patron",
                      "guard", "ownership", "context", "loaded-retry", "frozen-ack", "frozen-retry",
                      "ambiguous", "shepherd"), ("open",)),
     **dict.fromkeys(("resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
                      "contrast-reverse", "repeat-fixed", "caretaker", "patron-spelling", "patron-contrast",
                      "patron-namesakes", "patron-setting", "patron-heading", "patron-mixed",
                      "patron-mixed-first", "shepherd-text"), ("open", "select")),
-    **dict.fromkeys(("patron-correct", "correct-role", "correct-inverse", "correct-collision"), ("open", "role")),
+    **dict.fromkeys(("patron-correct", "patron-possessive", "correct-role", "correct-inverse", "correct-collision"), ("open", "role")),
     **dict.fromkeys(("patron-reverse", "redirect"), ("open", "reverse")),
     **dict.fromkeys(("patron-unresolved", "undecided"), ("open", "unresolved")),
     **dict.fromkeys(("shepherd-ferry", "shepherd-flock", "shepherd-cross"), ("open", "click")),
