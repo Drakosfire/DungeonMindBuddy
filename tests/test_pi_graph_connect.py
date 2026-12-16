@@ -416,7 +416,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     from application_state.agent_conversation.library import read_active_messages
     history = read_active_messages(session.world, limit=10, before_sequence=None)
     preview = scenario.startswith("preview_")
-    assert history["messages"][-1]["user_question"] == pending.card(preview=preview)
+    assert history["messages"][-1]["user_question"] == {**pending.card(preview=preview), "surfaces": ["build", "plan", "index"]}
     if scenario == "upgrade":
         import psycopg
         from alembic import command
@@ -470,7 +470,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         proposal = service.pending_objective(scope, actor)[0]
         assert proposal.origin_turn == pending.origin_turn and proposal.source == item
         card = read_active_messages(session.world, limit=10, before_sequence=None)["messages"][-1]["user_question"]
-        assert card["mode"] == "preview" and card == proposal.card()
+        assert card["mode"] == "preview" and card == {**proposal.card(), "surfaces": ["build", "plan", "index"]}
         assert not _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"].get("graph_write_receipt")
         if scenario == "preview_reverse":
             next_message("Show the opposite direction instead")

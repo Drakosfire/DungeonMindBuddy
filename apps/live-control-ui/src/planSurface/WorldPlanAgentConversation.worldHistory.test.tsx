@@ -7121,7 +7121,7 @@ it('restores a pending Graph question without blocking the composer or requiring
   api.getMessages.mockImplementation(async () => {
     const light = api.messages(page);
     return {...light, messages: light.messages.map(row => ({...row, user_question: {
-      question_turn: id, mode:'choose' as const, prompt:'Which Shepherd do you mean?', preview:'… → leads → Northern Watch', consequence:'Choose a match to save this connection.',
+      surfaces:["build","plan"], question_turn: id, mode:'choose' as const, prompt:'Which Shepherd do you mean?', preview:'… → leads → Northern Watch', consequence:'Choose a match to save this connection.',
       choices: ['Ferryman', 'Keeps the flock'].map((detail, i) => ({
         name: 'Shepherd', kind: 'person', detail, key: id.slice(0, -1) + i, view: {path:'/graph', parameter:'node', id:'node-' + i}
       }))
@@ -7151,7 +7151,7 @@ it.each(['Apply', 'Dismiss'])('restores a requested preview and retires stale %s
   api.getMessages.mockImplementation(async () => {
     const light = api.messages(page);
     return {...light, messages: light.messages.map(row => ({...row, user_question: {
-      question_turn: id, mode:'preview' as const, prompt:'Proposed change', preview:'One → two',
+      surfaces:["build","plan"], question_turn: id, mode:'preview' as const, prompt:'Proposed change', preview:'One → two',
       consequence:'Apply saves the change.', choices:[]
     }}))};
   });
@@ -7198,4 +7198,46 @@ it('drops stale saved Graph links after full inspection when only the undo recei
   undo.mockRestore();
   expect(screen.queryByRole('button',{name:'Undo'})).toBeNull();
   expect(screen.queryByRole('link',{name:'Open saved relationship'})).toBeNull();
+});
+
+it.each([true,false])('only answers an offered question from the current Run, eligible=%s', async eligible => {
+  const {default:wire}=await import('../test/surface-native-play-http.json');
+  const id='33333333-3333-4333-8333-333333333331';
+  const page=history('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',4,[makeTurn(1,id,'Correct the record','Which page?')]);
+  const api=setupApi(page,false);
+  const light=api.messages(page);
+  api.getMessages.mockResolvedValue({...light,messages:light.messages.map(row=>({...row,user_question:{
+    surfaces:eligible?['build','play']:['build'], question_turn:id,mode:'choose' as const,prompt:'Which page?',
+    preview:'Correct the record',consequence:'Choose the account to change.',
+    choices:[{name:'Journal',kind:'page',detail:'Founding',key:id,view:{path:'/build',parameter:'documentId',id:'doc'}}],
+  }}))});
+  const playMode={admittedRun:{worldId,runId:wire.request.primary_work.object_id,runRevision:wire.request.primary_work.expected_revision,
+    contentBasis:wire.request.primary_work.play_content_basis,surfaceInstanceId:wire.request.surface.instance_id,
+    beatId:wire.request.play_target.beat_id,sceneId:wire.request.play_target.scene_id}};
+  const post=vi.spyOn(turnApi,'postWorldPlayAgentTurn').mockRejectedValueOnce(
+    new liveApi.LiveApiError('Changed',409,{code:'question_answer_stale'}));
+  render(conversationElement({playMode}));
+  await waitForConversationReady(false);
+  const input=screen.getByLabelText('Message DungeonBuddy');
+  await waitFor(()=>expect(input).toBeEnabled());
+  const button=screen.queryByRole('button',{name:/Journal.*Founding/});
+  if (!eligible) {
+    expect(button).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    return;
+  }
+  expect(button).toBeEnabled();
+  fireEvent.change(input,{target:{value:'Separate unsent note'}});
+  api.getMessages.mockResolvedValue(light);
+  fireEvent.click(button!);
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const request=post.mock.calls[0]![0];
+  expect(request.conversation_baseline).toEqual({expected_active_conversation_id:page.conversation_id,expected_pointer_revision:4,
+    observed_reply_id:id,question_answer:{action:'select',key:id,question_turn:id}});
+  expect(request.primary_work).toEqual({kind:"run",object_id:playMode.admittedRun.runId,
+    expected_revision:playMode.admittedRun.runRevision,play_content_basis:playMode.admittedRun.contentBasis});
+  expect(request.authored_references).toBeUndefined();
+  await waitFor(()=>expect(screen.queryByRole('button',{name:/Journal.*Founding/})).toBeNull());
+  expect(input).toHaveValue('Separate unsent note');
+  expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });

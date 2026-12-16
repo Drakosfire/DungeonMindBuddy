@@ -98,6 +98,7 @@ class Capability:
     pending_type: type
     reply_type: type
     verified_change: Callable
+    surfaces: tuple[str, ...]
     alternatives: tuple[tuple[str, str], ...] = ()
 
     proposal_type: type | None = None
@@ -124,6 +125,7 @@ CONNECT = Capability(
     "Show the proposed relationship or its effect first. Do not save it.",
     "Save this directed fact.",
     connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.verified_change,
+    ("build", "plan", "index"),
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal, trace_links=frozenset({"assertion_id"}),
 )

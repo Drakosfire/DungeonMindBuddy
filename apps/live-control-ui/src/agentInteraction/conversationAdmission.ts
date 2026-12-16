@@ -4,7 +4,8 @@ type History = Pick<WorldAgentConversationHistoryResponse,
   "world_id" | "conversation_id" | "active_conversation_id" | "pointer_revision">;
 
 /** Capture once at Send. A later draft capture cannot select a different conversation. */
-export function conversationSubmission(pointer: History, visible: WorldAgentConversationHistoryResponse | null): WorldConversationSubmission {
+export function conversationSubmission(pointer: History, visible: WorldAgentConversationHistoryResponse | null,
+  answer?: WorldConversationSubmission["conversation_baseline"]["question_answer"]): WorldConversationSubmission {
   if (pointer.active_conversation_id !== pointer.conversation_id || !visible
     || visible.world_id !== pointer.world_id || visible.conversation_id !== pointer.conversation_id
     || visible.active_conversation_id !== pointer.active_conversation_id
@@ -17,6 +18,7 @@ export function conversationSubmission(pointer: History, visible: WorldAgentConv
     expected_active_conversation_id: pointer.active_conversation_id,
     expected_pointer_revision: pointer.pointer_revision,
     observed_reply_id: latest?.turn_id ?? null,
+    ...(answer && {question_answer:answer}),
   }};
 }
 

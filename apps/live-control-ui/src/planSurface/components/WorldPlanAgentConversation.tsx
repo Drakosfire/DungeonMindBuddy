@@ -5571,12 +5571,14 @@ export function WorldPlanAgentConversation({
 
         return;
       }
-      if (reason instanceof LiveApiError && (reason.code === "build_choice_unavailable" || contextualQueryUnclear)) {
+      if (reason instanceof LiveApiError && (reason.code === "build_choice_unavailable" || contextualQueryUnclear
+          || (reason.status === 409 && reason.code === "question_answer_stale" && request.conversation_baseline?.question_answer))) {
         const cleared = await clearSavedPlayTurn(stored, true);
         if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
         if (cleared) sharedConversation?.setPendingTurn(current => current?.turnId === request.turn_id ? null : current);
         setError(reason.message);
-        sharedConversation?.setHistoryRefreshNonce(current => current + 1);
+        if (sharedConversation) sharedConversation.setHistoryRefreshNonce(current => current + 1);
+        else refreshWorldHistory();
         return;
       }
       const attemptRejectedBeforeDispatch = reason instanceof LiveApiError
@@ -5701,7 +5703,8 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault"> & Partial<Pick<FormEvent<HTMLFormElement>, "nativeEvent">>, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
+  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault"> & Partial<Pick<FormEvent<HTMLFormElement>, "nativeEvent">>, discussionOnly = false,
+    questionOverride?: string | {message:string; answer:import('../../api/types').QuestionAnswer}, explicitRequest?: SurfaceConversationRequest,
     freshBuildRetry?:{context:TurnRetryContext;requireSelection:boolean;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
     clarificationChoice?: WorldBuildAgentTurnRequestV1["clarification_choice"]) {
     event?.preventDefault();
@@ -5711,7 +5714,10 @@ export function WorldPlanAgentConversation({
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
-    const question = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
+    const answer = typeof questionOverride === "object" ? questionOverride.answer : undefined;
+    if (answer && !admittedRun) return;
+    const question = typeof questionOverride === "object" ? questionOverride.message
+      : clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
     const ruling = !isBuild && isSceneRulingSubmit(event);
     if (ruling && (playEditMode || guestBuildActive())) return;
     const message = ruling && question ? sceneRulingRequest(question) : question;
@@ -5911,7 +5917,8 @@ export function WorldPlanAgentConversation({
       return;
     }
     if(!composerReferencesReady){setError('The local reference selection needs recovery; no request was sent.');return;}
-    const referenceInput=composerReferences.length?authoredReferences(composerReferences):undefined;
+    if (answer && (guestBuildActive() || !useWorldGraphForAsk || !availabilityFor(false).sendReady)) return;
+    const referenceInput=!answer && composerReferences.length?authoredReferences(composerReferences):undefined;
     if(referenceInput&&!useWorldGraphForAsk){
       setError('Enable World context to include references in this Play request. Nothing was sent.');return;
     }
@@ -5919,7 +5926,7 @@ export function WorldPlanAgentConversation({
     const pointer = historySnapshotRef.current;
     let submission;
     try {
-      submission = guestBuildActive() ? {} : conversationSubmission(pointer, displayHistory);
+      submission = guestBuildActive() ? {} : conversationSubmission(pointer, displayHistory, answer);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Refresh this conversation before sending.");
       return;
@@ -5975,7 +5982,7 @@ export function WorldPlanAgentConversation({
       ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)return;
     const stored = { storageKey, serialized, request, originConversationId };
     setPendingPlayTurn(stored);
-    if(composerEditGenerationRef.current===composerGenerationAtSubmit){
+    if(!answer && composerEditGenerationRef.current===composerGenerationAtSubmit){
       if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
         try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,referenceSurface);setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
         catch(reason){setError(String(reason));}
@@ -6052,8 +6059,7 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       recovery.clearInterruption();
-      const submission = conversationSubmission(pointer, displayHistory);
-      if (reply) submission.conversation_baseline.question_answer = reply.answer;
+      const submission = conversationSubmission(pointer, displayHistory, reply?.answer);
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
@@ -6095,7 +6101,7 @@ export function WorldPlanAgentConversation({
       if (reply && reason instanceof LiveApiError && reason.status === 409 && reason.code === "question_answer_stale") {
         setConversationNotice(reply.answer.action === "search"
           ? "Check the latest question and try a different search hint."
-          : "That Graph question changed. Check the latest reply.");
+          : "That question changed. Check the latest reply.");
         refreshWorldHistory();
         return;
       }
@@ -7621,18 +7627,23 @@ export function WorldPlanAgentConversation({
     const singleChoice = questions?.questions.length === 1 && !!questions.questions[0].options?.length;
     const buildQuestion = turn.provenance.surface_id === 'build';
     const activeQuestion = savedMessage?.user_question;
-    const activeQuestionCard = activeQuestion && authoringWorkspace && !historicalAttempt && verifiedWorldId
+    const replySurface = isBuild ? "build" : playMode ? "play" : "plan";
+    const activeQuestionCard = activeQuestion?.surfaces.includes(replySurface) && !guestBuildActive()
+      && !historicalAttempt && verifiedWorldId
       && turn.provenance.world_id === verifiedWorldId && history?.conversation_id
       && history.active_conversation_id === history.conversation_id
       ? <ConversationWorkbook key={activeQuestion.question_turn} source="" worldId={verifiedWorldId}
           conversationId={history.conversation_id} turnId={turn.turn_id}
-          disabled={!visible || !availabilityFor(true).sendReady}
+          disabled={!visible || !availabilityFor(!playMode).sendReady || (!!playMode && !useWorldGraphForAsk)}
           askUser={{question:activeQuestion, world:verifiedWorldId, send:(message, answer)=>{
             if (!latestRef.current.mounted || !surfaceVisibleRef.current ||
                 latestRef.current.verifiedWorldId !== verifiedWorldId ||
                 historySnapshotRef.current?.conversation_id !== history.conversation_id ||
                 historySnapshotRef.current?.pointer_revision !== history.pointer_revision) return;
-            void submitWorldQuestion(undefined, undefined, {message, answer});
+            if (playMode) {
+              if (latestRef.current.playRunFence !== JSON.stringify(playMode.admittedRun)) return;
+              void submitPlay(undefined, false, {message, answer});
+            } else void submitWorldQuestion(undefined, undefined, {message, answer});
           }}}/> : null;
     const questionWorkbook = activeQuestionCard ?? (questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
       && verifiedWorldId && history?.conversation_id ? (

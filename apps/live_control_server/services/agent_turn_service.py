@@ -7761,8 +7761,14 @@ def execute_agent_turn(
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
     answer = request.conversation_baseline and request.conversation_baseline.question_answer
-    if answer and (not authoring or request.surface.surface_id not in {"build", "plan"}
-                   or request.retry_of or request.primary_work or request.working_text
+    world_reply = authoring and request.surface.surface_id in {"build", "plan"} and request.primary_work is None
+    run_reply = (answer and request.surface.surface_id == "play" and canonical_world_id is not None
+                 and conversation_service is not None and request.primary_work is not None
+                 and request.primary_work.kind == "run" and _governed_graph_turn(request)
+                 and request.authored_references is None and getattr(native_principal, "role", None) == "gm"
+                 and getattr(native_principal, "auth_method", None) == "hosted_owner")
+    if answer and (not (world_reply or run_reply)
+                   or request.retry_of or request.working_text
                    or getattr(request.graph_request, "mode", None) != "world" or request.graph_selection
                    or request.build_draft_context or request.plan_authoring_capture
                    or request.build_write_capability or request.build_image_move_capture):
@@ -7943,7 +7949,7 @@ def execute_agent_turn(
             if answer:
                 from .conversation_opening import bindings
                 if not any(b.capability.key == admission.question_capability
-                           and b.eligible(request, native_principal) for b in bindings()):
+                           and b.allows(request, native_principal) for b in bindings()):
                     raise AgentTurnServiceError("This question is unavailable.", code="question_denied",
                                                 status_code=403, provider_dispatched=False)
             for capture in captures:
