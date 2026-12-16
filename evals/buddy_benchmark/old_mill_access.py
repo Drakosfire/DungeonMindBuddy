@@ -61,6 +61,7 @@ CASES = {
     "resolve-other": [IDENTITY, "Elira Reed."],
     "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
     "contrast-short": [IDENTITY, "Elira Vale, not Elira Reed."],
+    "correct-role": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
     "caretaker": ["Connect Elira to Old Mill as caretaker.", "I meant Elira Vale, thanks."],
     "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
     "contrast-reverse": [IDENTITY, "Not Elira Vale. I meant Elira Reed."],
@@ -68,7 +69,7 @@ CASES = {
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"caretaker", "ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
+IDENTITY_CASES = {"correct-role", "caretaker", "ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
@@ -105,6 +106,9 @@ def exercise(out, bundle, surface, variant):
         names.append(("Elira Reed", "person"))
     if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
         source = "Elira Reed"
+    if variant == "correct-role":
+        label = "captain"
+        lookup = "Who is the captain of the Northern Watch?"
     if variant == "caretaker":
         label, target = "caretaker", "Old Mill"
         lookup = "Who is the caretaker of the Old Mill?"
