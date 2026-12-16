@@ -129,6 +129,19 @@ def list_world_plan_options(
         return cur.fetchall()
 
 
+def campaign_target_owner(conn: psycopg.Connection, target_relpath: str) -> UUID | None:
+    """Include discarded owners and preserve Plan precedence for existing collisions."""
+    row = conn.execute(
+        """SELECT work_object_id FROM content.work_object
+           WHERE target_relpath = %s AND kind IN ('plan', 'runbook')
+             AND world_id IS NULL AND campaign_id IS NOT NULL
+           ORDER BY (kind = 'plan') DESC, updated_at DESC, work_object_id DESC
+           LIMIT 1""",
+        (target_relpath,),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def list_work_objects(
     conn: psycopg.Connection,
     *,

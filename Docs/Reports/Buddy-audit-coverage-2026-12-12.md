@@ -2043,3 +2043,11 @@ Build and Adventure can request the saved Page catalog immediately or after a so
 Four catalog scans served two exact questions. Use the existing unique operation key on the locked journal connection for creation and missing journal checks, including discarded Pages. A collision anywhere blocks creation. Read and confirm reveal a retained Page only in its own World. Resolve a reservation by Page ID, allowing absence before creation. No migration.
 
 Both retained Page cases failed before when inventory enumeration was prohibited. Both pass now with foreign 404, local 409 on read, confirm and retry, and no publication. Eleven further cases cover interruption before creation, response loss, discard, concurrency, changed intent and hosted ownership. Kept recovery faults on disposable PostgreSQL.
+
+### Campaign document target ownership at 148e3a92c1b9
+
+10,070 paths, 2,765,689 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/workspaceDocument/workspaceDocumentCreation.ts 81–118, apps/live_control_server/routes/workspace_documents.py 187–224, services/workspace_document_registry.py 523–700, src/application_state/content/service.py 76–152 and 255–294, content/repository.py 132–181, unit_of_work.py 25–29, tests/test_workspace_document_registry.py 581–645 and the added regression.
+
+Campaign creation previously read all Plans and all Runbooks in two checked transactions. One query now returns at most one owner ID, retaining Plan precedence and descending recency and ID within kind. Discarded records count across campaigns. World documents stay separate. No index or uniqueness change, and concurrent creation still uses a separate insert transaction. World Adventure creation bypasses this path.
+
+The cross-kind case failed on the first inventory call before. Five disposable PostgreSQL cases passed afterward, including a World Plan sharing a path with a campaign Runbook and a different campaign's Plan correctly conflicting with that Runbook.
