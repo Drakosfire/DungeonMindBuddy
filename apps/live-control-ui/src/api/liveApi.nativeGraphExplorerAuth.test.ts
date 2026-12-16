@@ -2073,3 +2073,43 @@ it("only posts an empty Undo request for an exact saved Graph turn on the hosted
   await expect(api.authenticatedApiFetch(path + "?other=turn", {method:"POST"})).rejects.toThrow(/exact same-origin/);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("shares pending Build and Graph source reads without invalidating object lists", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const { getReadWaveVersion } = await import("./inFlightReads");
+  const before = getReadWaveVersion();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const scope = { managed_world_id: "managed-a", scope_mode: "world" as const, campaign_id: null };
+  const pin = { ...entityInspectionBody.scope, ...scope };
+  const source = { source_artifact_id: "artifact", source_revision_id: "source-a", evidence_ref_id: "evidence" };
+  await Promise.all([
+    api.getNativeGraphObjects(scope), api.getNativeSourceCatalog(scope), api.getNativeSourceCatalog(scope),
+    api.readNativeSource(pin, source), api.readNativeSource(pin, source),
+    api.readNativeSource(pin, { ...source, include_sections: false }),
+    api.readNativeSource({ ...pin, revision_id: "other" }, source), api.getNativeGraphObjects(scope),
+  ]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+  expect(getReadWaveVersion()).toBe(before);
+  await api.getNativeSourceCatalog(scope);
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(fetch.mock.calls.at(-1)?.[1]?.cache).toBe("no-store");
+});
+
+it.each([
+  ["published-recap", { managed_world_id: "managed-a", campaign_id: "campaign", session_id: "session" }],
+  ["published-recap/objects", { managed_world_id: "managed-a", scope: entityInspectionBody.scope, entity_id: "node" }],
+] as const)("shares pending %s reads only within the current account", async (suffix, body) => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const read = () => api.authenticatedApiFetch("/api/live/native-source-inspection/" + suffix,
+    { method: "POST", body: JSON.stringify(body) });
+  const [one, two] = await Promise.all([read(), read()]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await expect(one.response.json()).resolves.toEqual({});
+  api.invalidateHostedGraphAccess("owner-b");
+  await expect(two.response.json()).rejects.toThrow(/session changed|account changed/);
+});
