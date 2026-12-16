@@ -7094,7 +7094,7 @@ it('keeps a newer draft and Send available if optional paging fails', async()=>{
 
 it('restores a pending Graph question without blocking the composer or requiring full history', async () => {
   const id = '33333333-3333-4333-8333-333333333331';
-  const page = history('conversation-a', 4, [makeTurn(1, id, 'Save the connection', 'Which Shepherd?')]);
+  const page = history('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 4, [makeTurn(1, id, 'Save the connection', 'Which Shepherd?')]);
   const api = setupApi(page, false);
   api.getMessages.mockImplementation(async () => {
     const light = api.messages(page);
@@ -7112,4 +7112,12 @@ it('restores a pending Graph question without blocking the composer or requiring
   expect(screen.getByRole('button', {name: 'Cancel request'})).toBeEnabled();
   expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
   expect(api.getHistory).not.toHaveBeenCalled();
+  const post = vi.spyOn(turnApi, 'postWorldQuestion').mockRejectedValueOnce(
+    new liveApi.LiveApiError('Changed', 409, {code:'connect_answer_stale'}));
+  api.getMessages.mockResolvedValue(api.messages(page));
+  fireEvent.click(screen.getByRole('button', {name:/Shepherd.*Ferryman/}));
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(screen.queryByRole('group',{name:'Which Shepherd do you mean?'})).toBeNull());
+  expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
+  expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });

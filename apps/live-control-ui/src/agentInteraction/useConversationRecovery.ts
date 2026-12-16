@@ -212,6 +212,9 @@ export function useConversationRecovery(account: string | null, world: string | 
     } catch { if (epoch === lifetime.current) setPending('error'); }
   }
   const blocking = !!pending && (typeof pending === "string" || !["failed","unreadable"].includes(pending.status));
-  return {pending, blocking, clearInterruption, check:start, paused, dismiss,
+  // Card answers expire with their question. Never restore a choice label as a new instruction.
+  const interruptedDraft = typeof pending === 'object' && pending?.status === 'failed'
+    && !pending.request.conversation_baseline.connect_answer ? pending.request : null;
+  return {pending, blocking, interruptedDraft, clearInterruption, check:start, paused, dismiss,
     unconfirmed, historyPaused: !!historyKey && pausedHistory === historyKey};
 }

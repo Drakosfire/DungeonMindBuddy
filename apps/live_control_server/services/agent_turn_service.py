@@ -7939,6 +7939,9 @@ def execute_agent_turn(
                                                 status_code=409, provider_dispatched=False) from conflict
                 if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
                     return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
+                if winner is None and answer:
+                    raise AgentTurnServiceError(str(exc), code="connect_answer_stale", status_code=409,
+                                                provider_dispatched=False) from exc
             raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
                                         provider_dispatched=False) from exc
 

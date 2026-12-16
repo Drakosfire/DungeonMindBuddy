@@ -3,7 +3,7 @@ import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
 import {observeTurnDelivery} from './turnDelivery';
 import {postWorldQuestion} from '../api/worldTurnApi';
-import {getWorldTurnOutcome} from '../api/liveApi';
+import {getWorldTurnOutcome, LiveApiError} from '../api/liveApi';
 import type {WorldQuestionRequest, SurfaceNativeWorkContextV1} from '../api/types';
 import {isRulesAnswerContext, rulesAnswerDigestsBound} from '../rulesLookup/rulesAnswerProtocol';
 import {canonical, exact} from '../shared/sourcePassageProtocol';
@@ -159,7 +159,18 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
       saveConversationRequest(localStorage, key, bytes);
     });
     if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
-    const reply = await postWorldQuestion(working_text ? {...original, working_text} : original, ...observers);
+    let reply: unknown;
+    try {
+      reply = await postWorldQuestion(working_text ? {...original, working_text} : original, ...observers);
+    } catch (error) {
+      // Only the owner can prove this exact answer was never admitted. An
+      // interrupted stream or an ordinary conflict still needs reconciliation.
+      if (baseline.connect_answer && error instanceof LiveApiError && error.status === 409
+          && error.code === 'connect_answer_stale') {
+        await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
+      }
+      throw error;
+    }
     const result = await checkedWorldReply(original, reply);
     if (!result) throw new Error('The reply could not be verified. Check the saved turn.');
     await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));

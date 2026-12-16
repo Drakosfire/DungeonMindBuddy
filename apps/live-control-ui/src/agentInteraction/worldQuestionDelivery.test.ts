@@ -1,3 +1,4 @@
+import {LiveApiError} from '../api/liveApi';
 import {isConversationBaseline} from './conversationAdmission';
 import {pendingTurnSlotLock} from './pendingTurnSlot';
 import {createTestLocks} from '../combat/testLocks';
@@ -9,7 +10,7 @@ import {webcrypto} from 'node:crypto';
 import {continueWorldTurn, postWorldQuestion} from '../api/worldTurnApi';
 import {getWorldTurnOutcome} from '../api/liveApi';
 import {storedQuestion, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
-vi.mock('../api/liveApi', () => ({getWorldTurnOutcome: vi.fn()}));
+vi.mock('../api/liveApi', async () => ({getWorldTurnOutcome: vi.fn(), LiveApiError: (await import('../api/liveTransport')).LiveApiError}));
 vi.mock('../api/worldTurnApi', () => ({continueWorldTurn:vi.fn(), postWorldQuestion: vi.fn()}));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -624,4 +625,30 @@ it('recognizes only a complete typed Graph answer on recovery',()=>{
     expect(isConversationBaseline({...baseline,connect_answer:answer})).toBe(false);
   }
   expect(isConversationBaseline({...baseline,observed_reply_id:null,connect_answer:select})).toBe(false);
+});
+
+it.each(['connect_answer_stale','conversation_changed','offline'])('retires only a proven stale Graph answer (%s)',async code=>{
+  const baseline={...request.conversation_baseline,connect_answer:{action:'select' as const,question_turn:id,key:conversation}};
+  const req={...request,conversation_baseline:baseline};
+  const error=code==='offline' ? new Error(code) : new LiveApiError(code,409,{code});
+  vi.mocked(postWorldQuestion).mockRejectedValueOnce(error);
+  await expect(deliverWorldQuestion('gm',req,vi.fn())).rejects.toBe(error);
+  if(code==='connect_answer_stale') expect(storedQuestion('gm',world)).toBeNull();
+  else expect(storedQuestion('gm',world)).toMatchObject({request:{conversation_baseline:baseline}});
+});
+
+it('does not restore an interrupted choice as an unbound composer draft',async()=>{
+  const choice={...request,conversation_baseline:{...request.conversation_baseline,
+    connect_answer:{action:'select' as const,question_turn:id,key:conversation}}};
+  vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',choice,vi.fn())).rejects.toThrow('lost');
+  observe(choice,id,'abandoned');
+  const scope={conversation,revision:3};
+  const refresh=vi.fn(), corr=vi.fn();
+  const hook=renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr,scope));
+  await act(async()=>{});
+  expect(hook.result.current.pending).toMatchObject({status:'failed',request:choice});
+  expect(hook.result.current.interruptedDraft).toBeNull();
+  expect(hook.result.current.blocking).toBe(false);
+  hook.unmount();
 });

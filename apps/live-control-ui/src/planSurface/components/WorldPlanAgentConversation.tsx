@@ -4357,8 +4357,7 @@ export function WorldPlanAgentConversation({
       setError(current => current === notice.message ? null : current);
     }
   }, [recovery.unconfirmed, verifiedWorldId, sharedConversation?.setPendingTurn]);
-  const interruptedQuestion = typeof recovery.pending === "object" && recovery.pending?.status === "failed"
-    ? recovery.pending.request : null;
+  const interruptedQuestion = recovery.interruptedDraft;
   useEffect(() => {
     if (!interruptedQuestion || !visible || interruptedQuestion.owner_scope.world_id !== verifiedWorldId
         || !questionScope || composerEditGenerationRef.current !== 0) return;
@@ -6083,8 +6082,13 @@ export function WorldPlanAgentConversation({
           : "Your page was left unchanged. The reply is in chat.");
       }
       refreshWorldHistory();
-    } catch {
+    } catch (reason) {
       if (!current()) return;
+      if (reply && reason instanceof LiveApiError && reason.status === 409 && reason.code === "connect_answer_stale") {
+        setConversationNotice("That Graph question changed. Check the latest reply.");
+        refreshWorldHistory();
+        return;
+      }
       const outcome = await recovery.check();
       if (!current() || outcome?.status === "completed") return;
       // A peer can verify and retire the exact request before this tab loses

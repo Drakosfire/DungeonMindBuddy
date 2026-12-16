@@ -519,7 +519,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         payload["conversation_baseline"]["connect_answer"] = {
             "action": "select", "key": str(uuid4()), "question_turn": str(pending.question_turn)}
         assert session.client.post(TURN_URL, json=payload).status_code == 409
-        assert session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4())}).status_code == 409
+        stale = session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4())})
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "connect_answer_stale"
 
     if scenario in {"answer", "cancel"}:
         # A new client request can still be answering the old question in another tab.
