@@ -1,6 +1,7 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
+from unicodedata import category
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
@@ -140,8 +141,17 @@ def separate_setting(message, refs, setting, decision):
     # An isolated name cannot also serve as its own contextual evidence.
     if not any(c.isalnum() for i, c in enumerate(phrase, first) if not any(a <= i < b for a, b in spans)):
         return False
+    # A quoted heading or aside must stand apart from the assertion. This
+    # only verifies the boundary of supplied evidence, never selects a role.
+    def detached(side, edge):
+        adjacent = side.lstrip(" \t")
+        return not adjacent or adjacent[0] in "\r\n" or any(
+            category(c).startswith("P") for c in (edge, adjacent[0]))
+
+    if not (detached(text[:first][::-1], phrase[0]) and detached(text[last:], phrase[-1])):
+        return False
     predicate = decision["predicate"]
-    participants = [span for alias, spans in refs.positions.items() if alias != setting for span in spans]
+    participants = [span for alias in (decision["source"], decision["target"]) for span in refs.positions[alias]]
     start = min(left for left, _ in participants)
     end = max(right for _, right in participants)
     for label in (predicate, predicate.removesuffix("_of")):
@@ -181,6 +191,7 @@ def directed(command, envelope, refs, decision):
         # An incidental name may narrow a question, never authorize a write.
         context = decision["setting"]
         if (decision["action"] != "resolve" or omitted != {context} or context not in refs.explicit
+                or not used <= refs.positions.keys()
                 or len(options) < 2 or len(fixed) != 1 or len(refs.fragments) != 1
                 or not separate_setting(command.message, refs, context, decision)
                 or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):

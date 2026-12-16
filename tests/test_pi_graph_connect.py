@@ -1531,7 +1531,7 @@ def test_contextual_name_can_only_propose_a_question(monkeypatch):
 
     message = "At the Orchard, record that Dara mentors Leon."
     view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard")], completeness={},
+                for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard", "The Inn", "The Queen")], completeness={},
                 capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     command = connect.ConnectRequest(message, turn_id=uuid4())
@@ -1565,6 +1565,7 @@ def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling(messa
     command = connect.ConnectRequest(message, turn_id=uuid4())
     refs = facts.references(view, message)
     for decision in (dict(source="a", target="c", setting="b", context_phrase="Myra"),
+                     dict(source="a", target="c", setting="b", context_phrase="Connect Myra"),
                      dict(source="b", target="c")):
         rejected = facts.directed(command, envelope, refs, dict(action="resolve", predicate="patron_of", **decision))
         assert isinstance(rejected, str)
