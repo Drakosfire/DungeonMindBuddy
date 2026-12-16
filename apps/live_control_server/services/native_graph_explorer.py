@@ -1986,13 +1986,22 @@ def _connection_support_status(repo, space, source):
     return None
 
 
-def _exclusive_connection_support(graph, assertion_id, evidence_id):
-    # Withdrawing a source affects every row it supports. Never use this
-    # inverse for a compound publication or for evidence reused elsewhere.
+def _exclusive_connection_support(graph, assertion_id, source):
+    # The inverse withdraws a revision, including any subsequently added spans.
+    # Connect publishes a single reference. Refuse expanded or shared sources.
+    references = [
+        row["evidence_ref_id"] for row in graph["evidence"]
+        if row["source_artifact_id"] == source.source_artifact_id
+        and row["source_revision_id"] == source.source_revision_id
+    ]
+    evidence_id = source.bindings[0].evidence_ref_id
+    if references != [evidence_id]:
+        return None
     supported = [
         row for collection in ("entities", "aliases", "assertions")
         for row in graph[collection]
-        if evidence_id in row.get("metadata", {}).get("evidence_ref_ids", ())
+        if evidence_id in row.get("evidence_ref_ids", ())
+        or evidence_id in row.get("metadata", {}).get("evidence_ref_ids", ())
     ]
     if len(supported) == 1 and supported[0].get("assertion_id") == assertion_id:
         return supported[0]
@@ -2043,7 +2052,7 @@ def withdraw_connection(identity, principal, *, source_id: str, assertion_id: st
 
             def support(revision):
                 graph = repo.get_revision(space, revision).graph_payload
-                return _exclusive_connection_support(graph, assertion_id, source.bindings[0].evidence_ref_id)
+                return _exclusive_connection_support(graph, assertion_id, source)
 
             original = support(receipt["child_revision_id"])
             if not original or (head != receipt["child_revision_id"] and original != support(head)):

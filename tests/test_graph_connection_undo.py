@@ -162,3 +162,24 @@ def test_withdraw_connection_preserves_independent_facts_and_rejects_shared_supp
         after = _read(explorer).json()
         assert service._existing_edge(request, after)
         assert not service._existing_edge(request, after, assertion_id=committed["assertion_id"])
+
+
+@pytest.mark.parametrize("reuse", ["alias", "second_span"])
+def test_inverse_checks_entire_source_revision(explorer, reuse):
+    request, _, committed = _publish_custom_connection(explorer)
+    repo = explorer.lane.repo
+    space = explorer.bound["native_world_id"]
+    head = repo.get_head(space).head_revision_id
+    admission = service._source_admission_id(request["operation_id"], explorer.principal.subject, explorer.bound)
+    source = repo.get_native_source_admission_receipt(space, admission)
+    graph = repo.get_revision(space, head).graph_payload
+    assertion = committed["assertion_id"]
+    assert service._exclusive_connection_support(graph, assertion, source)
+    evidence = source.bindings[0].evidence_ref_id
+    if reuse == "alias":
+        graph["aliases"].append({"alias_id": "other", "evidence_ref_ids": [evidence]})
+    else:
+        row = next(item for item in graph["evidence"] if item["evidence_ref_id"] == evidence)
+        graph["evidence"].append({**row, "evidence_ref_id": "other"})
+        graph["assertions"].append({"assertion_id": "other", "metadata": {"evidence_ref_ids": ["other"]}})
+    assert service._exclusive_connection_support(graph, assertion, source) is None
