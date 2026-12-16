@@ -746,7 +746,76 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
             chat._identity("managed", turn["turn_id"], step="add:1").operation_id}
 
 
-def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path):
+@pytest.mark.parametrize("choice,vote,expected", [
+    ("inspect_relationship", "anchored", "source_lookup"),
+    ("how_to_connect", "source_lookup", "anchored"),
+    ("write_current_page", "source_lookup", "source_lookup"),
+])
+def test_loaded_build_scope_respects_relationship_intent(choice, vote, expected):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_intentional_response as build
+    from application_state.agent_conversation.build_related_pages import PagePointer
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    def reply(wire, **choices):
+        return DecisionResult(answers={key: ChoiceDecisionAnswer(selected=choices[key],
+            probabilities={k: float(k == choices[key]) for k in q["criteria"]})
+            for key, q in wire["questions"].items()}, observation=InferenceObservation(
+                provider="typesafe", resolved_model=MODEL, response_model=MODEL,
+                latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)).model_dump(mode="json")
+
+    opening = dict(model=MODEL, state=dict(user_question="The patron?", interaction={}),
+                   questions=dict(requested_work=build.opening_work_question(build.WORLD_MENU)))
+    response = reply(opening, requested_work=choice)
+    pages = (PagePointer(world_id="test", document_id=str(uuid4()), title="Other page",
+                         registry_revision=1, visibility="internal"),)
+    work = build.verify_build_intent_opening(opening, response, menu_digest=build.WORLD_MENU)
+    wire = build.build_source_followup_wire(opening["state"], work, menu_digest=build.WORLD_MENU, related_pages=pages)
+    assert wire["state"]["interaction"]["related_page_labels"] == ["Other page"]
+    assert build.verify_build_source_followup(opening, response, menu_digest=build.WORLD_MENU, wire=wire,
+        response=reply(wire, source_need=vote, related_page_0="skip"), related_pages=pages,
+        policy=SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=None)))) == expected
+
+
+@pytest.mark.parametrize("mode", ["owner", "no_principal", "question_only"])
+def test_loaded_build_catalog_does_not_decide_world_access(mode):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+    from tests.test_build_source_free_protocol import pending_adapter_driver_case
+
+    adapter, state = pending_adapter_driver_case()
+    adapter.pending_build_source_observation = None
+    adapter.native_source_authority = SimpleNamespace()
+    adapter.build_intent_access = adapter.pending_build_access
+    authorized = mode == "owner"
+    if mode != "no_principal":
+        adapter.native_principal = NativeGraphPrincipal("test", "gm", "hosted_owner")
+    request = adapter.request
+    request.owner_scope = SimpleNamespace(kind="world", world_id=adapter.world_id)
+    request.retry_of = SimpleNamespace(question_only=True) if mode == "question_only" else None
+    request.plan_requested_operation = request.clarification_choice = request.native_statement_selection = None
+    request.message = "Mira is the Weaver’s patron. Record their relationship."
+    catalog = [dict(world_id=adapter.world_id, document_id=str(uuid4()), registry_revision=1,
+                    title="Other page", visibility="internal")]
+    adapter.budget["buildJevActions"]["related_page_catalog"] = catalog
+
+    driver = adapter.create_build_jev_driver()
+    questions = {q.name: q.options for q in driver.step.questions}
+    assert ("graph_connect" in questions["requested_work"]) is authorized
+    assert "write_current_page" in questions["requested_work"]
+    assert driver._interaction["related_page_catalog"] == catalog
+    assert state.history_reads == 1
+    if authorized:
+        assert {"how_to_connect", "inspect_relationship"} <= set(questions["requested_work"])
+        assert set(questions) == {"requested_work"}
+        assert "related_page_labels" not in driver.step.state["interaction"]
+    else:
+        assert "related_page_0" in questions
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path, loaded):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_agent_build_governed_graph import execute
 
@@ -757,12 +826,35 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
     monkeypatch.setattr(graph, "_require_access", lambda *_: None)
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": world})
     request = request.model_copy(update=dict(message=SAVE))
+    options = {}
+    if loaded:
+        from hashlib import sha256
+        from application_state.agent_conversation import AgentConversationService, types as t
+        from application_state.agent_conversation.build_draft_context import BuildDraftContextRequestV1, BuildDraftSnapshotV1
+        from apps.live_control_server.services import agent_turn_service, build_related_pages, plan_source_turn
+
+        service = AgentConversationService()
+        world = request.owner_scope.world_id
+        active = agent_turn_service._active_or_create_conversation(service, world_id=world, turn_id=request.turn_id)
+        snapshot = BuildDraftSnapshotV1(world_id=world, document_id=source.record.document_id,
+            registry_revision=source.loaded_revision, content_sha256=source.content_sha256, visibility="internal",
+            draft_markdown="Unrelated", draft_sha256=sha256(b"Unrelated").hexdigest(), editor_sha256="c"*64, draft_generation=1)
+        request = request.model_copy(update=dict(build_draft_context=BuildDraftContextRequestV1(
+            snapshot=snapshot, conversation_id=active.conversation_id,
+            expected_pointer_revision=service.get_world_pointer(world).revision)))
+        monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *a, **kw: False)
+        monkeypatch.setattr(plan_source_turn, "prepare", lambda *a, **kw: (None,
+            t.NativeCorpusUnavailableV1(managed_world_id=world, failure_code="native_source_head_unavailable")))
+        options["native_graph_query_resolver"] = lambda *_: (None,
+            t.NativePlanQueryUnavailableV1(managed_world_id=world, reason="native_graph_head_unavailable"))
+        monkeypatch.setattr(build_related_pages, "discover", lambda _: [dict(world_id=world,
+            document_id=str(uuid4()), registry_revision=1, title="Other page", visibility="internal")])
     wire = Wire()
     for _ in range(2):
         from apps.live_control_server.services.build_jev_harness import BuildJevHarness
         from tests.test_build_jev_estimated_continuations import counter
         response = execute((source, request, bootstrap), tmp_path, BuildJevHarness(decision_transport=wire, accounting=counter(), world_context=True, named_citations=True, related_pages=True),
-                           authorize_build_world=lambda *_: None, native_principal=principal, native_statement_transport=wire)
+                           authorize_build_world=lambda *_: None, native_principal=principal, native_statement_transport=wire, **options)
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 3

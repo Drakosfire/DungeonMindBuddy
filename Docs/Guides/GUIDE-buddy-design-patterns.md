@@ -164,8 +164,11 @@ identify a draft as disposable by comparing its content to an example.
   rendered, and report a missing heading in the dialog.
 - Put Open document in the shared toolbar, with Alt+Shift+O as its keyboard
   shortcut. Open title search in the document dialog scoped to the current
-  World. If the workspace has no selected World, choose one inside the
-  dialog. Keep the underlying workspace mounted when opening results and
+  World. Keep the search field and its focus while the underlying workspace
+  finishes loading. Clear search on account, World or surface changes. An
+  open document inspection still closes when its source changes. If the
+  workspace has no selected World, choose one inside the dialog.
+  Keep the underlying workspace mounted when opening results and
   restore the query and result focus with Back.
   Use Switch Build document for the picker that replaces the active Build page.
   Recent loads only the source catalogs needed for this World's recent links

@@ -524,18 +524,24 @@ def opening_discussion_scope(execution, request, response, requested_work):
             or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
             or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
         raise ValueError("Opening scope cannot replace a decision that uses newly resolved context")
-    # The parallel discussion vote applies only to ordinary discussion.
-    # A World lookup already requests fresh records beyond the draft.
-    choice = response["answers"]["requested_work"]["selected"]
-    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP, GRAPH_CONNECT):
-        source_need(request, response, tie_fallback="anchored")
-        if choice == GRAPH_LOOKUP:
-            return OTHER_SOURCE_LOOKUP if saved_page_scope else "source_lookup"
-        return "anchored"
+    scope = _relationship_scope(response["answers"]["requested_work"]["selected"], request, response,
+                                saved_page_scope=saved_page_scope)
+    if scope is not None:
+        return scope
     try:
         return source_need(request, response, clarify_scope_tie=True)
     except UnresolvedDiscussionSource:
         return "unresolved"
+
+
+def _relationship_scope(choice, request, response, *, saved_page_scope=False):
+    """Validate the source vote without letting it redirect a World relationship decision."""
+    if choice not in (GRAPH_ADVICE, GRAPH_LOOKUP, GRAPH_CONNECT):
+        return None
+    source_need(request, response, tie_fallback="anchored")
+    if choice == GRAPH_LOOKUP:
+        return OTHER_SOURCE_LOOKUP if saved_page_scope else "source_lookup"
+    return "anchored"
 
 
 def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
@@ -576,6 +582,10 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 
         if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
             return "anchored"
+    if requested_work == "discuss":
+        scope = _relationship_scope(opening_response["answers"]["requested_work"]["selected"], wire, response)
+        if scope is not None:
+            return scope
     scope_work = requested_work if retained is not None else resolve_question_retry_work(policy, requested_work)
     return source_need(wire, response, clarify_scope_tie=scope_work == "discuss")
 

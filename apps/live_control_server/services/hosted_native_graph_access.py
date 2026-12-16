@@ -550,7 +550,12 @@ def require_conversation_access(
 
 
 def _require_world_owner(subject: str, world_id: str) -> None:
-    hosted_auth.authorize_world_access(subject, frozenset({world_id}), access=hosted_auth.hosted_world_access())
+    owned_world_ids = hosted_auth.authorize_world_access(
+        subject, frozenset({world_id}), access=hosted_auth.hosted_world_access(),
+    )
+    if world_id in owned_world_ids:
+        return
+    # Static grants establish access only. Check the current owner separately.
     try:
         owner = catalog.get_world_owner(world_id)
     except Exception:

@@ -66,7 +66,7 @@ def list_world_workspace_trash(root: Path, *, world_id: str) -> dict[str, Any]:
     documents = [
         _document_item(record)
         for record in list_workspace_documents(
-            root, kind="worldbuilding_source", status="discarded"
+            root, world_id=world, kind="worldbuilding_source", status="discarded"
         )
         if record.world_id == world
     ]

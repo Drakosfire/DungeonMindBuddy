@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import psycopg
 
-from application_state.cli import assert_at_head
+from application_state.cli import assert_at_head, assert_observed_schema_at_head
 from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -20,6 +20,7 @@ from application_state.errors import (
     ApplicationStateValidationError,
     ApplicationStateUnavailableError,
 )
+from application_state.storage_observation import connect_with_observation
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog import service as catalog
 from application_state.world_catalog.types import _validate_subject
@@ -38,7 +39,7 @@ def owner_admission(
     if not subject:
         raise ApplicationStateValidationError("invalid authenticated subject")
     try:
-        with unit_of_work(load_runtime_dsn()) as conn:
+        with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
             row = conn.execute(
                 """SELECT enabled, CASE WHEN enabled THEN ARRAY(
                        SELECT a.world_id FROM workspace.hosted_world_admission a
@@ -46,12 +47,13 @@ def owner_admission(
                        WHERE a.creator_subject = %(subject)s AND w.owner_subject = %(subject)s
                          AND a.revoked_at IS NULL
                          AND (%(ids)s::text[] IS NULL OR a.world_id = ANY(%(ids)s::text[]))
-                   ) END
+                   ) END, ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2)
                    FROM workspace.hosted_world_creation_policy WHERE singleton=true""",
                 {"subject": subject, "ids": None if requested_ids is None else list(requested_ids)},
             ).fetchone()
             if row is None:
                 raise ApplicationStateUnavailableError("hosted World policy unavailable")
+            assert_observed_schema_at_head(row[2])
             return frozenset(row[1] or ()), row[0]
     except psycopg.Error as exc:
         raise ApplicationStateUnavailableError("hosted World policy unavailable") from exc

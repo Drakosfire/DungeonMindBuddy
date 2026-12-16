@@ -560,7 +560,7 @@ def test_discovery_is_world_scoped_metadata_only(tmp_path, monkeypatch):
     from apps.live_control_server.services import build_related_pages as owner
 
     monkeypatch.setattr(owner, "root", lambda: tmp_path)
-    one = uuid4()
+    first, last = sorted((uuid4(), uuid4()))
     primary = uuid4()
 
     def record(identity, world="one", **updates):
@@ -584,20 +584,27 @@ def test_discovery_is_world_scoped_metadata_only(tmp_path, monkeypatch):
         )
 
     rows = [
-        record(one),
+        record(last),
         record(primary),
         record(uuid4(), world="two"),
         record(uuid4(), status="discarded"),
         record(uuid4(), content_status="draft"),
+        record(first),
     ]
-    monkeypatch.setattr(owner, "list_workspace_documents", lambda *args, **kwargs: rows)
+
+    def inventory(root, *, kind, world_id=None):
+        assert world_id == "one"
+        assert kind == "worldbuilding_source"
+        return rows  # Exercise the response guard even if storage returns a foreign row.
+
+    monkeypatch.setattr(owner, "list_workspace_documents", inventory)
     result = owner.discover(
         SimpleNamespace(
             owner_scope=SimpleNamespace(world_id="one"),
             primary_work=SimpleNamespace(object_id=str(primary)),
         )
     )
-    assert len(result) == 1 and result[0]["document_id"] == str(one)
+    assert [page["document_id"] for page in result] == [str(first), str(last)]
     assert set(result[0]) == {
         "world_id",
         "document_id",

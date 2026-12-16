@@ -437,15 +437,16 @@ def authorize_world_access(
     world_ids: frozenset[str],
     *,
     access: Mapping[str, frozenset[str]],
-) -> None:
+) -> frozenset[str]:
+    """Authorize the entire scope and return only IDs verified as owned by this subject."""
     if not subject or not world_ids:
         raise HTTPException(
             status_code=403,
             detail={"code": "hosted_world_context_required"},
         )
-    missing = {world_id for world_id in world_ids if subject not in access.get(world_id, frozenset())}
-    if not missing:
-        return
+    dynamic_ids = {world_id for world_id in world_ids if subject not in access.get(world_id, frozenset())}
+    if not dynamic_ids:
+        return frozenset()
     # An explicit deployment capability gate protects existing installations;
     # shared DB policy remains the authoritative multiworker enable/revoke gate.
     if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") != "1":
@@ -456,16 +457,17 @@ def authorize_world_access(
     from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        admitted, _ = owner_admission(subject, requested_ids=missing)
+        admitted, _ = owner_admission(subject, requested_ids=dynamic_ids)
     except ApplicationStateError as exc:
         raise HTTPException(
             status_code=503, detail={"code": "world_authorization_unavailable"}
         ) from exc
-    if not missing.issubset(admitted):
+    if not dynamic_ids.issubset(admitted):
         raise HTTPException(
             status_code=403,
             detail={"code": "hosted_world_forbidden"},
         )
+    return frozenset(dynamic_ids)
 
 
 async def _resolve_authoritative_world_id(

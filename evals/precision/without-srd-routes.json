@@ -1,0 +1,32 @@
+{
+  "baseline": "historical-precision-v1",
+  "evidence_sha256": "d9a1cec99bfd1a39d6fd8e62a6406ec601fd12eb92f1b036632be34dfc804573",
+  "freeze": {
+    "benchmark": "58ab4b09098e4dce64d69ed5451d1f1db8176baa1f01c39c926b04d0c19947cf",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "scoring": "d3bb9e5d251cb90e3c8953fa1eb9d520b3ffb712e90514ef645d1825d978cbbc",
+    "crosswalk": "3e53d35d745b4dbb3a172d93068c50d907a21980eccf4830e44a4bfb76164db8",
+    "writer": "off"
+  },
+  "inherit": [
+    "search",
+    "knowledge",
+    "index",
+    "passages",
+    "seeds",
+    "reranking",
+    "decomposition",
+    "tables"
+  ],
+  "changes": {
+    "dependencies": {
+      "to": "typed-without-srd-routes",
+      "why": "Remove the named lookup, spell, class, page-specific glossary and action condition passes only."
+    }
+  },
+  "mode": "ablation",
+  "question": "What is the paired cost of removing the five SRD routes from reviewed Precision?",
+  "prior_work": "3D B has exact control parity. The portability audit showed G had zero additions before H removed eight routes. 3C fixed deletions cannot measure live downstream changes.",
+  "success": "Require all retained probes and zero excluded routes, all 113 ordered questions, unchanged residual picks and shortlist. Report paired gains and losses against 436 groups and 110 complete, token volume and latency. Parity requires no lost groups or complete questions.",
+  "decision": "Record the measured stripped baseline and any regression for subsequent comparisons. Keep reviewed v1 as the reference."
+}

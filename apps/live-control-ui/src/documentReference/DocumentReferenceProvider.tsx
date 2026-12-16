@@ -17,9 +17,9 @@ const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenc
 
 const DeferredReferenceEditor = deferredComponent(() => import('./DocumentReferenceEditor'), 'document editor');
 
-type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search' }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
-export function DocumentReferenceProvider({ children, worldId, worldName, sourceIdentity, enabled = true, toolbar, editorAccount, load = resolveDocumentReference }: {
-  children: ReactNode; worldId: string | null; worldName?: string; sourceIdentity: string; enabled?: boolean;
+type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search'; worldId: string | null; identity: string }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
+export function DocumentReferenceProvider({ children, worldId, worldName, sourceIdentity, searchIdentity = sourceIdentity, enabled = true, toolbar, editorAccount, load = resolveDocumentReference }: {
+  children: ReactNode; worldId: string | null; worldName?: string; sourceIdentity: string; searchIdentity?: string; enabled?: boolean;
   toolbar?: HTMLElement | null;
   editorAccount?: string | null;
   load?: typeof resolveDocumentReference;
@@ -130,9 +130,11 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     dialog.current?.close?.();
   }, []);
   useLayoutEffect(() => {
+    // The toolbar can open before the workspace publishes its first document.
+    if (enabled && active?.kind === 'search' && active.worldId === worldId && active.identity === searchIdentity) return;
     generation.current += 1; setHistory([]); setOutcome(null); setSearchWorld(undefined); setMedia(undefined); setEditing(undefined); setEditHold(false); setEditMessage(false); trigger.current = null;
     sourceScroll.current = []; restoreOnClose.current = false;
-  }, [worldId, sourceIdentity, enabled]);
+  }, [worldId, sourceIdentity, searchIdentity, enabled]);
   useLayoutEffect(() => {
     if (active || !restoreOnClose.current) return;
     for (const saved of sourceScroll.current) {
@@ -314,7 +316,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         aria-keyshortcuts="Alt+Shift+O" title="Open document (Alt+Shift+O)"
         onClick={event => {
           rememberOrigin(event.currentTarget);
-          setHistory([{ kind: "search", scroll: null }]);
+          setHistory([{ kind: "search", worldId, identity: searchIdentity, scroll: null }]);
         }}><span aria-hidden="true">📖</span></button>, toolbar)}
     {active && createPortal(
       <dialog ref={dialog} className="document-reference-window" aria-label={inspected?.image.alt || (active.kind === 'search' ? 'Open document' : data?.title ?? 'Document reference')}
