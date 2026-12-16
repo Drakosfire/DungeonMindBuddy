@@ -302,3 +302,28 @@ def test_recovery_uses_only_the_claimed_registration(monkeypatch, access):
         with pytest.raises(ApplicationStateConflictError):
             opening.recovery(owner, adapter.request, adapter.native_principal)
     assert invoked == ([owner.root] if access in {"owner", "wrong_root", "wrong_tool"} else [])
+
+
+def test_verified_change_comes_only_from_registered_history(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.types import Turn, VerifiedChange
+
+    change = VerifiedChange(before="previous", after="current")
+    turn = Turn.model_construct(graph_write_receipt=None)
+    second = replace(catalog.CONNECT, key="sample", verified_change=lambda saved: change if saved is turn else None)
+    assert turn.verified_change is None
+    monkeypatch.setattr(catalog, "CAPABILITIES", {catalog.CONNECT.key: catalog.CONNECT, second.key: second})
+    assert turn.verified_change is change
+    turn.graph_write_receipt = SimpleNamespace(change=change)
+    with pytest.raises(ValueError, match="Multiple verified effects"):
+        _ = turn.verified_change
+
+
+def test_effect_root_uses_only_the_persisted_journal_reference():
+    from application_state.agent_conversation.types import Turn, TurnProvenance
+
+    turn_id, root = uuid4(), uuid4()
+    for journal, expected in ((None, turn_id), (root, root)):
+        provenance = TurnProvenance.model_construct(graph_write_root_turn_id=journal)
+        assert Turn.model_construct(turn_id=turn_id, provenance=provenance).effect_root == expected

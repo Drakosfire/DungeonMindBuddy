@@ -7811,7 +7811,10 @@ def execute_agent_turn(
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
     if graph_command is not None or recovery is not None:
-        if conversation_service is None or not conversation_graph_write.has_write_authority(request, native_principal):
+        # Registered recovery already authorized the actual owner and grant.
+        if conversation_service is None or (
+            graph_command is not None and not conversation_graph_write.has_write_authority(request, native_principal)
+        ):
             raise AgentTurnServiceError(
                 "A signed-in owner of the active World is required to write to Graph.",
                 code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
@@ -7997,7 +8000,7 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
-            root = local_turn.provenance.graph_write_root_turn_id or local_turn.turn_id
+            root = local_turn.effect_root
             step = recovery or conversation_graph_write.journal_step(root, graph_command)
             if root != step.root:
                 raise ApplicationStateConflictError("The accepted operation differs from the recorded root")
@@ -8007,12 +8010,12 @@ def execute_agent_turn(
                     raise ApplicationStateConflictError("No operation to reconcile")
                 try:
                     verified_reply = step.inspect(principal=native_principal, world_id=canonical_world_id)
-                except conversation_graph_write.GraphReceiptUnavailable as exc:
+                except conversation_opening.ReceiptUnavailable as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="graph_receipt_unavailable", status_code=503, provider_dispatched=False,
                     ) from exc
-                except conversation_graph_write.GraphWriteUnverified as exc:
-                    raise ApplicationStateConflictError("Graph outcome is still unconfirmed") from exc
+                except conversation_opening.EffectUnverified as exc:
+                    raise ApplicationStateConflictError("Operation outcome is still unconfirmed") from exc
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
                 expected_revision=local_turn.revision, lease_seconds=120,

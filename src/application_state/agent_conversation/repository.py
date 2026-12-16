@@ -79,11 +79,15 @@ def _rules_summary_select(owner: str) -> str:
         WHERE x.turn_id={owner}.turn_id AND x.product_attempt={owner}.attempt) AS rules_summary"""
 
 
+def journal_root_select(owner: str) -> str:
+    """Only a separately journaled write can cross turns. Local effects own their claim directly."""
+    return f"(SELECT g.root_turn_id FROM agent.turn_graph_write g WHERE g.turn_id = {owner}.turn_id)"
+
+
 def graph_write_select(owner: str) -> str:
     return f"""(SELECT c.capability FROM agent.capability_claim c
                  WHERE c.turn_id = {owner}.turn_id) AS capability_key,
-               (SELECT g.root_turn_id FROM agent.turn_graph_write g
-                 WHERE g.turn_id = {owner}.turn_id) AS graph_write_root_turn_id,
+               {journal_root_select(owner)} AS graph_write_root_turn_id,
                (SELECT g.receipt FROM agent.turn_graph_write g
                  WHERE g.turn_id = {owner}.turn_id) AS graph_write_receipt"""
 

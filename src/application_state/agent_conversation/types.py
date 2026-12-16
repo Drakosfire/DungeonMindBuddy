@@ -7351,8 +7351,13 @@ class ConversationGraphWriteReceipt(StrictModel):
 
 class Turn(StrictModel):
     @property
+    def effect_root(self) -> UUID:
+        return self.provenance.graph_write_root_turn_id or self.turn_id
+
+    @property
     def verified_change(self):
-        return self.graph_write_receipt.change if self.graph_write_receipt else None
+        from .surface_action_catalog import verified_change
+        return verified_change(self)
 
     turn_id: UUID
     conversation_id: UUID

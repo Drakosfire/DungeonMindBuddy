@@ -179,3 +179,8 @@ class Continuation(BaseModel):
             pending.resolve(question_turn=self.question_turn, object_id=self.participant)
         else:
             raise ValueError("Unknown Connect continuation")
+
+
+def verified_change(turn):
+    receipt = turn.graph_write_receipt
+    return receipt.change if receipt else None

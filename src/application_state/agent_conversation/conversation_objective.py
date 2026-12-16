@@ -47,12 +47,13 @@ class EffectOwner(BaseModel):
 
 
 def effect_owner(conn, world_id, turn_id):
+    from .repository import journal_root_select
+
     row = conn.execute(
-        """SELECT c.turn_id, c.capability, c.actor_key, c.grant_basis,
+        f"""SELECT c.turn_id, c.capability, c.actor_key, c.grant_basis,
                   origin.world_id=t.world_id AND origin.conversation_id=t.conversation_id
              FROM agent.turn t
-             LEFT JOIN agent.turn_graph_write w ON w.turn_id=t.turn_id
-             JOIN agent.capability_claim c ON c.turn_id=COALESCE(w.root_turn_id,t.turn_id)
+             JOIN agent.capability_claim c ON c.turn_id=COALESCE({journal_root_select("t")},t.turn_id)
              JOIN agent.turn origin ON origin.turn_id=c.turn_id
             WHERE t.world_id=%s AND t.turn_id=%s""", (world_id, turn_id),
     ).fetchone()
@@ -169,7 +170,7 @@ def recovered_transition(conn, turn, *, outcome):
            JOIN agent.objective_transition c ON c.turn_id=g.answer_to AND c.actor_key=g.actor_key
            JOIN agent.turn q ON q.turn_id=c.turn_id
            WHERE g.turn_id=%s AND q.world_id=%s AND q.conversation_id=%s""",
-        (turn.provenance.graph_write_root_turn_id, turn.world_id, turn.conversation_id),
+        (turn.effect_root, turn.world_id, turn.conversation_id),
     ).fetchone()
     if not row:
         return None
@@ -187,7 +188,7 @@ def append_transition(conn, turn, change: Transition):
     owner = CAPABILITIES.get(change.capability)
     if not owner or (pending and not owner.owns(pending)):
         raise ApplicationStateConflictError("Wrong question payload")
-    root = turn.provenance.graph_write_root_turn_id or turn.turn_id
+    root = turn.effect_root
     claim = conn.execute(
         """SELECT origin_turn, opening->'continuation', grant_basis FROM agent.capability_claim
            WHERE turn_id=%s AND actor_key=%s AND capability=%s AND answer_to IS NOT DISTINCT FROM %s""",

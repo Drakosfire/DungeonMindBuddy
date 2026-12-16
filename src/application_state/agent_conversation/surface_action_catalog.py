@@ -1,5 +1,6 @@
 """Actions available to surface-specific opening intent decisions."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -96,6 +97,7 @@ class Capability:
     tool_description: str
     pending_type: type
     reply_type: type
+    verified_change: Callable
     alternatives: tuple[tuple[str, str], ...] = ()
 
     proposal_type: type | None = None
@@ -120,11 +122,23 @@ CONNECT = Capability(
     GRAPH_CONNECT, _RECORDED_RELATIONSHIPS[GRAPH_CONNECT],
     "Show the proposed relationship or its effect first. Do not save it.",
     "Save this directed fact.",
-    connect_objective.PendingIdentity, connect_objective.Continuation,
+    connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.verified_change,
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal,
 )
 CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
+
+
+def verified_change(turn):
+    """Read only the loaded turn. Never rerun discovery or fetch a current destination."""
+    found = None
+    for capability in CAPABILITIES.values():
+        change = capability.verified_change(turn)
+        if change is not None:
+            if found is not None:
+                raise ValueError("Multiple verified effects for one action")
+            found = change
+    return found
 
 
 def capability_choices(keys):
