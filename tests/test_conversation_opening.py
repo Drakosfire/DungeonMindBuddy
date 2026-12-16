@@ -168,7 +168,8 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
     adapter = _adapter("build", "owner")
     from application_state.agent_conversation.conversation_objective import actor_key
     adapter.native_principal.subject = "owner"
-    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4())
+    adapter.request.conversation_baseline = SimpleNamespace(question_answer=None)
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4(), user_text="another answer")
     adapter.fence = SimpleNamespace(turn=turn)
     admission = SimpleNamespace(question_turn=uuid4(), question_capability=spec.key, world_id="mill",
                                 actor=actor_key("owner"), conversation=turn)
@@ -208,3 +209,35 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
         else:
             with pytest.raises(ApplicationStateConflictError):
                 asyncio.run(opening.resolve_question(adapter, [], None))
+
+
+def test_ask_user_projects_one_gap_without_exposing_host_keys():
+    from application_state.agent_conversation.objective_evidence import ObjectiveGap
+    from application_state.agent_conversation.types import QuestionAnswer
+    from apps.live_control_server.services.pi_world_loop import AskUser
+
+    key = uuid4()
+
+    class ExampleGap(ObjectiveGap):
+        gap: str = "destination"
+
+        def card(self):
+            return dict(question_turn=str(self.question_turn), mode="choose", prompt="Which one?",
+                        preview="Update the opening.", consequence="This will save the change.",
+                        choices=[dict(key=str(key), name="Annals", kind="page", detail="Winter",
+                                      view=dict(path="/build", parameter="documentId", id="private"))])
+
+    gap = ExampleGap(origin_turn=uuid4(), question_turn=uuid4(), revision_id="owner revision")
+    question = AskUser("Which one?", gap)
+    observation = question.observation()
+    assert observation.offers == (question.offer,)
+    assert question.offer["choices"] == dict(gap=["destination"], choices=["candidate_0"])
+    assert observation.evidence == dict(preview="Update the opening.", candidates=["Annals · page · Winter"])
+    assert "private" not in repr(observation) and str(key) not in repr(observation)
+    answer = QuestionAnswer(question_turn=gap.question_turn, action="select", key=key)
+    assert gap.accepts(answer, "Annals · page · Winter")
+    assert not gap.accepts(answer, "Annals · page · Summer")
+    for field in ("key", "question_turn"):
+        assert not gap.accepts(answer.model_copy(update={field: uuid4()}), "Annals · page · Winter")
+    for mode in ("reject", "cancel", "search"):
+        assert not gap.accepts(QuestionAnswer(question_turn=gap.question_turn, action=mode), "Annals")

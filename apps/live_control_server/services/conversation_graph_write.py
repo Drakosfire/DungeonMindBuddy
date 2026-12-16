@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from application_state.agent_conversation.connect_objective import Continuation
 from application_state.agent_conversation.conversation_objective import Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
@@ -11,6 +10,7 @@ from apps.live_control_server.models.native_graph_explorer import (
 )
 
 from .conversation_opening import Binding
+from .pi_world_loop import AskUser
 from . import native_graph_explorer as explorer, pi_graph_connect
 
 command_for_turn = pi_graph_connect.discover
@@ -41,22 +41,9 @@ def can_connect(request, principal):
 
 
 async def resolve_question(adapter, calls, transport, pending, instruction):
-    """The admitted World question is the sole continuation authority."""
-    from application_state.errors import ApplicationStateConflictError
-
-    request = adapter.request
+    """Interpret only a free answer with an open domain choice."""
     fence = adapter.fence
     turn = fence.turn
-    answer = request.conversation_baseline.connect_answer
-    if answer:
-        if answer.question_turn != pending.question_turn:
-            raise ApplicationStateConflictError("That Graph question has changed")
-        if answer.action == "select":
-            return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
-        if answer.action in {"cancel", "reject", "search"}:
-            return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change=answer.action)
-    if turn.user_text == instruction:
-        return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     action = pi_graph_connect.GraphAction(
         {}, None, _identity(turn.world_id, str(turn.turn_id), step=pi_graph_connect.ConnectOperation.step),
         adapter.native_principal, fence.renewer.renew_now, fence.trace, calls, transport,
@@ -66,7 +53,7 @@ async def resolve_question(adapter, calls, transport, pending, instruction):
 
 def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     baseline = adapter.request.conversation_baseline
-    answer = baseline and baseline.connect_answer
+    answer = baseline and baseline.question_answer
     command = pi_graph_connect.ConnectRequest(
         turn.user_text, tuple(dialogue), turn.turn_id, *state, decision,
         choice_key=str(answer.key) if answer and answer.action == "select" else None,
@@ -116,7 +103,7 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             str(exc), code="conversation_graph_write_unverified",
             status_code=503, provider_dispatched=bool(calls),
         ) from exc
-    clarification = isinstance(reply, pi_graph_connect.Clarification)
+    clarification = isinstance(reply, AskUser)
     result = TurnResult(
         world_id=current.world_id, conversation_id=current.conversation_id,
         turn_id=current.turn_id, expected_revision=current.revision,

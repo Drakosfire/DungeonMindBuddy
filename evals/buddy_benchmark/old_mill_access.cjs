@@ -105,7 +105,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
     assert.equal(await card.count(), 1);
     const question = async (id=question_turn) => {
       const history = await read("/api/live/agent/worlds/" + world + "/conversations/active/messages?limit=50&retry_lineage=true");
-      return history.messages.find(m => m.turn_id === id).connect_question;
+      return history.messages.find(m => m.turn_id === id).user_question;
     };
     result.question = await question();
     assert.ok(result.question);
@@ -129,13 +129,13 @@ module.exports = async function access({page, origin, world, result, graph, fres
       const link = card.getByRole("link", {name:"View " + label, exact:true});
       const url = new URL(await link.getAttribute("href"), origin);
       assert.equal(url.searchParams.get("world"), world);
-      assert.equal(url.searchParams.get("node"), c.node_id);
+      assert.equal(url.searchParams.get("node"), c.view.id);
       if (answer === "click") {
         const opened = page.waitForEvent("popup");
         await link.click();
         const view = await opened;
         await view.getByRole("heading", {name:c.name, exact:true}).waitFor();
-        assert.equal(new URL(view.url()).searchParams.get("node"), c.node_id);
+        assert.equal(new URL(view.url()).searchParams.get("node"), c.view.id);
         await view.close();
         assert.equal(await field.inputValue(), "Check these records first");
       }
@@ -157,7 +157,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
           const [match] = active.choices;
           assert.equal([match.name,match.kind,match.detail].filter(Boolean).join(" · "),prompts[i]);
           reply.key = match.key;
-          result.newMatch = match.node_id;
+          result.newMatch = match.view.id;
         }
         saved = await send(prompts[i],i,"send",async()=>{
           if (reply.action === "text") {

@@ -111,20 +111,18 @@ function Card({source, identity, mode, items, onAdd, onReply, disabled, onSavePl
   </section>
 }
 
-type ConnectCard = {
-  question: import('../../api/conversationLibraryApi').ConnectQuestion
+type QuestionCard = {
+  question: import('../../api/conversationLibraryApi').UserQuestion
   world: string
-  send: (message:string, answer:import('../../api/types').ConnectAnswer) => void
+  send: (message:string, answer:import('../../api/types').QuestionAnswer) => void
 }
 
-function ConnectionOptions({card}: {card: ConnectCard}) {
-  const {question: {missing, fixed, predicate, choices, question_turn}, world, send} = card
-  const role = predicate.replaceAll('_', ' ')
-  const preview = (name:string) => (missing === 'source' ? [name, role, fixed] : [fixed, role, name]).join(' → ')
+function QuestionOptions({card}: {card: QuestionCard}) {
+  const {question: {preview, consequence, choices, question_turn}, world, send} = card
   const labels = choices.map(c => [c.name,c.kind,c.detail].filter(Boolean).join(' · '))
   return <>
-    <p>{preview('…')}</p>
-    {choices.length ? <p>Choose a match to save this connection.</p>
+    <p>{preview}</p>
+    {choices.length ? <p>{consequence}</p>
       : card.question.no_match && <p>I couldn’t verify a new match. Try a different hint.</p>}
     {choices.map((c,i) => <div className="conversation-workbook__match" key={c.key}>
       <button type="button" onClick={()=>send(labels[i], {question_turn, action:'select', key:c.key})}>
@@ -132,7 +130,7 @@ function ConnectionOptions({card}: {card: ConnectCard}) {
         <span>{[c.kind === 'object' && c.detail ? '' : c.kind, c.detail].filter(Boolean).join(' · ')}</span>
       </button>
       <a target="_blank" rel="noopener noreferrer" aria-label={'View ' + labels[i]}
-        href={'/graph?' + new URLSearchParams({world, node:c.node_id})}>View ↗</a>
+        href={c.view.path + '?' + new URLSearchParams({world, [c.view.parameter]:c.view.id})}>View ↗</a>
     </div>)}
     {choices.length > 0 && <button type="button" onClick={()=>send('None of these',
       {question_turn, action:'reject'})}>None of these</button>}
@@ -141,17 +139,17 @@ function ConnectionOptions({card}: {card: ConnectCard}) {
   </>
 }
 
-function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable, choiceRequests, connect}: {
-  connect?: ConnectCard
+function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable, choiceRequests, askUser}: {
+  askUser?: QuestionCard
   question: string; options: string[]; choiceRequests?: string[]; disabled: boolean; onReply?: Reply; choiceUnavailable?: string
 }) {
   const [answer, setAnswer] = useState('')
   const choiceId = useId()
-  const searching = connect?.question.choices.length === 0
-  return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !connect)}>
+  const searching = askUser?.question.mode === 'search'
+  return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !askUser)}>
     <legend>{question}</legend>
     <div className="conversation-workbook__choices">
-      {connect ? <ConnectionOptions card={connect}/> : options.map((option, index) => {
+      {askUser ? <QuestionOptions card={askUser}/> : options.map((option, index) => {
         const request = choiceRequests?.[index]
         const descriptionId = request ? `${choiceId}-${index}` : undefined
         return <div key={option}>
@@ -168,24 +166,22 @@ function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable
       placeholder={searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
-      onClick={()=>connect ? connect.send(answer.trim(), {question_turn:connect.question.question_turn, action:searching?'search':'text'})
+      onClick={()=>askUser ? askUser.send(answer.trim(), {question_turn:askUser.question.question_turn, action:searching?'search':'text'})
         : onReply?.({answers:[answer.trim()]})}>{searching?'Search again':'Send answer'}</button>
-    {connect && <button type="button" onClick={()=>connect.send('Cancel request',
-      {question_turn:connect.question.question_turn, action:'cancel'})}>Cancel request</button>}
+    {askUser && <button type="button" onClick={()=>askUser.send('Cancel request',
+      {question_turn:askUser.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>
 }
 
 /** The author chooses the interpretation. Lists are never promoted to facts or executed. */
-export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd=()=>false, disabled=false, onReply, choiceUnavailable, choiceRequests, durable, collaboration, connect}: {
-  connect?:ConnectCard
+export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd=()=>false, disabled=false, onReply, choiceUnavailable, choiceRequests, durable, collaboration, askUser}: {
+  askUser?:QuestionCard
   collaboration?:ConversationCollaboration|ConversationConnectedPageProposal|ConversationRelationshipProposal|null; source: string; worldId: string; conversationId: string; turnId: string; onAdd?: (text: string) => void|boolean; disabled?: boolean; onReply?: Reply; choiceUnavailable?: string; choiceRequests?: string[]; durable?:{disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void}
 }) {
   const [chosenMode,setMode]=useState<Mode|null|undefined>(undefined)
-  if (connect) {
-    const names = connect.question.choices.map(c=>c.name)
-    const shared = names.find(name=>names.every(n=>n === name || n === 'The '+name))
-    return <ChoiceQuestion question={!names.length ? 'Who or what should I look for?' : names.length === 1 ? 'Did you mean '+names[0]+'?' : shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
-      options={[]} disabled={disabled} connect={connect}/>
+  if (askUser) {
+    return <ChoiceQuestion question={askUser.question.prompt}
+      options={[]} disabled={disabled} askUser={askUser}/>
   }
   const mode=chosenMode===undefined?(collaboration?.kind==='plan'?'plan':collaboration?.kind==='questions'?'questions':null):chosenMode
   const items:Row[]=collaboration?.kind==='plan'?collaboration.steps.map(s=>({...s,include:true,answer:''})):collaboration?.kind==='questions'?collaboration.questions.map(q=>({...q,include:true,answer:''})):collaboration===undefined?candidates(source).map(text=>({text,include:true,answer:''})):[]

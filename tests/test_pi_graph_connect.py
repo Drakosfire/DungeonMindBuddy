@@ -268,6 +268,9 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
 
     async def decide(action, state, options, instruction):
         calls.append(options)
+        assert state == dict(request=answer, question="Which record do you mean?",
+                             candidates=["Elira Vale", "Elira Reed"], fixed_object="Northern Watch",
+                             missing="source", relationship="leads")
         assert options["select_0"] == "Choose Elira Vale only. Keep the role and direction unchanged."
         assert "replace the existing relationship" in options["role"]
         assert options["reverse_0"] == "Choose Elira Vale and reverse the direction. Keep the role. Result: Northern Watch → leads → Elira Vale"
@@ -333,7 +336,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             return "cancel"
         if scenario == "repeat" and len(offers) == 2:
             return "unresolved"
-        return next(k for k, value in options.items() if value == "Choose Elira Vale only. Keep the role and direction unchanged.")
+        return next(k for k, value in options.items() if value.startswith("Choose Elira Vale only."))
 
     monkeypatch.setattr(connect, "identity_decision", decide)
     monkeypatch.setattr(facts, "identity_decision", decide)
@@ -378,7 +381,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     assert str(pending.question_turn) == saved["turn_id"]
     from application_state.agent_conversation.library import read_active_messages
     history = read_active_messages(session.world, limit=10, before_sequence=None)
-    assert history["messages"][-1]["connect_question"] == pending.card()
+    assert history["messages"][-1]["user_question"] == pending.card()
     if scenario == "upgrade":
         import psycopg
         from alembic import command
@@ -465,7 +468,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         def submit(action, message, status=200):
             next_message(message)
             baseline = payload["conversation_baseline"]
-            baseline["connect_answer"] = dict(action=action, question_turn=baseline["observed_reply_id"])
+            baseline["question_answer"] = dict(action=action, question_turn=baseline["observed_reply_id"])
             for _ in range(2):
                 reply = session.client.post(TURN_URL, json=payload)
                 assert reply.status_code == status, reply.text[:500]
@@ -661,13 +664,13 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     hidden = scenario in {"hidden", "lost_hidden"}
     clicked = hidden or scenario in {"click", "cancel_click", "rejected_before", "rejected_during"}
     if clicked:
-        choice = next(c for c in pending.card()["choices"] if c["node_id"] == ids["alice"])
+        choice = next(c for c in pending.card()["choices"] if c["view"]["id"] == ids["alice"])
         answer = {"question_turn": str(pending.question_turn), "action": "select", "key": choice["key"]}
         payload["message"] = "Cancel request" if cancelling else " · ".join(filter(None, (choice["name"], choice["kind"], choice["detail"])))
-        payload["conversation_baseline"]["connect_answer"] = answer
+        payload["conversation_baseline"]["question_answer"] = answer
         for patch in ({"key": str(uuid4())}, {"question_turn": str(uuid4())}):
             forged = {**payload, "conversation_baseline": {**payload["conversation_baseline"],
-                                                          "connect_answer": {**answer, **patch}}}
+                                                          "question_answer": {**answer, **patch}}}
             response = session.client.post(TURN_URL, json=forged)
             assert response.status_code == 409, response.text[:300]
         if cancelling:
@@ -770,16 +773,16 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         assert service.pending_objective(scope, actor)[0] is None
         history = read_active_messages(session.world, limit=10, before_sequence=None)
-        assert not any("connect_question" in m for m in history["messages"])
+        assert not any("user_question" in m for m in history["messages"])
         assert opening_wire.calls == 1 - (scenario == "restart")
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"}) - clicked
     if clicked:
         payload.pop("continuation", None)
-        payload["conversation_baseline"]["connect_answer"] = {
+        payload["conversation_baseline"]["question_answer"] = {
             "action": "select", "key": str(uuid4()), "question_turn": str(pending.question_turn)}
         assert session.client.post(TURN_URL, json=payload).status_code == 409
         stale = session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4())})
-        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "connect_answer_stale"
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "question_answer_stale"
 
     if scenario in {"answer", "cancel"}:
         # A new client request can still be answering the old question in another tab.

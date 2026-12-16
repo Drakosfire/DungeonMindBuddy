@@ -2097,7 +2097,7 @@ function messagePresentation(page: ActiveConversationMessages): WorldAgentConver
     schema: 'dmb_agent_conversation_history_v3', world_id: page.world_id, conversation_state: page.conversation_state,
     conversation_id: page.conversation_id, active_conversation_id: page.active_conversation_id, pointer_revision: page.pointer_revision,
     next_before_sequence: page.next_before_sequence, turns: page.messages.map(message => {
-      const { status, revision, citation_preview, authored_references, reply_object, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, connect_question: _connectQuestion, ...row } = message;
+      const { status, revision, citation_preview, authored_references, reply_object, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
       // Keep question choices and statblock links on the saved message for display.
       return { ...row, ...(authored_references ? {authored_references} : {}), lifecycle_status: status as import('../../api/types').AgentConversationTurnLifecycleV1 };
     })
@@ -6001,7 +6001,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitWorldQuestion(event?: FormEvent<HTMLFormElement>, basis?: {documentId:string;revision:number},
-    reply?: {message:string; answer:import('../../api/types').ConnectAnswer}) {
+    reply?: {message:string; answer:import('../../api/types').QuestionAnswer}) {
     event?.preventDefault();
     const pointer = historySnapshotRef.current;
     const message = reply?.message ?? composerMessage.trim();
@@ -6045,7 +6045,7 @@ export function WorldPlanAgentConversation({
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       recovery.clearInterruption();
       const submission = conversationSubmission(pointer, displayHistory);
-      if (reply) submission.conversation_baseline.connect_answer = reply.answer;
+      if (reply) submission.conversation_baseline.question_answer = reply.answer;
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
@@ -6084,7 +6084,7 @@ export function WorldPlanAgentConversation({
       refreshWorldHistory();
     } catch (reason) {
       if (!current()) return;
-      if (reply && reason instanceof LiveApiError && reason.status === 409 && reason.code === "connect_answer_stale") {
+      if (reply && reason instanceof LiveApiError && reason.status === 409 && reason.code === "question_answer_stale") {
         setConversationNotice(reply.answer.action === "search"
           ? "Check the latest question and try a different search hint."
           : "That Graph question changed. Check the latest reply.");
@@ -7612,21 +7612,21 @@ export function WorldPlanAgentConversation({
       : descriptor?.kind === 'questions' ? descriptor.continuations : undefined;
     const singleChoice = questions?.questions.length === 1 && !!questions.questions[0].options?.length;
     const buildQuestion = turn.provenance.surface_id === 'build';
-    const connect = savedMessage?.connect_question;
-    const graphQuestion = connect && authoringWorkspace && !historicalAttempt && verifiedWorldId
+    const activeQuestion = savedMessage?.user_question;
+    const activeQuestionCard = activeQuestion && authoringWorkspace && !historicalAttempt && verifiedWorldId
       && turn.provenance.world_id === verifiedWorldId && history?.conversation_id
       && history.active_conversation_id === history.conversation_id
-      ? <ConversationWorkbook key={connect.question_turn} source="" worldId={verifiedWorldId}
+      ? <ConversationWorkbook key={activeQuestion.question_turn} source="" worldId={verifiedWorldId}
           conversationId={history.conversation_id} turnId={turn.turn_id}
           disabled={!visible || !availabilityFor(true).sendReady}
-          connect={{question:connect, world:verifiedWorldId, send:(message, answer)=>{
+          askUser={{question:activeQuestion, world:verifiedWorldId, send:(message, answer)=>{
             if (!latestRef.current.mounted || !surfaceVisibleRef.current ||
                 latestRef.current.verifiedWorldId !== verifiedWorldId ||
                 historySnapshotRef.current?.conversation_id !== history.conversation_id ||
                 historySnapshotRef.current?.pointer_revision !== history.pointer_revision) return;
             void submitWorldQuestion(undefined, undefined, {message, answer});
           }}}/> : null;
-    const questionWorkbook = graphQuestion ?? (questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
+    const questionWorkbook = activeQuestionCard ?? (questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
       && verifiedWorldId && history?.conversation_id ? (
         <ConversationWorkbook
           key={`questions:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
@@ -7664,7 +7664,7 @@ export function WorldPlanAgentConversation({
             }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
           }} />
       ) : null);
-    const hideChoiceIntro = graphQuestion || (singleChoice && questionWorkbook && contextualChoiceRequests);
+    const hideChoiceIntro = activeQuestionCard || (singleChoice && questionWorkbook && contextualChoiceRequests);
     const referenceDigest = completion?.schema === 'dmb_build_graph_reference_completion_v1'
       ? completion.action_id === turn.turn_id ? completion.placement_sha256 : null
       : !completion && descriptor?.kind === 'build_graph_reference'

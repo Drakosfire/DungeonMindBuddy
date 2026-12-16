@@ -6773,7 +6773,7 @@ def world_turn_key(world_id: str, client_turn_id: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world_id}:{client_turn_id}")
 
 
-class ConnectAnswer(StrictModel):
+class QuestionAnswer(StrictModel):
     question_turn: UUID
     action: Literal["select", "cancel", "text", "reject", "search"]
     key: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -6781,7 +6781,7 @@ class ConnectAnswer(StrictModel):
     @model_validator(mode="after")
     def check_selection(self):
         if (self.action == "select") != (self.key is not None):
-            raise ValueError("Only a selected identity carries a choice key")
+            raise ValueError("Only a selected choice carries a choice key")
         return self
 
 
@@ -6792,12 +6792,12 @@ class ConversationBaseline(StrictModel):
     expected_pointer_revision: int = Field(strict=True, ge=0)
 
     observed_reply_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
-    connect_answer: ConnectAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
+    question_answer: QuestionAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_first_send(self):
-        if self.connect_answer and self.observed_reply_id is None:
-            raise ValueError("A Graph answer requires a visible question")
+        if self.question_answer and self.observed_reply_id is None:
+            raise ValueError("An answer requires a visible question")
         if self.expected_active_conversation_id is None and self.observed_reply_id is not None:
             raise ValueError("A first send cannot answer an existing reply")
         return self
