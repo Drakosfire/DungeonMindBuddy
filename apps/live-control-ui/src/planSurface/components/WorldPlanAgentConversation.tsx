@@ -1866,7 +1866,7 @@ function isHistoryTurn(
   }
   if (Object.hasOwn(value, 'graph_write_receipt')) {
     const {graph_write_receipt: receipt, ...envelope} = value;
-    return value.lifecycle_status === 'completed' && isConversationGraphWriteReceipt(receipt)
+    return value.lifecycle_status === 'completed' && isConversationGraphWriteReceipt(receipt, value.provenance)
       && isHistoryTurn(envelope, schema, worldId);
   }
   if (Object.hasOwn(value, 'lore_save_review')) {

@@ -148,6 +148,7 @@ it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
   expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(standalone);
   for (const change of [
     { status: 'running' },
+    { provenance: { ...message.provenance, capability_reply: true } },
     { graph_write_receipt: { node_id: receipt.node_id } },
     { graph_write_receipt: { ...pair, assertion_id: null } },
     { graph_write_receipt: { ...pair, additional_assertion_id: receipt.assertion_id } },

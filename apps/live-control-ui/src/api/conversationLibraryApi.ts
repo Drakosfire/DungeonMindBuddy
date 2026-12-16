@@ -66,7 +66,8 @@ export function ownerResultKeys(reply: Record<string, unknown>): string[] | null
     ? ['graph_write_root_turn_id', 'graph_write_receipt'] : null;
 }
 
-export function isConversationGraphWriteReceipt(value: unknown): value is import('./types').ConversationGraphWriteReceipt {
+export function isConversationGraphWriteReceipt(value: unknown, provenance?: unknown): value is import('./types').ConversationGraphWriteReceipt {
+  if (provenance && typeof provenance === "object" && Object.hasOwn(provenance, "capability_reply")) return false;
   const more = Object.hasOwn(value ?? {}, 'additional_assertion_id');
   if (!exactObject(value, ['node_id', 'assertion_id', ...(more ? ['additional_assertion_id'] : [])])) return false;
   const receipt = value as Record<string, unknown>;
@@ -273,7 +274,7 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
     if ('user_question' in t && (t.status !== 'completed' || 'graph_write_receipt' in t
       || !validQuestion(t.user_question, t.turn_id))) throw new Error('Saved question is invalid.');
     if ('graph_write_receipt' in t && (t.status !== 'completed'
-      || !isConversationGraphWriteReceipt(t.graph_write_receipt))) throw new Error('Saved Graph write receipt is invalid.');
+      || !isConversationGraphWriteReceipt(t.graph_write_receipt, t.provenance))) throw new Error('Saved Graph write receipt is invalid.');
     if ('retry_lineage' in t) {
       const r=t.retry_lineage;
       if (v.schema!=='dmb_active_conversation_messages_v5' || t.provenance?.surface_id!=='build' || t.provenance?.primary_work?.kind!=='build'
