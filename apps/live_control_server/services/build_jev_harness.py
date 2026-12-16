@@ -791,8 +791,17 @@ class BuildJevHarness:
             nonlocal opening_dispatched
             opening_dispatched = True
 
+        from .conversation_opening import Opening
+
+        def claim_opening(prepared):
+            from .build_jev_dispatch import prepared_driver_view
+            preparation.close()
+            view = prepared_driver_view(prepared, plan, accounting=adapter._build_jev_accounting)
+            adapter.claim_build_opening(view, plan, prepared.attempt_id)
+
+        opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
         client = decision_client(
-            authorize=authorize, record=record, select_context=select_context,
+            authorize=authorize, record=record, select_context=select_context, opening=opening,
             transport=self.decision_transport, trace=trace,
             on_dispatch=dispatch_started,
         )
@@ -816,6 +825,9 @@ class BuildJevHarness:
                     max_transport_retries=0,
                 )
             )
+            from application_state.agent_conversation.connect_objective import Continuation
+            if isinstance(result, Continuation):
+                return result
             observe_jev_sdk_result(trace, decision_attempt_id)
             with measure_storage("build_controller_usage"):
                 self._observe(result, started, "controller")

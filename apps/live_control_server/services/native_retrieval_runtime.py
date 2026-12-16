@@ -227,7 +227,7 @@ def conclude_final_batch(adapter, selection_event_id, *, scheduler_stop=None):
 class RetrievalRounds:
     """Bind one decision client to the ballot currently authorized by the host."""
 
-    def __init__(self, advance, dispatch, *, adapter, transport, api_key):
+    def __init__(self, advance, dispatch, *, adapter, transport, api_key, calls=None):
         from .plan_jev_dispatch import decision_client
 
         self._advance = advance
@@ -252,7 +252,10 @@ class RetrievalRounds:
         async def select_context(prepared):
             return await self.current.select_context(prepared)
 
-        self.client = decision_client(authorize=authorize, record=record, select_context=select_context,
+        from .conversation_opening import Opening
+        opening = (Opening(adapter, calls, self.current.claim_opening)
+                   if getattr(self.current.parent, "offer_connect", False) else None)
+        self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
             transport=transport, api_key=api_key, trace=trace)
 
     async def decide(self):

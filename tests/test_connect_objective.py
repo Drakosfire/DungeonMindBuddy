@@ -79,10 +79,61 @@ def test_new_instruction_and_selected_pair_ignore_removed_alternative(monkeypatc
         return choice
 
     monkeypatch.setattr(connect, "identity_decision", decide)
-    result = asyncio.run(connect.answer_identity(command, action))
+    from dataclasses import replace
+    result = asyncio.run(connect.classify_continuation(action, old, command.turn_id, command.message))
     if choice == "new":
         assert result is None
     elif choice == "cancel":
-        assert result.pending is None
+        assert result.change == "cancel" and result.participant is None
     else:
-        assert result.ids == ("vale", "weaver")
+        bound = asyncio.run(connect.answer_identity(replace(command, continuation=result), action))
+        assert bound.ids == ("vale", "weaver")
+
+
+@pytest.mark.parametrize("mutation", ["question", "turn", "unknown", "cancel", "predicate", "direction"])
+def test_continuation_owns_only_the_offered_gap(mutation):
+    from application_state.agent_conversation.connect_objective import Continuation
+
+    question = pending()
+    turn = uuid4()
+    values = dict(question_turn=question.question_turn, turn_id=turn, change="select", participant="vale")
+    Continuation(**values).validate_for(question, turn)
+    invalid = {
+        "question": dict(question_turn=uuid4()), "turn": dict(turn_id=uuid4()),
+        "unknown": dict(participant="weaver"), "cancel": dict(change="cancel"),
+        "predicate": dict(predicate="captain"), "direction": dict(direction="reverse"),
+    }
+    with pytest.raises(ValueError):
+        Continuation(**(values | invalid[mutation])).validate_for(question, turn)
+
+
+@pytest.mark.parametrize("mutation", ["vote", "agree", "change", "stale", "cross_chat", "extra", "absent"])
+def test_old_mill_rejects_wrong_process_even_with_correct_result(mutation):
+    from evals.buddy_benchmark.old_mill_access import check_workflow
+
+    opening = dict(action="opening_validated", choice="graph_connect")
+    evidence = dict(question_turn="q", selected="select_1", offered=["select_0", "select_1", "reverse_1"])
+    call = dict(kind="provider_call", provider_attempt_id="a", outcome="response_received", connect_choice=evidence)
+    answer = dict(observations=[call], decision_actions=[])
+    turns = [
+        dict(saved=dict(turn_id="q", conversation_id="c"), trace=dict(attempts=[dict(decision_actions=[opening])])),
+        dict(saved=dict(turn_id="a", conversation_id="c", graph_write_receipt=dict(node_id="vale")),
+             trace=dict(attempts=[answer])),
+    ]
+    check_workflow(turns, "patron-namesakes", 1)
+    if mutation == "vote":
+        answer["decision_actions"].append(opening)
+    elif mutation == "agree":
+        answer["observations"].append(dict(call, provider_attempt_id="b"))
+    elif mutation == "change":
+        evidence["selected"] = "reverse_1"
+    elif mutation == "stale":
+        evidence["question_turn"] = "old"
+    elif mutation == "cross_chat":
+        turns[1]["saved"]["conversation_id"] = "another"
+    elif mutation == "extra":
+        evidence["offered"].append("discuss")
+    else:
+        answer["observations"].clear()
+    with pytest.raises(AssertionError):
+        check_workflow(turns, "patron-namesakes", 1)

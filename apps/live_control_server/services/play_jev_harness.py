@@ -43,7 +43,8 @@ class _Discussion(GovernedConversationRuntime):
                 transport=self.decision_transport, api_key=self.decision_api_key,
             ))
             from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
-            if type(result) is NativeRetrievalSelectedV1 and result.world_action:
+            from application_state.agent_conversation.connect_objective import Continuation
+            if isinstance(result, Continuation) or (type(result) is NativeRetrievalSelectedV1 and result.world_action):
                 from .conversation_graph_write import connect_from_opening
                 return connect_from_opening(adapter, result, dialogue, driver.calls, self.decision_transport)
             return result

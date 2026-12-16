@@ -73,8 +73,8 @@ GRAPH_ADVICE = "how_to_connect"
 GRAPH_LOOKUP = "inspect_relationship"
 GRAPH_CONNECT = "graph_connect"
 CANCEL_CONNECT = "cancel_connection"
-CONNECT_ACTIONS = frozenset((GRAPH_CONNECT, CANCEL_CONNECT))
-WORLD_RELATIONSHIPS = MappingProxyType({
+CONNECT_ACTIONS = frozenset((GRAPH_CONNECT,))
+_RECORDED_RELATIONSHIPS = MappingProxyType({
     GRAPH_LOOKUP: "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
     GRAPH_ADVICE: "Explain how a person could make a connection. The user wants guidance without performing the change.",
     CANCEL_CONNECT: "Withdraw an earlier request to connect existing objects. Buddy was waiting for an identity. Nothing should be saved.",
@@ -85,6 +85,10 @@ WORLD_RELATIONSHIPS = MappingProxyType({
         "Introducing a topic or naming people and places for discussion requests no change."
     ),
 })
+
+# Only the historical menu contains cancellation. New requests have no
+# pending command to cancel. An admitted reply has a separate scoped offer.
+WORLD_RELATIONSHIPS = MappingProxyType({k: v for k, v in _RECORDED_RELATIONSHIPS.items() if k != CANCEL_CONNECT})
 
 
 def conversation_work(choice, probabilities):
@@ -116,7 +120,7 @@ def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
             name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)
         })
         if offer_connect and plan_operation is None:
-            menu.update(WORLD_RELATIONSHIPS)
+            menu.update(_RECORDED_RELATIONSHIPS if offer_connect is True else WORLD_RELATIONSHIPS)
         return menu
     if surface == "play":
         return dict(_PLAY_DESCRIPTIONS)

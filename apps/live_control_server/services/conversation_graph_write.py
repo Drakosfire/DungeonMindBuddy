@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from application_state.agent_conversation.connect_objective import Transition, actor_key
+from application_state.agent_conversation.connect_objective import Continuation, Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
@@ -38,6 +38,27 @@ def can_connect(request, principal):
     )
 
 
+async def resolve_question(adapter, calls, transport):
+    """The admitted World question is the sole continuation authority."""
+    from application_state.errors import ApplicationStateConflictError
+
+    request = adapter.request
+    admission = request._admission
+    fence = adapter.fence
+    turn = fence.turn
+    if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
+            or actor_key(adapter.native_principal.subject) != admission.actor):
+        raise ApplicationStateConflictError("The claimed turn does not own this question")
+    pending = adapter.service.pending_connect(turn, admission.actor)
+    if pending is None or pending.question_turn != admission.question_turn:
+        raise ApplicationStateConflictError("The pending question changed before classification")
+    action = pi_graph_connect.GraphAction(
+        {}, None, _identity(turn.world_id, str(turn.turn_id), step="connect:1"),
+        adapter.native_principal, fence.renewer.renew_now, fence.trace, calls, transport,
+        adapter.context_capture.observe if adapter.context_capture else None, question_turn=pending.question_turn)
+    return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
+
+
 def connect_from_opening(adapter, observed, dialogue, calls, transport):
     from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
 
@@ -45,7 +66,9 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
         raise AgentTurnServiceError("Connect requires the signed-in World owner.",
                                     code="conversation_graph_write_denied", status_code=403)
     fence = adapter.fence
-    transfer = fence.commit("claim_opening_connect", observation_id=observed.event_id,
+    decision = observed if isinstance(observed, Continuation) else None
+    transfer = fence.commit("claim_opening_connect", observation_id=None if decision else observed.event_id,
+                            continuation=decision,
                             actor=actor_key(adapter.native_principal.subject),
                             admission=adapter.request._admission)
     turn = _require_fresh_execution_append(transfer[:2])
@@ -54,7 +77,7 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
             fence.stop()
             adapter.turn = turn
             return turn
-        command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2])
+        command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2], decision)
         adapter.turn = complete_claim(
             fence, command, principal=adapter.native_principal, calls=calls,
             transport=transport, capture=adapter.context_capture,

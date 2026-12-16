@@ -1007,7 +1007,7 @@ only for a direction to write on the active page. Its presence alone never selec
 _RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
-from .surface_action_catalog import CANCEL_CONNECT, GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, WORLD_RELATIONSHIPS, conversation_work
+from .surface_action_catalog import CANCEL_CONNECT, GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, WORLD_RELATIONSHIPS, _RECORDED_RELATIONSHIPS, conversation_work
 
 _WORLD_WORK = MappingProxyType({
     **{key: Work("create", description, key) if key == GRAPH_CONNECT else Work("discuss", description)
@@ -1023,7 +1023,11 @@ WORLD_RESOLVER = _resolver_digest(_WORLD_WORK)
 
 # Saved Build turns verify their original policy digest when read. This record
 # is evidence for history and cannot authorize a new Connect handoff.
-_SAVED_WORLD_WORK = MappingProxyType({k: v for k, v in _WORLD_WORK.items() if k != CANCEL_CONNECT})
+_SAVED_WORLD_WORK = MappingProxyType({
+    **{key: Work("create", description, key) if key == GRAPH_CONNECT else Work("discuss", description)
+       for key, description in _RECORDED_RELATIONSHIPS.items()},
+    **_SCOPED_BUILD_WORK,
+})
 _SAVED_WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_SAVED_WORLD_WORK))
 
 _MENU_CONTRACTS = MappingProxyType({

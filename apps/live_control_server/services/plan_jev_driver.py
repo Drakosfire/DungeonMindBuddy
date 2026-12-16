@@ -1155,7 +1155,7 @@ class PlanJevDriver:
                     if observe_round is not None:
                         observe_round(current, finished=True)
 
-        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key, calls=self.calls)
 
     async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
         rounds = self.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round, opening=opening)

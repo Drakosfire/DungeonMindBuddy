@@ -7,7 +7,7 @@ import re
 from time import perf_counter
 from uuid import UUID
 
-from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
+from application_state.agent_conversation.connect_objective import Continuation, Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
 from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
@@ -30,6 +30,7 @@ class ConnectRequest(GraphRequest):
     turn_id: UUID | None = None
     pending: PendingIdentity | None = None
     answer_to: UUID | None = None
+    continuation: Continuation | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -336,6 +337,7 @@ class GraphAction:
     transport: object = None
     observe: Callable | None = None
     previous_user_messages: tuple[str, ...] = ()
+    question_turn: UUID | None = None
 
     def arguments(self, choice):
         if choice == self.name:
@@ -386,8 +388,16 @@ class GraphAction:
             answers = validated_choice_answers(result, {q.name for q in request.questions})
             if any(answers[q.name] not in q.options for q in request.questions):
                 raise ValueError("Unoffered Graph decision")
+            evidence = {}
+            if self.question_turn:
+                selected = answers["action"]
+                probabilities = result.answers["action"].probabilities
+                evidence["connect_choice"] = dict(
+                    question_turn=self.question_turn, selected=selected, offered=list(request.questions[0].options))
+                if selected != "new" and (not probabilities or not 0.5 < probabilities.get(selected, 0) <= 1):
+                    answers["action"] = "unresolved"
             if self.observe:
-                self.observe(dict(kind="provider_call", provider_attempt_id=admitted.attempt_id,
+                self.observe(dict(kind="provider_call", **evidence, provider_attempt_id=admitted.attempt_id,
                                   provider=PROVIDER, model=observation.response_model or MODEL,
                                   outcome="response_received", input_tokens=observation.input_tokens,
                                   output_tokens=observation.output_tokens, duration_ms=duration_ms))
@@ -579,13 +589,10 @@ async def begin_identity(command, action, ambiguity):
         revision_id=graph["revision_id"]))
 
 
-async def answer_identity(command, action):
-    pending = command.pending
-    graph = action.envelope["graph"]
-    names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
-    choices = {"unresolved": "No clear choice, or only the fixed object was named.",
+async def classify_continuation(action, pending, turn_id, message):
+    choices = {"unresolved": "Still deciding, unclear answer or only the fixed object was named.",
                "cancel": "The user cancels the outstanding request.",
-               "new": "A separate instruction replaces the pending request."}
+               "new": "A separate request or discussion, including asking about these objects without choosing one."}
     selections = {}
     for number, item in enumerate(pending.alternatives):
         for change, label in (("select", "Choose"), ("reverse", "Explicitly reverse direction and choose"),
@@ -593,17 +600,27 @@ async def answer_identity(command, action):
             key = f"{change}_{number}"
             choices[key] = f"{label} {item.name}"
             selections[key] = item, change
-    key = await identity_decision(action, dict(request=command.message, fixed_object=pending.fixed.name,
+    key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which identity does the reply choose? Contrasting names only resolves identity. "
         "Reverse or replace a role only on explicit instruction.")
-    if key == "cancel":
-        return Clarification("Cancelled. Nothing changed.", None)
     if key == "new":
         return None
-    if key == "unresolved":
+    item, change = selections.get(key, (None, key))
+    return Continuation(question_turn=pending.question_turn, turn_id=turn_id,
+                        change=change, participant=item.object_id if item else None)
+
+
+async def answer_identity(command, action):
+    pending = command.pending
+    decision = command.continuation
+    decision.validate_for(pending, command.turn_id)
+    change = decision.change
+    if change == "unresolved":
         return ask_identity(pending.model_copy(update={"question_turn": command.turn_id}))
-    item, change = selections[key]
+    item = next(p for p in pending.alternatives if p.object_id == decision.participant)
+    graph = action.envelope["graph"]
+    names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
     if (explorer.incomplete_identity_lookup(graph)
             or action.envelope["native_world_id"] != pending.native_world_id
             or action.envelope["binding_version"] != pending.binding_version
@@ -943,7 +960,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             action_type = GraphConnect
             resolver = GraphAction(envelope, None, identity, *context)
             try:
-                binding = asyncio.run(answer_identity(command, resolver)) if pending else None
+                binding = asyncio.run(answer_identity(command, resolver)) if command.continuation else None
                 if isinstance(binding, ConnectionOptions):
                     action_type = ResolvedConnect
                 if binding is None:

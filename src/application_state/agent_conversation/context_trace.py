@@ -381,7 +381,14 @@ class TracePiAction(TraceEvent):
         return self
 
 
+class ConnectChoice(TraceModel):
+    question_turn: UUID
+    selected: str = Field(min_length=1, max_length=80)
+    offered: list[str] = Field(min_length=1)
+
+
 class TraceProviderCall(TraceEvent):
+    connect_choice: ConnectChoice | None = Field(default=None, exclude_if=lambda v: v is None)
     kind: Literal["provider_call"] = "provider_call"
     provider_attempt_id: UUID | None = None
     provider: str = Field(min_length=1, max_length=128)

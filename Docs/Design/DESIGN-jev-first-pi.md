@@ -64,6 +64,14 @@ Use the full authorized menu in production. The example omits unrelated choices.
 
 Sufficiency predicts the useful next step. It grants no authority and cannot prevent a later evidence request. No mandatory sequence of classification, sufficiency vote, retrieval, reasoning and writer calls.
 
+### Opening a reply to an existing question
+
+The conversation owner resolves the visible question revision at admission. The [shared opening](../../apps/live_control_server/services/conversation_opening.py) uses that revision only after claiming the answering turn. When the claim needs SDK request bytes, hold the exact prepared envelope before dispatch authorization. With an existing claim, go straight to the scoped question. Ordinary turns without a pending question skip this work.
+
+Jev sees the missing position, fixed object, relationship, user answer and the offered choices. A selection, explicit correction, cancellation or unresolved result consumes the reply. Discard any unused opening before authorization. A separate request releases the original opening once. An SDK or claim failure propagates through the ordinary error path. No error grants authority to continue.
+
+The service rechecks the pointer, actor, claim, conversation, question and offered participant under lock. It records the decision in the existing Graph opening. Cancellation closes the question and finishes the turn atomically. Historical menus remain readable as evidence. Only the scoped answer can cancel a pending Connect.
+
 ## Tool and observation contract
 
 Register each operation once with its domain owner. Project the same descriptions, typed arguments and constraints into Pi tools and applicable Jev choices. The first two rows describe logical read capabilities. Their adapter names may follow existing registrations.
