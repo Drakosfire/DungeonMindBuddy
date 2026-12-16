@@ -1,22 +1,21 @@
 """Shared session-evidence context: not a recap and never native Graph authority."""
 import json
-from application_state.play.session_evidence import read_session_evidence,recent_session_evidence,digest
+from application_state.play.session_evidence import read_session_evidence_batch, recent_session_evidence, digest
 from application_state.errors import ApplicationStateConflictError,ApplicationStateValidationError
 
 REFERENCE_KIND="session_evidence_v1"
 MAX_CONTEXT_CHARS=24000
 
 
-def resolve_evidence_refs(world_id,refs):
-    if len(refs)>3:raise ApplicationStateValidationError("Select at most three session evidence sources")
-    packets=[];seen=set()
-    for ref in refs:
-        run_id=ref["run_id"];revision=ref["review_revision"]
-        if run_id in seen:raise ApplicationStateValidationError("Duplicate session evidence source")
-        seen.add(run_id);packet=read_session_evidence(world_id=world_id,run_id=run_id,revision=revision)
-        if ref.get("sha256") and ref["sha256"]!=packet["sha256"]:raise ApplicationStateConflictError("Session evidence digest changed")
-        packets.append(packet)
-    return {"schema_version":"dmb_session_evidence_bundle_v1","world_id":world_id,"sessions":packets,"sha256":digest(packets)}
+def resolve_evidence_refs(world_id, refs):
+    packets = read_session_evidence_batch(
+        world_id=world_id, pins=[(ref["run_id"], ref["review_revision"]) for ref in refs],
+    )
+    for ref, packet in zip(refs, packets, strict=True):
+        if ref.get("sha256") and ref["sha256"] != packet["sha256"]:
+            raise ApplicationStateConflictError("Session evidence digest changed")
+    return {"schema_version": "dmb_session_evidence_bundle_v1", "world_id": world_id,
+            "sessions": packets, "sha256": digest(packets)}
 
 
 def planning_session_evidence(world_id,provenance=None):

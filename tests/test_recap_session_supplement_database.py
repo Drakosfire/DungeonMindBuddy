@@ -11,6 +11,7 @@ import psycopg
 import pytest
 
 from application_state.errors import ApplicationStateUnavailableError
+from application_state.play.session_evidence import read_session_evidence
 from application_state.play.lifecycle import set_world_play_session_trash
 from application_state.play.session_review import commit_review
 from apps.live_control_server.services import graph_preview_runner as producer
@@ -26,7 +27,7 @@ from tests.test_recap_managed_standing_context import seed_binding
 @pytest.fixture
 def selected(tmp_path, monkeypatch, application_state_dsn):
     run_id = ended_session()
-    packet = evidence.read_session_evidence(world_id=WORLD, run_id=run_id, revision=1)
+    packet = read_session_evidence(world_id=WORLD, run_id=run_id, revision=1)
     pins = [{key: packet[key] for key in ("run_id", "review_revision", "sha256")}]
     bundle = evidence.resolve_evidence_refs(WORLD, pins)
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
@@ -165,7 +166,7 @@ def test_database_unavailability_is_not_recovered_by_a_copy(selected, monkeypatc
     run = historical_run(selected)
     def unavailable(**kwargs):
         raise ApplicationStateUnavailableError("synthetic database unavailable")
-    monkeypatch.setattr(evidence, "read_session_evidence", unavailable)
+    monkeypatch.setattr(evidence, "read_session_evidence_batch", unavailable)
     with pytest.raises(catalog.IngestRunCatalogError) as caught:
         catalog._same_session_evidence(run, selected.bundle)
     assert (caught.value.code, caught.value.status_code) == (catalog.CODE_UNAVAILABLE, 503)
@@ -177,7 +178,7 @@ def test_producer_reopens_owner_before_input_read(selected, monkeypatch):
     def unavailable(**kwargs):
         raise ApplicationStateUnavailableError("synthetic database unavailable")
 
-    monkeypatch.setattr(evidence, "read_session_evidence", unavailable)
+    monkeypatch.setattr(evidence, "read_session_evidence_batch", unavailable)
     monkeypatch.setattr(producer, "_normalized_from_registered", lambda *a, **k: pytest.fail("input read before supplement validation"))
     with pytest.raises(ApplicationStateError) as caught:
         selected.capture()
