@@ -40,15 +40,25 @@ class InspectionUnavailable(ValueError):
 
 
 def _pinned(
-    scope, principal, *, parsed_cache=None, verification_cache=None,
+    scope, principal, *, parsed_cache=None, reuse_revision=False,
     reuse_graph_proof=False, mark=None, measure=None,
 ):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
-    if reuse_graph_proof:
-        verification_cache = native.source_verification_caches.for_scope(
-            space, scope.revision_id if isinstance(scope, InspectionPin) else None,
+    if isinstance(scope, InspectionPin):
+        if (scope.native_world_id, scope.binding_version) != (
+            space,
+            bound["binding_version"],
+        ):
+            raise InspectionUnavailable("native_inspection_binding_changed")
+    verification_cache = None
+    if reuse_revision:
+        parsed_cache = _shared_parsed_cache
+    if reuse_revision or reuse_graph_proof:
+        verification_cache = (
+            native.source_verification_caches.for_pin(scope) if isinstance(scope, InspectionPin)
+            else native.source_verification_caches.for_scope(space, None)
         )
     if verification_cache is None:
         repo = native.read_repository()
@@ -58,11 +68,6 @@ def _pinned(
             **({"measure": measure} if measure is not None else {}),
         )
     if isinstance(scope, InspectionPin):
-        if (scope.native_world_id, scope.binding_version) != (
-            space,
-            bound["binding_version"],
-        ):
-            raise InspectionUnavailable("native_inspection_binding_changed")
         revision = scope.revision_id
     elif reuse_graph_proof:
         revision = None
@@ -278,15 +283,13 @@ def read_assertion(pin: InspectionPin, principal, assertion_id: str):
 
 def inspect(
     request, principal, *, include_source_span=False, source_classification=None,
-    _parsed_cache=None, _verification_cache=None,
+    _reuse_revision=False,
 ):
     selection = request.selection
-    # Share only verified revision parsing. Admission and source visibility are request-scoped.
-    if _parsed_cache is None and selection.kind in {"entity", "chronology"}:
-        _parsed_cache = _shared_parsed_cache
+    # Reuse only exact revision work. Source visibility and admission stay request-scoped.
     bound, read, access, pin, _ = _pinned(
-        request.scope, principal, parsed_cache=_parsed_cache,
-        verification_cache=_verification_cache,
+        request.scope, principal,
+        reuse_revision=_reuse_revision or selection.kind in {"entity", "chronology"},
     )
     if selection.kind == "neighborhood":
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
@@ -599,8 +602,7 @@ def open_neighborhood_anchor(request, principal, *, include_receipt=False, autho
         packet = inspect(InspectionRead(
             scope=pin,
             selection={"kind": "source", "assertion_id": assertion_id, "evidence_ref_id": evidence_ref_id},
-        ), principal, include_source_span=include_receipt, _parsed_cache=_shared_parsed_cache,
-            _verification_cache=native.source_verification_caches.for_pin(pin))
+        ), principal, include_source_span=include_receipt, _reuse_revision=True)
     except KnowledgeReadContextIntegrityError:
         if native.read_repository().get_revision(pin.native_world_id, pin.revision_id) is None:
             return empty
@@ -698,8 +700,7 @@ def shared_exact_object(request, principal):
 def shared_neighborhood(request, principal, *, object_id=None):
     bound, head, pin = _shared_retrieval_pin(request, principal)
     _, read, _, _, _ = _pinned(
-        pin, principal, parsed_cache=_shared_parsed_cache,
-        verification_cache=native.source_verification_caches.for_pin(pin),
+        pin, principal, reuse_revision=True,
     )
     return _shared_retrieval_projection(request, bound, head, pin, read, object_id=object_id)
 
