@@ -231,7 +231,7 @@ def assert_connect_owner(turns, *, expected_change=None):
     assert evidence["question_turn"] == question["saved"]["turn_id"], "Stale clarification"
     selected, offered = evidence["selected"], evidence["offered"]
     assert selected in offered and len(offered) == len(set(offered))
-    assert all(key in {"unresolved", "cancel", "new", "role"} or
+    assert all(key in {"unresolved", "cancel", "new", "role", "reject"} or
                (key.partition("_")[0] in {"select", "reverse"} and key.partition("_")[2].isdigit())
                for key in offered), "Reopened a settled decision"
     assert evidence["effective"] == selected, "A split vote did not settle the expected choice"
@@ -274,7 +274,11 @@ for key, (_, answer) in SHEPHERD_ANSWERS.items():
     CASES[key] = [*CASES["shepherd"], answer]
 NO_GRAPH_WRITE.add("shepherd-cancel")
 SHEPHERD_ANSWERS["shepherd-hint"] = ("hint", "None of these")
+SHEPHERD_ANSWERS["shepherd-spoken"] = ("hint", "None of those are the one I mean.")
 CASES["shepherd-hint"] = [*CASES["shepherd"], "None of these", "Zzxywv", "Westbridge", "Mara Westbridge · person"]
+
+
+CASES["shepherd-spoken"] = [CASES["shepherd"][0], SHEPHERD_ANSWERS["shepherd-spoken"][1], *CASES["shepherd-hint"][2:]]
 
 
 def seed_shepherds(space, *, variant):
@@ -393,7 +397,7 @@ def exercise(out, bundle, surface, variant):
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     from apps.live_control_server.services import pi_connect_evidence
-    hint = variant == "shepherd-hint"
+    hint = variant in {"shepherd-hint", "shepherd-spoken"}
     if hint:
         names.append(("Mara Westbridge", "person"))
     principal = seed_graph(world, space, names)
@@ -459,7 +463,7 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
+    spec = dict(entry=entry, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
                 shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
@@ -610,7 +614,10 @@ def exercise(out, bundle, surface, variant):
         if variant == "shepherd-text":
             assert_connect_owner(observed[:2], expected_change="select")
         else:
-            attempts = [a for t in observed[1:len(spec["prompts"])] for a in t["trace"]["attempts"]]
+            if spec["spoken"]:
+                assert_connect_owner(observed[:2], expected_change="reject")
+            first_control = 2 if spec["spoken"] else 1
+            attempts = [a for t in observed[first_control:len(spec["prompts"])] for a in t["trace"]["attempts"]]
             assert not any(a.get("decision_actions") for a in attempts)
             assert not any(o["kind"] == "provider_call" for a in attempts
                            for o in a["observations"]), "Reinterpreted an explicit choice"

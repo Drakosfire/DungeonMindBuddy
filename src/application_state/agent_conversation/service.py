@@ -1027,8 +1027,7 @@ class AgentConversationService:
                         raise ConversationBaselineConflict("That answer does not match the offered identity")
                 elif answer.action == "reject" and (not pending.alternatives or message != "None of these"):
                     raise ConversationBaselineConflict("Those choices are no longer active")
-                elif answer.action == "search" and (pending.alternatives or not message or len(message) > 256
-                                                     or pending.search_key(message) in pending.searches):
+                elif answer.action == "search" and (pending.alternatives or not message or len(message) > 256):
                     raise ConversationBaselineConflict("Use a new hint for the current question")
                 elif answer.action == "cancel" and message != "Cancel request":
                     raise ConversationBaselineConflict("That answer does not match the cancellation")

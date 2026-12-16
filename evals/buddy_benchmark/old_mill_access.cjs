@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry, firstSend, shepherd, answer, cardEntry} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -144,6 +144,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
         const active = await question(saved.turn_id);
         assert.equal(active.question_turn, saved.turn_id);
         const reply = result.cardAnswers[i] = {question_turn:saved.turn_id, action};
+        if (action === "reject" && spoken) reply.action = "text";
         if (action === "select") {
           assert.equal(active.choices.length,1);
           const [match] = active.choices;
@@ -152,6 +153,10 @@ module.exports = async function access({page, origin, world, result, graph, fres
           result.newMatch = match.node_id;
         }
         saved = await send(prompts[i],i,"send",async()=>{
+          if (reply.action === "text") {
+            await field.fill(prompts[i]);
+            return button("Send answer").click();
+          }
           if (action === "reject") return button("None of these").click();
           if (action === "select") return button(active.choices[0].name+" "+active.choices[0].kind).click();
           assert.deepEqual(active.choices,[]);

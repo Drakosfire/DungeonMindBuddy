@@ -63,12 +63,17 @@ class PendingIdentity(BaseModel):
     def search_key(self, hint):
         return sha256(" ".join(hint.casefold().split()).encode()).hexdigest()
 
-    def searched(self, turn_id, hint, choices):
+    def searched(self, turn_id, hint, choices, revision):
         key = self.search_key(hint)
-        if self.alternatives or not self.rejected or key in self.searches or not 0 < len(hint.strip()) <= 256:
+        searches = self.searches if self.revision_id == revision else ()
+        if self.alternatives or not self.rejected or not revision or not 0 < len(hint.strip()) <= 256:
             raise ValueError("A new hint is required")
-        return PendingIdentity.model_validate({**self.model_dump(), "question_turn": turn_id,
-            "alternatives": choices, "no_match": not choices, "searches": (*self.searches, key)})
+        if key in searches:
+            if choices:
+                raise ValueError("An unchanged hint cannot add new choices")
+            return self.model_copy(update=dict(question_turn=turn_id, no_match=True))
+        return PendingIdentity.model_validate({**self.model_dump(), "question_turn": turn_id, "revision_id": revision,
+            "alternatives": choices, "no_match": not choices, "searches": (*searches, key)})
 
     def display(self, person):
         if person.detail or sum(p.name.casefold() == person.name.casefold() for p in self.alternatives) > 1:
@@ -245,7 +250,7 @@ def append_transition(conn, turn, change: Transition):
         if row and row[0] == "reject":
             expected = previous.reject(turn.turn_id)
         elif row and row[0] == "search":
-            expected = previous.searched(turn.turn_id, turn.user_text, pending.alternatives)
+            expected = previous.searched(turn.turn_id, turn.user_text, pending.alternatives, pending.revision_id)
         if pending != expected:
             raise ApplicationStateConflictError("A repeated question cannot change a settled fact")
     conn.execute(

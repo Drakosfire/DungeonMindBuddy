@@ -184,7 +184,7 @@ export function ConversationWorkbook({source, worldId, conversationId, turnId, o
   if (connect) {
     const names = connect.question.choices.map(c=>c.name)
     const shared = names.find(name=>names.every(n=>n === name || n === 'The '+name))
-    return <ChoiceQuestion question={!names.length ? 'Who or what should I look for?' : shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
+    return <ChoiceQuestion question={!names.length ? 'Who or what should I look for?' : names.length === 1 ? 'Did you mean '+names[0]+'?' : shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
       options={[]} disabled={disabled} connect={connect}/>
   }
   const mode=chosenMode===undefined?(collaboration?.kind==='plan'?'plan':collaboration?.kind==='questions'?'questions':null):chosenMode

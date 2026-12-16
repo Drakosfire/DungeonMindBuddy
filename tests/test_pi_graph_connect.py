@@ -414,8 +414,27 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         pending = submit("search", "Westbridge")
         assert pending.card()["no_match"] and pending.fixed == original.fixed
         assert pending.predicate == original.predicate and pending.origin_turn == original.origin_turn
-        assert submit("search", "WESTBRIDGE", 409) == pending
+        repeated = submit("search", "WESTBRIDGE")
+        assert repeated == pending.model_copy(update={"question_turn": repeated.question_turn})
         assert queries == ["Westbridge"] and len(offers) == 1
+
+        def updated(*args):
+            result = competing(*args)
+            result["graph"]["revision_id"] = "later"
+            result["graph"]["nodes"].append(dict(id="new", presentation=dict(recorded_names=["Mara Westbridge"])))
+            return result
+
+        def now_present(envelope, world, principal, query):
+            assert envelope["graph"]["revision_id"] == "later"
+            queries.append(query)
+            return SimpleNamespace(outcome="enough", matched_node_ids=["new"],
+                                   nodes=[SimpleNamespace(node_id="new", label="Mara Westbridge")])
+
+        monkeypatch.setattr(graph, "action_candidates", updated)
+        monkeypatch.setattr(facts, "search", now_present)
+        refreshed = submit("search", "Westbridge")
+        assert [p.object_id for p in refreshed.alternatives] == ["new"]
+        assert refreshed.revision_id == "later" and queries == ["Westbridge", "Westbridge"]
         assert submit("cancel", "Cancel request") is None
         return
     if scenario == "answer":

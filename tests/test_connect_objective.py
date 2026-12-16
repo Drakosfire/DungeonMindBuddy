@@ -300,7 +300,7 @@ def test_identical_discriminators_never_offer_identity_or_role(monkeypatch):
     question = question.model_copy(update=dict(alternatives=options))
 
     async def decide(action, state, options, instruction):
-        assert set(options) == {"unresolved", "cancel", "new"}
+        assert set(options) == {"unresolved", "cancel", "new", "reject"}
         return "unresolved"
 
     monkeypatch.setattr(connect, "identity_decision", decide)
@@ -315,11 +315,11 @@ def test_rejected_set_stays_retired_and_search_cannot_resolve_identity(monkeypat
     original = pending()
     question = original.reject(uuid4())
     with pytest.raises(ValueError):
-        question.searched(uuid4(), 'Other', original.alternatives)
-    empty = question.searched(uuid4(), 'Other', ())
+        question.searched(uuid4(), 'Other', original.alternatives, 'rev')
+    empty = question.searched(uuid4(), 'Other', (), 'rev')
     assert empty.card()['no_match']
     with pytest.raises(ValueError):
-        empty.searched(uuid4(), ' OTHER ', ())
+        empty.searched(uuid4(), ' OTHER ', (original.fixed.model_copy(update={'object_id':'third'}),), 'rev')
 
     async def decide(action, state, options, instruction):
         assert set(options) == {"unresolved", "cancel", "new", "search"}
@@ -329,7 +329,9 @@ def test_rejected_set_stays_retired_and_search_cannot_resolve_identity(monkeypat
     hint = asyncio.run(connect.classify_continuation(None, empty, uuid4(), "Westbridge"))
     assert hint.change == "search" and hint.participant is None
     new = original.fixed.model_copy(update=dict(object_id='different',name='Westbridge'))
-    found = empty.searched(hint.turn_id, 'Westbridge', (new,))
+    found = empty.searched(hint.turn_id, 'Westbridge', (new,), 'rev')
+    updated = empty.searched(uuid4(), ' OTHER ', (new,), 'new-revision')
+    assert updated.revision_id == 'new-revision' and updated.alternatives == (new,)
     assert len(found.alternatives) == 1 and not found.no_match
     assert not found.reject(uuid4()).no_match
     with pytest.raises(ValueError):

@@ -374,7 +374,8 @@ class GraphConnect(GraphAction):
             hits = {n.node_id: n.label for n in result.nodes if n.node_id in result.matched_node_ids}
             if result.outcome != "enough" or not hits or set(hits) != set(result.matched_node_ids):
                 if decision and decision.change == "search":
-                    return self.stop(ask_identity(self.command.pending.searched(self.command.turn_id, self.query, ())))
+                    return self.stop(ask_identity(self.command.pending.searched(
+                        self.command.turn_id, self.query, (), self.envelope["graph"]["revision_id"])))
                 return self.stop("Which existing objects should I use? I couldn't verify both references.")
         command = self.command
         participants = (*command.pending.alternatives, command.pending.fixed) if command.pending else ()
@@ -396,6 +397,9 @@ class GraphConnect(GraphAction):
                 return self.stop("The Graph changed and I couldn't verify the original choices. Nothing changed.")
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
+            revision = current["graph"]["revision_id"]
+            if revision == pending.revision_id and pending.search_key(command.message) in pending.searches:
+                return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
             result = Search(command.message)
         else:
             result = await answer_identity(command, self) if decision else await resolve(self, command, hits)
@@ -446,10 +450,10 @@ def refresh_choices(command, graph, hits):
             continue
         node = nodes.get(key)
         if not node or label not in node["presentation"]["recorded_names"]:
-            return ask_identity(pending.searched(command.turn_id, command.message, ()))
+            return ask_identity(pending.searched(command.turn_id, command.message, (), graph["revision_id"]))
         choices.append(Participant(object_id=key, name=label, kind=node.get("kind", "object"),
                                    detail=node["presentation"].get("detail", "")))
-    return ask_identity(pending.searched(command.turn_id, command.message, tuple(choices)))
+    return ask_identity(pending.searched(command.turn_id, command.message, tuple(choices), graph["revision_id"]))
 
 
 def ask_identity(pending):
@@ -497,9 +501,10 @@ async def classify_continuation(action, pending, turn_id, message):
             selections[key] = item, change
     if not people:
         del choices["role"]
-    if not pending.alternatives and 0 < len(message.strip()) <= 256:
-        if pending.search_key(message) not in pending.searches:
-            choices["search"] = "The user provides a new name or search hint for the missing identity."
+    if pending.alternatives:
+        choices["reject"] = "The user rules out the entire offered set and still wants another match."
+    elif 0 < len(message.strip()) <= 256:
+        choices["search"] = "The user provides a name or search hint for the missing identity."
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which reply matches the user? A name, contrast or distinguishing description can choose one record. "
