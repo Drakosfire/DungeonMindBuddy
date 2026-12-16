@@ -14,30 +14,6 @@ function errorText(error: unknown) {
 
 const INITIAL_OBJECT_LIMIT = 50;
 
-const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphObjectIndex>; controller: AbortController; readers: number }>();
-
-function acquirePickerCatalog(worldId: string) {
- const scope = { managed_world_id: worldId, scope_mode: 'world' as const, campaign_id: null };
- let pending = pendingPickerCatalogs.get(worldId);
- if (!pending) {
-  const controller = new AbortController();
-  const request = getNativeGraphObjects(scope, controller.signal).finally(() => {
-   if (pendingPickerCatalogs.get(worldId)?.request === request) pendingPickerCatalogs.delete(worldId);
-  });
-  pending = { request, controller, readers: 0 };
-  pendingPickerCatalogs.set(worldId, pending);
- }
- const entry = pending;
- entry.readers++;
- return { request: entry.request, release: () => {
-  entry.readers--;
-  if (entry.readers === 0 && pendingPickerCatalogs.get(worldId) === entry) {
-   pendingPickerCatalogs.delete(worldId);
-   entry.controller.abort();
-  }
- }};
-}
-
 /** Native inspection and optional authored selection share the same catalogue. */
 export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
@@ -55,12 +31,11 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   const epoch=++generation.current,abort=new AbortController();
   setShowAll(false);
   setCatalog(null);setFailure(null);setSelected(null);setDetail(null);setDetailFailure(null);
-  const shared = compactPicker ? acquirePickerCatalog(worldId) : null;
-  (shared?.request ?? getNativeGraphObjects({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
+  getNativeGraphObjects({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal)
    .then(packet=>{if(epoch===generation.current){if(!isObjectIndexForWorld(packet,worldId))throw new Error('The World changed; refresh this view.');setCatalog(packet);}})
    .catch(e=>{if(epoch===generation.current&&!abort.signal.aborted)setFailure(errorText(e));});
-  return()=>{generation.current++;abort.abort();shared?.release();};
- },[worldId,refresh,compactPicker]);
+  return()=>{generation.current++;abort.abort();};
+ },[worldId,refresh]);
  useEffect(()=>{
   setDetail(null);setDetailFailure(null);
   if(!catalog||!selected)return;

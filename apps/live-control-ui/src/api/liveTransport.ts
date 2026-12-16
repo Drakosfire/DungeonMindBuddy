@@ -1699,6 +1699,16 @@ function admittedReadResponse(response: Response, assertCurrent: () => void): Re
   });
 }
 
+const nativeGraphQueries = new Set([
+  "/api/live/native-graph-explorer/mentions/search",
+  "/api/live/native-graph-inspection/catalog",
+  "/api/live/native-graph-inspection/read",
+  "/api/live/native-graph-inspection/complete-object",
+  "/api/live/native-graph-inspection/authoring-identities",
+  "/api/live/native-graph-inspection/related-recaps",
+  "/api/live/native-graph-inspection/recap-page",
+]);
+
 /** @internal Shared transport with access-scoped pending-read acquisition. */
 export async function authenticatedApiFetch(path: string, init?: RequestInit, onDispatch?: () => void): Promise<{
   response: Response; csrf: string | null; requestEpoch: number;
@@ -1709,11 +1719,14 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
     && (init?.method ?? "GET").toUpperCase() === "GET" && init?.body == null;
   const hostedCatalogRead = target.hostedGraphRequest && hostedGraphSubject !== null
     && path === "/api/live/world-containers" && (init?.method ?? "GET").toUpperCase() === "GET";
-  if (!localCatalogRead && !hostedCatalogRead && !isShareableRead(path, init)) {
-    const method = (init?.method ?? "GET").toUpperCase();
-    // Inspection uses POST for a scoped read, not a Graph mutation. Do not
-    // invalidate the citation owner that initiated the exact-source read.
-    if (["GET", "HEAD"].includes(method) || (method === "POST" && path === "/api/live/native-graph-inspection/read")) {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const inspectionRead = method === "POST" && nativeGraphQueries.has(path);
+  const shareInspection = inspectionRead && typeof init?.body === "string" && !onDispatch
+    && (target.hostedGraphRequest ? hostedGraphSubject !== null : target.localGraphRequest)
+    && guestBuildRequestEpoch(path, method) === null;
+  if (!localCatalogRead && !hostedCatalogRead && !shareInspection && !isShareableRead(path, init)) {
+    // Even an unshared inspection is passive. Keep other readers in the same wave.
+    if (["GET", "HEAD"].includes(method) || inspectionRead) {
       return authenticatedApiFetchOnce(path, init, onDispatch);
     }
     startReadWave();

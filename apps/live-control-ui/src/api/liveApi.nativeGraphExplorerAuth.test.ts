@@ -373,7 +373,8 @@ it("authenticates native complete-object reads with their exact revision pin", a
 
   const scope = { ...entityInspectionBody.scope, scope_mode: "world" as const };
   const signal = new AbortController().signal;
-  await api.postNativeWorldGraphCompleteObject(request, scope, signal);
+  await Promise.all([api.postNativeWorldGraphCompleteObject(request, scope, signal),
+    api.postNativeWorldGraphCompleteObject(request, scope)]);
 
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0]!;
@@ -381,7 +382,7 @@ it("authenticates native complete-object reads with their exact revision pin", a
   expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-managed-graph-token");
   expect(init).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "error" });
   expect(JSON.parse(String(init?.body))).toEqual({ request, scope });
-  expect(init?.signal).toBe(signal);
+  expect(init?.signal?.aborted).toBe(false);
 });
 
 it("uses hosted cookies only for a complete-object read with a matching World pin", async () => {
@@ -1969,4 +1970,58 @@ it("requires an exact guest example revision or an explicit empty result for thi
     fetch.mockResolvedValueOnce(Response.json({world_id:"managed", ...pin, ...bad}));
     await expect(read()).rejects.toThrow(/selected World/);
   }
+});
+
+it("shares Graph inspection catalogs only while pending in the same read wave", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const { getReadWaveVersion, startReadWave } = await import("./inFlightReads");
+  const scope = { managed_world_id: "managed-a", scope_mode: "world" as const, campaign_id: null };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ objects: [] }));
+  const before = getReadWaveVersion();
+  const picker = new AbortController();
+  const cancelled = expect(api.getNativeGraphObjects(scope, picker.signal)).rejects.toMatchObject({ name: "AbortError" });
+  const explorer = api.getNativeGraphObjects(scope);
+  picker.abort();
+  await cancelled;
+  await expect(explorer).resolves.toEqual({ objects: [] });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(getReadWaveVersion()).toBe(before);
+  const first = api.getNativeGraphObjects(scope);
+  const second = api.getNativeGraphObjects(scope);
+  startReadWave();
+  await Promise.all([first, second, api.getNativeGraphObjects(scope), api.getNativeNamedClasses("managed-a"),
+    api.getNativeGraphObjects({ ...scope, managed_world_id: "managed-b" })]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("shares Graph inspection details without combining pins, rich selections or accounts", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const read = (body: unknown) => api.authenticatedApiFetch("/api/live/native-graph-inspection/read",
+    { method: "POST", body: JSON.stringify(body) });
+  const { scope, selection } = entityInspectionBody;
+  const responses = await Promise.all([read(entityInspectionBody), read(entityInspectionBody),
+    read({ scope: { ...scope, revision_id: "revision-b" }, selection }),
+    read({ scope, selection: { ...selection, include_tagged_documents: true, include_depictions: true } })]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await expect(responses[0]!.response.json()).resolves.toEqual({});
+  api.invalidateHostedGraphAccess("owner-b");
+  await expect(responses[1]!.response.json()).rejects.toThrow(/session changed|account changed/);
+});
+
+it("shares matching visualizer mention searches without invalidating other Graph readers", async () => {
+  const api = await setup();
+  api.setNativeGraphAccessToken("synthetic-managed-graph-token");
+  const { getReadWaveVersion } = await import("./inFlightReads");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const search = (query: string) => api.authenticatedApiFetch("/api/live/native-graph-explorer/mentions/search",
+    { method: "POST", body: JSON.stringify({ managed_world_id: "managed-a", query }) });
+  const before = getReadWaveVersion();
+  await Promise.all([search("mill"), search("mill"), search("miller")]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(getReadWaveVersion()).toBe(before);
 });
