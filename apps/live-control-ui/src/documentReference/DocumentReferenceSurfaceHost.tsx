@@ -16,7 +16,8 @@ export function DocumentReferenceSurfaceHost({ children, worldId, worldName, sur
   // Identity only: content, selection, view and callback changes do not retire inspection.
   // No URL fallback while a source publisher is loading/retired.
   const sourceIdentity = JSON.stringify([accountIdentity, surface, current?.identity ?? null, current?.canvas?.workObject ?? null]);
-  return <DocumentReferenceProvider worldId={worldId} worldName={worldName} sourceIdentity={sourceIdentity} enabled={enabled} toolbar={toolbar} editorAccount={editorAccount} load={load}>
+  const searchIdentity = JSON.stringify([accountIdentity, surface]);
+  return <DocumentReferenceProvider searchIdentity={searchIdentity} worldId={worldId} worldName={worldName} sourceIdentity={sourceIdentity} enabled={enabled} toolbar={toolbar} editorAccount={editorAccount} load={load}>
     {children}
   </DocumentReferenceProvider>;
 }

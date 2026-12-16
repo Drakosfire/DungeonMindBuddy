@@ -1,3 +1,5 @@
+import { WorkspacePrimaryNavigation } from '../chrome/WorkspacePrimaryNavigation';
+import { buildBuildSurfaceInteractionPublication } from '../buildSurface/reference/buildBuildSurfaceInteractionPublication';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -77,4 +79,41 @@ describe('source publication lifecycle',()=>{
     expect(load).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText('Retire source'));await waitFor(()=>expect(screen.queryByRole('region',{name:'Document reference'})).not.toBeInTheDocument());
   });
+});
+
+function BuildPublication({ accepted }: { accepted: boolean }) {
+  const publication = useMemo(() => buildBuildSurfaceInteractionPublication({
+    documentId: A, acceptedDocument: accepted ? { documentId: A, worldId: 'elderwyld' } : null,
+    referenceContext: null,
+  }), [accepted]);
+  usePublishSurfaceInteraction(publication);
+  return null;
+}
+
+it.each(['account', 'world', 'surface', 'pending'])('keeps an early search through Build startup and clears it on %s change', change => {
+  function workspace(stage: 'opening' | 'loading' | 'accepted' | 'changed') {
+    const changed = stage === 'changed';
+    return <AgentInteractionProvider><PeekRegionProvider>
+      <WorkspacePrimaryNavigation route="build">
+        <DocumentReferenceSurfaceHost
+          accountIdentity={changed && change === 'account' ? 'other' : 'owner'}
+          worldId={changed && change === 'world' ? 'elsewhere' : 'elderwyld'}
+          surface={changed && change === 'pending' ? 'pending' : changed && change === 'surface' ? 'plan' : 'build'}>
+          {stage !== 'opening' && <BuildPublication accepted={stage !== 'loading'} />}
+        </DocumentReferenceSurfaceHost>
+      </WorkspacePrimaryNavigation>
+    </PeekRegionProvider></AgentInteractionProvider>;
+  }
+  const view = render(workspace('opening'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open document' }));
+  const field = screen.getByRole('searchbox');
+  fireEvent.change(field, { target: { value: 'x' } });
+  for (const stage of ['loading', 'accepted'] as const) {
+    view.rerender(workspace(stage));
+    expect(screen.getByRole('searchbox')).toBe(field);
+    expect(field).toHaveValue('x');
+    expect(field).toHaveFocus();
+  }
+  view.rerender(workspace('changed'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
