@@ -203,19 +203,20 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
         from .build_intentional_response import build_menu, _menu_work, question
 
         return question(work_options=_menu_work(build_menu(capabilities)[0]))["criteria"]
-    if surface in ("plan", "world"):
+    if surface == "play":
+        menu = dict(_PLAY_DESCRIPTIONS)
+    elif surface in ("plan", "world"):
         menu = ({
             "discuss": "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.",
             "read_source": "The user needs World evidence about lore, people, events, sources, rules or their connections.",
         } if surface == "world" else {
             name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)
         })
-        if capabilities and plan_operation is None:
-            menu.update(capability_choices(capabilities))
-        return menu
-    if surface == "play":
-        return dict(_PLAY_DESCRIPTIONS)
-    raise ValueError(f"No opening action catalog registered for {surface!r}")
+    else:
+        raise ValueError(f"No opening action catalog registered for {surface!r}")
+    if capabilities and plan_operation is None:
+        menu.update(capability_choices(capabilities))
+    return menu
 
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=()):
@@ -258,14 +259,14 @@ def validate_opening_action_wire(expected, raw: bytes) -> None:
 def opening_choice(event):
     """Project the same retained choice at dispatch and claim time."""
     from .native_plan_opening import NativePlanAuthorScopeObservedV1
-    from .native_retrieval import NativeRetrievalSelectedV1
+    from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalSelectedV1
     from .types import BuildOpeningIntentSelectedV1
 
     if type(event) is NativePlanAuthorScopeObservedV1:
         key = event.scope_observation.requested_work
     elif type(event) is NativeRetrievalSelectedV1:
         key = event.world_action or "discuss"
-    elif type(event) is BuildOpeningIntentSelectedV1:
+    elif type(event) in (BuildOpeningIntentSelectedV1, NativePlayIntentSelectedV1):
         key = event.requested_work
     else:
         return None
@@ -281,8 +282,8 @@ def require_selection(turn, observation_id, capability):
     from application_state.errors import ApplicationStateValidationError
     from .build_intentional_response import menu_offered
     from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
-    from .native_retrieval import NativeRetrievalSelectedV1
-    from .native_execution import NativeWorldActionV1
+    from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalSelectedV1
+    from .native_execution import NativePlayActionV1, NativeWorldActionV1
     from .native_plan_graph_need import validate_graph_need_intent_prefix
     from .types import BuildOpeningIntentSelectedV1
 
@@ -293,7 +294,9 @@ def require_selection(turn, observation_id, capability):
         raise ApplicationStateValidationError("The current opening decision is required")
     action = execution.policy.action
     decision = events[-1]
-    if (type(decision) is NativeRetrievalSelectedV1 and type(action) is NativeWorldActionV1
+    if ((type(decision), type(action)) in (
+            (NativeRetrievalSelectedV1, NativeWorldActionV1),
+            (NativePlayIntentSelectedV1, NativePlayActionV1))
             and type(receipt.native_query) is NativePlayWorldPendingV1):
         valid = decision.operation == "finish_retrieval"
     elif type(decision) is BuildOpeningIntentSelectedV1:

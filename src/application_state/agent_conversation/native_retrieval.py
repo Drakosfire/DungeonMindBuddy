@@ -524,7 +524,8 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
 
     if (type(event) is NativePlayIntentSelectedV1) != (type(parent) is NativePlayIntentDecisionInputV1):
         raise ValueError("Play intent requires its exact versioned producer")
-    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result, parent.revision_objective):
+    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(
+            result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
     from .jev_retrieval_contract import selected_world_action

@@ -89,6 +89,8 @@ def bindings():
 
 
 def available(adapter):
+    if getattr(adapter.request, "_admission", None) is None:
+        return ()
     principal = getattr(adapter, "native_principal", None)
     return tuple(binding.capability.key for binding in bindings()
                  if binding.eligible(adapter.request, principal))
