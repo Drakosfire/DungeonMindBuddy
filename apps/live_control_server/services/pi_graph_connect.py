@@ -557,6 +557,34 @@ class GraphConnect(GraphAction):
             }, question="Does the request include a statement of fact to translate or just a label?")
         return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
+    async def corrected_fact(self, message, pair, names):
+        from generationengine.types import ChoiceDecisionQuestion
+
+        labels = self.binding.revised_labels
+        if not labels or len(labels) > 96:
+            return None
+        choices = {f"label{i}": label for i, label in enumerate(labels)}
+        titles = {key: label.replace("_", " ") for key, label in choices.items()}
+        titles["none"] = "No exact replacement supplied."
+        request = self.question(message, titles,
+            "Which replacement label should appear on the connection? Keep the full role title or verb phrase, "
+            "including trailing prepositions. Omit introductory prepositions, instructions and correction adverbs.",
+            selected_pair=pair, revised=True)
+        a, b = pair
+        directions = {a: f"From {names[a]} to {names[b]}.", b: f"From {names[b]} to {names[a]}.",
+                      "unclear": "Direction not established."}
+        direction = ChoiceDecisionQuestion(name="direction", options=tuple(directions),
+            option_descriptions=directions, question=(
+                "What direction did the earlier instruction specify? Resolve the name using the reply. "
+                "Changing a label retains the original source and destination unless explicitly reversed."))
+        answers = await self.decide(request.model_copy(update={"questions": (*request.questions, direction)}))
+        source = answers["direction"]
+        predicate = choices.get(answers["action"])
+        if source not in (a, b) or not predicate:
+            return None
+        self.binding = replace(self.binding, pairs={self.endpoint_choices()[pair]: (predicate,)})
+        return dict(source=source, target=b if source == a else a, predicate=predicate)
+
     async def selection(self, message, answers):
         if answers["action"] == "clarify" and self.binding.competing_question:
             self.declined = self.binding.competing_question
@@ -577,10 +605,10 @@ class GraphConnect(GraphAction):
         a, b = pair
         # A replacement pair already owns its latest labels. A correction
         # changes the label source only for a completion of the original pair.
-        revised = revised and completing
-        label_request = self.previous_user_messages[-1] if completing and not revised else message
-        labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
-        for label in labels:
+        if revised and completing:
+            return await self.corrected_fact(message, pair, names)
+        label_request = self.previous_user_messages[-1] if completing else message
+        for label in self.binding.pairs[endpoints]:
             if answers["wording"] == "literal" and not literal_label(label, label_request):
                 continue
             for subject, target in ((a, b), (b, a)):
@@ -591,20 +619,13 @@ class GraphConnect(GraphAction):
             return None
         decision = self.question(label_request, options,
             "Which single directed relationship should be recorded? " + (
-                "Keep the direction of the original request. Choose only the corrected role noun or verb phrase. "
-                "Omit the preposition introducing a role and omit adverbs signaling a correction. "
-                "Prefer the shortest complete label that preserves meaningful modifiers."
-                if revised else
                 "Choose the standalone role title or verb phrase. Omit any preposition introducing the label. "
                 "Preserve all modifiers and any trailing preposition that belongs to the relationship. "
                 "Keep the direction requested by the user."
                 if answers["wording"] == "literal" else
                 "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."),
-            selected_pair=pair if completing or self.binding.competing_question else None, revised=revised)
-        selected = facts.get((await self.decide(decision))["action"])
-        if revised and selected:
-            self.binding = replace(self.binding, pairs={endpoints: (selected["predicate"],)})
-        return selected
+            selected_pair=pair if completing or self.binding.competing_question else None)
+        return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):
         ids = dict(zip(self.binding.aliases, self.binding.ids, strict=True))

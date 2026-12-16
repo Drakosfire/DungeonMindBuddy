@@ -404,12 +404,13 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
     assert "elira" not in binding.revised_labels
 
     async def decide(request):
-        question, = request.questions
+        question, direction = request.questions
+        assert set(direction.options) == {*pair, "unclear"}
         assert request.state["request"] == answer
         assert request.state["previous_user_messages"] == [prior]
         assert all("caretaker" not in text for text in question.option_descriptions.values())
-        return {"action": next(k for k, text in question.option_descriptions.items()
-                               if text == "Elira Vale → captain → Old Mill")}
+        return {"action": next(k for k, text in question.option_descriptions.items() if text == "captain"),
+                "direction": pair[0]}
 
     monkeypatch.setattr(action, "decide", decide)
     args = asyncio.run(action.selection(answer, dict(action="revise", endpoints=pair, wording="literal")))
