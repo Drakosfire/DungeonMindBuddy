@@ -9,7 +9,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
 
-from .conversation_opening import Binding, Recovery
+from .conversation_opening import Binding, EffectUnverified, ReceiptUnavailable, Recovery
 from .pi_world_loop import AskUser
 from . import native_graph_explorer as explorer, pi_graph_connect
 
@@ -116,7 +116,7 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
     from .agent_turn_service import AgentTurnServiceError, ApplicationStateError
 
     current = fence.turn
-    root = str(current.provenance.graph_write_root_turn_id or current.turn_id)
+    root = str(current.effect_root)
     try:
         try:
             capture = capture or ContextTraceCollector(fence)
@@ -173,11 +173,11 @@ class HiddenCommit(str):
     """The owner verified publication but cannot expose the original edge."""
 
 
-class GraphReceiptUnavailable(RuntimeError):
+class GraphReceiptUnavailable(ReceiptUnavailable):
     """The owner could not finish verification. Keep the same operation for another read."""
 
 
-class GraphWriteUnverified(RuntimeError):
+class GraphWriteUnverified(EffectUnverified):
     """The durable outcome must be checked with the same turn identity."""
 
 

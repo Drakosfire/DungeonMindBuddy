@@ -19,6 +19,14 @@ class Binding:
     undo: Callable
 
 
+class ReceiptUnavailable(RuntimeError):
+    """The owner cannot currently read its journal."""
+
+
+class EffectUnverified(RuntimeError):
+    """Inspection cannot establish the outcome of this operation."""
+
+
 @dataclass(frozen=True)
 class Recovery:
     tool: str

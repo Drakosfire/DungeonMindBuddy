@@ -531,7 +531,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             assert command.answer_to == pending.question_turn
             seen.append(command.turn_id)
             root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
-                                   provenance=SimpleNamespace(graph_write_root_turn_id=command.turn_id))
+                                   effect_root=command.turn_id)
             with service._transaction() as conn:
                 change = objectives.recovered_transition(conn, root, outcome="rejected")
                 assert change.capability == CONNECT.key and change.previous_question == pending.question_turn
@@ -815,7 +815,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert service.pending_objective(scope, actor)[0] == pending
         with service._transaction() as conn, monkeypatch.context() as patch:
             root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
-                                   provenance=SimpleNamespace(graph_write_root_turn_id=status["turn_id"]))
+                                   effect_root=status["turn_id"])
             assert conversation_objective.recovered_transition(conn, root, outcome="rejected")
             newer = pending.model_copy(update={"question_turn": uuid4()})
             patch.setattr(conversation_objective, "current_question", lambda *a: (newer, None))
