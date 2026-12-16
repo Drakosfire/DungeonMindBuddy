@@ -4,8 +4,8 @@ import {LoadedWorldGraphExplorer} from './LoadedWorldGraphExplorer';
 import {NativeGraphInspection} from './NativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 import type {NativeGraphObjectIndex,NativeGraphEntity,NativeGraphSource,NativeAssertion} from '../api/nativeGraphInspection';
-import {getNativeGraphObjects,listWorldMechanicsAssociations,inspectNativeGraph} from '../api/liveApi';
-vi.mock('../api/liveApi',()=>({listWorldMechanicsAssociations:vi.fn().mockResolvedValue([]),getNativeGraphObjects:vi.fn(),inspectNativeGraph:vi.fn()}));
+import {listWorkspacePageInventory,getNativeGraphObjects,listWorldMechanicsAssociations,inspectNativeGraph} from '../api/liveApi';
+vi.mock('../api/liveApi',()=>({listWorkspacePageInventory:vi.fn(),listWorldMechanicsAssociations:vi.fn().mockResolvedValue([]),getNativeGraphObjects:vi.fn(),inspectNativeGraph:vi.fn()}));
 vi.mock('../selectedWorld/SelectedWorldContext',()=>({useSelectedWorld:()=>({kind:'managed',worldId:'w',name:'World'})}));
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')};});
 afterEach(cleanup);
@@ -251,4 +251,27 @@ it("indexes supporting sources once for the selected records across label change
  expect(role).toHaveBeenCalledTimes(1);
  rerender(<NativeGraphObjectDetails {...props} label="Renamed" />);
  expect(role).toHaveBeenCalledTimes(1);
+});
+
+it("returns to the matching page already open behind the World atlas", async () => {
+ const original = window.location.href;
+ window.history.replaceState({}, "", "/build?world=w&documentId=page&campaign=w");
+ try {
+  vi.mocked(listWorkspacePageInventory).mockResolvedValueOnce({
+   schema_version: "dmb_workspace_document_registry_v1",
+   records: [{ title: "Object 0", document_id: "page", world_id: "w", kind: "worldbuilding_source",
+    status: "active", content_status: "committed" }],
+  } as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
+  render(<LoadedWorldGraphExplorer/>);
+  const launcher = screen.getByRole("button", {name:"Explore graph"});
+  fireEvent.click(launcher);
+  fireEvent.click(await screen.findByRole("button", {name:"Object 0"}));
+  const link = await screen.findByRole("link", {name:"Open matching page · Object 0"});
+  fireEvent.click(link);
+  expect(launcher).toHaveAttribute("aria-expanded","false");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.search).toBe("?world=w&documentId=page&campaign=w");
+ } finally {
+  window.history.replaceState({}, "", original);
+ }
 });

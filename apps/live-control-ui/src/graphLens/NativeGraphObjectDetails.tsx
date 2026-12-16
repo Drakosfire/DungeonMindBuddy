@@ -7,14 +7,14 @@ import {nativeObjectSubjectKey,projectNativeObject} from './nativeObjectProjecti
 import {SourceCitationEvidence} from '../planSurface/components/SourceCitationEvidence';
 import {NativeObjectStatblock} from './NativeObjectStatblock';
 
-export const NativeGraphObjectDetails = memo(function NativeGraphObjectDetails({detail,entityId,label,labels=new Map<string,string>([[entityId,label]]),inlineHost,onInlineOpened,entityOnly=false}:{detail:NativeGraphEntity;entityId:string;label:string;labels?:Map<string,string>;inlineHost?:HTMLElement;onInlineOpened?:()=>void;entityOnly?:boolean}) {
+export const NativeGraphObjectDetails = memo(function NativeGraphObjectDetails({detail,entityId,label,labels=new Map<string,string>([[entityId,label]]),inlineHost,onPageOpen,onInlineOpened,entityOnly=false}:{detail:NativeGraphEntity;entityId:string;label:string;labels?:Map<string,string>;inlineHost?:HTMLElement;onPageOpen?:()=>void;onInlineOpened?:()=>void;entityOnly?:boolean}) {
  const projection=projectNativeObject({kind:"admitted-native",entityId,pin:detail.scope},detail);
  const choicesFor = useMemo(() => createEvidenceChoices(detail, entityOnly), [detail, entityOnly]);
  return <>
   <h3>{label}</h3>
   {!detail.entity.found?<p>This object is unavailable in the selected revision.</p>:<>
    {!entityOnly && detail.scope.scope_mode === "world" && label !== entityId &&
-    <MatchingBuildPageLink worldId={detail.scope.managed_world_id} label={label} />}
+    <MatchingBuildPageLink worldId={detail.scope.managed_world_id} label={label} onOpen={onPageOpen} />}
    {entityOnly?<p>Source excerpts and linked statblocks are not available in the hosted explorer yet.</p>:<NativeObjectStatblock key={JSON.stringify([detail.scope,entityId])} pin={detail.scope} entityId={entityId} inlineHost={inlineHost} onInlineOpened={onInlineOpened}/>}
    {detail.entity.completeness.status!=='complete'?<p role="status">Some records are unavailable.</p>:null}
    {!detail.entity.assertions.length?<p>No admitted records for this object in this view.</p>:null}
