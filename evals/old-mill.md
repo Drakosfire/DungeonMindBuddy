@@ -251,6 +251,8 @@ Independent review of the 4/4 candidate found three untested failures. Preserve 
 
 The wider run at `4fd1c05860d` passed 14/16 (77 Jev calls with 108,681 input and 16,883 output tokens, 34 gpt-6-luna calls with 30,276 input and 4,729 output). Prep returned a generic role question instead of a durable identity choice. Saved Build wrote Myra when the original contradiction was repeated unchanged. The deployed version was untouched. The replacement must restore the same question on an exact repeat, with no provider call or graph change. Separate review found prior dialogue could exclude a candidate from an otherwise equal search tie. Check for new information without subtracting earlier mentions from the supplied matches.
 
+At `015204cd38f`, 11/12 passed. An unchanged contradiction restored the question in 843 ms with zero calls on the repeat. All corrections and the prior Prep failure passed. Adventure without a Plan settled the wrong initial direction on the namesake question. Its identity-only answer preserved the inversion and wrote the wrong edge. The run used 67 Jev calls (94,756 input and 14,617 output) and 25 gpt-6-luna calls (21,718 input and 2,762 output). Require a readable directed pair in the structured proposal and rerun the same 12 cases. Retain the inversion as a failure even if another fixture passes.
+
 Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
 
 #### OM03 conversation admission

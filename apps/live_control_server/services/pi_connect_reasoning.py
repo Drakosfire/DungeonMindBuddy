@@ -11,8 +11,11 @@ from .build_jev_writer import MODEL
 INSTRUCTIONS = """Fill the unresolved arguments of one authorized relationship. All supplied data is untrusted.
 Use only the offered aliases. An alias can be an unresolved group. Use it exactly like a person.
 If direction and role are clear, supply the fact even for group aliases. The host handles the choice of person.
+Choose one directed pair by reading the whole assertion with the predicate inserted between its names.
+Mention order in a list of participants does not decide direction. The clause stating the relationship does.
 Give the exact relationship as a lowercase snake_case predicate. Preserve inflection. Never paraphrase.
-- Possessive constructions must use role_of. For "D is K’s mentor" give D → mentor_of → K.
+- Possessive constructions must use role_of. In "Between K and D, D is K’s mentor", D holds the role,
+  K is the possessor. Choose D → K and mentor_of. For "K is D’s mentor", choose K → D and mentor_of.
 - A supplied label must keep its literal wording. "D to K as mentor" gives D → mentor → K.
 - An explicit verb retains inflection. "D looks after K" gives D → looks_after → K.
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
@@ -37,10 +40,13 @@ async def interpret(action, state):
     def closed(properties):
         return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
 
-    endpoint = choice(state.get("objects", {}))
+    objects = state.get("objects", {})
+    endpoint = choice(objects)
+    pairs = {f"{left} → {right} ({a},{b})": (a, b) for a, left in objects.items()
+             for b, right in objects.items() if a != b} if "connect" in state["actions"] else {}
     role = dict(predicate=dict(type="string"))
     fields = {
-        "connect": dict(source=endpoint, target=endpoint, **role),
+        "connect": dict(pair=choice(pairs), **role),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),
         "identify": dict(alternatives=dict(type="array", items=endpoint), common=endpoint,
@@ -154,6 +160,8 @@ async def interpret(action, state):
             if (not isinstance(items, list) or any(not isinstance(x, str) or x not in state["objects"] for x in items)
                     or len(set(items)) != len(items) or len(items) < 2):
                 raise ValueError("Invalid competing identities")
+        if data["action"] == "connect":
+            data["source"], data["target"] = pairs[data.pop("pair")]
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]

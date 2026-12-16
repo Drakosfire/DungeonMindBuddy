@@ -1373,9 +1373,9 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 @pytest.mark.parametrize(
     "decision",
     [
-        dict(action="connect", source="b", target="a", predicate="reports_to"),
-        dict(action="connect", source="b", target="a", predicate="report_to"),
-        dict(action="connect", source="b", target="a", predicate="patron_of"),
+        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="report_to"),
+        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="patron_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
     ],
@@ -1392,6 +1392,8 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     def respond(request):
         body = json.loads(request.content)
         assert json.loads(body["input"][0]["content"]) == state
+        options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
+        assert options[0]["properties"]["pair"]["enum"] == ["Taylor → Raven (a,b)", "Raven → Taylor (b,a)"]
         assert not body["tools"]
         return httpx.Response(
             200,
