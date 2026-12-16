@@ -47,7 +47,7 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
     turn = _require_fresh_execution_append(fence.commit("claim_opening_connect", observation_id=observed.event_id))
     previous = tuple(dialogue)
     command = pi_graph_connect.ConnectRequest(
-        turn.user_text, previous, lambda: fence.service.follows_unsaved_connect(turn, previous[-2:]),
+        turn.user_text, previous, lambda: fence.service.pending_connect_depth(turn, previous),
     )
     try:
         adapter.turn = complete_claim(

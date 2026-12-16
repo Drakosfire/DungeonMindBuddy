@@ -11,15 +11,21 @@ INSTRUCTIONS = """Resolve one deliberate request to connect existing objects. La
 Use dialogue only to understand the latest request. Resolve the entire directed fact together.
 A correction of identity alone preserves direction and predicate. A role replacement preserves
 direction. Honor an explicit reversal. A contrast identifies one candidate, not a link between alternatives.
-If a statement gives conflicting names for the same participant, clarify until the user resolves it.
-Do not guess from similar spelling. A repeated conflict, only naming the common endpoint, or unresolved
+When the latest user request answers a pending clarification, apply their answer to the original
+request FIRST. The answer supersedes earlier conflicting names. Choosing one alternative resolves
+the choice, even if the user also mentions the rejected alternative. Execute the resolved fact.
+For conflicting identities use identify. Give the two aliases competing for the same position,
+the common endpoint, which position is missing, and the predicate of the proposed fact.
+The pending question shows the intended direction and predicate. Reversal swaps endpoints only.
+Keep the predicate exactly unless a new role is requested. Never turn editing instructions into labels.
+Do not guess from similar spelling. Repeating the original contradiction, only naming the common endpoint, or an unresolved
 choice still needs clarification. Never invent a missing participant. Use search for missing evidence.
 For an explicit label or role preserve the literal phrase, including trailing prepositions, in the
 requested direction. For a sentence use its subject as source, a minimal verb phrase or role_of,
 and the object as target. Select only offered aliases and predicates. Decline hypothetical, advice,
 negated, quoted, unrelated, page-only or cancelled requests. Never describe success.
-Return connect with source, predicate and target, search with a short query, clarify with one
-specific question naming distinguishable options, or decline."""
+Return connect with source, predicate and target, search with a short query, identify for conflicting identities,
+clarify for missing relationship meaning, or decline."""
 
 
 async def interpret(action, state, predicates):
@@ -39,7 +45,9 @@ async def interpret(action, state, predicates):
     fields = {
         "connect": dict(source=endpoint, target=endpoint, predicate=choice(predicates)),
         "search": dict(query=dict(type="string")),
-        "clarify": dict(question=dict(type="string")),
+        "identify": dict(first=endpoint, second=endpoint, common=endpoint, predicate=choice(predicates),
+                         missing=choice(["source", "target"])),
+        "clarify": {},
         "decline": {},
     }
     variants = {key: dict(action=choice([key]), **fields[key]) for key in state["actions"]}
@@ -54,11 +62,11 @@ async def interpret(action, state, predicates):
             model=MODEL,
             input=messages,
             instructions=INSTRUCTIONS,
-            max_output_tokens=256,
+            max_output_tokens=1024,
             tools=[],
             stream=False,
             service_tier="fast",
-            reasoning={"effort": "none"},
+            reasoning={"effort": "low"},
             text={"format": dict(type="json_schema", name="connection", schema=schema, strict=True)},
         )
         if (
@@ -103,8 +111,8 @@ async def interpret(action, state, predicates):
                 user_prompt=json.dumps(messages),
                 system_prompt=INSTRUCTIONS,
                 temperature=None,
-                reasoning_effort="none",
-                max_output_tokens=256,
+                reasoning_effort="low",
+                max_output_tokens=1024,
                 max_transport_retries=0,
                 max_conformance_retries=0,
                 json_schema=schema,

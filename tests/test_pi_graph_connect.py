@@ -292,7 +292,7 @@ def test_correction_resolves_a_complete_fact(monkeypatch, answer, source, label,
 
     async def interpret(_,state,predicates):
         if not source:
-            return dict(action="clarify",question="Mira or Myra?")
+            return dict(action="identify", first="a", second="b", common="c", predicate="patron_of", missing="source")
         aliases = {name:key for key,name in state["objects"].items()}
         assert label in predicates
         return dict(action="connect",source=aliases[source],predicate=label,target=aliases[target])
@@ -301,7 +301,7 @@ def test_correction_resolves_a_complete_fact(monkeypatch, answer, source, label,
     monkeypatch.setattr(pi_connect_reasoning,"interpret",interpret)
     choice = asyncio.run(action.choose(answer))
     if not source:
-        assert choice is None and action.declined == "Mira or Myra?"
+        assert choice is None and "Mira or Myra → patron_of → Weaver" in action.declined
         return
     assert action.resolve(choice.arguments) == (source,target)
     with pytest.raises(ValueError, match="Unbound"):
@@ -389,6 +389,14 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
         assert wire.calls == int(message != ADD) + int(expected != "unbound")
+        if message != ADD:
+            from types import SimpleNamespace
+            prior = chat.service.inspect_turn(world_id=chat.world, turn_id=saved["turn_id"])
+            following = SimpleNamespace(world_id=chat.world, conversation_id=prior.conversation_id,
+                                        sequence=prior.sequence + 1)
+            messages = [{"content": prior.user_text}, {"content": prior.assistant_text}]
+            assert chat.service.pending_connect_depth(following, messages) == int(expected == "clarify")
+            assert chat.service.pending_connect_depth(following, [*messages[:1], {"content": "changed"}]) == 0
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]

@@ -23,7 +23,7 @@ class GraphRequest:
 @dataclass(frozen=True)
 class ConnectRequest(GraphRequest):
     dialogue: tuple[dict, ...] = ()
-    follows_unsaved: Callable[[], bool] | None = None
+    pending_depth: Callable[[], int] | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -205,6 +205,11 @@ class ConnectionOptions:
     def aliases(self):
         return tuple(chr(ord("a") + i) for i in range(len(self.ids)))
 
+    def supports(self, source, target, predicate):
+        return (source != target and predicate in self.pairs.get(
+            (source, target), self.pairs.get((target, source), ())
+        ))
+
     @property
     def predicates(self):
         return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
@@ -353,7 +358,7 @@ class GraphConnect(GraphAction):
         result = inspect_candidates(self.command, self.identity, self.principal, self.envelope, self.query)
         self.envelope, self.binding, self.observation = result
         if isinstance(self.binding, str):
-            record_action(self.observe, self.identity, "unbound")
+            record_action(self.observe, self.identity, "clarify")
             return "unbound", self.binding
         offers = []
         if self.binding.pairs:
@@ -381,7 +386,10 @@ class GraphConnect(GraphAction):
                 self.declined = "I left the Graph unchanged."
                 stage = "discuss"
             elif decision["action"] == "clarify":
-                self.declined = decision.get("question") or self.declined
+                stage = "clarify"
+            elif decision["action"] == "identify":
+                from .pi_connect_evidence import identity_question
+                self.declined = identity_question(self.binding, decision)
                 stage = "clarify"
             else:
                 raise ValueError("Invalid Connect continuation")
@@ -404,9 +412,8 @@ class GraphConnect(GraphAction):
     def resolve(self, arguments):
         ids = dict(zip(self.binding.aliases, self.binding.ids, strict=True))
         source, target = ids.get(arguments["source"]), ids.get(arguments["target"])
-        pairs = self.binding.pairs
-        if (self.selected != arguments or not source or not target or source == target or
-                arguments["predicate"] not in pairs.get((source, target), pairs.get((target, source), ()))):
+        if (self.selected != arguments or not source or not target or
+                not self.binding.supports(source, target, arguments["predicate"])):
             raise ValueError("Unbound directed relationship")
         return source, target
 
@@ -724,4 +731,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         return asyncio.run(pi_world_loop.run_loop(dialogue=getattr(command, "dialogue", ()), question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
     except (GenerationEngineError, OSError, ValueError, pi_world_loop.PiUnavailable) as exc:
+        import logging
+        import traceback
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        logging.getLogger(__name__).warning("Graph execution failed at %s:%s (%s)", frame.name, frame.lineno, type(exc).__name__)
         raise GraphWriteUnverified("I couldn't verify the Graph change. Retry this request to check it.") from exc

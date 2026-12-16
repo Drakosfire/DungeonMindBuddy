@@ -31,8 +31,9 @@ def search(envelope, world, principal, query):
 def inspect_candidates(command, identity, principal, previous, query):
     world = identity.managed_world_id
     prior = [m["content"] for m in command.dialogue if m["role"] == "user"]
-    pending = bool(prior and command.follows_unsaved and command.follows_unsaved())
-    history = prior if pending else prior[-1:]
+    depth = command.pending_depth() if prior and command.pending_depth else 0
+    pending = depth > 0
+    history = prior[-depth:] if pending else prior[-1:]
     request = "\n".join([*history, command.message])
     evidence = {}
     if query:
@@ -67,6 +68,11 @@ def inspect_candidates(command, identity, principal, previous, query):
         state["search_matches"] = [
             alias for alias, key in zip(options.aliases, options.ids) if key in evidence
         ]
+        summaries = {n.node_id: n.summary for n in result.nodes if getattr(n, "summary", None)}
+        state["descriptions"] = {
+            alias: summaries[key][:512] for alias, key in zip(options.aliases, options.ids)
+            if key in evidence and key in summaries
+        }
     return envelope, options, state
 
 
@@ -81,7 +87,7 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
                 names.setdefault(label.casefold(), set()).add(node["id"])
                 display[label.casefold()] = label
 
-    def mentions(text):
+    def mentions(text, *, unresolved=False):
         occupied, matched = {}, {}
         for name in sorted(names, key=lambda n: (-len(n), n)):
             for match in name_matches(name, text):
@@ -98,6 +104,9 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
                     or n.removeprefix("the ") == name.removeprefix("the ")
                 }
                 if len(set().union(*(names[n] for n in alternatives))) != 1:
+                    if unresolved:
+                        occupied[start, end] = None
+                        continue
                     return distinguish(name, alternatives)
                 entity = next(iter(names[name]))
                 occupied[start, end] = entity
@@ -118,7 +127,7 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
             offset = len(text) + 1
             earlier = earlier.casefold()
             text += "\n" + earlier
-            original = mentions(earlier)
+            original = mentions(earlier, unresolved=pending)
             if isinstance(original, str):
                 if not pending:
                     return original
@@ -153,6 +162,21 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
         if labels:
             pairs[left, right] = labels
     return ConnectionOptions(tuple(matched[k] for k in ids), ids, pairs)
+
+
+def identity_question(binding, decision):
+    first, second, common = (decision[k] for k in ("first", "second", "common"))
+    predicate = decision["predicate"]
+    ids = dict(zip(binding.aliases, binding.ids, strict=True))
+    if len({first, second, common}) != 3 or any(
+        not binding.supports(ids[alias], ids[common], predicate)
+        for alias in (first, second)
+    ):
+        raise ValueError("Invalid identity alternatives")
+    names = dict(zip(binding.aliases, binding.names, strict=True))
+    options = f"{names[first]} or {names[second]}"
+    ends = (options, names[common]) if decision["missing"] == "source" else (names[common], options)
+    return f"Which connection should I save in the Graph? {ends[0]} → {predicate} → {ends[1]}"
 
 
 async def choose_fact(action):
@@ -214,8 +238,12 @@ async def choose_fact(action):
     if choice == "none":
         return dict(action="clarify")
     actions = ["clarify", "decline"]
-    if binding.pairs:
+    if len(binding.ids) >= 3 and binding.pairs:
+        actions.append("identify")
+    if choice == "interpret" and binding.pairs:
         actions.append("connect")
     if not action.searched:
         actions.append("search")
-    return await interpret(action, dict(state, actions=actions), binding.predicates)
+    # Keep the user's answer last and separate from the question it resolves.
+    context = {k: v for k, v in state.items() if k != "request"}
+    return await interpret(action, dict(context, actions=actions, latest_user_request=state["request"]), binding.predicates)

@@ -78,6 +78,8 @@ WORLD_RELATIONSHIPS = MappingProxyType({
     GRAPH_CONNECT: (
         "Make a persistent change now. The user directs Buddy to record a relationship between "
         "two existing World objects. They may be named earlier or referred to by pronouns. "
+        "An answer to Buddy's pending question about which connection to save continues that "
+        "request, including a short answer, correction or reversal. Do not continue a cancellation. "
         "Save a fact in the Graph unless another destination is requested. "
         "Introducing a topic or naming people and places for discussion requests no change."
     ),
