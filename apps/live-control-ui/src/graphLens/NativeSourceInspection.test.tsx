@@ -32,6 +32,29 @@ it('searches all returned sources and combines type, campaign and session filter
  expect(screen.getByText('1 matching sources')).toBeVisible();expect(screen.getByRole('button',{name:/Worldbuilding 8/})).toBeVisible();
  expect(readNativeSource).not.toHaveBeenCalled();
 });
+it('narrows source metadata once per catalog and preserves order across filter changes',async()=>{
+ const sources=[item(80),item(8,'c2'),item(8)];
+ const readLabel=vi.fn(()=>'Session 80 recap');
+ Object.defineProperty(sources[0].navigation,'label',{get:readLabel});
+ vi.mocked(getNativeSourceCatalog).mockResolvedValue(catalog(sources));
+ render(<NativeSourceInspection worldId="w"/>);
+ await screen.findByText('3 matching sources');
+ const search=screen.getByRole('searchbox');
+ fireEvent.change(search,{target:{value:'SESSION 8'}});
+ expect(screen.getAllByRole('button',{name:/Session 8/})[0]).toHaveTextContent('Session 80');
+ fireEvent.change(search,{target:{value:'Session 8 recap'}});
+ expect(screen.getByText('2 matching sources')).toBeVisible();
+ readLabel.mockClear();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:'c2'}});
+ expect(screen.getByText('1 matching sources')).toBeVisible();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:''}});
+ expect(screen.getByText('2 matching sources')).toBeVisible();
+ expect(readLabel).not.toHaveBeenCalled();
+ fireEvent.change(search,{target:{value:'sc180'}});
+ expect(screen.getByRole('button',{name:/Session 80/})).toBeVisible();
+ expect(getNativeSourceCatalog).toHaveBeenCalledTimes(1);
+ expect(readNativeSource).not.toHaveBeenCalled();
+});
 it('keeps unnamed sources readable and reports incomplete label/filter coverage',async()=>{
  const s=item();s.navigation.label=null;s.navigation.status='unavailable';const c=catalog([s]);c.navigation_complete=false;c.catalogue.complete=false;
  vi.mocked(getNativeSourceCatalog).mockResolvedValue(c);render(<NativeSourceInspection worldId="w"/>);

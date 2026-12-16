@@ -2219,3 +2219,7 @@ Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraph
 ### Incremental Graph object search at 7227ea1f93bf
 
 10,092 paths, 2,773,848 text lines and 116 binary candidates. Reviewed worldGraph/graphObjectSearch.ts 1–49 and graphObjectSearch.test.ts 1–44 with NativeGraphDemo.tsx 405–430 and NativeGraphInspection.tsx 49–108. Retain one set of matching index entries in catalog order within each immutable snapshot. Only narrow when the new normalized query contains the previous term. Re-rank aliases on every change. A counter on text.includes for Object 0 through Object 1403 and queries 1, 14, 140, 1403 measured 1,404 checks per query before and 1,404 / 675 / 38 / 6 after, with identical counts of 675 / 38 / 6 / 1 results. This trades one array of matching references for fewer comparisons. 15 focused checks and TypeScript passed.
+
+### Explorer source search at 2b6ec7f29a1d
+
+10,092 paths, 2,773,988 text lines and 116 binary candidates. Reviewed graphLens/NativeSourceInspection.tsx 1–75 and NativeSourceInspection.test.tsx 1–57. Share the incremental matcher without object ranking. Keep campaign and session choices independent of query text. Filtering previously rebuilt normalized source text for every eligible row on each render. The regression verifies zero hidden-label reads across campaign changes, one catalog request and zero body requests. 20 focused checks and TypeScript passed.

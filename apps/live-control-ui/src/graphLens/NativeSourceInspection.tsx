@@ -1,3 +1,4 @@
+import {createGraphObjectSearch} from '../worldGraph/graphObjectSearch';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {getNativeSourceCatalog,readNativeSource} from '../api/liveApi';
 import {sameInspectionPin} from '../api/nativeGraphInspection';
@@ -56,10 +57,18 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
  const visibleBody=selectedRecapPassage&&body!==null
   ?new TextDecoder('utf-8',{ignoreBOM:true}).decode(new TextEncoder().encode(body).subarray(selectedRecapPassage.byte_start,selectedRecapPassage.byte_end))
   :selectedSection?characters.slice(selectedSection.char_start,selectedSection.char_end).join(''):body;
- const sources=current?.catalogue.sources??[];
- const campaigns=[...new Set(sources.flatMap(s=>s.navigation.campaign_id?[s.navigation.campaign_id]:[]))].sort();
- const sessions=[...new Set(sources.filter(s=>!campaign||s.navigation.campaign_id===campaign).flatMap(s=>s.navigation.session_id?[s.navigation.session_id]:[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
- const found=sources.filter(s=>(!kind||s.navigation.kind===kind)&&(!campaign||s.navigation.campaign_id===campaign)&&(!session||s.navigation.session_id===session)&&[label(s),s.navigation.campaign_id??'',s.navigation.session_id??'',s.source_artifact.source_artifact_id].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+ const sources=useMemo(()=>current?.catalogue.sources??[],[current]);
+ const campaigns=useMemo(()=>[...new Set(sources.flatMap(s=>s.navigation.campaign_id?[s.navigation.campaign_id]:[]))].sort(),[sources]);
+ const sessions=useMemo(()=>[...new Set(sources.filter(s=>!campaign||s.navigation.campaign_id===campaign)
+  .flatMap(s=>s.navigation.session_id?[s.navigation.session_id]:[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),[sources,campaign]);
+ const searchSources=useMemo(()=>createGraphObjectSearch(sources,s=>({
+  names: [], // Preserve source catalog order, including exact label matches.
+  text: [label(s),s.navigation.campaign_id??'',s.navigation.session_id??'',s.source_artifact.source_artifact_id].join(' '),
+ })),[sources]);
+ const matches=useMemo(()=>searchSources(query),[searchSources,query]);
+ const found=useMemo(()=>!kind&&!campaign&&!session?matches:matches.filter(({navigation})=>
+  (!kind||navigation.kind===kind)&&(!campaign||navigation.campaign_id===campaign)&&(!session||navigation.session_id===session)
+ ),[matches,kind,campaign,session]);
  return <section aria-label="Source browser">
   <button type="button" onClick={()=>{setCatalog(null);setSelected(null);setBody(null);setSections([]);setPassage('');setRefresh(v=>v+1);}}>Refresh sources</button>
   {failure?<p role="alert">{failure}</p>:!current?<p role="status">Loading sources…</p>:<>
