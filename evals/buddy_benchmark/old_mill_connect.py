@@ -495,6 +495,7 @@ if __name__ == "__main__":
         choices=(
             "OM03-3",
             "OM03-access",
+            "OM03-decisions",
             "J03",
             "OM04-add",
             "OM04-1",
@@ -505,16 +506,18 @@ if __name__ == "__main__":
         ),
         default="OM03-3",
     )
-    from evals.buddy_benchmark import old_mill_access
+    from evals.buddy_benchmark import old_mill_access, old_mill_decisions
 
     parser.add_argument("--surface", choices=("prep", "saved", "blank", "world"))
     parser.add_argument("--variant", choices=tuple(old_mill_access.CASES))
     args = parser.parse_args()
-    if args.case == "OM03-access":
+    if args.case in {"OM03-access", "OM03-decisions"}:
+        if args.case == "OM03-decisions" and args.variant not in old_mill_decisions.CASES:
+            parser.error("OM03-decisions requires a registered Connect variant")
         if not args.surface or not args.variant:
-            parser.error("OM03-access requires --surface and --variant")
+            parser.error(f"{args.case} requires --surface and --variant")
     elif args.surface or args.variant:
-        parser.error("--surface and --variant require OM03-access")
+        parser.error("--surface and --variant require OM03-access or OM03-decisions")
     if not __debug__ or not (args.bundle / "index.html").is_file():
         raise RuntimeError("Requires assertions and a built UI")
     out = Path(mkdtemp(prefix="old-mill-"))
@@ -524,7 +527,10 @@ if __name__ == "__main__":
         empty_database("DMB_OM_CORE_ADMIN") as core,
     ):
         os.environ.update({APP_DSN: app, CORE_DSN: core})
-        if args.case == "OM03-access":
+        if args.case == "OM03-decisions":
+            old_mill_decisions.exercise(out, args.bundle, args.surface, args.variant,
+                                        old_mill_decisions.CASES[args.variant])
+        elif args.case == "OM03-access":
             old_mill_access.exercise(out, args.bundle, args.surface, args.variant)
         else:
             exercise(out, args.bundle, args.case)

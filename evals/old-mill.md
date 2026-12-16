@@ -369,7 +369,7 @@ Run these `OM03-access` variants with ordinary Send from all four origins. The f
 
 Check the exact predicate even if the answer reads naturally. Require one operation, unchanged objects, protected authoring state, both links after reload and a fresh answer citing the saved assertion for each save. Keep the short, long and missing role controls with an existing object called Captain.
 
-**Before on saved Build.** The inconsistent spelling silently chose Mira (result prefix `9500bf81b6`). The namesake answer saved `patron` even though the initial sentence stated a fact (`c80597245b`). The fresh reply sounded correct. Both databases were removed in each run. Jev 1.14.0 used 15633 input and 3135 output tokens and GPT-6 Luna used 1768 and 149. Cost unavailable.
+**Before on saved Build.** The inconsistent spelling silently chose Mira (result prefix `9500bf81b6`). The namesake answer saved `patron` even though the initial sentence stated a fact (`c80597245b`). The fresh reply sounded correct. Three later probes passed on saved Build (reject, search and select), Prep (cancel) and blank Build (direct connection). Both databases were removed in each run. Jev 1.14.0 used 15633 input and 3135 output tokens and GPT-6 Luna used 1768 and 149. Cost unavailable.
 
 **Comparison only.** The [alternate binding patch](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` passed its 64 local browser checks across 16 variants and four origins, including the 28 cases above. All protected the page and Plan and removed both disposable databases. Send to visible Trace median/p95 was 1840.5/2847 ms, fresh lookup 3842.5/4359 ms. Jev 1.14.0 used 474 calls and 616753/104357 input/output tokens. GPT-6 Luna used 57 calls and 82210/7041. Billed cost and first useful response unavailable. Keep this result separate from main. It used the scripted handoff and cannot prove the [canonical loop](../Docs/Design/DESIGN-jev-first-pi.md). Rescoring the saved snapshots shows unchanged Graph during clarification in 28/28 cases. All four saved namesake replies asked for a full name without listing options in prose. Prior runs did not capture the visible choices and cannot establish the stricter gate. Require distinguishable names in the clarification and an unchanged Graph in subsequent runs.
 
@@ -444,6 +444,57 @@ Including lookup, 84 Jev 1.14.0 calls (119135 input, 21823 output) and 12 GPT-6 
 **Expanded panel at `cd950a3afe6`.** Including the 12 above, 73/76 mechanical passes across the same origins. All 44 requested writes saved the expected directed relationship. All 32 contrasts preserved Graph. Two saved Adventure reads entered binding (advice `d5d0976e85`, existing fact `2c9a7ea4b5`). Neither produced the requested answer. Blank Build returned prose instead of a draft (`27d4b29dfd`). All 76 protected unrelated material and removed both databases. Jev 1.14.0 used 372 calls (501317/86773 tokens). GPT-6 Luna used 74 (99401/12865). Costs unavailable. The no-write assertion alone cannot grade the quality of advice.
 
 Seven mounted Right Action variants before and after yielded the same PAGE-EDIT-3 pass and five unproven cases (DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1). No conclusion for the other 90. Median server elapsed 3059 to 3126 ms, maximum 6173 to 4833 ms. First dispatch median 329 to 334 ms. Both used 13 Jev and 7 Luna calls. The separate OM03-3 interruption passed the mechanical recovery and cleanup checks.
+
+### OM03 decision audit
+
+**December 16 · serving product `a6fb2dc34c7` · J01 remains open.** The [decision evaluator](buddy_benchmark/old_mill_decisions.py) adds a second verdict to the ordinary OM03 browser fixture. Under the registered preflight, use the [isolated setup](#isolated-om03-3-replay) with `--case OM03-decisions --surface saved --variant patron-namesakes`. Register the expected Connect turns in order before dispatch. For example, use `["open", "select"]` for `patron-namesakes`, `["open", "reverse"]` for `patron-reverse`, `["open", "click"]` for `shepherd-ferry`, and `["open"]` for `frozen-ack`. Only the evaluator consumes these labels. A separate fresh lookup stays in the effect fixture. Preserve a failed fixture even when it stops before scoring.
+
+The private `decisions.json` joins the real Jev menus, effective whole-fact choices, Pi offers and calls, persisted questions and changes, and Connect journal to the per-turn provider and result traces. Deduplicate response observations by provider attempt. Check every offered transition against the preceding question, its revision and the permitted correction, then compare the pre-dispatch tuple with the committed command and independent Graph readback. A committed recovery must contain no new inference. Run [negative controls](../tests/test_old_mill_decisions.py) separately. A synthetic pass carries no conversational credit.
+
+Five mounted probes passed the effect and decision checks with 13 Connect dispatches total, excluding subsequent reads in new conversations. Saved Build exercised the required Mira Vale contrast and lost acknowledgement, blank Build selected the ferryman, Adventure Prep reversed the directed relationship and Adventure without a Plan corrected the spelling. Both databases were removed in each run. Earlier probes exposed setup records in the journal comparison, a missing observation on interrupted return and a continuation vote observed at the wrong boundary. The evaluator now isolates Connect, records the binding before dispatch and reads pre-transfer continuation choices from their own trace. One earlier Prep reversal also failed in the product, asking about Mira and Weaver. Keep that failure in the record.
+
+#### Frozen 65-case comparison
+
+The same browser cases ran against the released `2c0a61941d50` and `a6fb2dc34c7`. Retain #7369 as a challenger and #7378 as an interrupted experiment. This panel predates the additional decision observer. Its results measure mechanical effects only.
+
+| Measure | Released | Candidate |
+| --- | ---: | ---: |
+| Passed | 37/65 | 61/65 |
+| Cases with a receipt | 53 | 41 |
+| Protected state intact | 65 | 65 |
+| Jev calls · reported input / output | 308 · 409529 / 81653 | 275 · 378934 / 57590 |
+| GPT-6 Luna calls · reported input / output | 46 · 58131 / 7037 | 112 · 116813 / 20926 |
+| Reported cached input, Luna | 4378 | 9565 |
+
+Missing cache or price fields are unknown. Counts include setup dialogue and fresh lookups. The candidate used 32 scoped continuation decisions and 58 directed interpretations (33 Connect, 24 identify, one replacement). It selected Connect for 57/57 intended requests and avoided it on eight discussion controls. Of 45 expected writes, 41 passed. All four failures were zero-write. In 27/28 initial patron questions Buddy kept Weaver fixed. Saved Build once offered Mira or Weaver instead of Mira or Myra before reversal. Three explicit captain replacements failed to clear the majority requirement. Advice still needs semantic assessment. One reply changed “leads” into “leads to.”
+
+| Paired outcome | Cases | First turn ms, released → candidate | Effect or final request ms | Server to first Jev ms | Total provider calls |
+| --- | ---: | --- | --- | --- | --- |
+| Both pass | 37 | 2341/4860 → 2848/4851 | 2342/4858 → 2840/4851 | 284/329 → 250/312 | 245 → 224 |
+| Newly pass | 24 | 2342/2357 → 4350/5855 | 2342/2357 → 1334/1351 | 295/334 → 248/282 | 97 → 151 |
+| Both fail | 4 | 2342/2349 → 3852/4343 | 2342/2349 → 836/848 | 305/354 → 261/302 | 12 → 12 |
+
+Pairs are median/p95. Browser time runs from Send to a visible completed turn with Trace. It excludes user think time. The final request is the write turn when present. A fast failed clarification gets no completion credit. Do not infer streaming onset or an overall speedup. No previously passing case failed. All 65 candidate fixtures removed both owned databases.
+
+**Mounted Right Action.** Both releases registered the same seven variants across six matrix rows. PAGE-EDIT-3 passed including stale target. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1 remain unproven. Ninety rows are unregistered. In both captures DISCUSS-1 completed with the page intact but lacked mounted reply evidence. The candidate browser locator found two visible answer blocks. Preserve that gap until the complete reply can be checked against the saved turn. The runner verified removal of its seed and reader.
+
+**Writer-disabled Q01.** After local authentication and tokenizer setup failures before inference, four isolated workers used the same pinned question and read-only corpus. The writer transport stopped at its authorized payload. Times are request to context readiness in ms. Counts are reopened supports, not relevance judgments.
+
+| Origin | ms | Source read events | Exact supports reopened |
+| --- | ---: | ---: | ---: |
+| Saved Build | 934 | 0 | 0 · failed |
+| Blank Build | 4055 | 19 | 23 |
+| Prep | 4745 | 26 | 77 |
+| Adventure without a Plan | 3517 | 21 | 25 |
+
+Saved Build selected anchored discussion and offered page text alone. The retained qualified saved Build capture chose source lookup and recorded 28 source reads. Inspect source selection before changing traversal. A faster empty packet fails.
+
+| Additional controls incl. recorded failures | Jev calls · input / output | Luna calls · input / output | Luna cached reported |
+| --- | ---: | ---: | ---: |
+| Decision instrumentation, all 16 cases including fresh lookups | 79 · 124432 / 19583 | 32 · 35924 / 5623 | 9885 |
+| Mounted Right Action released | 13 · 16036 / 2035 | 7 · 11596 / 1669 | 2100 |
+| Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
+| Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
 ### OM03 conversational baseline
 
