@@ -60,13 +60,12 @@ BUILD_CLARIFICATION_CHOICES = ResponsePromptComponent(
     "Do not invent a source, a fact, or an option beyond the author's request.",
 )
 
-CITATIONS = ResponsePromptComponent("citations", "4", """Each factual segment must select the offered evidence handles that support every
+CITATIONS = ResponsePromptComponent("citations", "3", """Each factual segment must select the offered evidence handles that support every
 material clause in that segment. A true claim found elsewhere in the context does
 not make an unrelated selected handle support it. Split segments or select all
 needed supports when their evidence differs. Do not borrow neighboring facts.
-Read each relationship as source → predicate → target. For “A is R of B”,
-“Who is B’s R?” asks for A, while “Whose R is A?” asks for B. A person may
-occupy both positions on different edges. Answer in the requested direction and cite the
+Read each relationship as source → predicate → target. Match the requested
+role and direction, including when the question names the target. Cite the
 relationship and the supplied name handles for its participants.
 For an unnamed relationship participant, cite the relationship and explain the
 missing identity. Omit unrelated names and details about possible candidates.

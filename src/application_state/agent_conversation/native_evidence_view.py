@@ -93,7 +93,7 @@ def _domain_meaning(entries):
     return result
 
 
-def _label_relationships(rows, *, role_labels):
+def _label_relationships(rows):
     """Join only unambiguous, equally qualified names already in this evidence."""
     names = {}
     for row in rows:
@@ -123,19 +123,12 @@ def _label_relationships(rows, *, role_labels):
         if left or right:
             predicate = claim["predicate"].split(":")[-1].replace("_", " ")
             proof = ", ".join(h for h in (left, right) if h)
-            # Present an “of” label with its complement. This affects display
-            # only. The predicate, aliases and citation identity stay unchanged.
-            if role_labels and predicate.endswith(" of"):
-                claim["role_relationship"] = (
-                    f"[{row['assertion_handle']}] {source} is {predicate} {target} (names: {proof})"
-                )
-            else:
-                claim["directed_relationship"] = (
-                    f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
-                )
+            claim["directed_relationship"] = (
+                f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
+            )
 
 
-def semantic_frame(host, *, project_managed_images=False, role_labels=True):
+def semantic_frame(host, *, project_managed_images=False):
     """Explicit projection of an owner-reconstructed current native host frame.
 
     Literal/domain payloads are context and never recursively scrubbed. Only typed
@@ -221,7 +214,7 @@ def semantic_frame(host, *, project_managed_images=False, role_labels=True):
             qualification_aliases[key] = alias
             qualifications[alias] = metadata
         presented['qualification'] = qualification_aliases[key]
-    _label_relationships(assertions, role_labels=role_labels)
+    _label_relationships(assertions)
     statements = []
     for i, row in enumerate(statement_rows):
         payload = row["payload"]
@@ -440,15 +433,13 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
     Current producers always use semantic_frame. This reader does not try hashes
     or emit alternate prompts; original request and frame bindings remain exact.
     """
+    expected = semantic_frame(host, project_managed_images=project_managed_images)
     representation = world_context_representation(actual)
     actual_collection = actual.get('native_assertions')
-    rows = (actual_collection or {}).get("assertions", ())
-    expected = semantic_frame(host, project_managed_images=project_managed_images,
-        role_labels=any("role_relationship" in row["assertion"] for row in rows))
     # Retained requests predating the name join have no directed relationship labels.
     # Reconstruct the whole presentation, never trust a supplied label or handle.
     if actual_collection is not None and expected["native_assertions"] is not None and not any(
-            "directed_relationship" in row["assertion"] or "role_relationship" in row["assertion"] for row in rows):
+            "directed_relationship" in row["assertion"] for row in actual_collection["assertions"]):
         _remove_relationship_labels(expected)
     if actual_collection is not None and 'qualifications' not in actual_collection:
         expected = _inline_qualifications(expected)
@@ -467,14 +458,12 @@ PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
 
 
 _DIRECTED = "Relationships show source → predicate → target with supporting names."
-_ROLES = "Role labels read “source is role of target”. Other relationships show source → predicate → target."
 
 
 def plan_frame_for_prose(host, prose):
     """Retained Plan prose has no JSON frame. Its fixed header identifies the projection."""
-    roles = prose.startswith(PLAN_EVIDENCE_HEADING + _ROLES + "\n\n")
-    frame = semantic_frame(host, role_labels=roles)
-    if not roles and not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
+    frame = semantic_frame(host)
+    if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
         _remove_relationship_labels(frame)
     return frame
 
@@ -508,10 +497,7 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         return str(value)
 
     parts = [PLAN_EVIDENCE_HEADING.rstrip()]
-    assertions = (frame["native_assertions"] or {}).get("assertions", ())
-    if any("role_relationship" in row["assertion"] for row in assertions):
-        parts.append(_ROLES)
-    elif any("directed_relationship" in row["assertion"] for row in assertions):
+    if any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
         parts.append(_DIRECTED)
     if frame["input_status"] == "partial":
         parts.append("Some evidence was unavailable.")
@@ -571,7 +557,7 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
                 content = value.get("entity") if value["kind"] == "entity_ref" else words({
                     key: item for key, item in value.items() if key != "kind"
                 })
-                parts.append(claim.get("role_relationship") or claim.get("directed_relationship",
+                parts.append(claim.get("directed_relationship",
                     f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}"))
     def blocks(rows):
         for row in rows:

@@ -136,7 +136,7 @@ Keep the distinction between permission and topic. The opening records Jev’s g
 
 ### J01d relationship perspective
 
-[#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) and [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) deployed together at `b4fd4046540`. [Signed-in guidance passed, but a lookup cited the inverse relationship](../../evals/old-mill.md#om03-relationship-perspective). The full mounted repeat passed 64/65 effects and 56/57 Connect audits. Keep the saved Build split reversal, hosted direction, device recovery and cleanup gates open.
+[#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) and [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) deployed together at `b4fd4046540`. [Signed-in guidance passed, but a lookup cited the inverse relationship](../../evals/old-mill.md#om03-relationship-perspective). The full mounted repeat passed 64/65 effects and 56/57 Connect audits. **Hold J01.** The new reciprocal lookup fixture caught one reversed write in an isolated no-Plan run. Retain the benchmark, discard the unsuccessful presentation experiments and repair directed selection before resuming readback. Keep the saved Build split reversal, hosted direction, device recovery and cleanup gates open.
 
 ### J01 decision checks
 
