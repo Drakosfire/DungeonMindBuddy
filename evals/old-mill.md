@@ -539,6 +539,28 @@ The interrupted local browser comparison covered 65 distinct matched cases acros
 
 Median/p95 with the [retry comparison](#om03-retry-accounting) boundaries. First-turn medians rose in both groups. Total dispatches rose from 354 to 416. Jev 1.14.0 made 297 calls (422210/64327 reported input/output tokens). GPT-6 Luna made 119 (132000/20771, 9273 reported cached). No complete monetary cost was available.
 
+### OM03 post-removal panel
+
+The 28 cases previously tested only with the retired selector ran again on `1b54fcd835f`. All 28 passed. Combine these with the 37 post-removal cases above, counting each fixture once. The three cohorts shared backend code and loop fingerprint `9d2f2889345a` with the same mounted UI. The scorer change between the first seven and the remaining 58 concerns punctuation in a separate dense fixture. This comparison measures #7413 against `2c0a61941d50`. It does not cover later Graph UI changes.
+
+| Origin | Passed | Exact writes | Expected non-effects |
+| --- | ---: | ---: | ---: |
+| Saved Build including loaded Retry | 17/17 | 12 | 5 |
+| Blank Build | 16/16 | 11 | 5 |
+| Unrelated Adventure Prep | 16/16 | 11 | 5 |
+| Adventure without a Plan | 16/16 | 11 | 5 |
+
+Rechecking the saved [decision records](buddy_benchmark/old_mill_decisions.py) passed 57/57 Connect cases with 150 provider dispatches within Connect. All 28 first identity questions preserved the fixed participant, direction, role and competing identities. Pi recorded 89 inspections, 44 questions and 45 Connect invocations matching 45 journal entries. No unauthorized reopening, invalidation, duplicate read of an unchanged gap or duplicate effect was detected. All eight advice and hypothetical controls avoided Connect. The four advice answers gave the correct manual steps. All 65 fixtures preserved protected state and removed both databases.
+
+The saved Build interruption appeared in 835 ms. Retry showed the link in 2882 ms, returned the same receipt on replay and answered the fresh question in 3854 ms. All 45 write cases cited the exact edge in fresh chat. Inspection of the saved answers found the intended direction in all 45. The [signed-in failure with competing relationships](#om03-removal-replay) remains outside this panel and still fails end-to-end qualification.
+
+| Matched outcomes | Cases | First completed turn ms | Effect or last turn ms | Server to first Jev ms | Provider calls |
+| --- | ---: | --- | --- | --- | ---: |
+| Both passed | 37 | 2341/4860 → 2853/4360 | 2342/4858 → 2844/3856 | 284/329 → 244/303 | 245 → 222 |
+| Newly passed | 28 | 2342/2357 → 3855/5362 | 2342/2357 → 1338/2347 | 299/346 → 246/301 | 109 → 188 |
+
+Median/p95 with the [retry comparison](#om03-retry-accounting) boundaries. Time to first useful content is unavailable for this panel. Across all turns including fresh lookups, Jev 1.14.0 made 291 calls (411035/62740 input/output tokens, including 32 continuation calls). GPT-6 Luna made 119 (131916/20493, 11592 reported cached), including 33 direct, 24 identity and four role interpretations. Cache coverage is partial and full monetary cost unavailable. The 28 new runs account for 108 Jev and 49 Luna calls. Do not sum the two panels.
+
 ### OM03 whole pair selection
 
 The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.
