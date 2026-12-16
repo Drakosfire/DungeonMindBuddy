@@ -1539,17 +1539,31 @@ def test_contextual_name_can_only_propose_a_question(monkeypatch):
     decision = dict(action="resolve", source="a", target="b", setting="c", predicate="mentors")
 
     async def interpret(action, state):
-        from apps.live_control_server.services.pi_connect_reasoning import contextual_pairs
-        pairs = contextual_pairs(state["objects"], state["mentioned"], state["ambiguous_groups"])
-        assert len(pairs) == 6
-        for pair in pairs.values():
-            assert {"b", "c"} <= set(pair.values())
-            assert ("a" in pair.values()) == ("setting" in pair)
+        assert set(state["possible_settings"]) == {"b", "c"}
+        assert set(state["competing_aliases"]) == {"a", "b", "c"}
         return decision
 
     monkeypatch.setattr(facts, "interpret", interpret)
     result = asyncio.run(facts.resolve(SimpleNamespace(envelope=envelope, previous_user_messages=()), command))
     assert result.pending.fixed.name == "Leon"
     assert {p.name for p in result.pending.alternatives} == {"Dara Reed", "Dara Holt"}
-    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a")):
+    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a"),
+                    dict(predicate="absent")):
         assert isinstance(facts.directed(command, envelope, refs, decision | invalid), str)
+
+
+def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling():
+    message = "Add a connection between the Weaver and Mira that Myra is the Weaver’s patron."
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Mira Vale", "Mira Quill", "Myra", "Weaver")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    envelope = dict(graph=view, native_world_id="world", binding_version=1)
+    command = connect.ConnectRequest(message, turn_id=uuid4())
+    refs = facts.references(view, message)
+    for decision in (dict(source="a", target="c", setting="b"),
+                     dict(source="b", target="c")):
+        rejected = facts.directed(command, envelope, refs, dict(action="resolve", predicate="patron_of", **decision))
+        assert isinstance(rejected, str)
+    result = facts.directed(command, envelope, refs, dict(action="identify", predicate="patron_of",
+        alternatives=["a", "b"], common="c", missing="source"))
+    assert {p.name for p in result.pending.alternatives} == {"Mira Vale", "Mira Quill", "Myra"}

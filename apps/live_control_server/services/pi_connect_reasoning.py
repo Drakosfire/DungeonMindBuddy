@@ -22,7 +22,8 @@ Keep all internal modifiers and trailing prepositions but omit leading articles 
 If a role is itself the name of an object, use named_role. Only this form can use the extra
 explicit object as part of the predicate. Never turn a competing participant into a role.
 For resolve choose the complete pair including its setting when offered. A setting is a
-location or heading outside the requested relationship. Never set aside a conflicting
+location or heading outside the requested relationship. The assertion must include all mentions of
+both participants and the role without the setting. Otherwise identify. Never set aside a conflicting
 spelling or an alternative participant as context.
 For conflicting names in one position choose identify. Select the directed group with the competing
 names together and give the predicate. If no group is offered supply the competing aliases and common alias.
@@ -53,19 +54,6 @@ def directed_options(objects, required):
     return choices
 
 
-def contextual_pairs(objects, mentioned, groups):
-    """Both exact names participate, or one is the setting of a namesake question."""
-    first, second = mentioned
-    pairs = directed_options({key: objects[key] for key in mentioned}, [])
-    for group in groups:
-        for fixed, setting in ((first, second), (second, first)):
-            for left, right in ((group, fixed), (fixed, group)):
-                label = (f"{objects[left][:120]} → {objects[right][:120]} "
-                         f"(setting: {objects[setting][:120]}, {left},{right},{setting})")
-                pairs[label] = dict(source=left, target=right, setting=setting)
-    return pairs
-
-
 async def interpret(action, state):
     from generationengine import GenerationClient, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
@@ -83,13 +71,17 @@ async def interpret(action, state):
     endpoint = choice(objects)
     grouped = state.get("competing_aliases", [])
     pairs = directed_options(objects, grouped)
-    if "mentioned" in state:
-        pairs = contextual_pairs(objects, state["mentioned"], state["ambiguous_groups"])
+    contextual = {}
+    for setting in state.get("possible_settings", ()):
+        remaining = {key: objects[key] for key in grouped if key != setting}
+        for label, pair in directed_options(remaining, []).items():
+            contextual[f"{label} (setting: {objects[setting][:120]}, {setting})"] = dict(pair, setting=setting)
     role = dict(predicate=dict(type="string"))
     fields = {
         "connect": dict(pair=choice(pairs), **role),
         "named_role": dict(source=endpoint, target=endpoint, role_alias=endpoint, **role),
-        "resolve": dict(pair=choice(pairs), **role) if "mentioned" in state else dict(source=endpoint, target=endpoint, **role),
+        "resolve": (dict(pair=choice(contextual), **role) if contextual
+                    else dict(source=endpoint, target=endpoint, **role)),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),
         "identify": (dict(pair=choice(pairs), **role) if grouped else
@@ -206,7 +198,7 @@ async def interpret(action, state):
                     or len(set(items)) != len(items) or len(items) < 2):
                 raise ValueError("Invalid competing identities")
         if "pair" in data:
-            data.update(pairs[data.pop("pair")])
+            data.update((contextual if data["action"] == "resolve" else pairs)[data.pop("pair")])
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]
