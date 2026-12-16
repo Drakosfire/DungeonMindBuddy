@@ -2051,3 +2051,9 @@ Both retained Page cases failed before when inventory enumeration was prohibited
 Campaign creation previously read all Plans and all Runbooks in two checked transactions. One query now returns at most one owner ID, retaining Plan precedence and descending recency and ID within kind. Discarded records count across campaigns. World documents stay separate. No index or uniqueness change, and concurrent creation still uses a separate insert transaction. World Adventure creation bypasses this path.
 
 The cross-kind case failed on the first inventory call before. Five disposable PostgreSQL cases passed afterward, including a World Plan sharing a path with a campaign Runbook and a different campaign's Plan correctly conflicting with that Runbook.
+
+### Pinned session evidence at 6fc68e17fb61
+
+10,070 paths, 2,765,727 text lines and 116 binary candidates. Reviewed apps/live_control_server/services/session_evidence.py 1–103, models/session_evidence.py 1–end, src/application_state/play/session_evidence.py 1–end, migration 0039 lines 10–15 and tests/application_state/test_session_evidence_consumers.py 19–69 and new batch regression, tests/test_recap_session_supplement_database.py 24–32 and 164–186.
+
+Adventure recovery and recap reuse need the exact selected review revisions, including subsequently trashed sessions. The three-session fixture counted three checked transactions before and one after. Pair each ID with its requested revision in SQL and reconstruct packets in requested order before validating hashes. Empty selections still skip storage. Retain the current active-only recent list separately. Sixteen focused cases passed including World isolation, request order, missing or invalid revisions, changed digest, duplicate selection, retry after Trash, API scope and unavailable storage. No inference or prompt policy change.

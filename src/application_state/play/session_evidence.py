@@ -32,14 +32,43 @@ def evidence(payload, world_id, run_id, revision):
     return {**packet,"sha256":digest(packet)}
 
 
-def read_session_evidence(*,world_id,run_id,revision):
-    world_id=_require_world_id(world_id);run_id=_as_uuid(run_id,field_name="run_id")
-    if type(revision) is not int or revision<1:raise ApplicationStateValidationError("Evidence revision must be positive")
+def read_session_evidence(*, world_id, run_id, revision):
+    return read_session_evidence_batch(world_id=world_id, pins=[(run_id, revision)])[0]
+
+
+def read_session_evidence_batch(*, world_id, pins):
+    """Reopen exact revisions in request order, including subsequently trashed sessions."""
+    if not pins:
+        return []
+    if len(pins) > 3:
+        raise ApplicationStateValidationError("Select at most three session evidence sources")
+    world_id = _require_world_id(world_id)
+    requested = {}
+    for run_id, revision in pins:
+        run_id = _as_uuid(run_id, field_name="run_id")
+        if run_id in requested:
+            raise ApplicationStateValidationError("Duplicate session evidence source")
+        if type(revision) is not int or revision < 1:
+            raise ApplicationStateValidationError("Evidence revision must be positive")
+        # No stored revision can exceed the PostgreSQL integer key.
+        if revision > 2**31 - 1:
+            raise ApplicationStateNotFoundError("Session evidence not found in this World")
+        requested[run_id] = revision
+
     with checked_unit_of_work() as conn:
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("SELECT e.payload FROM play.session_review_revision e JOIN play.run r USING(run_id) WHERE r.world_id=%s AND e.run_id=%s AND e.revision_n=%s",(world_id,run_id,revision));row=cur.fetchone()
-        if not row:raise ApplicationStateNotFoundError("Session evidence not found in this World")
-        return evidence(row["payload"],world_id,run_id,revision)
+        rows = conn.execute(
+            """SELECT e.run_id, e.payload
+               FROM unnest(%s::uuid[], %s::integer[]) AS pin(run_id, revision_n)
+               JOIN play.session_review_revision e USING (run_id, revision_n)
+               JOIN play.run r USING (run_id)
+               WHERE r.world_id = %s""",
+            (list(requested), list(requested.values()), world_id),
+        ).fetchall()
+    payloads = dict(rows)
+    if len(payloads) != len(requested):
+        raise ApplicationStateNotFoundError("Session evidence not found in this World")
+    return [evidence(payloads[run_id], world_id, run_id, revision)
+            for run_id, revision in requested.items()]
 
 
 def recent_session_evidence(*,world_id,limit=3):

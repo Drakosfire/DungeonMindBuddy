@@ -25,6 +25,48 @@ def ended_session(note='The party crossed the broken boardwalk.',final_thoughts=
     return run_id
 
 
+def test_batch_pinned_sessions_preserves_exact_order_and_fails_closed(application_state_dsn, monkeypatch):
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from application_state.play import session_evidence as storage
+
+    ids = [ended_session(note=f"Session {i}") for i in range(3)]
+    commit_review(world_id=WORLD, run_id=ids[1], command_id=str(uuid4()),
+                  request=request(ids[1], "save", 1, final_thoughts="Changed"))
+    expected = [read_session_evidence(world_id=WORLD, run_id=run, revision=rev)
+                for run, rev in zip(reversed(ids), (1, 2, 1))]
+    refs = [{key: row[key] for key in ("run_id", "review_revision", "sha256")} for row in expected]
+
+    transactions = []
+    original = storage.checked_unit_of_work
+
+    def counted():
+        transactions.append(1)
+        return original()
+
+    monkeypatch.setattr(storage, "checked_unit_of_work", counted)
+    assert resolve_evidence_refs(WORLD, [])["sessions"] == []
+    assert not transactions
+    bundle = resolve_evidence_refs(WORLD, refs)
+    assert bundle["sessions"] == expected
+    assert bundle["sha256"] == storage.digest(expected)
+    assert len(transactions) == 1
+    with pytest.raises(ApplicationStateNotFoundError):
+        resolve_evidence_refs(WORLD, [dict(refs[0], review_revision=2**64)])
+    for invalid in (True, 0, -1):
+        with pytest.raises(ApplicationStateValidationError):
+            resolve_evidence_refs(WORLD, [dict(refs[0], review_revision=invalid)])
+    with pytest.raises(ApplicationStateNotFoundError):
+        resolve_evidence_refs("another-world", refs)
+    with pytest.raises(ApplicationStateNotFoundError):
+        resolve_evidence_refs(WORLD, [refs[0], dict(refs[1], review_revision=3)])
+    with pytest.raises(ApplicationStateConflictError):
+        resolve_evidence_refs(WORLD, [refs[0], dict(refs[1], sha256="0" * 64)])
+    with pytest.raises(ApplicationStateValidationError):
+        resolve_evidence_refs(WORLD, [refs[0], refs[0]])
+    with pytest.raises(ApplicationStateValidationError):
+        resolve_evidence_refs(WORLD, [*refs, refs[0]])
+
+
 def test_exact_evidence_and_planning_retry_survive_new_reflections_and_trash(application_state_dsn):
     run_id=ended_session();first=read_session_evidence(world_id=WORLD,run_id=run_id,revision=1)
     assert [source['kind'] for source in first['sources']]==['scene_note','closing_reflections']
