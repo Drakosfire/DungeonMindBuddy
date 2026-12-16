@@ -335,17 +335,23 @@ export function createGraphFallbackPositions(
   // revealable band follows the connected bubbles; extreme counts shrink it.
   if (!isolated.length) return result;
   let connectedBottom = 0, left = Infinity, right = -Infinity;
+  let remaining = isolated.length;
   for (const [id, point] of result) {
-    if (!degree(id)) continue;
+    if (!degree(id)) {
+      remaining--;
+      continue;
+    }
     const r = radius(id);
     connectedBottom = Math.max(connectedBottom, point.y + r);
     left = Math.min(left, point.x - r);
     right = Math.max(right, point.x + r);
   }
+  if (!remaining) return result;
   const top = Math.min(5700, connectedBottom + 100);
   const height = MAX_GRAPH_COORDINATE - top - 40;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(isolated.length * 5920 / height)));
-  const rows = Math.max(1, Math.ceil(isolated.length / columns));
+  const count = connectedBottom ? remaining : isolated.length;
+  const columns = Math.min(count, Math.ceil(Math.sqrt(count * 5920 / height)));
+  const rows = Math.ceil(count / columns);
   const spacing = Math.min(42, 5920 / columns, height / rows);
   // Align the band with the connected graph while retaining the canvas margins.
   const width = (columns - 1) * spacing;

@@ -554,6 +554,10 @@ describe("loaded corpus exploration", () => {
     const midpoint = (left: typeof a, right: typeof a) =>
       (positions.get(left.id)!.x + positions.get(right.id)!.x) / 2;
     expect(midpoint(c, d)).toBeCloseTo(midpoint(a, b));
+    const single = createGraphFallbackPositions(index, { savedPositions: {
+      [a.id]: { x: 500, y: 5700 }, [b.id]: { x: 700, y: 5700 }, [c.id]: { x: 300, y: 100 },
+    } });
+    expect(single.get(d.id)?.x).toBe(600);
     for (const x of [0, 6000]) {
       const pins = { [a.id]: { x, y: 700 }, [b.id]: { x, y: 800 }, [c.id]: { x: 100, y: 300 } };
       const placed = createGraphFallbackPositions(index, { savedPositions: pins });
