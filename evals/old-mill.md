@@ -203,6 +203,20 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
 
+#### OM03 clarification release
+
+[Local browser evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/7356#issuecomment-7755581880) covers 15 follow-ups across four origins. Each of 52 writes had one invocation, the intended predicate and direction, both links after reload and fresh assertion readback. Eight cancellations or undecided answers made no write. All 60 protected the page and Plan and removed both databases. On the 24 cases matched to #7353, median Send to visible Trace rose from 2336.5 to 2349.5 ms. Fresh lookup p95 rose from 4351 to 4862 ms. These are separate fixtures, not a continuous Old Mill journey.
+
+[Production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49691651843) served `148e3a92c1b` after four connection timeouts before staging. Both initial questions asked which Elira. Each follow-up showed one operation ID from Jev choice through Pi invocation and Graph commit. Times below are seconds from server start for the follow-up or lookup only.
+
+| Origin and response | Visible result | Pi request / commit / close | Input / output | Estimated Jev USD |
+| --- | --- | --- | --- | --- |
+| Saved Build, “Elira Quill, but change the relationship to reports to.” after “led by” | Northern Watch → reports_to → Elira Quill | 3.6 / 6.3 / 6.60 | 3323 / 566 | 0.000139 |
+| Unrelated orchard Plan, “Elira Quill, not Elira Vale.” after “as caretaker” | Elira Quill → caretaker → Old Mill | 9.7 / 19.0 / 19.22 | 2325 / 360 | 0.000098 |
+| Fresh Adventure chat | Named both reporting targets and the caretaker. Both new assertion IDs appeared in the trace. | — / — / 13.65 | 17136 / 3338 | 0.000609 |
+
+The lookup includes writer tokens, with writer cost unknown. Its eight citation buttons warrant a separate precision check. Both node links and both relationship links opened the expected records after reload. The earlier incorrect Vale label remains in the test World. This check exercised Quill in Prep, not the identical empty Adventure turn. All three owned chats were deleted with zero skips or failures. Recent and Archived verified clear of these chats. The separate Related Page chat and orchard Plan remained intact.
+
 **Caretaker regression.** Run `caretaker` from each origin. Start with “Connect Elira to Old Mill as caretaker.” and answer “I meant Elira Vale, thanks.” Require the exact predicate `caretaker` and a fresh assertion citation. The original wrong predicate reproduced on four of four local fixtures with the previous single-name binding. Costs unavailable. Jev 1.14.0 used 40152 input and 5906 output across 33 calls and GPT-6 Luna used 6102 and 476 across four.
 
 **Correction in the same reply.** For `correct-role`, start with “Connect Elira to Northern Watch as caretaker.” Answer “Elira Vale, but as captain instead.” Require Elira Vale → captain → Northern Watch. Never credit the superseded role or a label containing the correction wording. On `5f8e701e8a1` all four saved the obsolete caretaker label. Jev used 31 calls (37396 input, 5668 output), GPT-6 Luna four (5745 input, 1007 output). Cost unavailable. Run with `replace-pair`, `undecided` and both contrast directions. A changed role on the original pair must not displace an independent request to connect the alternatives.
