@@ -5,7 +5,7 @@ document_class: design_decision
 status: active_direction
 version: 2.0
 created_at: "2026-09-22"
-updated_at: "2026-12-13"
+updated_at: "2026-12-15"
 workstream: AGENT-INTERACTION
 architecture_authorities:
   - "ARCHITECTURE-surface-interaction-layer.md"
@@ -24,15 +24,12 @@ selected_components:
 
 ## Status
 
-**Selected, pending implementation · 2026-12-13.** Adopt Pi Agent Core for
+**Runtime selected · 2026-12-13.** Adopt Pi Agent Core for
 Buddy conversation execution. Keep Jev for structured decisions and GenerationEngine
 for inference. The [conversation roadmap](../Roadmaps/ROADMAP-conversation-experience.md#pi-and-cross-document-editing)
 records rollout evidence through its retirement on 2026-12-15. Framework selection is closed.
 
-Today the [turn service](../../apps/live_control_server/services/agent_turn_service.py)
-dispatches directly to specific Jev harnesses for ordinary governed turns. Hermes
-still has fallback, Graph query and consulted Adventure edit callers. The old
-single-runtime diagram understated the work needed to change that boundary.
+The [canonical Jev-first action contract](DESIGN-jev-first-pi.md) specifies decision ownership, tool observations and continuation within this runtime. J01 is the only active experiment. The [roadmap](../Roadmaps/ROADMAP-jev-first-pi.md#j01-experiment) records qualification separately.
 
 ## 1. Runtime decision
 
@@ -125,7 +122,7 @@ the exact provider request, budgets and dispatch authorization before sending.
 Use local aliases in model input. Keep operation IDs, revisions and receipts
 host-side. Tool handlers independently recheck authority. A Pi hook or proposed
 tool call cannot grant permission. End the loop on a committed terminal result
-or unresolved effect. Disable independent retries and automatic continuations.
+or unresolved effect. Allow observation-driven continuation within the authorized attempt. Disable independent retries and automatic follow-ups after termination.
 
 Extend the [runtime port](../../apps/live_control_server/services/agent_runtime.py)
 for the events and callbacks the governed routes actually need. Retire concrete
