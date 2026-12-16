@@ -411,7 +411,7 @@ def test_build_capture_preserves_page_thread_and_repeated_turns(tmp_path):
                 self.turn = str(uuid4())
                 from apps.live_control_server.services.agent_turn_service import _turn_idempotency_key
 
-                self.turns += ({"turn_id": self.turn, "user_text": json["message"],
+                self.turns += ({"turn_id": self.turn, "sequence": len(self.turns) + 1, "user_text": json["message"],
                                 "idempotency_key": str(_turn_idempotency_key("world", json["turn_id"])),
                                 "lifecycle_status": "completed", "assistant_text": "Reply"},)
                 return self.response({"turn_id": json["turn_id"],
@@ -431,6 +431,10 @@ def test_build_capture_preserves_page_thread_and_repeated_turns(tmp_path):
     w.capture_case(client, "world", request_template, case, tmp_path / "second",
                    build_thread_id="thread", expected_conversation_id=client.conversation)
     _, first, second = [body for _, body in client.posts]
+    assert first["conversation_baseline"] == dict(expected_active_conversation_id=client.conversation,
+                                                  expected_pointer_revision=3, observed_reply_id=None)
+    assert second["conversation_baseline"] == {**first["conversation_baseline"],
+                                               "observed_reply_id": client.turns[0]["turn_id"]}
     assert first["client_thread_id"] == second["client_thread_id"] == "thread"
     assert first["surface"] == second["surface"] == request_template["surface"]
     assert "build_authored_references" in first and "build_authored_references" not in second

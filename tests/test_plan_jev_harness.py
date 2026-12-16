@@ -51,7 +51,15 @@ def route_case(a,tmp_path,*,status='completed'):
     harness=Harness(decision_transport=decisions,writer_transport=wire,
         decision_api_key='synthetic-not-secret',writer_api_key='synthetic-not-secret')
     from types import SimpleNamespace
-    kwargs=dict(native_principal=SimpleNamespace(role='gm'),root=tmp_path,pointer_store=HermesSessionPointerStore(tmp_path/'pointers'),
+    if hasattr(a, "request"):
+        from application_state.agent_conversation.types import ConversationBaseline
+
+        pointer = a.service.get_world_pointer(a.world_id)
+        a.request.conversation_baseline = ConversationBaseline(
+            expected_active_conversation_id=pointer.active_conversation_id,
+            expected_pointer_revision=pointer.revision, observed_reply_id=None)
+    kwargs=dict(native_principal=SimpleNamespace(role='gm', subject="plan-fixture"), operator_subject="plan-fixture",
+        root=tmp_path,pointer_store=HermesSessionPointerStore(tmp_path/'pointers'),
         owner_resolver=lambda request:{'kind':'world','id':a.world_id,'name':'Synthetic park World'},
         work_resolver=lambda *_args:a.work,graph_resolver=lambda *_args:pytest.fail('unused campaign graph'),
         plan_graph_resolver=lambda *_args:a.bootstrap,runtime=harness,conversation_service=AgentConversationService())

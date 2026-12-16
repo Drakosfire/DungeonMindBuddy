@@ -140,6 +140,8 @@ def case(tmp_path, monkeypatch, surface, *, note="Preserve my saved note.", hist
         retained = read_retained()
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     request = AgentTurnRequest.model_validate({**_payload(), "turn_id":str(uuid4()),
+        **({"conversation_baseline":{"expected_active_conversation_id":None, "expected_pointer_revision":0,
+                                      "observed_reply_id":None}} if surface == "plan" else {}),
         "surface":{"surface_id":surface, "instance_id":surface+"-rules-only"},
         "owner_scope":{"kind":"world", "world_id":world}, "primary_work":primary,
         "client_work_state":"saved_clean", "message":"Please check the relevant rule.",
@@ -150,7 +152,7 @@ def case(tmp_path, monkeypatch, surface, *, note="Preserve my saved note.", hist
     def execute(runtime, *, replay=False):
         def forbidden(*args, **kwargs):
             pytest.fail("Rules-only/replay acquired Graph or mutable work")
-        return execute_agent_turn(request, root=tmp_path, pointer_store=pointers,
+        return execute_agent_turn(request, root=tmp_path, pointer_store=pointers, operator_subject="rules-fixture",
             owner_resolver=lambda _:owner, work_resolver=forbidden if replay else agent._work_resolver,
             graph_resolver=forbidden, plan_graph_resolver=forbidden,
             runtime=runtime, conversation_service=service)
