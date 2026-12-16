@@ -301,10 +301,16 @@ def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, m
     reader = service.EntityReadService
     exact_read = reader.get_complete_entity
     exact_ids = []
+    expected = {}
 
     def record_exact(instance, context, entity_id):
         exact_ids.append(entity_id)
-        return exact_read(instance, context, entity_id)
+        result = exact_read(instance, context, entity_id)
+        packet = service.jsonable_encoder(result, sqlalchemy_safe=False)
+        for assertion in packet["assertions"]:
+            assertion["metadata"].pop("evidence_groups", None)
+        expected[entity_id] = packet
+        return result
 
     monkeypatch.setattr(reader, "get_complete_entity", record_exact)
     monkeypatch.setattr(reader, "list_entities", lambda *_: pytest.fail("enumerated the World catalog"))
@@ -315,6 +321,7 @@ def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, m
         assert response.status_code == 200, response.text
         packet = response.json()
         assert packet["scope"] == pin
+        assert packet["entity"] == expected[entity_id]
         assert packet["entity"]["entity"]["entity_id"] == entity_id
         assert packet["entity"]["assertions"]
 
