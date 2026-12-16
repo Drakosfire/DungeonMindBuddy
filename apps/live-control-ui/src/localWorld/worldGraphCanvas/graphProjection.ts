@@ -347,10 +347,14 @@ export function createGraphFallbackPositions(
     right = Math.max(right, point.x + r);
   }
   if (!remaining) return result;
-  const top = Math.min(5700, connectedBottom + 100);
+  const top = connectedBottom ? Math.min(5700, connectedBottom + 56) : 100;
   const height = MAX_GRAPH_COORDINATE - top - 40;
   const count = connectedBottom ? remaining : isolated.length;
-  const columns = Math.min(count, Math.ceil(Math.sqrt(count * 5920 / height)));
+  // The connected graph already occupies the upper part of the viewport.
+  // Prefer a wide band below it, but never shrink spacing to gain width.
+  const domainColumns = Math.ceil(Math.sqrt(count * 5920 / height));
+  const bandColumns = connectedBottom ? Math.min(Math.floor(5920 / 42), Math.ceil(Math.sqrt(count * 3))) : 0;
+  const columns = Math.min(count, Math.max(domainColumns, bandColumns));
   const rows = Math.ceil(count / columns);
   const spacing = Math.min(42, 5920 / columns, height / rows);
   // Align the band with the connected graph while retaining the canvas margins.

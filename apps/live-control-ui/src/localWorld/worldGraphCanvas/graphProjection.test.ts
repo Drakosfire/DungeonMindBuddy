@@ -546,6 +546,22 @@ describe("loaded corpus exploration", () => {
     expect(retained.get(b.id)!.x).toBeNaN();
   });
 
+  it("fits sparse graphs in shallow rows without moving the connected pair", async () => {
+    const { snapshot } = await graphRecord();
+    const pair = { ...snapshot, objects: snapshot.objects.slice(0, 2), relationships: snapshot.relationships.slice(0, 1) };
+    const extra = Array.from({ length: 36 }, (_, i) => ({
+      ...pair.objects[0], id: `solo-${i}` as typeof pair.objects[number]["id"],
+    }));
+    const original = createGraphFallbackPositions(indexLocalWorldGraph(pair));
+    const positions = createGraphFallbackPositions(indexLocalWorldGraph({ ...pair, objects: [...pair.objects, ...extra] }));
+    for (const [id, point] of original) expect(positions.get(id)).toEqual(point);
+    const rows = extra.map(node => positions.get(node.id)!.y);
+    const bottom = Math.max(...[...original.values()].map(p => p.y)) + graphBubbleRadius(1);
+    expect(Math.min(...rows) - bottom).toBeGreaterThanOrEqual(40);
+    expect(Math.max(...rows) - bottom).toBeLessThan(200);
+    expect(minimumCenterDistance([...positions.values()])).toBeGreaterThanOrEqual(40);
+  });
+
   it("centers unconnected rows below connected bubbles without shifting saved positions", async () => {
     const { snapshot } = await graphRecord();
     const [a, b, c, d] = snapshot.objects;

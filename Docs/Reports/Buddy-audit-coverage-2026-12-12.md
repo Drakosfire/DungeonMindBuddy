@@ -2191,3 +2191,7 @@ Automatic placement started the connected graph at x=640 and unconnected rows at
 10,090 paths, 2,773,098 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/localWorld/worldGraphCanvas/GraphCircleGlyph.tsx 1–23, WorldGraphCanvas.tsx 66–116 and 1351–1361 and worldGraphCanvas.css 141–171.
 
 The full graph used a 17-unit name baseline below center even on 18-unit circles. Move labels toward the center and bound long labels on small circles with SVG textLength. Preserve existing character limits, full accessible names and native titles. A disposable 825px canvas with 49 objects and seven relationships showed the two lines separated at 65% fit and 100% zoom. Text remains small at fit zoom. Twenty-five focused checks and TypeScript passed including a wide five-letter name.
+
+### Sparse Graph fit at fc819b0a281f
+
+10,091 paths, 2,773,136 text lines and 116 binary candidates. Reviewed worldGraphCanvas/graphProjection.ts 349–375 and graphProjection.test.ts 549–565. Use wider rows below connected components while preserving isolated-only layout and saved positions. With 36 isolated objects below a connected pair, the last row moved from 310 to 182 units below the pair without changing the pair or sacrificing minimum separation. 29 focused checks and TypeScript passed.
