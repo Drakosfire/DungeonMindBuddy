@@ -241,7 +241,7 @@ def test_loaded_retry_only_excludes_the_witnessed_local_interruption():
         jev_dispatches(result, state)
 
 
-def test_readback_requires_rendered_reply_and_exact_directed_evidence():
+def test_readback_requires_rendered_reply_and_exact_directed_evidence(capsys):
     from evals.buddy_benchmark.old_mill_access import check_relationship_answer
 
     edge = dict(source_id="a", target_id="b", id="relationship", predicate="reports_to")
@@ -250,6 +250,10 @@ def test_readback_requires_rendered_reply_and_exact_directed_evidence():
     inverse = 'Graph records (fact): "Jory" → reports to → "Dara"'
     citations = ["second", "relationship", "first"]
     check_relationship_answer(reply, reply, citations, edge, names, "Dara", "Jory")
+    assert "independent prose assessment" in capsys.readouterr().out
+    direct = "Dara → reports to → Jory."
+    check_relationship_answer(direct, direct, citations, edge, names, "Dara", "Jory")
+    assert not capsys.readouterr().out
     for text, rendered, evidence in ((inverse, inverse, citations), (reply, inverse, citations),
                                      (reply, reply, ["second", "inverse", "first"]),
                                      (reply, reply, citations[:-1]), (reply, reply, citations + ["other"])):
