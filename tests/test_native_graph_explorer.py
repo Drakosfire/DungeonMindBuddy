@@ -197,6 +197,7 @@ class InMemoryExplorerStore:
 
 @pytest.fixture
 def explorer(monkeypatch, request):
+    monkeypatch.setattr(service.native_graph_inspection, "_last_overview", None)
     lane = request.getfixturevalue("recap_lane")
     InMemoryExplorerStore.rows.clear()
     InMemoryExplorerStore.locks.clear()
@@ -1328,7 +1329,7 @@ def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer,
         "projection_binding", "projection", "response_guard", "route_total",
         "core_db_connect", "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
     ]
-    assert warm_metrics.keys() == cold_metrics.keys() - {"core_materialize"}
+    assert warm_metrics.keys() == (cold_metrics.keys() - {"core_materialize", "entity_listing"}) | {"verified_listing_reuse"}
     assert cold_metrics["core_db_connect"] == warm_metrics["core_db_connect"] == "3.00"
     assert measures == [True, True, False]
     assert all(float(duration) >= 0 for duration in cold_metrics.values())
@@ -1562,6 +1563,8 @@ def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer
     monkeypatch.setattr(repo, "get_head_revision_for_native_read", combined, raising=False)
     monkeypatch.setattr(repo, "get_head", lambda *_: pytest.fail("read head separately"))
     monkeypatch.setattr(repo, "get_revision", lambda *_: pytest.fail("read revision separately"))
+    list_entities = Mock(wraps=inspection.EntityReadService().list_entities_with_assertions)
+    monkeypatch.setattr(inspection.EntityReadService, "list_entities_with_assertions", list_entities)
     parsed = []
     original = service.native.read_context
 
@@ -1577,6 +1580,14 @@ def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer
         assert index["scope"]["revision_id"] == revision
     assert combined.call_count == len(parsed) == 3
     assert parsed[0] is parsed[1] is parsed[2]
+    assert list_entities.call_count == 1
+
+    other = NativeGraphPrincipal("another-gm", "gm", "local_operator")
+    request = ObjectIndexRequest(managed_world_id="managed", view="objects")
+    assert inspection.catalog(request, other)["objects"]
+    assert list_entities.call_count == 2
+    assert _read(explorer).status_code == 200
+    assert list_entities.call_count == 3
 
 
 def test_graph_uses_combined_head_revision_read_when_available(explorer, monkeypatch):

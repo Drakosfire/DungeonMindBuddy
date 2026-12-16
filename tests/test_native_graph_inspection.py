@@ -23,6 +23,7 @@ from tests.test_native_recap_preparation import lane as recap_lane, TOKEN  # noq
 
 @pytest.fixture
 def inspection(request, monkeypatch):
+    monkeypatch.setattr(service, "_last_overview", None)
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     lane = request.getfixturevalue("recap_lane")
@@ -129,6 +130,9 @@ def read(lane, pin, selection):
 @pytest.mark.parametrize("campaign", [False, True])
 def test_object_index_matches_admitted_catalog_without_serializing_records(inspection, monkeypatch, campaign):
     scope = {"scope_mode": "campaign", "campaign_id": inspection.lane.run.campaign_id} if campaign else {}
+    if campaign:
+        world = catalog(inspection, view="objects")
+        assert inspection.objects["other-campaign"] in {row["id"] for row in world["objects"]}
     full = catalog(inspection, **scope)
     names = {entity["entity_id"]: [] for entity in full["catalogue"]["entities"]}
     for claim in full["assertions"]:
