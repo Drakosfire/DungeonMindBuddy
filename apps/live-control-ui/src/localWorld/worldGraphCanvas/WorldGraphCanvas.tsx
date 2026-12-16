@@ -1360,7 +1360,7 @@ export function WorldGraphCanvas({
     isConnectTarget={connectPreview !== null && connectTargetId === node.id} nodeShape={nodeShape}
     fullCorpus={fullCorpus} showLabels={showLabels} canConnect={Boolean(onConnectRequest)} handlersRef={handlersRef} suppressClickRef={suppressClickRef} />),
     [typeStyles, projection.nodes, selectedIds, positions, connectPreview !== null, connectTargetId, nodeShape, fullCorpus, showLabels, Boolean(onConnectRequest)]);
-  const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= .9 ? "all" : camera.zoom >= .45 ? "selected" : "none";
+  const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= RELATIONSHIP_ZOOM ? "all" : camera.zoom >= .45 ? "selected" : "none";
   const edgeLabelScale = focusedLayoutId ? Math.min(2.5, Math.max(1, 1 / camera.zoom)) : 1;
   const edgeLayer = useMemo(() => {
     const occupied: CaptionBounds[] = [];
