@@ -271,18 +271,18 @@ module.exports = async function access({page, origin, world, result, graph, fres
     result.reopened = await region.innerText();
     await open();
     await fresh("[TEST] Old Mill readback");
-    const answer = await send(lookup, 0);
-    assert.notEqual(answer.conversation_id, saved.conversation_id);
+    const readbackTurn = await send(lookup, 0);
+    assert.notEqual(readbackTurn.conversation_id, saved.conversation_id);
     const log = page.getByRole("log");
     await log.getByText(node.name, {exact:false})
       .or(log.getByText("I can’t verify both names", {exact:false})).first().waitFor();
     result.readback = await log.innerText();
-    const citations = answer.attachments.filter(a => a.kind === "citation" && a.family === "native_assertion_source");
+    const citations = readbackTurn.attachments.filter(a => a.kind === "citation" && a.family === "native_assertion_source");
     assert.ok(citations.length, "No Graph citation in fresh reply");
     await log.getByRole("button", {name:"Read Graph assertion source", exact:true}).first().waitFor();
     result.citedAssertions = [];
     for (const {turn_id, citation_index} of citations) {
-      assert.equal(turn_id, answer.turn_id);
+      assert.equal(turn_id, readbackTurn.turn_id);
       const source = await read(`/api/live/agent/worlds/${world}/conversation/turns/${turn_id}/native-assertion-sources/${citation_index}`);
       assert.equal(source.turn_id, turn_id);
       assert.equal(source.citation_index, citation_index);
