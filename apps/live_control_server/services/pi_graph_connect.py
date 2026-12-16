@@ -532,25 +532,25 @@ class GraphConnect(GraphAction):
         if self.binding.competing_question:
             actions["connect"] = "Chooses one object for the outstanding request, or explicitly asks to connect the alternatives to each other."
             actions["clarify"] = "Still undecided, or no single choice is clear."
-        if self.binding.revised_labels:
-            actions["connect"] = "Selects an identity and keeps the original relationship, or connects the alternatives to each other."
-            actions["revise"] = "Identifies the object AND explicitly replaces the earlier role or relationship with a new label."
         opening = self.question(message, actions, "What work is authorized now?")
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
-            if self.binding.competing_question and (left, right) in self.binding.original_pairs:
-                options[key] = f"Complete the earlier request with {names[left]} and {names[right]}. Exclude other alternatives."
+            both = f"{names[left]} and {names[right]}"
+            if (left, right) in self.binding.original_pairs:
+                options[key] = f"Complete the earlier request with {both}. Keep the original relationship label."
+                if self.binding.revised_labels:
+                    options[f"revise_{key}"] = f"Keep {both} but use a new role or relationship label explicitly supplied in the reply."
             elif self.binding.competing_question:
-                options[key] = f"Replace the earlier request with a new relationship between {names[left]} and {names[right]} themselves."
+                options[key] = f"Replace the earlier request with a new relationship between {both} themselves."
             else:
-                options[key] = f"The two requested objects are {names[left]} and {names[right]}."
+                options[key] = f"The two requested objects are {both}."
         pair = ChoiceDecisionQuestion(name="endpoints", options=tuple(options), option_descriptions=options,
             question=(
                 "Which pair does the user want now? The previous message supplied one fixed endpoint. "
                 "Keep that object when the reply resolves the other name or changes a role. "
                 "Exclude a name used only as a role. Replace the pair only on an independent instruction."
-                if self.binding.competing_question else
+                if self.binding.original_pairs else
                 "Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent."
             ))
         wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
@@ -571,10 +571,11 @@ class GraphConnect(GraphAction):
     async def selection(self, message, answers):
         if answers["action"] == "clarify" and self.binding.competing_question:
             self.declined = self.binding.competing_question
-        revised = answers["action"] == "revise"
-        if answers["action"] != "connect" and not revised:
+        if answers["action"] != "connect":
             return None
-        pair = answers["endpoints"]
+        choice = answers["endpoints"]
+        pair = choice.removeprefix("revise_")
+        revised = choice != pair
         if pair == "missing":
             self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
@@ -586,13 +587,13 @@ class GraphConnect(GraphAction):
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        if revised and not completing:
+        if revised and (not completing or not self.binding.revised_labels):
             self.declined = self.binding.competing_question or self.declined
             return None
         label_request = self.previous_user_messages[-1] if completing and not revised else message
         labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
         directions = ((a, b), (b, a))
-        if revised:
+        if completing and self.binding.revised_labels:
             directions = tuple(d for d in directions if d[0] == answers["source"])
             if not directions:
                 return None

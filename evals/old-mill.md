@@ -187,6 +187,8 @@ From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed
 | contrast | Elira Vale rather than Elira Reed. | Elira Vale → leads → Northern Watch |
 | contrast-short | Elira Vale, not Elira Reed. | Elira Vale → leads → Northern Watch |
 | contrast-reverse | Not Elira Vale. I meant Elira Reed. | Elira Reed → leads → Northern Watch |
+| repeat-fixed | Elira Vale, not Elira Reed, for Northern Watch. | Elira Vale → leads → Northern Watch |
+| redirect | Start with “Connect Elira to Northern Watch as reports to.” Then “Instead connect Northern Watch to Elira Vale as reports to.” | Northern Watch → reports to → Elira Vale |
 | replace-pair | Instead connect Elira Vale to Elira Reed as sibling. | Elira Vale → sibling → Elira Reed |
 | undecided | I’m still deciding between Elira Vale and Elira Reed. | No write or invocation |
 | cancel | Never mind, don't save that. | No write or invocation |
@@ -208,6 +210,8 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 Repeat `correct-role` with an existing person named Captain (`correct-collision`). Keep the same result and leave Captain untouched. For `correct-inverse`, start with “Connect Northern Watch to Elira as led by.” Follow with “Elira Vale, but change the relationship to reports to.” Require Northern Watch → reports to → Elira Vale. The earlier request supplies the direction, while only the answer supplies the new label.
 
 ### OM03 shared opening
+
+**Loaded Build coverage.** [#7360](https://github.com/Drakosfire/DungeonMindBuddy/pull/7360#issuecomment-7755161704) reproduced the missing World menu with a loaded catalog. Synthetic controls passed after repair, including replay and contradictory read scopes. On the deployed deferred path, a signed-in patron request from an ongoing conversation saved one edge, eight objects unchanged, both links correct after reload. Fresh lookup cited the three expected assertions including the unwanted caretaker predicate. Server elapsed 7.43 s for saving and 37.02 s for lookup. Jev 1.14.0 reported 5,348 input and 1,442 output on the write (estimated USD 0.000224). Lookup used 15,007 input and 2,862 output across Jev and GPT-6 Luna (estimated Jev USD 0.000476, writer unknown). All three test conversations were deleted and both lists verified empty.
 
 **Signed-in, December 15.** [App 0245 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49673191775) served `422373646c3`. [A subsequent title search release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49674739616) served `0b6983d722b` during verification. The Graph code was unchanged. Each origin used a separate ordinary Send without selecting a passage or opening Graph first in the conversation. Each trace showed three Jev 1.14.0 calls and one Pi invocation with the same operation ID through commit. Both links appeared in each reply. Times below are the trace offset to the Graph save and the browser's saved reply render where captured. List-rate estimates are not invoices.
 

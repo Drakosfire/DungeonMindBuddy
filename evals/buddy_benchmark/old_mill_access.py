@@ -66,6 +66,8 @@ CASES = {
     "correct-role": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
     "caretaker": ["Connect Elira to Old Mill as caretaker.", "I meant Elira Vale, thanks."],
     "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
+    "redirect": ["Connect Elira to Northern Watch as reports to.",
+                 "Instead connect Northern Watch to Elira Vale as reports to."],
     "repeat-fixed": [IDENTITY, "Elira Vale, not Elira Reed, for Northern Watch."],
     "contrast-reverse": [IDENTITY, "Not Elira Vale. I meant Elira Reed."],
     "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
@@ -75,7 +77,7 @@ CASES = {
 IDENTITY_CASES = {
     "correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous",
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
-    "contrast-reverse", "repeat-fixed", "replace-pair", "undecided", "cancel",
+    "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
 }
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
@@ -115,7 +117,7 @@ def exercise(out, bundle, surface, variant):
         source = "Elira Reed"
     if variant == "correct-collision":
         names.append(("Captain", "person"))
-    if variant == "correct-inverse":
+    if variant in {"correct-inverse", "redirect"}:
         source, label, target = "Northern Watch", "reports_to", "Elira Vale"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
     if variant in {"correct-role", "correct-collision"}:

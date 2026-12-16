@@ -301,7 +301,7 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
         return {"action": next(k for k, text in options.items() if text == f"Northern Watch → led by → {expected}")}
 
     monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal")))
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal", source="b")))
     assert args == dict(source="b", target="a", predicate="led_by")
 
 
@@ -352,7 +352,7 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
                 return {"action": next(key for key, text in labels.items() if text == fact)}
 
             monkeypatch.setattr(action, "decide", decide)
-            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal"))
+            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal", source="b"))
             assert args["predicate"] == ("leads" if completion else "sibling")
             offers.append(choices[pair])
         else:
@@ -398,6 +398,29 @@ def test_repeated_fixed_name_preserves_the_original_pair_and_label(answer):
     assert ("director" in options.revised_labels) == ("director" in answer)
 
 
+def test_direction_change_with_same_label_uses_the_reply_source(monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Reed", "Elira Vale", "Northern Watch")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Elira to Northern Watch as reports to."
+    answer = "Instead connect Northern Watch to Elira Vale as reports to."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    binding, history = connect.bind_conversation(command, view, (prior,))
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
+
+    async def decide(request):
+        options = request.questions[0].option_descriptions
+        assert all(text.startswith("Northern Watch →") for key, text in options.items() if key != "none")
+        return {"action": next(k for k, text in options.items() if "→ reports to →" in text)}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", source="b", wording="literal")))
+    assert args == dict(source="b", target="a", predicate="reports_to")
+
+
 @pytest.mark.parametrize("collision", [False, True])
 @pytest.mark.parametrize("inverse", [False, True])
 def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch, collision, inverse):
@@ -420,17 +443,18 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
         assert ("Captain", "Elira Vale") in binding.pairs
         assert "captain" not in binding.pairs["Captain", "Elira Vale"]
     opening = {q.name: q for q in action.decision(answer).questions}
-    assert "revise" in opening["action"].options
+    assert f"revise_{pair}" in opening["endpoints"].options
     assert label in action.offer["choices"]["predicate"]
     assert "elira" not in binding.revised_labels
     source, target = pair[::-1] if inverse else pair
     names = opening["source"].option_descriptions
     assert names[source] == ("Old Mill" if inverse else "Elira Vale")
-    answers = dict(action="revise", endpoints=pair, wording="literal")
+    answers = dict(action="connect", endpoints=f"revise_{pair}", wording="literal")
     if collision and not inverse:
         replacement = next(key for key, ids in action.endpoint_choices().items() if "Captain" in ids)
+        assert f"revise_{replacement}" not in opening["endpoints"].options
         for candidate in names:
-            assert asyncio.run(action.selection(answer, dict(answers, endpoints=replacement, source=candidate))) is None
+            assert asyncio.run(action.selection(answer, dict(answers, endpoints=f"revise_{replacement}", source=candidate))) is None
             assert action.declined == binding.competing_question
     for invalid in set(names) - set(pair):
         assert asyncio.run(action.selection(answer, dict(answers, source=invalid))) is None
