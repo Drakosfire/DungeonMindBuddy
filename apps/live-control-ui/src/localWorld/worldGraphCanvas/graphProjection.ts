@@ -217,10 +217,15 @@ export function createGraphFallbackPositions(
     list.push({ ...point, radius: radius(id), id });
     buckets.set(k, list);
   }
-  function available(point: Point, r: number): boolean {
+  // A short phrase needs 40 units plus endpoint padding. Taper the extra
+  // clearance as connected graphs grow, keeping large overviews compact.
+  const connectedCount = ids.length - isolated.length;
+  const edgeGap = 4 + Math.min(60, Math.max(0, 32 - connectedCount) * 3);
+  function available(point: Point, r: number, id?: Id): boolean {
     if (point.x < 0 || point.y < 0 || point.x > MAX_GRAPH_COORDINATE || point.y > MAX_GRAPH_COORDINATE) return false;
     // Only buckets reachable by the two radii and their separation gap can collide.
-    const reach = r + maximumRadius + 4;
+    const neighbors = id !== undefined && edgeGap > 4 ? adjacency.get(id) : undefined;
+    const reach = r + maximumRadius + (neighbors ? edgeGap : 4);
     const minX = Math.floor(Math.max(0, point.x - reach) / cell);
     const maxX = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.x + reach) / cell);
     const minY = Math.floor(Math.max(0, point.y - reach) / cell);
@@ -230,7 +235,8 @@ export function createGraphFallbackPositions(
         const nearby = buckets.get(key(x, y));
         if (!nearby) continue;
         for (const other of nearby) {
-          if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + 4) ** 2 - 1e-7) return false;
+          const gap = neighbors?.includes(other.id) ? edgeGap : 4;
+          if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + gap) ** 2 - 1e-7) return false;
         }
       }
     }
@@ -284,7 +290,7 @@ export function createGraphFallbackPositions(
       const outward = Math.atan2(anchor.y - root.y, anchor.x - root.x);
       let chosen: Point | undefined;
       for (let shell = 0; shell < 16 && !chosen; shell += 1) {
-        const distance = r + anchorRadius + 4.1 + shell * 12;
+        const distance = r + anchorRadius + (edgeGap + 0.1) + shell * 12;
         let best = Infinity;
         for (let step = 0; step < 48; step += 1) {
           if (shell === 0) {
@@ -293,7 +299,7 @@ export function createGraphFallbackPositions(
             sine[step] = Math.sin(angle);
           }
           const point = { x: anchor.x + distance * cosine[step], y: anchor.y + distance * sine[step] };
-          if (!available(point, r)) continue;
+          if (!available(point, r, id)) continue;
           // All admitted neighbors contribute, with bounded work for dense hubs.
           let score = 0;
           for (const other of scoringPoints) {
@@ -324,7 +330,7 @@ export function createGraphFallbackPositions(
         for (const step of [32, 16, 8, 4]) {
           if (step >= distance) continue;
           const candidate = { x: point.x + (root.x - point.x) * step / distance, y: point.y + (root.y - point.y) * step / distance };
-          if (available(candidate, radius(id))) { settled = candidate; moved = true; break; }
+          if (available(candidate, radius(id), id)) { settled = candidate; moved = true; break; }
         }
         occupy(id, settled);
       }

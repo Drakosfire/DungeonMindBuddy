@@ -291,6 +291,18 @@ describe("loaded corpus exploration", () => {
     expect(revealed.hiddenUnconnectedNodes).toBe(3);
   });
 
+  it("leaves room for arrow captions between connected bubbles in small graphs", async () => {
+    const { snapshot } = await graphRecord();
+    const index = indexLocalWorldGraph(snapshot);
+    const positions = createGraphFallbackPositions(index);
+    for (const { fromObjectId, toObjectId } of snapshot.relationships) {
+      const gap = minimumBubbleGap([fromObjectId, toObjectId].map(id => ({
+        ...positions.get(id)!, relationshipCount: index.relationshipCounts.get(id)!,
+      })));
+      expect(gap).toBeGreaterThanOrEqual(50);
+    }
+  });
+
   it("packs neighbors tightly around larger real hubs with radius-aware separation", async () => {
     const record = await graphRecord();
     const objects = Array.from({ length: 40 }, (_, i) => ({ ...record.snapshot.objects[0], id: `ring:${i}` as typeof record.snapshot.objects[number]["id"] }));
@@ -428,8 +440,12 @@ describe("loaded corpus exploration", () => {
   it("keeps small full-graph layouts compact enough for useful Fit zoom", async () => {
     const record = await graphRecord();
     const graph = projectLocalWorldGraph(record, { fullCorpus: true });
-    expect(Math.max(...graph.nodes.map(node => node.x))).toBeLessThanOrEqual(720);
-    expect(Math.max(...graph.nodes.map(node => node.y))).toBeLessThanOrEqual(720);
+    // Fit uses the occupied span, independent of the root's canvas coordinates.
+    for (const axis of ["x", "y"] as const) {
+      const low = Math.min(...graph.nodes.map(node => node[axis] - graphBubbleRadius(node.relationshipCount)));
+      const high = Math.max(...graph.nodes.map(node => node[axis] + graphBubbleRadius(node.relationshipCount)));
+      expect(high - low).toBeLessThanOrEqual(400);
+    }
     expect(new Set(graph.nodes.map(({ x, y }) => `${x}:${y}`)).size).toBe(4);
     expect(minimumBubbleGap(graph.nodes)).toBeGreaterThanOrEqual(4 - 1e-6);
     const xs = graph.nodes.map(node => node.x);
