@@ -98,6 +98,8 @@ Pi now receives a bound `ask_user` offer for an unresolved identity. Python veri
 
 A journal rejection before or during recovery closes only the question bound to the original turn. Both disposable database cases passed with zero edges, no active card and no change to a newer question. After this repair both mounted interruptions passed again (2,848–2,850 ms, one saved edge each, correct fresh readback, no recovery inference, both database pairs removed). Across setup, action and readback Jev used 12 calls (22,324 input / 3,431 output), Luna 6 calls (6,992 input including 4,352 reported cached / 1,166 output). Pricing unavailable.
 
+[#7399](https://github.com/Drakosfire/DungeonMindBuddy/pull/7399) merged at `7c976e85432`. Review also found that verified commits with a hidden edge could leave the answered question active. Use the same journal outcome for direct delivery and recovery. Visibility controls links independently. Nine focused database and trace controls passed, including the original response, lost acknowledgement, visible receipt, cancellation and both rejection timings.
+
 Verify release continuity and protected state in production. Continue to track the contradictory fresh readback, revision changes during search and the earlier-sequence history check before full qualification.
 
 ### J01 decision checks

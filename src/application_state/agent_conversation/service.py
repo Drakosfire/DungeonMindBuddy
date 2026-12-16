@@ -2432,8 +2432,11 @@ class AgentConversationService:
         with self._transaction(_ready_dsn(), read_only=True) as conn:
             return current_question(conn, turn.world_id, turn.conversation_id, actor_key)
 
-    def complete_rejected_connect(self, result: TurnResult) -> Turn:
-        return self._complete_turn(result, prepared_recovery=False, recovered_rejection=True)
+    def complete_unlinked_connect(self, result: TurnResult, *, outcome: str) -> Turn:
+        """Close the original answer from a terminal journal result without visible links."""
+        if outcome not in {"committed", "rejected"} or result.graph_write_receipt is not None:
+            raise ApplicationStateValidationError("Expected a terminal Graph outcome without links")
+        return self._complete_turn(result, prepared_recovery=False, journal_outcome=outcome)
 
     def complete_connect_turn(self, result: TurnResult, transition) -> Turn:
         return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
@@ -6435,7 +6438,7 @@ class AgentConversationService:
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
                        pending_current_access=None, revision_authority=None, connect_transition=None,
-                       recovered_rejection=False) -> Turn:
+                       journal_outcome=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
@@ -6460,7 +6463,7 @@ class AgentConversationService:
                     )
                     if reference != result.completion:
                         raise ApplicationStateConflictError("The current lore review changed")
-                if (recovered_rejection or connect_transition is not None or result.graph_write_receipt is not None
+                if (journal_outcome is not None or connect_transition is not None or result.graph_write_receipt is not None
                         or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage)):
                     repo.lock_conversation(conn, world_id, result.conversation_id)
                 action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
@@ -6585,19 +6588,19 @@ class AgentConversationService:
                 if recovered_rules_state != 'failed':
                     close_unused_locked(conn, turn)
             completion_update = repo.complete_prepared_build_turn if prepared_recovery else repo.complete_claimed_turn
-            if result.graph_write_receipt is not None and (
+            graph_outcome = "committed" if result.graph_write_receipt is not None else journal_outcome
+            if graph_outcome is not None and (
                 prepared_recovery or turn.provenance.graph_write_root_turn_id is None
                 or result.completion is not None or execution is not None
             ):
                 raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
-            if connect_transition is None and (recovered_rejection or result.graph_write_receipt is not None):
+            if connect_transition is None and graph_outcome is not None:
                 from .connect_objective import recovered_transition
-                connect_transition = recovered_transition(
-                    conn, turn, outcome="rejected" if recovered_rejection else "committed")
+                connect_transition = recovered_transition(conn, turn, outcome=graph_outcome)
             if connect_transition is not None:
                 from .connect_objective import append_transition
                 if (turn.provenance.graph_write_root_turn_id is None or result.completion is not None
-                        or (connect_transition.outcome == "committed") != (result.graph_write_receipt is not None)):
+                        or (connect_transition.outcome == "committed") != (graph_outcome == "committed")):
                     raise ApplicationStateValidationError("Connect transition does not match the Graph outcome")
                 append_transition(conn, turn, connect_transition)
             updated = completion_update(
