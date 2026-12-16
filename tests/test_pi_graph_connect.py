@@ -900,6 +900,64 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
     assert "several" in answer and not wire.calls
 
 
+@pytest.mark.parametrize("boundary", ["absent", "checkpoint", "uncertain", "committed"])
+def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, boundary, application_state_dsn):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
+
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    identity = chat._identity("managed", turn["turn_id"], step=connect.ConnectRequest.step)
+    context = dict(trace=None, transport=Wire(), calls=[], renew=lambda: None)
+    if boundary != "absent":
+        with monkeypatch.context() as patch:
+            class LostWorker(BaseException):
+                pass
+
+            if boundary == "checkpoint":
+                checkpoint = NativeGraphExplorerStore.checkpoint
+
+                def stop(store):
+                    checkpoint(store)
+                    raise LostWorker()
+
+                patch.setattr(NativeGraphExplorerStore, "checkpoint", stop)
+            else:
+                confirm = graph.confirm
+
+                def lose_ack(*args):
+                    assert confirm(*args)["status"] == "committed"
+                    raise LostWorker()
+
+                patch.setattr(graph, "confirm", lose_ack)
+            with pytest.raises(LostWorker):
+                chat.execute(connect.ConnectRequest(SAVE), **turn, **context)
+        assert len(context["calls"]) == 1
+    if boundary != "checkpoint":
+        monkeypatch.setattr(graph, "prepare", lambda *_: pytest.fail("prepared again"))
+        monkeypatch.setattr(graph, "confirm", lambda *_: pytest.fail("confirmed again"))
+    monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rediscovered candidates"))
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", lambda **_: pytest.fail("redispatched Pi"))
+    recovery = connect.ConnectRecovery()
+    if boundary == "absent":
+        with pytest.raises(chat.GraphWriteUnverified, match="No frozen"):
+            chat.execute(recovery, **turn, **context)
+        assert not context["calls"] and not _read(explorer).json()["graph"]["edges"]
+        return
+    if boundary == "uncertain":
+        with monkeypatch.context() as patch:
+            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            with pytest.raises(chat.GraphWriteUnverified):
+                chat.execute(recovery, **turn, **context)
+    reply = chat.execute(recovery, **turn, **context)
+    assert chat.execute(recovery, **turn, **context) == reply
+    assert graph.operation(identity, explorer.principal, receipt_only=True)["assertion_id"] == reply.receipt.assertion_id
+    edge, = _read(explorer).json()["graph"]["edges"]
+    assert (edge["source_id"], edge["predicate"], edge["target_id"]) == (ids["alice"], "allied_with", ids["tower"])
+    assert len(context["calls"]) == 1
+
+
 @pytest.mark.parametrize("operation", ["connect", "add", "atomic"])
 def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypatch, operation):
     from tests.test_native_graph_explorer import InMemoryExplorerStore

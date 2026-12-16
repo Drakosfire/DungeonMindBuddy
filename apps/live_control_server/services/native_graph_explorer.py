@@ -1922,7 +1922,8 @@ def retry_prepare(
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
-    *, receipt_only: bool = False, resume: bool = False, expected_request: NativeGraphExplorerConnectRequest | None = None,
+    *, receipt_only: bool = False, resume: bool = False, expected_kind: str | None = None,
+    expected_request: NativeGraphExplorerConnectRequest | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1940,6 +1941,8 @@ def operation(
                     "binding_version": bound["binding_version"],
                     "status": "not_found",
                 }
+            if expected_kind is not None and record["request"]["kind"] != expected_kind:
+                raise NativeGraphExplorerError("operation_id_conflict", "The saved operation has different work.", 409)
             if expected_request is not None and record["request"] != _normalize_request(expected_request):
                 raise NativeGraphExplorerError("operation_id_conflict", "The saved operation has different input.", 409)
             if (record["native_world_id"], record["binding_version"]) != (

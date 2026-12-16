@@ -5,7 +5,7 @@
 
 ## J01 experiment
 
-**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b contextual names passed the hosted replay. J01b.2a is deployed. J01b.2b passed the hosted full-name replay. Bounded recap checks passed. Conversation recall is under test.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
+**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b contextual names passed the hosted replay. J01b.2a is deployed. J01b.2b passed the hosted full-name replay. Bounded recap checks passed. Conversation recall passed. J01c recovery is under test.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
 
 1. **Freeze the comparison.** Use fetched main and the [released clarification evidence](../../evals/old-mill.md#om03-clarification-release) plus the loaded Build Retry control. Preserve the conflicting-name fixtures and direction failures from [#7369](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` as a challenger. Keep that patch out of the baseline. Validate the research preflight before inference.
    - [Seven conflicting-name variants](../../evals/old-mill.md#om03-conflicting-patron-names) preserve the alternate patch’s local evidence separately from main. Replay them across all four origins, including explicit reversal and a repeated conflict.
@@ -88,9 +88,15 @@ Pi now receives a bound `ask_user` offer for an unresolved identity. Python veri
 
 **Readback and discussion.** [#7396](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49772717964) shipped at `a87842b955e`. The hosted hypothetical left the Graph and Plan intact but a Prep follow-up incorrectly reported missing sources. [#7397](https://github.com/Drakosfire/DungeonMindBuddy/pull/7397) shipped at [`bb804a177bf`](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49774537461). Five mounted controls passed, including two incomplete recaps. A fresh signed-in Prep chat named Elira Vale as Nolan Vale’s captain. The citation opened the authored `captain_of` support and the trace matched the original assertion. The orchard Plan stayed unchanged.
 
-[Hypothetical recall](../../evals/old-mill.md#om03-hypothetical-recall) requires the writer and retained completion to honor the conversation-only opening. Verify the same follow-up signed in after deployment. Keep J01c interruption and J01d qualification open.
+[Hypothetical recall](../../evals/old-mill.md#om03-hypothetical-recall) requires the writer and retained completion to honor the conversation-only opening. [#7398](https://github.com/Drakosfire/DungeonMindBuddy/pull/7398) passed the exact-name replay on all four origins (8 Jev calls, 7,465 input / 917 output, 8 Luna calls, 8,136 input including 2,147 cached / 1,065 output, price unavailable). Two registry pushes failed before a fresh publication. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49777762385) served `36432fa1c86`. Repeating the exact follow-up in the original hosted Prep chat identified Corvin Vale as the teacher. Both the original failure and new answer reopened after reload. The orchard Plan stayed unchanged. Keep J01c interruption and J01d qualification open.
 
 **Release constraint.** The native writer authorization pins dialogue format v13 only for an admitted conversation-only Plan opening with history and no prior Graph receipt. An unstarted v12 writer retains its exact envelope on recovery. No migration. After v13 records exist, the Buddy release owner must use a forward image retaining the marker and sealed-format validation. Do not restore an older reader over those records.
+
+### J01c frozen Connect
+
+[Mounted interruption checks](../../evals/old-mill.md#om03-frozen-connect) use the original turn, the existing Graph journal checkpoint before source admission and the verified publication receipt. Recovery has no conversation text or model dispatch. A transferred Connect bypasses creation syntax on continuation and explicit Retry. A lost acknowledgement needs only the verified receipt. Resume preparation or confirmation under a new claim only when the owner permits that exact journal entry. A missing journal never permits argument regeneration. Keep an unknown outcome unresolved.
+
+Verify release continuity and protected state in production. Continue to track the contradictory fresh readback, revision changes during search and the earlier-sequence history check before full qualification.
 
 ### J01 decision checks
 

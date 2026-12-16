@@ -63,7 +63,7 @@ async def resolve_question(adapter, calls, transport):
     if turn.user_text == instruction:
         return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     action = pi_graph_connect.GraphAction(
-        {}, None, _identity(turn.world_id, str(turn.turn_id), step="connect:1"),
+        {}, None, _identity(turn.world_id, str(turn.turn_id), step=pi_graph_connect.ConnectOperation.step),
         adapter.native_principal, fence.renewer.renew_now, fence.trace, calls, transport,
         adapter.context_capture.observe if adapter.context_capture else None, question_turn=pending.question_turn)
     return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
@@ -194,7 +194,13 @@ def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
         identity = _identity(world_id, turn_id, step=command.step)
-        result = explorer.operation(identity, principal, receipt_only=True)
+        recovering = isinstance(command, pi_graph_connect.ConnectRecovery)
+        checks = {"resume": True, "expected_kind": command.kind} if recovering else {}
+        result = explorer.operation(identity, principal, receipt_only=True, **checks)
+        if recovering and (result["status"] == "prepared" or result.get("recovery_action") in {
+                "retry_prepare", "retry_confirm"}):
+            # Only the newly fenced owner may resume this journal entry.
+            return None
     except explorer.NativeGraphExplorerError as exc:
         if exc.status >= 500 or exc.status in (408, 429):
             raise GraphReceiptUnavailable("Graph receipt lookup unavailable") from exc

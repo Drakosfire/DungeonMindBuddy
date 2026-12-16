@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry, frozen, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -11,7 +11,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
   page.on("request", req => {
     if (req.url() !== origin + "/api/live/agent/turn") return;
     const {turn_id, primary_work, surface, client_work_state, retry_of, conversation_baseline} = req.postDataJSON();
-    posts.push({id:turn_id, baseline:conversation_baseline, retry:retry_of?.turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
+    posts.push({id:turn_id, baseline:conversation_baseline, retry:retry_of?.turn_id, work:primary_work?.object_id, surface:surface.surface_id, continuation:req.postDataJSON().continuation, state:client_work_state});
   });
   async function open() {
     await page.goto(origin + entry);
@@ -30,14 +30,19 @@ module.exports = async function access({page, origin, world, result, graph, fres
     const reply = await response;
     assert.equal(reply.status(), 200);
     // The recovered answer can replace the failed bubble in the transcript.
-    const control = mode === "retry" ? page.getByRole("link", {name:"Open saved relationship", exact:true})
+    const control = mode === "retry" || mode === "resume" ? page.getByRole("link", {name:"Open saved relationship", exact:true})
       : page.getByText("Trace", {exact:true}).filter({visible:true}).nth(index);
     await control.or(button("Open")).first().waitFor({timeout:95000});
     const closed = !await composer.isVisible();
     if (closed) await button("Open").click();
     await control.waitFor();
     const ms = performance.now() - start;
-    assert.equal(posts.length, count + 1);
+    if (mode === "resume") {
+      assert.equal(posts.length, count + 2);
+      const resumed = posts.pop();
+      assert.deepEqual({...resumed, continuation:undefined}, posts[count]);
+      result.continuation = resumed.continuation;
+    } else assert.equal(posts.length, count + 1);
     const saved = (await outcome(posts[count].id)).saved_turn;
     const turn = {ms, closed, saved, trace:await trace(saved.turn_id), after:await graph()};
     if (mode === "send" && !saved.graph_write_receipt) {
@@ -83,7 +88,9 @@ module.exports = async function access({page, origin, world, result, graph, fres
       await page.getByText("Trace", {exact:true}).first().waitFor();
       result.reloaded = true;
     }
-    if (retry && i === prompts.length - 1) {
+    if (frozen && i === prompts.length - 1) {
+      await send(prompt, i, "resume");
+    } else if (retry && i === prompts.length - 1) {
       await send(prompt, i, "interrupt");
       assert.deepEqual(turns[i].after, result.before);
       await send(prompt, i + 1, "retry");

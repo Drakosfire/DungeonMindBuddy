@@ -7768,7 +7768,14 @@ def execute_agent_turn(
                    or request.build_write_capability or request.build_image_move_capture):
         raise AgentTurnServiceError("Graph answers require an authorized World conversation.",
                                     code="conversation_graph_write_denied", status_code=403, provider_dispatched=False)
-    graph_command = None if read_only_retry or answer else conversation_graph_write.command_for_turn(request)
+    continuation = getattr(conversation_service, "continuation", None)
+    graph_command = None
+    if request.retry_of is None and not answer:
+        # Preserve the original submission fingerprint through reconciliation.
+        # A transferred Connect used an ordinary World question, never a creation command.
+        if not (continuation and canonical_world_id
+                and conversation_service.has_connect_opening(canonical_world_id, continuation.turn_id)):
+            graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
@@ -7785,10 +7792,12 @@ def execute_agent_turn(
                 graph_command = None
             else:
                 original_graph_turn = original
-                # A conversational Connect has no command syntax. Its durable
-                # predecessor owns the operation even on a retry of a retry.
-                if graph_command is None:
-                    graph_command = conversation_graph_write.pi_graph_connect.ConnectRequest(original.user_text)
+                if conversation_service.has_connect_opening(canonical_world_id, original.turn_id):
+                    graph_command = conversation_graph_write.pi_graph_connect.ConnectRecovery()
+                else:
+                    graph_command = conversation_graph_write.command_for_turn(request)
+                    if graph_command is None:
+                        raise ApplicationStateConflictError("No recoverable Graph operation for this retry")
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
                 str(exc), code="conversation_graph_write_retry_invalid",
@@ -7903,7 +7912,7 @@ def execute_agent_turn(
                 if not conversation_graph_write.can_connect(request, native_principal):
                     raise AgentTurnServiceError("The original Graph owner is required.",
                         code="conversation_graph_write_denied", status_code=403)
-                graph_command = conversation_graph_write.pi_graph_connect.ConnectRequest(request.message)
+                graph_command = conversation_graph_write.pi_graph_connect.ConnectRecovery()
 
 
     if (canonical_world_id is not None and conversation_service is not None

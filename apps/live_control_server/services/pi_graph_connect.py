@@ -23,17 +23,24 @@ class GraphRequest:
     message: str
 
 
+class ConnectOperation:
+    tool = "graph_connect"
+    kind = "connect"
+    step = "connect:1"
+
+
 @dataclass(frozen=True)
-class ConnectRequest(GraphRequest):
+class ConnectRequest(GraphRequest, ConnectOperation):
     dialogue: tuple[dict, ...] = ()
     turn_id: UUID | None = None
     pending: PendingIdentity | None = None
     answer_to: UUID | None = None
     continuation: Continuation | None = None
     choice_key: str | None = None
-    tool = "graph_connect"
-    kind = "connect"
-    step = "connect:1"
+
+
+class ConnectRecovery(ConnectOperation):
+    """A journal lookup with no dialogue, tool arguments or inference authority."""
 
 
 @dataclass(frozen=True)
@@ -858,7 +865,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     from .conversation_graph_write import GraphWriteUnverified
     context = principal, renew, trace, calls, transport, observe
     if verified is None:
-        recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe)
+        checks = {"expected_kind": command.kind} if isinstance(command, ConnectRecovery) else {}
+        recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe, **checks)
         if recovered is not None:
             _, verified = recovered
     if verified is not None:
@@ -878,6 +886,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         prior = tuple(row["content"] for row in command.dialogue if row["role"] == "user")
         action = GraphConnect({}, None, identity, *context, previous_user_messages=prior)
         action.command = command
+    elif isinstance(command, ConnectRecovery):
+        raise GraphWriteUnverified("No frozen relationship was found for this request. Nothing was resubmitted.")
     else:
         envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
         if isinstance(command, ConnectedRequest):

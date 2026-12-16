@@ -1729,6 +1729,19 @@ class AgentConversationService:
             confirmation=confirmation, verify_source=verify_source,
         )
 
+    def has_connect_opening(self, world_id, turn_id):
+        """Follow the immutable transfer, including when retrying a retry."""
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            return conn.execute(
+                """SELECT 1 FROM agent.turn t
+                   JOIN agent.turn_graph_write w ON w.turn_id=t.turn_id
+                   JOIN agent.turn_graph_write root ON root.turn_id=w.root_turn_id
+                   JOIN agent.turn origin ON origin.turn_id=root.turn_id
+                   WHERE t.world_id=%s AND t.turn_id=%s AND origin.world_id=t.world_id
+                     AND origin.conversation_id=t.conversation_id AND root.opening IS NOT NULL""",
+                (_world_id(world_id), turn_id),
+            ).fetchone() is not None
+
     def inspect_turn(self, *, world_id: str, turn_id: UUID) -> TurnReadModel:
         """Load one historical turn in its verified World; no pointer/head lookup."""
         world_id = _world_id(world_id)
