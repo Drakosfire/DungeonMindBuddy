@@ -2067,7 +2067,7 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"claim_opening_connect", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages", "read_plan_saved_pages_with_passages",
                                    "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result

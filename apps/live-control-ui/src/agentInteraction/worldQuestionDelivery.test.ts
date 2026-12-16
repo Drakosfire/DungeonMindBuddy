@@ -24,7 +24,7 @@ const world = 'managed';
 const conversation = '8e9cf234-c229-446a-896b-1bdc485399bd';
 const id = 'a64d29cb-cc81-422c-a907-4cb8c9310771';
 const request: WorldQuestionRequest = {
-  schema:'dmb_agent_turn_request_v1', client_thread_id:'thread', turn_id:'turn',
+  schema:'dmb_agent_turn_request_v1', client_thread_id:'thread', turn_id:'turn', observed_reply_id: id,
   conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:1},
   surface:{surface_id:'build',instance_id:'empty'},owner_scope:{kind:'world',world_id:world},
   primary_work:null, client_work_state:'new_unsaved', graph_selection:null, message:'Who lives here?',

@@ -203,6 +203,21 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
 
+#### OM03 durable identity sample
+
+The first J01a local browser sample used the frozen `patron-namesakes` prompts, real Jev decisions and one disposable World per origin. The baseline is `2c0a61941d50`. The interrupted #7378 candidate reversed the edge in Prep. This sample tests the replacement of the adjacent-turn reconstruction. It predates the concurrent-claim guard and final question wording.
+
+| Origin | Send to first trace (ms) | Answer to trace (ms) | Result |
+| --- | ---: | ---: | --- |
+| Saved Build | 1847 | 1842 | Mira Vale → patron_of → Weaver |
+| Blank Build | 1336 | 1844 | Same |
+| Unrelated Adventure Prep | 1337 | 1845 | Same |
+| Adventure without a Plan | 1333 | 1833 | Same |
+
+Four isolated cases produced one operation each, with no write before clarification. The browser harness checked links, cited readback, protected content and database cleanup. Across all turns including fresh lookup, Jev 1.14.0 used 33 calls and 47,248 input / 9,044 output tokens. GPT-6 Luna used four calls and 5,513 input / 346 output tokens. Cache and cost breakdowns were unavailable in the sample summary. The times measure trace availability, not first useful output. All four follow-ups still had a general opening vote. They fail the one-decision gate until J01b removes it. No production or full-panel qualification is implied.
+
+After review, the shared composer included the latest observed reply in the request. A second four-origin namesake sample on the rebuilt client passed all four effects with cleanup and protected content intact. The follow-up took 1,839–1,844 ms to trace. Including fresh lookups, Jev used 33 calls (46,741 input and 8,860 output tokens) and Luna used four (5,935 input and 362 output). The separate four-origin cancellation sample selected `cancel_connection` on each reply, with zero Graph operations. It used 12 Jev calls (10,704 input and 1,929 output tokens), no writer, and 830–1,336 ms from cancellation to trace. These samples used distinct disposable databases and verified removal.
+
 #### OM03 conflicting patron names
 
 Run these `OM03-access` variants with ordinary Send from all four origins. The first message must produce an identity question without an invocation. Use two distinct existing people named Mira and Myra and ask “Add a connection between the Weaver and Mira that Myra is the Weaver’s patron.” Keep the original question unchanged between copies.

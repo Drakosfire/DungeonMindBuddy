@@ -831,8 +831,8 @@ class BuildJevHarness:
                 intent = adapter._broker_execution().events[-1]
                 if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
                     raise ValueError("Build source handling requires its saved intent")
-                from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
-                if intent.requested_work == GRAPH_CONNECT:
+                from application_state.agent_conversation.surface_action_catalog import CONNECT_ACTIONS
+                if intent.requested_work in CONNECT_ACTIONS:
                     return intent
                 from application_state.agent_conversation.revision_replay import recalled
                 if recalled(intent):

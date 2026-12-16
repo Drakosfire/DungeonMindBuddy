@@ -72,9 +72,12 @@ def plan_work_options(operation, *, write_choices=None, connected_page=True):
 GRAPH_ADVICE = "how_to_connect"
 GRAPH_LOOKUP = "inspect_relationship"
 GRAPH_CONNECT = "graph_connect"
+CANCEL_CONNECT = "cancel_connection"
+CONNECT_ACTIONS = frozenset((GRAPH_CONNECT, CANCEL_CONNECT))
 WORLD_RELATIONSHIPS = MappingProxyType({
     GRAPH_LOOKUP: "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
     GRAPH_ADVICE: "Explain how a person could make a connection. The user wants guidance without performing the change.",
+    CANCEL_CONNECT: "Withdraw an earlier request to connect existing objects. Buddy was waiting for an identity. Nothing should be saved.",
     GRAPH_CONNECT: (
         "Make a persistent change now. The user directs Buddy to record a relationship between "
         "two existing World objects. They may be named earlier or referred to by pronouns. "
@@ -93,7 +96,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP):
         return "discuss"
-    if choice == GRAPH_CONNECT:
+    if choice in CONNECT_ACTIONS:
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -176,14 +179,18 @@ def require_connect_selection(turn, observation_id):
     decision = events[-1]
     if (type(decision) is NativeRetrievalSelectedV1 and type(action) is NativeWorldActionV1
             and type(receipt.native_query) is NativePlayWorldPendingV1):
-        valid = decision.operation == "finish_retrieval" and decision.world_action == GRAPH_CONNECT
+        choice = decision.world_action
+        valid = decision.operation == "finish_retrieval"
     elif type(decision) is BuildOpeningIntentSelectedV1:
-        valid = action.requested_work_menu_sha256 == WORLD_MENU and decision.requested_work == GRAPH_CONNECT
+        choice = decision.requested_work
+        valid = action.requested_work_menu_sha256 == WORLD_MENU
     elif (isinstance(getattr(receipt, "source_authority", None), NativePlanSourcePendingV1)
           and len(events) == 4 and getattr(action.intent, "plan_requested_operation", None) is None):
         observed = validate_graph_need_intent_prefix(execution, events, require_source_use=False)
-        valid = observed == decision and observed.scope_observation.requested_work == GRAPH_CONNECT
+        choice = observed.scope_observation.requested_work
+        valid = observed == decision
     else:
         valid = False
-    if not valid:
+    if not valid or choice not in CONNECT_ACTIONS:
         raise ApplicationStateValidationError("The opening did not select Connect")
+    return choice

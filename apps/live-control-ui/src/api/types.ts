@@ -763,6 +763,7 @@ export interface WorldPlanGraphContextFailureV1 {
 
 /** Accepted generic turn route, bound to one saved Plan in a verified World. */
 export interface WorldQuestionRequest {
+  observed_reply_id?: string;
   working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append" | "section" | "branch"; title: string; text: string; selection: string; truncated: boolean};
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
@@ -778,6 +779,7 @@ export interface WorldQuestionRequest {
 }
 
 export interface WorldPlanAgentTurnRequestV1 {
+  observed_reply_id?: string;
   conversation_baseline?: WorldQuestionRequest["conversation_baseline"];
   plan_requested_operation?: "discuss" | "write_current_page";
   authored_references?: AuthoredReferencesV2;
@@ -845,6 +847,7 @@ export type BuildQuestionReply = {option_index: number} | {answers: (string | nu
 
 /** Build retains a verified saved basis and separately captured authored working context. */
 export interface WorldBuildAgentTurnRequestV1 {
+  observed_reply_id?: string;
   clarification_choice?: {turn_id: string; pointer_revision: number} & BuildQuestionReply;
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;
