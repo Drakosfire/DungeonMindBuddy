@@ -652,3 +652,22 @@ it('does not restore an interrupted choice as an unbound composer draft',async()
   expect(hook.result.current.blocking).toBe(false);
   hook.unmount();
 });
+
+it('recovers a capability question without an operation and rejects a fabricated receipt', async () => {
+  const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id}};
+  vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
+  await expect(deliverWorldQuestion('gm',command,vi.fn())).rejects.toThrow('offline');
+  const saved = {schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
+    client_turn_id:id,user_text:command.message,status:'completed',assistant_text:'Which Shepherd?',
+    provenance:{world_id:world,surface_id:'build',surface_instance_id:id,primary_work:{resolution:'absent'},capability_reply:true}};
+  for (const change of [{provenance:{...saved.provenance,graph_write_root_turn_id:conversation}},
+      {graph_write_receipt:{node_id:'witness',assertion_id:'edge'}}]) {
+    observe(command,conversation,'completed',false);
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
+    await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('Graph operation');
+  }
+  observe(command,conversation,'completed',false);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
+  expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',answer:'Which Shepherd?'});
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+});

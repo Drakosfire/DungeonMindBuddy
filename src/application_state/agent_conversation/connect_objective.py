@@ -179,8 +179,3 @@ class Continuation(BaseModel):
             pending.resolve(question_turn=self.question_turn, object_id=self.participant)
         else:
             raise ValueError("Unknown Connect continuation")
-
-
-def begin(conn, turn):
-    conn.execute("INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
-                 (turn.turn_id, turn.turn_id))

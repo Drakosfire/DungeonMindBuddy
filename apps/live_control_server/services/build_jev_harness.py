@@ -232,7 +232,7 @@ class BuildJevHarness:
                 unclaimed_context["delivery_replay"] = False
             with reply_projection_phase("fresh_reply_response_validation"):
                 return AgentRulesTurnResponseV1.model_validate_json(json.dumps(payload))
-        if not isinstance(completed, MixedCompletedTurnV1) and completed.provenance.direct_graph_write:
+        if not isinstance(completed, MixedCompletedTurnV1) and completed.provenance.owner_reply:
             return type(response).model_validate(payload)
         payload["knowledge_context"]["delivery_replay"] = False
         with reply_projection_phase("fresh_reply_response_validation"):

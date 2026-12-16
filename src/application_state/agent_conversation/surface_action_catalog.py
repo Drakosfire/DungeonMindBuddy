@@ -1,6 +1,5 @@
 """Actions available to surface-specific opening intent decisions."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -97,7 +96,6 @@ class Capability:
     tool_description: str
     pending_type: type
     reply_type: type
-    begin: Callable
     alternatives: tuple[tuple[str, str], ...] = ()
 
     proposal_type: type | None = None
@@ -122,7 +120,7 @@ CONNECT = Capability(
     GRAPH_CONNECT, _RECORDED_RELATIONSHIPS[GRAPH_CONNECT],
     "Show the proposed relationship or its effect first. Do not save it.",
     "Save this directed fact.",
-    connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.begin,
+    connect_objective.PendingIdentity, connect_objective.Continuation,
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal,
 )

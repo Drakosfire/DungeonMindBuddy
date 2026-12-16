@@ -1387,6 +1387,7 @@ def _committed_response(
 def prepare(
     request: NativeGraphExplorerPrepareRequest,
     principal: NativeGraphPrincipal,
+    *, dispatch=None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1472,6 +1473,8 @@ def prepare(
                     request_json=request_json,
                     updated_at=_now(),
                 )
+                if dispatch is not None:
+                    store.bind_turn(dispatch)
                 record = store.get_operation(operation_id)
                 if record is None:
                     raise NativeGraphExplorerError(

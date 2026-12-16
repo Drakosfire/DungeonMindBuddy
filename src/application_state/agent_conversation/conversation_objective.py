@@ -15,6 +15,27 @@ def actor_key(subject: str) -> str:
     return sha256(subject.encode()).hexdigest()
 
 
+class Dispatch(BaseModel):
+    """Host-only fence carried to the owner's journal transaction."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    capability: str
+    turn_id: UUID
+    attempt: int
+
+    def authorize(self, conn, world, subject):
+        if self.capability not in CAPABILITIES or not conn.execute(
+            """WITH locked AS MATERIALIZED (
+               SELECT t.claim_expires_at FROM agent.turn t JOIN agent.capability_claim c USING(turn_id)
+               WHERE t.world_id=%s AND t.turn_id=%s AND t.attempt=%s AND t.status='running'
+                 AND c.actor_key=%s
+                 AND c.capability=%s AND c.grant_basis='instruction'
+               FOR UPDATE OF t) SELECT 1 FROM locked WHERE claim_expires_at > clock_timestamp()""",
+            (world, self.turn_id, self.attempt, actor_key(subject), self.capability),
+        ).fetchone():
+            raise ApplicationStateConflictError("The operation lost its authorization before dispatch")
+
+
 class EffectOwner(BaseModel):
     """The claim identifies the owner. Its journal holds the only executable arguments."""
     model_config = ConfigDict(frozen=True, extra="forbid")

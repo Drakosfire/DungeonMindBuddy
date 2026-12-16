@@ -910,3 +910,9 @@ Prices unavailable. The dark Build panel wrapped the revised fact legibly, with 
 #### OM03 registered recovery
 
 Candidate `b8d21828c992` passed both saved Build interruption cases. Checkpoint and lost acknowledgement took 3360 and 3355 ms to the visible link, versus 2844 and 2839 ms for the previous reference. Both returned the same operation across attempts with no resumed inference, a single edge and a correct cited answer naming Mira as the Weaver’s patron. First completion p50/p95 was 3860/4364 ms and first dispatch 259/349 ms. Jev made 12 calls (22386 input, 3484 output), Luna 6 (7350 input, 1033 output) including readback. Price unavailable. Two runs cannot establish a performance trend.
+
+On production `40a745f502b`, ordinary Send from an unrelated saved Build page followed by immediate reload recovered the original turn. Graph committed at 8.6 s. The relationship link reopened Elira Quill → protects → Corvin Vale after a Graph reload. Eight objects remained and listed relationships rose from 31 to 32. Returning to Build showed one turn and both links. This checks a browser interruption. The worker continued running.
+
+#### OM03 atomic dispatch
+
+Candidate `7c72f35c0356` failed both mounted interruption cases. The checkpoint retained one unknown operation and the lost acknowledgement retained one commit. Neither browser resumed. A new host field violated the strict history contract. Retain these failures alongside the corrected candidate.

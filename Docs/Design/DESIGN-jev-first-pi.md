@@ -97,6 +97,8 @@ A preview inherits read-only authority through identity selection and correction
 
 Look up the immutable claim by World and original operation root. Match its actor, grant, current eligibility and registered capability. A missing registration, mismatched root or withheld permission stops recovery before any owner call. Neither an identity question nor a preview creates executable arguments. The owner supplies inspection and fenced continuation for the same journal key. A verified result needs no second inference. Graph Add and atomic Create and Connect retain their separate initial discovery and use the same journal interface for delivery.
 
+The claim identifies who may act. It carries no proof of dispatch. Record the recovery pointer in the same transaction as the owner’s first durable operation, before calling the external authority. Lock the original turn and verify the active attempt, actor, World, registration and grant in that transaction. A rejected reservation rolls back both records. A lost worker before that commit leaves no uncertain write. After it, reconcile only the frozen journal entry. Keep internal registration metadata out of the public history contract.
+
 ### One route for both capabilities
 
 ~~~mermaid

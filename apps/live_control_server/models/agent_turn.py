@@ -693,6 +693,7 @@ class AgentTurnResponse(BaseModel):
     graph: AgentTurnGraphResult
     conversation: AgentTurnConversationResult
     answer: AgentTurnAnswerResult
+    capability_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
 

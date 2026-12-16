@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from application_state.agent_conversation.conversation_objective import Transition, actor_key
+from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
@@ -56,6 +56,8 @@ def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     answer = baseline and baseline.question_answer
     command = pi_graph_connect.ConnectRequest(
         turn.user_text, tuple(dialogue), turn.turn_id, state[0], state[1], decision, preview=state[2],
+        dispatch=Dispatch(capability=pi_graph_connect.CONNECT.key,
+                          turn_id=turn.turn_id, attempt=turn.attempt),
         choice_key=str(answer.key) if answer and answer.action == "select" else None,
     )
     return complete_claim(
@@ -154,6 +156,11 @@ class CommittedGraphWrite:
 
 def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
     identity = _identity(world_id, turn_id, step=command.step)
+    if isinstance(command, pi_graph_connect.ConnectRequest) and command.dispatch:
+        dispatch = command.dispatch
+        if (dispatch.capability != command.tool or command.turn_id != dispatch.turn_id
+                or str(dispatch.turn_id) != turn_id):
+            raise ValueError("Connect authorization belongs to a different operation")
     try:
         return pi_graph_connect.execute(command, identity, principal, **context)
     except explorer.NativeGraphExplorerError as exc:

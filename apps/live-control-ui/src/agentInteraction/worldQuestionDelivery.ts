@@ -1,5 +1,5 @@
 import { isConversationBaseline } from "./conversationAdmission";
-import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
+import {ownerResultKeys} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
 import {observeTurnDelivery} from './turnDelivery';
 import {postWorldQuestion} from '../api/worldTurnApi';
@@ -46,8 +46,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
   const conversationId = reply.conversation.conversation_id;
   const answer = reply.answer.text;
   if (reply.schema === 'dmb_agent_turn_response_v1') {
-    if (!uuid(reply.graph_write_root_turn_id) || !record(reply.graph) || reply.graph.status !== 'not_requested'
-        || (reply.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(reply.graph_write_receipt))) return null;
+    if (!ownerResultKeys(reply) || !record(reply.graph) || reply.graph.status !== 'not_requested') return null;
     return {conversationId, answer};
   }
   const valid = (value: unknown) => isSurfaceNativeContext(value, work, isWorldPlanGraphExecution);
@@ -270,13 +269,10 @@ export async function recoverWorldQuestion(account: string, world: string, signa
   if (turn.status === 'checking' || turn.status === 'running' || turn.status === 'accepted'
       || (turn.status === 'unconfirmed' && turn.revision !== state.revision))
     return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
-  if (turn.provenance.direct_graph_write === true) {
-    // Local commands have no provider execution. The stored instance binds
-    // the per-message client thread, and the durable turn owns both records.
-    if (turn.provenance.graph_write_root_turn_id !== turn.turn_id
-        || request.client_thread_id !== turn.provenance.surface_instance_id
-        || request.turn_id !== request.client_thread_id
-        || (turn.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(turn.graph_write_receipt)))
+  if (turn.provenance.direct_graph_write === true || turn.provenance.capability_reply === true) {
+    const owner = {...turn.provenance, ...('graph_write_receipt' in turn ? {graph_write_receipt: turn.graph_write_receipt} : {})};
+    if (!ownerResultKeys(owner) || (state.graph_write && turn.provenance.graph_write_root_turn_id !== turn.turn_id)
+        || request.client_thread_id !== turn.provenance.surface_instance_id || request.turn_id !== request.client_thread_id)
       throw new Error('The saved Graph operation does not match this command.');
     if (turn.status === 'unconfirmed' && state.status === 'effect_uncertain')
       return {status:'unconfirmed',request} as const;

@@ -300,9 +300,11 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "preview_loss", "question_loss", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
-def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database):
+def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from hashlib import sha256
     from types import SimpleNamespace
     from application_state.agent_conversation import AgentConversationService, repository
@@ -353,6 +355,31 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         "message": SAVE.replace("Elira Vale", "Elira"),
     }
+    if scenario in {"preview_loss", "question_loss"}:
+        import os
+        import signal
+        import psycopg
+        from tests.turn_worker_loss import kill_worker_at
+        from tests.test_saved_turn_recovery import _status
+
+        def stop_before_reply(self, result, transition):
+            assert transition.outcome == "question"
+            os.kill(os.getpid(), signal.SIGKILL)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AgentConversationService, "complete_objective_turn", stop_before_reply)
+            kill_worker_at(lambda: session.client.post(TURN_URL, json=payload))
+        live = _status(session.client, session.world, key).json()
+        assert live["status"] == "running"
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                                "WHERE turn_id=%s AND status='running'", (live["turn_id"],)).rowcount == 1
+            assert not conn.execute("SELECT 1 FROM agent.turn_graph_write WHERE turn_id=%s", (live["turn_id"],)).fetchone()
+            assert not conn.execute("SELECT 1 FROM application_state.native_graph_explorer_operations "
+                                    "WHERE managed_world_id=%s", (session.world,)).fetchone()
+        lost = _status(session.client, session.world, key).json()
+        assert lost["status"] == "expired" and not lost.get("continuation")
+        return
     if scenario == "rollback":
         monkeypatch.setattr(repository, "complete_claimed_turn", lambda *a, **kw: None)
     if scenario == "restart":
@@ -928,6 +955,8 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify"),
 ])
 def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, message, choice, expected):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_saved_turn_recovery import TURN_URL, _outcome
@@ -948,7 +977,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": chat.world})
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
     if expected == "rejected":
-        def stale(*args):
+        def stale(*args, **kwargs):
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice)
@@ -968,6 +997,11 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         response = chat.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert "capability_key" not in saved["provenance"]
+        assert response.json().get("capability_reply") == saved["provenance"].get("capability_reply")
+        if expected == "clarify" and message != ADD:
+            assert response.json()["capability_reply"] is True
+            assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
         assert wire.calls == 1 + int(message == SAVE)
@@ -1013,6 +1047,8 @@ def graph_attempts(chat, turn_id):
 
 @pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged")])
 def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services.agent_turn_service import execute_agent_turn
 
@@ -1324,6 +1360,8 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
 
 @pytest.mark.parametrize("loaded", [False, True, "new_after_question"])
 def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path, loaded):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_agent_build_governed_graph import execute
 
