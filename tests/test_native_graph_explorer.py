@@ -1582,12 +1582,19 @@ def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer
     assert parsed[0] is parsed[1] is parsed[2]
     assert list_entities.call_count == 1
 
-    other = NativeGraphPrincipal("another-gm", "gm", "local_operator")
     request = ObjectIndexRequest(managed_world_id="managed", view="objects")
-    assert inspection.catalog(request, other)["objects"]
-    assert list_entities.call_count == 2
-    assert _read(explorer).status_code == 200
+    guest = NativeGraphPrincipal("guest", "gm", "hosted_guest")
+    for _ in range(2):
+        assert inspection.catalog(request, guest)["objects"]
     assert list_entities.call_count == 3
+    assert inspection.catalog(request, explorer.principal)["objects"]
+    assert list_entities.call_count == 3
+
+    other = NativeGraphPrincipal("another-gm", "gm", "local_operator")
+    assert inspection.catalog(request, other)["objects"]
+    assert list_entities.call_count == 4
+    assert _read(explorer).status_code == 200
+    assert list_entities.call_count == 5
 
 
 def test_graph_uses_combined_head_revision_read_when_available(explorer, monkeypatch):
