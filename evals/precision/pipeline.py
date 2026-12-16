@@ -2,20 +2,16 @@
 
 from time import perf_counter
 
-from .action_conditions import follow as action_condition
 from .cell_projection import CellProjection
 from .choice_catalog import follow as follow_catalog
-from .class_level_rules import follow as class_rules
 from .core import chunks, claims, encoder, retrieve, source, vectors
 from .snapshot import bundle
 from .core import dependency_index as graph
 from .declared_lists import DeclaredLists
 from .definition_specificity import follow as follow_definition
 from .discovery import expand_roles, fusion_expand, lexical_expand, sentence_followup
-from .entity_glossary_exact_section import follow as glossary
 from .entity_paths import EntityPaths
 from .explicit_table_refs import ExplicitTableRefs
-from .named_spell_dependencies import follow as named_spell_dependencies
 from .outcome_followup import OutcomeFollowup
 from .owned_row_tables import OwnedRowTables
 from .owner_table_replay import build_table_index, recover
@@ -35,16 +31,23 @@ from .unit_conversion_followup import UnitConversionFollowup
 path_rank = PathRank(graph, source["relations"], claims, vectors)
 table_dependencies = TableDependencies(graph, source["relations"], chunks)
 condition_dependencies = ConditionDependencies(graph, source["relations"], chunks)
-structured = {
-    "class_rules": class_rules,
-    "glossary": glossary,
-    "action_condition": action_condition,
-    "shared_concept": shared_concept,
-    "named_spell_dependencies": named_spell_dependencies,
-    "rule_family": rule_family,
-}
-if bundle.get("source_only"):
-    structured = {}
+structured = {}
+if not bundle.get("source_only"):
+    if not bundle.get("without_srd_routes"):
+        from .action_conditions import follow as action_condition
+        from .class_level_rules import follow as class_rules
+        from .entity_glossary_exact_section import follow as glossary
+        from .named_spell_dependencies import follow as named_spell_dependencies
+
+        structured.update(
+            class_rules=class_rules,
+            glossary=glossary,
+            action_condition=action_condition,
+        )
+    structured["shared_concept"] = shared_concept
+    if not bundle.get("without_srd_routes"):
+        structured["named_spell_dependencies"] = named_spell_dependencies
+    structured["rule_family"] = rule_family
 owner_tables = build_table_index(source)
 entity_paths = EntityPaths(source, chunks)
 reference_binding = ReferenceBinding(source, chunks)
