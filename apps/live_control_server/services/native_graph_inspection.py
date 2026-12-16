@@ -392,7 +392,7 @@ def inspect(
                         related_context["map_evidence_regions"] = {
                             evidence: region for evidence, region in map_evidence_links(target).items() if region in regions
                         }
-        entity = jsonable_encoder(result, sqlalchemy_safe=False)
+        entity = native.encode_native_record(result)
         for assertion in entity["assertions"]:
             assertion["metadata"].pop("evidence_groups", None)
         return _response(
