@@ -105,6 +105,11 @@ def test_http_exact_proof_append_replay_and_reopen(prepared,monkeypatch):
     p.client.headers['Authorization'] = authorization
     listed = p.client.get(path)
     assert listed.json()==[record]
+    node = record["request"]["target"]["node_id"]
+    assert p.client.get(path.split("?")[0], params={"world_id":"elderwyld", "node_id":node}).json() == [record]
+    assert p.client.get(path + "&node_id=missing").json() == []
+    for selector in ("", "%20", "%00", "one&node_id=two", "one&view=picker"):
+        assert p.client.get(path + "&node_id=" + selector).status_code == 422
     picker = p.client.get(path + "&view=picker")
     assert picker.json() == {str(p.draft.draft_id): [record["proof"]["locator"]["revision_id"]]}
     assert len(picker.content) < len(listed.content)
@@ -202,7 +207,11 @@ def test_picker_groups_unique_world_revisions_in_publication_order(prepared, mon
         )
 
     rows = [publication(rev) for rev in ("rev_z", "rev_a", "rev_z")]
-    monkeypatch.setattr(state, "list_current", lambda *, world_id: rows)
+    def inventory(*, world_id, node_ids=None):
+        assert node_ids is None
+        return rows
+
+    monkeypatch.setattr(state, "list_current", inventory)
     response = prepared.client.get("/api/live/world-mechanics/associations?world_id=elderwyld&view=picker")
     assert response.json() == {str(draft_id): ["rev_z", "rev_a"]}
 

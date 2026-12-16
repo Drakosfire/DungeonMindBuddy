@@ -5009,6 +5009,17 @@ def test_hosted_creature_catalog_and_association_read_are_world_scoped(hosted, m
             return result
         return lookup
 
+    selected = Mock(return_value=[])
+    monkeypatch.setattr(routes.state, "list_current", selected)
+    path = base + "?world_id=managed&node_id=ent%3Aone"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    for extra in ("&node_id=other", "&view=picker", "&world_id=foreign"):
+        assert hosted.client.request("GET", path + extra).status_code == 403
+    assert hosted.client.request("GET", path).json() == []
+    selected.assert_called_once_with(world_id="managed", node_ids={"ent:one"})
+    selected.side_effect = transfer_after_lookup([])
+    assert hosted.client.request("GET", path).status_code == 403
+
     catalog.side_effect = transfer_after_lookup(catalog.return_value)
     find.side_effect = transfer_after_lookup(find.return_value)
     for suffix in ("creatures", f"requests/{request_id}"):

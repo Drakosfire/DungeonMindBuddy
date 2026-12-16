@@ -13,7 +13,7 @@ export function NativeObjectStatblock({pin,entityId,inlineHost,onInlineOpened}:{
  const key=JSON.stringify([pin,entityId]);
  useEffect(()=>{
   let active=true;setResult(null);setFailure(null);
-  listWorldMechanicsAssociations(pin.managed_world_id).then(records=>{
+  listWorldMechanicsAssociations(pin.managed_world_id,entityId).then(records=>{
    if(active)setResult({key,records:records.filter(record=>{
     const t=record.request.target;
     return t.managed_world_id===pin.managed_world_id&&t.native_world_id===pin.native_world_id
