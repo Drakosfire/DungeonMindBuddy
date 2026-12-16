@@ -95,7 +95,8 @@ def references(graph, message, *, context="", hits=None):
     if hits is not None:
         # A complete search can still yield multiple plausible answers to one gap.
         # Never discard an unverified hit to manufacture a unique survivor.
-        if any(set(names.get(label.casefold(), {})) != {key} for key, label in hits.items()):
+        if any(key not in names.get(label.casefold(), {}) or not names[label.casefold()].keys() <= hits.keys()
+               for key, label in hits.items()):
             return "I couldn't verify all search matches. Which objects did you mean?"
         nominated = frozenset(hits)
         if not nominated.difference(*found):

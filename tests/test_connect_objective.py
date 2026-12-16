@@ -259,7 +259,7 @@ def test_shepherd_keeps_distinct_records_and_requires_disambiguation(monkeypatch
     assert {(p.object_id, p.name, p.detail) for p in question.alternatives} == set(records[:3])
 
     async def choose(*args):
-        return "select_0"
+        pytest.fail("An unchanged ambiguous name cannot produce a provider call or a selection")
 
     monkeypatch.setattr(connect, "identity_decision", choose)
     repeated = asyncio.run(connect.classify_continuation(action, question, uuid4(), "Shepherd."))
@@ -269,8 +269,28 @@ def test_shepherd_keeps_distinct_records_and_requires_disambiguation(monkeypatch
                                 turn_id=turn)
     reply = SimpleNamespace(pending=question, continuation=chosen, turn_id=turn, answer_to=question.question_turn)
     assert asyncio.run(connect.answer_identity(reply, action)).source.object_id == "a"
+    view["nodes"][1]["presentation"]["detail"] = "Ferryman"
+    assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))
+    view["nodes"][1]["presentation"]["detail"] = "Keeps sheep"
     view["nodes"][0]["kind"] = "location"
     assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))
     view["nodes"][0]["kind"] = "person"
     view["nodes"][0]["presentation"]["detail"] = "Changed"
     assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))
+
+
+def test_identical_discriminators_never_offer_identity_or_role(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import pi_graph_connect as connect
+
+    question = pending()
+    options = tuple(p.model_copy(update=dict(name="Shepherd", kind="person")) for p in question.alternatives)
+    question = question.model_copy(update=dict(alternatives=options))
+
+    async def decide(action, state, options, instruction):
+        assert set(options) == {"unresolved", "cancel", "new"}
+        return "unresolved"
+
+    monkeypatch.setattr(connect, "identity_decision", decide)
+    decision = asyncio.run(connect.classify_continuation(None, question, uuid4(), "The one with the flock"))
+    assert decision.change == "unresolved" and decision.participant is None

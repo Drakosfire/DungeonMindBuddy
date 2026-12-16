@@ -438,16 +438,25 @@ async def classify_continuation(action, pending, turn_id, message):
                "role": "Explicitly replace the relationship with a newly specified role, keeping direction.",
                "new": ("A different task, a fact dropping the fixed object, or discussion. "
                        "Includes connecting two alternatives to each other instead of choosing one.")}
+    answer = message.strip().casefold().rstrip(".!?")
+    if sum(p.name.casefold() == answer for p in pending.alternatives) > 1:
+        return Continuation(question_turn=pending.question_turn, turn_id=turn_id, change="unresolved")
     selections = {}
-    names = [p.name.casefold() for p in pending.alternatives]
+    people = {}
+    labels = [pending.display(p).casefold() for p in pending.alternatives]
     for number, item in enumerate(pending.alternatives):
         name = pending.display(item)
+        if labels.count(name.casefold()) > 1:
+            continue
+        people[f"person_{number}"] = item
         source, target = (name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, name)
         for change, label in (("select", f"Choose {name}"),
                               ("reverse", f"Explicit reversal to {target} → {pending.predicate.replace('_', ' ')} → {source}")):
             key = f"{change}_{number}"
             choices[key] = label
             selections[key] = item, change
+    if not people:
+        del choices["role"]
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which reply matches the user? Naming or contrasting people chooses one. "
@@ -459,7 +468,6 @@ async def classify_continuation(action, pending, turn_id, message):
     replacement = None
     if key == "role":
         from .pi_connect_reasoning import interpret
-        people = {f"person_{i}": p for i, p in enumerate(pending.alternatives)}
         result = await interpret(action, dict(request=message, objects={k: pending.display(p) for k, p in people.items()},
                                               actions=["role", "missing_relationship"]))
         if result["action"] == "role":
@@ -467,9 +475,6 @@ async def classify_continuation(action, pending, turn_id, message):
             replacement = result["predicate"]
         else:
             change = "unresolved"
-    if item and (names.count(message.strip().casefold().rstrip(".!?")) > 1
-                 or sum(p.label().casefold() == item.label().casefold() for p in pending.alternatives) > 1):
-        change, item, replacement = "unresolved", None, None
     return Continuation(question_turn=pending.question_turn, turn_id=turn_id, replacement=replacement,
                         change=change, participant=item.object_id if item else None)
 
@@ -485,7 +490,15 @@ async def answer_identity(command, action):
     graph = action.envelope["graph"]
     names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
     current = next((node for node in graph["nodes"] if node["id"] == item.object_id), None)
-    if (explorer.incomplete_identity_lookup(graph)
+    # A once-unique textual discriminator may now identify another record too.
+    conflict = any(
+        node["id"] != item.object_id
+        and any(alias.casefold() == item.name.casefold() for alias in names[node["id"]])
+        and (not item.kind or node.get("kind", "object") == item.kind)
+        and (not item.detail or node["presentation"].get("detail") == item.detail)
+        for node in graph["nodes"]
+    )
+    if (explorer.incomplete_identity_lookup(graph) or conflict
             or not current or (item.kind and current.get("kind", "object") != item.kind)
             or (item.detail and current["presentation"].get("detail") != item.detail)
             or action.envelope["native_world_id"] != pending.native_world_id

@@ -1315,7 +1315,7 @@ def test_conflicting_references_cannot_drop_an_identity():
     assert [p.name for p in question.pending.alternatives] == ["Mira", "Myra"]
 
 
-@pytest.mark.parametrize("outcome", ["partial", "changed", "empty", "resolved", "same", "multiple", "unverified"])
+@pytest.mark.parametrize("outcome", ["partial", "changed", "empty", "resolved", "same", "multiple", "namesakes", "subset", "unverified"])
 def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
     from types import SimpleNamespace
 
@@ -1329,7 +1329,10 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         reads.append(mentions)
         if len(reads) == 1:
             return envelope("rev", ["Dara"])
-        return envelope("new" if outcome == "changed" else "rev", ["Dara", "Lio", "Nia"])
+        result = envelope("new" if outcome == "changed" else "rev", ["Dara", "Lio", "Nia"])
+        if outcome in {"namesakes", "subset"}:
+            result["graph"]["nodes"][-1]["presentation"]["recorded_names"] = ["Lio"]
+        return result
 
     async def interpret(action, state):
         states.append(state)
@@ -1342,10 +1345,10 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 
     def search(previous, world, principal, query):
         queries.append(query)
-        hits = {"same": ["Dara"], "multiple": ["Lio", "Nia"], "unverified": ["Lio", "Ines"],
+        hits = {"same": ["Dara"], "namesakes": ["Lio", "Nia"], "multiple": ["Lio", "Nia"], "unverified": ["Lio", "Ines"],
                 "empty": []}.get(outcome, ["Lio"])
         return SimpleNamespace(outcome="partial" if outcome == "partial" else "enough",
-            nodes=[SimpleNamespace(node_id="id-"+name, label=name) for name in hits],
+            nodes=[SimpleNamespace(node_id="id-"+name, label="Lio" if outcome == "namesakes" else name) for name in hits],
             matched_node_ids=["id-"+name for name in hits])
 
     monkeypatch.setattr(facts, "interpret", interpret)
@@ -1363,17 +1366,18 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
             assert [o["name"] for o in second.offers] == ["graph_connect"]
             assert second.evidence == dict(source="Dara", predicate="advises", target="Lio")
             assert action.binding.target.object_id == "id-Lio"
-        elif outcome == "multiple":
+        elif outcome in {"multiple", "namesakes"}:
             assert action.binding is None and [o["name"] for o in second.offers] == ["ask_user"]
             last = await action.invoke(await action.choose(action.command.message))
             assert last[0] == "awaiting_user"
-            assert {p.name for p in last[1].pending.alternatives} == {"Lio", "Nia"}
+            assert {p.object_id for p in last[1].pending.alternatives} == {"id-Lio", "id-Nia"}
+            assert {p.name for p in last[1].pending.alternatives} == ({"Lio"} if outcome == "namesakes" else {"Lio", "Nia"})
         else:
             assert second[0] == "unbound" and action.binding is None
 
     asyncio.run(invoke())
     assert queries == ["the local guildmaster"]
-    assert len(states) == (2 if outcome in {"resolved", "multiple"} else 1)
+    assert len(states) == (2 if outcome in {"resolved", "multiple", "namesakes"} else 1)
     assert len(reads) == (1 if outcome in {"partial", "empty"} else 2)
 
 
