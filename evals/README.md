@@ -9,7 +9,7 @@ Start with the suite that owns the question you are testing.
 
 - [Graph binding comparison](graph_binding/README.md) isolates command admission, Jev choices and structured extraction. It does not count toward browser coverage.
 
-- [DO-IT](plan-authoring-benchmark.md#do-it) exercises multi-turn editing from another page or surface. The [Pi release gate](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate) requires this workflow and all existing benchmarks to pass independently.
+- [Act, show and undo](plan-authoring-benchmark.md#act-show-and-undo) defines J01.5 direct execution, visible results and reversal. [DO-IT](plan-authoring-benchmark.md#do-it) retains prior-offer continuation as a regression only.
 
 - [Adventure title admission](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
   checks that a blank title can accept a suggestion. Entering even the literal

@@ -7,7 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Jev-first Pi](ROADMAP-jev-first-pi.md) | J01 closed. [J01.5](ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) must prove reuse for Graph Connect and cited-passage edits before a decision on J02. |
+| [Jev-first Pi](ROADMAP-jev-first-pi.md) | J01 closed. [J01.5](ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) must prove direct action, visible changes and Undo for Graph Connect and saved-passage edits before a decision on J02. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Automatic conversation recovery](ROADMAP-conversation-recovery.md#recovery-goal) | Closed through D12. Verified new chats and newer replies across refresh and deployment. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |

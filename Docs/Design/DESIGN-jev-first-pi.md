@@ -35,17 +35,45 @@ Give the opening decision the current message, relevant dialogue and all applica
 
 ## J01.5 shared capability contract
 
-[Delivery and release gate](../Roadmaps/ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) · **Required before J02.** This enforces the existing decision, tool and recovery contracts. J01 proved one operation across four origins. Reuse requires two different domain owners to run through the same infrastructure. Use Graph Connect and the existing **accepted correction to a cited passage**. Neither is a new job in the inventory.
+[Delivery and release gate](../Roadmaps/ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) · **Required before J02.** This enforces the existing decision, tool and recovery contracts. J01 proved one operation across four origins. Reuse requires two different domain owners to run through the same infrastructure. Use Graph Connect and a **direct correction to a saved passage** through the existing document owner. Neither is a new job in the inventory.
+
+### A clear instruction is authorization
+
+**Act on the request, show what changed and let the user undo it.** A clear instruction supplies intent for the specified effect within the user's current permissions. A user who says “Correct the original founding account” has already authorized the edit. Find the source even from an unrelated page. Do not pause for an offer, preview, confirmation, text selection or a second message. Never ask the user to type “Do it.”
+
+Record the initiating user turn, requested effect, scope and basis on the durable objective. Use the existing bounded Jev decision to distinguish the following outcomes from context. Do not add a mandatory authorization call, rely on trigger words or let model confidence confer permissions.
+
+| User intent | Required behavior |
+| --- | --- |
+| Execute | Resolve what Buddy can, then commit the requested effect immediately. Show the verified result. |
+| Correct an active instruction | Update only affected constraints and continue within the existing grant. A correction to a preview stays a preview. A completed task confers no standing write permission. |
+| Clarify | Ask only for a material fact Buddy cannot establish. State what the choice will change. A valid answer that fills the final gap executes an already authorized request immediately. |
+| Discuss or speculate | Answer without writing. A suggestion, quotation or lore correction in exploratory chat alone grants no authority. If a concrete edit is helpful, offer a labeled action such as **Update account** and **Dismiss**. |
+| Preview | Show the proposed difference with **Apply** and **Dismiss**. Only an explicit instruction or a bound Apply authorizes that change. |
+| Cancel | Retire pending work without an effect. Once committed, use the receipt's Undo operation. |
+
+Recheck permissions, evidence, target revision and owner constraints at execution. A stale basis requires revalidation. Never silently expand the requested scope, redirect an edit or overwrite a dirty draft. If the effect materially changes beyond the instruction, explain the difference and resolve that choice. Preserve mandatory domain approvals. A question-only retry cannot write. An old offer may still be accepted conversationally as a [continuation regression](../../evals/plan-authoring-benchmark.md#do-it), never as a prerequisite for direct execution.
+
+### Show the change and support Undo
+
+While working, report actual observations and owner events when available. Never announce a save before verification. On the saved assistant turn show the affected record, a concise factual change, a working destination link, **View changes** and **Undo**. Use the same result controls after reload and recovery. Keep details collapsed by default, actions keyboard accessible and visible on narrow screens. Derive the difference from the verified before and after state. For Connect show both names, direction and relationship. For a revision show the exact changed passage. Do not require a generated explanation to finish the action.
+
+Both J01.5 witnesses require durable Undo. A single click authorizes one inverse operation bound to the original receipt, with its own stable key and receipt. Recheck current access and the affected state under the owner's transaction. Reconcile an uncertain original before reversing it. A retry or double click returns the same outcome. Preserve the original history and mark the change **Undone** only after verification. Never repeat the original command, re-run inference, delete the chat or rely on browser-local editor history.
+
+- **Graph.** Withdraw only the contribution created by this operation. Preserve both objects, unrelated edges, independent support and any pre-existing fact. A no-op has nothing to undo.
+- **Passage.** Restore only the verified prior text as a new revision. Retain unrelated edits and schedule ingestion once for the restored revision. Preserve enough authorized history to reconstruct the prior content. A hash alone cannot restore text.
+- **Conflict.** If the affected content changed, ownership is unclear or access was revoked, do not overwrite or expose it. Explain why Undo is unavailable and offer a safe next action. For future irreversible operations disclose limits before action and observe their owner policies. Never advertise an inverse that the owner cannot perform.
 
 ### What belongs where
 
 | Boundary | Shared responsibility | Domain responsibility |
 | --- | --- | --- |
 | Registration | Project one authorized catalog into bounded Jev choices and current Pi offers. Keep discussion and competing actions reachable. Exclude unauthorized effects and preserve question-only retry. | Register a stable capability key once, its description, eligibility, typed arguments and results, evidence needs, validation, execution and reconciliation with the existing owner. |
-| Objective | Bind actor, World, conversation, origin turn, objective revision and the visible question under the existing claim. Store settled decisions, evidence basis, remaining gaps and the event authorizing each change. | Supply a typed payload and permitted changes. Connect owns direction and identity. Revision owns the accepted offer, source, passage and wording. |
+| Objective | Bind actor, World, conversation, origin turn, objective revision and the visible question under the existing claim. Store settled decisions, evidence basis, remaining gaps and the event authorizing each change. | Supply a typed payload and permitted changes. Connect owns direction and identity. Revision owns the source, passage, wording and any optional preview basis. |
 | Observation | Let Pi consume the actual result and refresh the legal tools. Reuse evidence and avoid identical reads for unchanged gaps. | Resolve scoped references and return candidates, coverage, basis and unmet needs. Use existing retrieval and validators. Partial coverage cannot establish uniqueness. |
 | Question | Persist the question and objective transition together. End the turn, release the worker and restore one shared card from history. Bind the response to that actor, objective, turn and revision. | Describe the actual gap, distinguishing evidence, allowed answer modes and authorized inspection links. Interpret only the unresolved fields. |
 | Effect | Freeze the authorized step, arguments, basis and stable key before dispatch. Reconcile that same step through its registration. Project the verified outcome and links. | Recheck permissions and current basis. Own the transaction, deduplication, receipt, visibility and authoritative status. Retain native Graph and document storage. |
+| Result and Undo | Project the verified change, bind the inverse to its receipt and reconcile retries. | Supply the exact difference, inverse preconditions and a narrowly scoped reversal through the same owner. |
 
 Extend existing conversation state and the Pi worker. Keep exactly one authority for each decision and transition. Reference existing durable facts instead of copying them into a second journal. Keep typed payload validation at the domain boundary. A registration must not contain its own conversation loop, approval flow, retry parser or independent scheduler.
 
@@ -59,7 +87,11 @@ flowchart TD
   C -->|Separate request| D
   C -->|Answer or correction| E[Apply permitted transition]
   C -->|Cancel| X[Retire without effect]
-  D --> E
+  D -->|Clear instruction| E
+  D -->|Discussion| T[Answer without writing]
+  D -->|Preview| V[Show proposed change]
+  V -->|Apply| E
+  V -->|Dismiss| X
   E --> P[Pi consumes current state and offers]
   P -->|Missing evidence| I[Inspect or retrieve]
   P -->|Unresolved meaning| J[Bounded Jev choice or open interpretation]
@@ -73,9 +105,12 @@ flowchart TD
   H -->|Proven absent and authorized| F
   H -->|Unknown| U[Keep pending without redispatch]
   F -->|Rejected| X
+  R --> S[Show change and Undo]
+  S -->|Undo| W[Verify and reverse through owner]
+  W --> Y[Show verified reversal or conflict]
 ~~~
 
-Apply the shortest legal transition. A bound click needs no semantic vote. An unrelated exchange leaves a pending question usable. A correction reopens only dependent fields with recorded evidence. A new request cannot inherit an earlier write grant. An offer to edit is not acceptance. A document choice cannot authorize a change by itself. Never let another pending operation silently capture a reply. Reject stale, cross-owner and competing answers under lock.
+Apply the shortest legal transition. A bound click needs no semantic vote. An unrelated exchange leaves a pending question usable. A correction reopens only dependent fields with recorded evidence. A new request cannot inherit an earlier write grant. An offer to edit is not acceptance. A document choice resolves the target and preserves the original authorization level. Never let another pending operation silently capture a reply. Reject stale, cross-owner and competing answers under lock.
 
 Jev returns bounded JSON only. The reasoning model may interpret open wording, formulate a missing query or generate authorized content. A deterministic next step bypasses inference. Pi must receive observations that can change the next operation. Do not precompute a tool sequence for Pi to repeat. Keep host identifiers, diagnostics and evaluation expectations out of model inputs.
 
@@ -97,16 +132,16 @@ These are logical contracts for the adapter. Reuse existing typed transports and
 
 **Input.** Project the latest instruction, relevant earlier constraints and corrections, unresolved choice, current authorized observations and the offered options. Keep each option distinguishable. Carry the complete pending fact across a clarification even if it falls outside the last dialogue pair. Keep names, user wording and the relationship direction together. Never pass evaluator expectations or host metadata to inference.
 
-**Jev output.** Construct the allowed JSON shape before inference. Each requested field has exactly one answer drawn from its offered values. Issue only useful questions. Combine objective and sufficiency when the opening context permits. For example, a pending Connect request with an unresolved name could yield this choice set.
+**Jev output.** Construct the allowed JSON shape before inference. Each requested field has exactly one answer drawn from its offered values. Issue only useful questions. Combine objective and sufficiency when the opening context permits. For example, the opening can encode action and scope together. Project only available choices. Never ask for a second vote on an established instruction.
 
 ~~~json
-{"objective":["connect","lookup","discuss","other"],"continuation":["new","resume","correct","cancel"],"context":["ready","identity_gap","evidence_gap","interpret"]}
+{"requested_work":["connect","revise_passage","preview_revision","lookup","discuss","other"]}
 ~~~
 
 A valid answer for that offer is
 
 ~~~json
-{"objective":"connect","continuation":"correct","context":"identity_gap"}
+{"requested_work":"revise_passage"}
 ~~~
 
 Use the full authorized menu in production. The example omits unrelated choices. Cancellation ends the pending objective before any proposed action. A correction invalidates dependent bindings. A new request cannot inherit write intent. Reject missing, extra, unoffered or incompatible answers before dispatch. Invalid model output is a decision failure, never a user clarification or a reason to guess.
