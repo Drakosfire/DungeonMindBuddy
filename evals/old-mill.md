@@ -215,6 +215,8 @@ An independent repeat passed all four origins with the open wording (Jev 8 calls
 
 #### OM03 Shepherd
 
+**Revision continuity.** Race the positive search result with a publication. Reject the outdated candidate, require the same directed objective, and search again only on a fresh pin. Race that result again and require a live question with no write. Database controls passed. On stable pins the mounted saved Build hint and Adventure Prep exact name both passed. Visible offers took 877 and 875 ms. Selection took 827 and 826 ms. Fresh answers correctly named Mara Westbridge and Nolan Vale respectively. Protected state intact, four databases removed. Jev 1.14.0 used 11 calls (21,251 input / 3,430 output), GPT-6 Luna 4 (4,487 input / 361 output). Cache accounting incomplete and pricing unavailable.
+
 **Required J01 benchmark · interactive checks in progress.** This synthetic variant of OM03-3 tests [Pi asking the user](../Docs/Design/DESIGN-jev-first-pi.md#asking-the-user-in-pi). It does not assert which records appeared in a private World. Preserve all existing namesake and text-only controls.
 
 **J01b.1 · question only.** Run `shepherd` in [the mounted runner](buddy_benchmark/old_mill_access.py). Seed three independent primary evidence spans. Graph classifies the two people as NPCs. The deity has an admitted description and generic object kind. The canvas omits exactly the three summaries while listing all six objects. Fail on any other omission. Require one scoped Pi question and compare the three choices to the exact seeded identities and summaries, including after reload. Preserve all nodes, edges, pages and Plans. The typed choices live on the saved message. The interactive renderer belongs to J01b.2.
