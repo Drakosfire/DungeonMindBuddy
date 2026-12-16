@@ -351,7 +351,7 @@ def exercise(out, bundle, surface, variant):
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
             if (variant in PATRON_IDENTITIES or variant == "patron-namesakes") and (index == 0 or variant in NO_GRAPH_WRITE):
-                question = turn["saved"]["assistant_text"].casefold()
+                question = turn["visibleReply"].casefold()
                 assert "?" in question and "mira" in question, "Expected an identity question"
                 if variant in PATRON_IDENTITIES:
                     assert "myra" in question, "Clarification must distinguish both people"
