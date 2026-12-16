@@ -91,6 +91,12 @@ Pi [AskUser](../../apps/live_control_server/services/pi_world_loop.py) exposes t
 
 When a registration is withheld, preserve the historical reply and withhold its interactive controls. Reject stale answers. Only the prior revision pointer may be used to supersede that question with a separate authorized instruction.
 
+A preview inherits read-only authority through identity selection and correction. Apply binds the displayed revision. A free reply can accept a preview only while it is the latest reply. After an intervening exchange use normal conversation routing for unbound text. The original preview remains addressable through its own button. A replacement label on an established pair supplies only the predicate.
+
+### Registered recovery
+
+Look up the immutable claim by World and original operation root. Match its actor, grant, current eligibility and registered capability. A missing registration, mismatched root or withheld permission stops recovery before any owner call. Neither an identity question nor a preview creates executable arguments. The owner supplies inspection and fenced continuation for the same journal key. A verified result needs no second inference. Graph Add and atomic Create and Connect retain their separate initial discovery and use the same journal interface for delivery.
+
 ### One route for both capabilities
 
 ~~~mermaid

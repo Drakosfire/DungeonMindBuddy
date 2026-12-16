@@ -9,7 +9,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
 
-from .conversation_opening import Binding
+from .conversation_opening import Binding, Recovery
 from .pi_world_loop import AskUser
 from . import native_graph_explorer as explorer, pi_graph_connect
 
@@ -64,7 +64,14 @@ def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     )
 
 
-CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_question, _start_connect)
+def journal_step(root, command):
+    from functools import partial
+    return Recovery(command.tool, root, partial(recover_committed, command, turn_id=str(root)),
+                    partial(complete_claim, command=command))
+
+
+CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_question, _start_connect,
+                          lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()))
 
 
 def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):

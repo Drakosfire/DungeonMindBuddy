@@ -7166,6 +7166,8 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     from apps.live_control_server.services import agent_turn_service as service
     from apps.live_control_server.services import conversation_graph_write
 
+    from application_state.agent_conversation.conversation_objective import actor_key
+
     root_id, previous_id, new_id, conversation_id = (uuid4() for _ in range(4))
     request = _request(
         message=message, owner_scope={"kind": "world", "world_id": "test-world"},
@@ -7196,7 +7198,8 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     )
     durable = SimpleNamespace(
         reconcile_turn=lambda *_args, **_kwargs: None,
-        has_connect_opening=lambda world, turn: transferred,
+        effect_owner=lambda world, turn: SimpleNamespace(root=root_id, capability="graph_connect",
+            actor=actor_key("owner"), grant="instruction") if transferred else None,
         admit_conversation=lambda *args, **kwargs: SimpleNamespace(
             conversation=SimpleNamespace(conversation_id=conversation_id), pointer_revision=0),
         inspect_turn=lambda **kwargs: previous,
