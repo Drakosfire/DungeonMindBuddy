@@ -893,3 +893,20 @@ The mounted narrow keyboard and desktop cards wrapped discriminators within each
 Final direct checks on `09416711b528` passed 9/9 completed cases across all four origins. Eight exact writes, one cancellation and no repeated interpretation. First-turn completion p50/p95 was 2854/2868 ms, last action 848/1350 ms and first dispatch 277/334 ms. Jev made 45 calls (79991 input, 12972 output) and Luna 17 (20599 input, 1497 output). Price unavailable. A separate narrow keyboard attempt ended with SIGTERM before a result or complete accounting. Its disposable databases were removed after checking fixture identity. Earlier narrow coverage stands separately.
 
 Signed-in saved Build on `3fe22b03e7b` offered three matches. View opened the selected person. After reload, Enter on Elira Vale saved Elira Vale → mentors → Corvin Vale in one Pi operation with no further inference or approval. Owner commit took 3.7 seconds. The saved relationship link and Graph reload showed the same assertion, eight nodes unchanged and 29 → 30 edges. The two-turn test chat was deleted and absent on refresh.
+
+#### OM03 requested preview
+
+Use ordinary Send with an explicit no-save instruction. Require no effect at reload, the exact directed fact, active Apply and Dismiss controls, and no model calls on a button answer. Change only the relationship on independent previews. Require the original pair and no write before Apply. Check the corrected assertion through both links and fresh lookup. Dismiss must leave the entire projection unchanged.
+
+The first run passed World dismissal. Three evaluator failures incorrectly required editable context on saved card clicks or compared fresh post-commit lookup to the initial empty Graph. The repaired checks retain the original before-state comparison through preview and verify the new edge on readback. The first label-only run interrupted both attempts before a save because the trace validator omitted the new predicate decision. Keep those failures separate.
+
+| Candidate | Results | First completion p50/p95 ms | Button completion p50/p95 ms | First dispatch p50/p95 ms | Jev calls and input/output | Luna calls and input/output |
+| --- | --- | --- | --- | --- | --- | --- |
+| `5aba38a0d5a1` | 4/4. Blank Build and Prep applied. Saved Build and World dismissed. | 3108/4360 | 836/1338 | 298/372 | 11 · 14680/2098 | 6 · 5836/595 |
+| `89e2931b8f83` | 2/2 corrected. Saved Build applied and World dismissed. | 2863/2871 | 838/840 | 295/537 | 8 · 10001/1409 | 5 · 3746/451 |
+
+Prices unavailable. The dark Build panel wrapped the revised fact legibly, with adjacent labeled controls. Production `dc7b0350055` dismissed the first proposal. The next one changed only the predicate and survived reload. Apply took 10.7 s to owner commit and approximately 13 s to visible reply. A single operation saved Corvin Vale → protects → Elira Quill. The link and Graph reload matched the same assertion. Eight objects remained, 30 → 31 relationships. Both saved links persisted in Build.
+
+#### OM03 registered recovery
+
+Candidate `b8d21828c992` passed both saved Build interruption cases. Checkpoint and lost acknowledgement took 3360 and 3355 ms to the visible link, versus 2844 and 2839 ms for the previous reference. Both returned the same operation across attempts with no resumed inference, a single edge and a correct cited answer naming Mira as the Weaver’s patron. First completion p50/p95 was 3860/4364 ms and first dispatch 259/349 ms. Jev made 12 calls (22386 input, 3484 output), Luna 6 (7350 input, 1033 output) including readback. Price unavailable. Two runs cannot establish a performance trend.

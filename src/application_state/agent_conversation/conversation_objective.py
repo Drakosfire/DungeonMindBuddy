@@ -15,6 +15,33 @@ def actor_key(subject: str) -> str:
     return sha256(subject.encode()).hexdigest()
 
 
+class EffectOwner(BaseModel):
+    """The claim identifies the owner. Its journal holds the only executable arguments."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    root: UUID
+    capability: str
+    actor: str | None
+    grant: str
+
+
+def effect_owner(conn, world_id, turn_id):
+    row = conn.execute(
+        """SELECT c.turn_id, c.capability, c.actor_key, c.grant_basis,
+                  origin.world_id=t.world_id AND origin.conversation_id=t.conversation_id
+             FROM agent.turn t
+             LEFT JOIN agent.turn_graph_write w ON w.turn_id=t.turn_id
+             JOIN agent.capability_claim c ON c.turn_id=COALESCE(w.root_turn_id,t.turn_id)
+             JOIN agent.turn origin ON origin.turn_id=c.turn_id
+            WHERE t.world_id=%s AND t.turn_id=%s""", (world_id, turn_id),
+    ).fetchone()
+    if not row:
+        return None
+    if not row[4]:
+        raise ApplicationStateConflictError("Operation belongs to a different conversation")
+    return EffectOwner(root=row[0], capability=row[1], actor=row[2], grant=row[3])
+
+
 class UnavailableQuestion(BaseModel):
     """Keep only the pointer needed to supersede an unavailable operation."""
 

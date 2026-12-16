@@ -273,3 +273,32 @@ def test_unbound_acceptance_of_newer_offer_does_not_apply_older_preview(monkeypa
     adapter.request.conversation_baseline.question_answer = SimpleNamespace(
         question_turn=proposal.question_turn, action="apply")
     assert asyncio.run(opening.resolve_question(adapter, [], None)).change == "apply"
+
+
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "actor", "preview", "historical", "wrong_root", "wrong_tool"])
+def test_recovery_uses_only_the_claimed_registration(monkeypatch, access):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key, EffectOwner
+    from application_state.errors import ApplicationStateConflictError
+
+    adapter = _adapter("build", access)
+    adapter.native_principal.subject = "other" if access == "actor" else "owner"
+    original, = opening.bindings()
+    invoked = []
+
+    def recover(root):
+        invoked.append(root)
+        return opening.Recovery("different" if access == "wrong_tool" else "sample",
+                                uuid4() if access == "wrong_root" else root, lambda: 1, lambda: 2)
+
+    sample = replace(original, capability=replace(original.capability, key="sample"), recover=recover)
+    monkeypatch.setattr(opening, "bindings", lambda: (original,) if access == "withheld" else (original, sample))
+    owner = EffectOwner(root=uuid4(), capability="sample", actor=actor_key("owner"),
+                        grant=access if access in {"preview", "historical"} else "instruction")
+    if access == "owner":
+        step = opening.recovery(owner, adapter.request, adapter.native_principal)
+        assert (step.inspect(), step.resume()) == (1, 2)
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            opening.recovery(owner, adapter.request, adapter.native_principal)
+    assert invoked == ([owner.root] if access in {"owner", "wrong_root", "wrong_tool"} else [])

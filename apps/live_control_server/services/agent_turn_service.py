@@ -7725,7 +7725,7 @@ def execute_agent_turn(
                 status_code=503,
             ) from exc
 
-    from . import conversation_graph_write
+    from . import conversation_graph_write, conversation_opening
     from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
 
     canonical_world_id: str | None = None
@@ -7769,12 +7769,16 @@ def execute_agent_turn(
                                     code="conversation_graph_write_denied", status_code=403, provider_dispatched=False)
     continuation = getattr(conversation_service, "continuation", None)
     graph_command = None
-    if request.retry_of is None and not answer:
-        # Preserve the original submission fingerprint through reconciliation.
-        # A transferred Connect used an ordinary World question, never a creation command.
-        if not (continuation and canonical_world_id
-                and conversation_service.has_connect_opening(canonical_world_id, continuation.turn_id)):
-            graph_command = conversation_graph_write.command_for_turn(request)
+    recovery = None
+    retained = None
+    if continuation and canonical_world_id:
+        try:
+            retained = conversation_service.effect_owner(canonical_world_id, continuation.turn_id)
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
+                                        status_code=exc.status_code, provider_dispatched=False) from exc
+    if request.retry_of is None and not answer and retained is None:
+        graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
@@ -7791,8 +7795,11 @@ def execute_agent_turn(
                 graph_command = None
             else:
                 original_graph_turn = original
-                if conversation_service.has_connect_opening(canonical_world_id, original.turn_id):
-                    graph_command = conversation_graph_write.pi_graph_connect.ConnectRecovery()
+                recorded = retained or conversation_service.effect_owner(canonical_world_id, original.turn_id)
+                if recorded:
+                    recovery = conversation_opening.recovery(recorded, request, native_principal)
+                    if recovery.root != graph_write_root_turn_id:
+                        raise ApplicationStateConflictError("The retry does not match the original operation")
                 else:
                     graph_command = conversation_graph_write.command_for_turn(request)
                     if graph_command is None:
@@ -7802,7 +7809,7 @@ def execute_agent_turn(
                 str(exc), code="conversation_graph_write_retry_invalid",
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
-    if graph_command is not None:
+    if graph_command is not None or recovery is not None:
         if conversation_service is None or not conversation_graph_write.has_write_authority(request, native_principal):
             raise AgentTurnServiceError(
                 "A signed-in owner of the active World is required to write to Graph.",
@@ -7907,12 +7914,15 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace
                 )
             if (durable_turn is not None and durable_turn.provenance.direct_graph_write
-                    and graph_command is None):
-                if not conversation_graph_write.can_connect(request, native_principal):
-                    raise AgentTurnServiceError("The original Graph owner is required.",
-                        code="conversation_graph_write_denied", status_code=403)
-                graph_command = conversation_graph_write.pi_graph_connect.ConnectRecovery()
-
+                    and graph_command is None and recovery is None):
+                try:
+                    recorded = retained or conversation_service.effect_owner(canonical_world_id, durable_turn.turn_id)
+                    if not recorded or recorded.root != durable_turn.provenance.graph_write_root_turn_id:
+                        raise ApplicationStateConflictError("No matching owner for the original operation")
+                    recovery = conversation_opening.recovery(recorded, request, native_principal)
+                except ApplicationStateError as exc:
+                    raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
+                                                status_code=exc.status_code, provider_dispatched=False) from exc
 
     if (canonical_world_id is not None and conversation_service is not None
             and request.conversation_baseline is not None):
@@ -7959,7 +7969,7 @@ def execute_agent_turn(
             raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
                                         provider_dispatched=False) from exc
 
-    if graph_command is not None:
+    if graph_command is not None or recovery is not None:
         try:
             graph_command_work = (
                 work_resolver(submitted_request, owner) if durable_turn is None and request.primary_work is not None else None
@@ -7986,15 +7996,16 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
+            root = local_turn.provenance.graph_write_root_turn_id or local_turn.turn_id
+            step = recovery or conversation_graph_write.journal_step(root, graph_command)
+            if root != step.root:
+                raise ApplicationStateConflictError("The accepted operation differs from the recorded root")
             verified_reply = None
-            if getattr(conversation_service, "continuation", None) is not None:
+            if continuation is not None:
                 if not local_turn.provenance.direct_graph_write:
-                    raise ApplicationStateConflictError("No Graph operation to reconcile")
+                    raise ApplicationStateConflictError("No operation to reconcile")
                 try:
-                    verified_reply = conversation_graph_write.recover_committed(
-                        graph_command, principal=native_principal, world_id=canonical_world_id,
-                        turn_id=str(local_turn.provenance.graph_write_root_turn_id or local_turn.turn_id),
-                    )
+                    verified_reply = step.inspect(principal=native_principal, world_id=canonical_world_id)
                 except conversation_graph_write.GraphReceiptUnavailable as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="graph_receipt_unavailable", status_code=503, provider_dispatched=False,
@@ -8010,18 +8021,16 @@ def execute_agent_turn(
             if claim.disposition == "pending":
                 raise ApplicationStateConflictError("This Graph save is already running")
             graph_calls = []
-            completed = conversation_graph_write.complete_claim(
-                _ClaimFence(conversation_service, claim.turn, trace=trace), graph_command,
-                principal=native_principal, calls=graph_calls, transport=native_statement_transport,
-                verified_reply=verified_reply,
-            )
+            fence = _ClaimFence(conversation_service, claim.turn, trace=trace)
+            completed = step.resume(fence, principal=native_principal, calls=graph_calls,
+                                    transport=native_statement_transport, verified_reply=verified_reply)
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
                 str(exc), code="conversation_graph_write_unavailable",
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
         return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace,
-                                      graph_model_calls=graph_calls, graph_tool=graph_command.tool)
+                                      graph_model_calls=graph_calls, graph_tool=step.tool)
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:

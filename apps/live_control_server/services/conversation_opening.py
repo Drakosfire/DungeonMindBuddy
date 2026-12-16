@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 
 from application_state.agent_conversation.conversation_objective import actor_key
 from application_state.agent_conversation.surface_action_catalog import Capability
@@ -14,6 +15,29 @@ class Binding:
     eligible: Callable
     resolve: Callable
     execute: Callable
+    recover: Callable
+
+
+@dataclass(frozen=True)
+class Recovery:
+    tool: str
+    root: UUID
+    inspect: Callable
+    resume: Callable
+
+
+def recovery(owner, request, principal):
+    """Resolve only the recorded registration. A withdrawn owner cannot fall through to discovery."""
+    from application_state.errors import ApplicationStateConflictError
+
+    binding = next((b for b in bindings() if b.capability.key == owner.capability), None)
+    if (not binding or owner.grant != "instruction" or not principal
+            or owner.actor != actor_key(principal.subject) or not binding.eligible(request, principal)):
+        raise ApplicationStateConflictError("This operation cannot resume under the current authority")
+    step = binding.recover(owner.root)
+    if step.root != owner.root or step.tool != owner.capability:
+        raise ApplicationStateConflictError("The owner returned a different operation")
+    return step
 
 
 def bindings():
