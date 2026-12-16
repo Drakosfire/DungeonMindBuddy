@@ -334,6 +334,7 @@ class GraphConnect(GraphAction):
     command: ConnectRequest
     query: str | None = None
     question = None
+    refreshed = False
 
     @property
     def offer(self):
@@ -389,11 +390,14 @@ class GraphConnect(GraphAction):
         mentions = "\n".join((*self.previous_user_messages, command.message, *(p.name for p in participants),
                               *(hits or {}).values()))
         current = explorer.action_candidates(world, self.principal, mentions)
-        if self.envelope and (current["graph"]["revision_id"] != self.envelope["graph"]["revision_id"]
-                or any(current[k] != self.envelope[k] for k in ("native_world_id", "binding_version"))):
+        searching = decision is not None and decision.change == "search"
+        previous = self.envelope
+        changed = bool(previous) and current["graph"]["revision_id"] != previous["graph"]["revision_id"]
+        if previous and (any(current[k] != previous[k] for k in ("native_world_id", "binding_version"))
+                         or (changed and not searching)):
             return self.stop("The Graph changed during lookup. Nothing was saved.")
         self.envelope = current
-        if decision and decision.change == "search":
+        if searching:
             pending = command.pending
             if (current["native_world_id"] != pending.native_world_id
                     or current["binding_version"] != pending.binding_version
@@ -402,6 +406,16 @@ class GraphConnect(GraphAction):
                                and pending.fixed.name in node["presentation"]["recorded_names"]
                                for node in current["graph"]["nodes"])):
                 return self.stop("The Graph changed and I couldn't verify the original choices. Nothing changed.")
+            if changed:
+                # Reuse only the instruction. Old hits cannot establish a current identity.
+                # Bound automatic refresh to one new pin. If it races too, keep the
+                # card and record the last searched pin, leaving the latest eligible.
+                if self.refreshed:
+                    return self.stop(ask_identity(pending.searched(
+                        command.turn_id, command.message, (), previous["graph"]["revision_id"])))
+                self.refreshed = True
+                self.query = None
+                hits = None
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
             revision = current["graph"]["revision_id"]

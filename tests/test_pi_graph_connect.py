@@ -295,7 +295,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
@@ -389,7 +389,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             "observed_reply_id": str(service.pending_connect(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
-    if scenario == "hint":
+    if scenario in {"hint", "rebind_hint"}:
         queries = []
 
         def lookup(envelope, world, principal, query):
@@ -419,15 +419,22 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert repeated == pending.model_copy(update={"question_turn": repeated.question_turn})
         assert queries == ["Westbridge"] and len(offers) == 1
 
+        # The first result races an unrelated publication. The new pin can
+        # resolve the very same hint without trusting the previous hit.
+        revisions = iter(["old", "later", "later"])
+
         def updated(*args):
             result = competing(*args)
-            result["graph"]["revision_id"] = "later"
+            result["graph"]["revision_id"] = next(revisions, "later")
             result["graph"]["nodes"].append(dict(id="new", presentation=dict(recorded_names=["Mara Westbridge"])))
             return result
 
         def now_present(envelope, world, principal, query):
-            assert envelope["graph"]["revision_id"] == "later"
             queries.append(query)
+            if envelope["graph"]["revision_id"] == "old":
+                return SimpleNamespace(outcome="enough", matched_node_ids=["expired"],
+                                       nodes=[SimpleNamespace(node_id="expired", label="Old Westbridge")])
+            assert envelope["graph"]["revision_id"] == "later"
             return SimpleNamespace(outcome="enough", matched_node_ids=["new"],
                                    nodes=[SimpleNamespace(node_id="new", label="Mara Westbridge")])
 
@@ -435,7 +442,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         monkeypatch.setattr(facts, "search", now_present)
         refreshed = submit("search", "Westbridge")
         assert [p.object_id for p in refreshed.alternatives] == ["new"]
-        assert refreshed.revision_id == "later" and queries == ["Westbridge", "Westbridge"]
+        assert refreshed.revision_id == "later" and queries == ["Westbridge"] * 3
         submit("reject", "None of these")
 
         def namesakes(*args):
@@ -454,8 +461,38 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         exact = submit("search", "nOLAN   VALE")
         assert {p.object_id for p in exact.alternatives} == {"one", "two"}
         assert exact.fixed == original.fixed and exact.predicate == original.predicate
-        assert queries == ["Westbridge", "Westbridge"] and len(offers) == 1
-        assert submit("cancel", "Cancel request") is None
+        assert queries == ["Westbridge"] * 3 and len(offers) == 1
+        submit("reject", "None of these")
+        revisions = iter(["old", "later", "newest"])
+        monkeypatch.setattr(graph, "action_candidates", updated)
+        raced = submit("search", "Southbridge")
+        assert raced.fixed == original.fixed and raced.predicate == original.predicate
+        assert raced.missing == original.missing and raced.origin_turn == original.origin_turn
+        assert not raced.alternatives and raced.no_match and raced.revision_id == "later"
+        assert queries[-2:] == ["Southbridge"] * 2 and len(queries) == 5
+        revisions = iter(["newest"])
+        monkeypatch.setattr(facts, "search", lookup)
+        latest = submit("search", "Southbridge")
+        assert latest.revision_id == "newest" and latest.no_match
+        assert queries[-3:] == ["Southbridge"] * 3 and len(queries) == 6
+
+        if scenario == "hint":
+            assert submit("cancel", "Cancel request") is None
+            return
+
+        def rebound(*args):
+            result = updated(*args)
+            if result["graph"]["revision_id"] == "rebound":
+                result["binding_version"] += 1
+            return result
+
+        revisions = iter(["old", "rebound"])
+        monkeypatch.setattr(graph, "action_candidates", rebound)
+        monkeypatch.setattr(facts, "search", now_present)
+        assert submit("search", "Eastbridge") is None
+        assert queries[-1] == "Eastbridge" and len(queries) == 7
+        assert not graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=session.world),
+                               principal)["graph"]["edges"]
         return
     if scenario == "answer":
         from application_state.errors import ApplicationStateConflictError
@@ -504,6 +541,11 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert response.status_code == 200, response.text[:500]
         newer = service.pending_connect(scope, actor)[0]
         assert newer.question_turn != pending.question_turn
+        # A recovery opening at sequence 2 must not consume either the
+        # earlier answer itself or a later clarification already in history.
+        prefix = service.list_turns(session.world, scope.conversation_id, opening=True, before_sequence=2)
+        assert [turn.turn_id for turn in prefix] == [pending.origin_turn]
+        assert not service.list_turns(session.world, scope.conversation_id, opening=True, before_sequence=1)
         assert newer == pending.model_copy(update={"question_turn": newer.question_turn})
         from application_state.agent_conversation.connect_objective import append_transition, claim_question, Transition
         from application_state.errors import ApplicationStateConflictError
