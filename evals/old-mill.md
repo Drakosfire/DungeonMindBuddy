@@ -526,6 +526,19 @@ The first direct lookup schema included JSON quotation marks. Three local fresh 
 
 **Current assessment.** Use the shared answer contract. Keep the exact directed edge and both name citation checks for the reciprocal and dense fixtures. Verify the rendered answer matches the saved reply. Check structured triples in order and assess prose against the expected direction independently. Record any unassessed prose as unverified. A mechanical pass alone never qualifies an answer. Keep retrieval, Graph writes and answer quality separate in reporting. Writer tuning is out of scope.
 
+### OM03 removal replay
+
+[Removal](https://github.com/Drakosfire/DungeonMindBuddy/pull/7413) restored the ordinary assertion answer contract. [Production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49835735340) served `7bf34d29d3b`. Signed-in Adventure without a Plan reopened the saved Nolan → patron of → Elira reply and its Graph citation. A fresh “Who is Elira Vale’s patron?” incorrectly named Rowan, the person Elira patrons. The correct incoming assertion was present in the trace. The ordinary `native_assertion_claim` cited three handles. First usable reply took 12,509 ms and saved reply 14,660 ms. **Failed readback.** No writer tuning or credit for the retired selector.
+
+The interrupted local browser comparison covered 65 distinct matched cases across four origins. The first 28 ran at `24ca7581d4a` with the retired path. Seven ran at `8e45a8228e3` and 30 at `1cdc9978010` after removal. These last 37 passed with 29 writes and eight expected non-effects. Across both implementations, 57 Connect openings, eight discussion or advice controls and 28 first ambiguity questions passed. Mechanical effects improved from 37/65 at `2c0a61941d50` to 65/65 with 45 intended writes and 20 expected non-effects. Protected state and database cleanup passed 65/65. This mixed comparison cannot qualify all 65 on the deployed implementation or establish prose accuracy.
+
+| Matched outcomes | Cases | First completed turn ms | Effect or last turn ms | Server to first Jev ms | Provider calls |
+| --- | ---: | --- | --- | --- | ---: |
+| Both passed | 37 | 2341/4860 → 2852/4359 | 2342/4858 → 2841/4359 | 284/329 → 252/312 | 245 → 228 |
+| Newly passed | 28 | 2342/2357 → 3854/5362 | 2342/2357 → 1338/2347 | 299/346 → 248/313 | 109 → 188 |
+
+Median/p95 with the [retry comparison](#om03-retry-accounting) boundaries. First-turn medians rose in both groups. Total dispatches rose from 354 to 416. Jev 1.14.0 made 297 calls (422210/64327 reported input/output tokens). GPT-6 Luna made 119 (132000/20771, 9273 reported cached). No complete monetary cost was available.
+
 ### OM03 whole pair selection
 
 The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.
