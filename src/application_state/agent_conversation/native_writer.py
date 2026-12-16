@@ -297,7 +297,6 @@ class NativeWriterEvidence:
     authored_local: bool = False
     build_local: bool = False
     revision_input: dict | None = None
-    plan_dialogue: bool = False
     revision_offers: bool = False
     offer_dialogue: tuple = ()
     variant_format: bool = False
@@ -663,8 +662,11 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .native_build_work_view import is_semantic_frame as semantic_build, semantic_frame as build_work_view
     from .native_build_work_view import VARIANT_CARRIED_CONDITION_FORMAT, VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_WRITER_FORMAT, VARIANT_PASSAGE_FORMATS, VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT
     build_local = semantic_build(work_frame)
-    from .revision_offer import DIALOGUE_FORMAT, FORMAT as OFFER_FORMAT
+    from .revision_offer import FORMAT as OFFER_FORMAT, verified_plan_dialogue
     format_name = body.get("text", {}).get("format", {}).get("name")
+    plan_dialogue = verified_plan_dialogue(format_name, expected_work, prefix)
+    if plan_dialogue != bool(authorization.plan_dialogue):
+        raise ValueError("Plan dialogue format differs from the admitted writer")
     variant_passage_review = format_name in VARIANT_PASSAGE_FORMATS
     variant_edits = format_name in {VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS}
     variant_format = variant_edits or format_name == VARIANT_WRITER_FORMAT
@@ -720,8 +722,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                                if retained is not None or sha256(text.encode()).hexdigest() in pins)
     return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
         authored=authored,idempotency_key=idempotency_key,
-        plan_dialogue=format_name == DIALOGUE_FORMAT,
-        revision_offers=format_name in (OFFER_FORMAT, DIALOGUE_FORMAT), offer_dialogue=offer_dialogue,
+        revision_offers=plan_dialogue or format_name == OFFER_FORMAT, offer_dialogue=offer_dialogue,
         authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,
         variant_visible_reply=format_name in {VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
         variant_witnesses=format_name in {VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},

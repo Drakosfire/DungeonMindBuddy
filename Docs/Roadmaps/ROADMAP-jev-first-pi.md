@@ -90,6 +90,8 @@ Pi now receives a bound `ask_user` offer for an unresolved identity. Python veri
 
 [Hypothetical recall](../../evals/old-mill.md#om03-hypothetical-recall) requires the writer and retained completion to honor the conversation-only opening. Verify the same follow-up signed in after deployment. Keep J01c interruption and J01d qualification open.
 
+**Release constraint.** The native writer authorization pins dialogue format v13 only for an admitted conversation-only Plan opening with history and no prior Graph receipt. An unstarted v12 writer retains its exact envelope on recovery. No migration. After v13 records exist, the Buddy release owner must use a forward image retaining the marker and sealed-format validation. Do not restore an older reader over those records.
+
 ### J01 decision checks
 
 Extend the [Old Mill OM03 runner](../../evals/buddy_benchmark/old_mill_access.py) and [interruption control](../../evals/buddy_benchmark/old_mill_connect.py). Define allowed changes and forbidden calls per turn in the offline scorer. Keep gold and host metadata out of model inputs. Join actual provider dispatches, Pi tools and owner receipts by attempt. Count each dispatch once. Record each decision’s purpose, offered choices, objective revision before and after, settled fields, invalidation evidence and remaining gap. Fail on missing evidence, a redundant offer or vote, unexpected field changes or a duplicate read without a new gap. Include negative tests where a second vote agrees with the first and the edge is correct, and where an invalidation is fabricated or stale.

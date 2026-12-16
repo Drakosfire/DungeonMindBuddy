@@ -1325,13 +1325,24 @@ def _ordinary_native_case(
         execution = turn.graph_context_execution
         intent = anchored_discussion(execution)
         assert intent is not None
-        from application_state.agent_conversation.revision_offer import offer_version
+        from application_state.agent_conversation.revision_offer import DIALOGUE_FORMAT, FORMAT, offer_version, verified_plan_dialogue
         prior = {"dialogue_reference": [{"role": "user", "content": "Suppose we visited."}]}
         assert offer_version({}, execution) == 12
         assert offer_version(prior, execution) == 13
+        from application_state.agent_conversation.revision_output import producing_writer
+        writer = producing_writer(execution)
+        assert writer.plan_dialogue is None
+        assert offer_version(prior, execution, resumed=writer) == 12
+        admitted = writer.model_copy(update={"plan_dialogue": True})
+        assert offer_version(prior, execution, resumed=admitted) == 13
         action = execution.policy.action.model_copy(update={"prior_graph_save_sha256": "a" * 64})
         with_save = execution.model_copy(update={"policy": execution.policy.model_copy(update={"action": action})})
         assert offer_version(prior, with_save) == 12
+        assert not verified_plan_dialogue(FORMAT, prior, execution)
+        assert verified_plan_dialogue(DIALOGUE_FORMAT, prior, execution)
+        for work, opening in (({}, execution), (prior, with_save)):
+            with pytest.raises(ValueError, match="conversation-only"):
+                verified_plan_dialogue(DIALOGUE_FORMAT, work, opening)
         assert not any(isinstance(event, t.PlanRequestedWorkSelectedV1) for event in execution.events)
         authorization, entry, outcome, _ = execution.events[:4]
         wrong_scope = intent.scope_observation.model_copy(update={'source_use': 'saved_page_only'})

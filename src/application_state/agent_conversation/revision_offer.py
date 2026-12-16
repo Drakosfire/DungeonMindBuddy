@@ -64,8 +64,19 @@ def plan_dialogue_allowed(execution, *, has_history):
             and anchored_discussion(execution) is not None)
 
 
-def offer_version(work, execution):
+def offer_version(work, execution, *, resumed=None):
+    # Recompose the exact unstarted authorization, including pre-dialogue writers.
+    if resumed is not None and not resumed.plan_dialogue:
+        return 12
     return 13 if plan_dialogue_allowed(execution, has_history=bool(work.get("dialogue_reference"))) else 12
+
+
+def verified_plan_dialogue(format_name, work, execution):
+    if format_name != DIALOGUE_FORMAT:
+        return False
+    if offer_version(work, execution) != 13:
+        raise ValueError("Plan dialogue requires a verified conversation-only opening and history")
+    return True
 
 
 def enabled(work, rules, evidence, execution=None, *, history=False):

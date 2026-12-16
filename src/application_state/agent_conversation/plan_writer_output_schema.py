@@ -304,10 +304,8 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
     else:
         raise ValueError('Shared output requires its actual supported work frame')
     if format_version in (12, 13):
-        from .revision_offer import RevisionOffer, enabled, offer_version
-        if format_version == 13:
-            if offer_version(work_frame, execution) != 13:
-                raise ValueError("Plan dialogue requires a verified conversation-only opening and history")
+        from .revision_offer import RevisionOffer, enabled, verified_plan_dialogue
+        if verified_plan_dialogue(f"surface_native_evidence_selectors_v{format_version}", work_frame, execution):
             variants.append(_object({"kind": _literal("discussion"), "text": prose}))
         if not enabled(work_frame, rules, frame, execution, history=build_local):
             raise ValueError("Revision offers require ordinary discussion")

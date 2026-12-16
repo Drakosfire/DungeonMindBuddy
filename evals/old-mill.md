@@ -205,11 +205,13 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 #### OM03 hypothetical recall
 
-Run `hypothetical-recall` in all four origins. Discuss a fictional tutor, then ask who the user suggested would teach. Check the speaker and direction in the rendered answer. Require Elira in the answer, no external citation, no Graph action and unchanged protected state.
+Run `hypothetical-recall` in all four origins. Discuss a fictional tutor, then ask who the user suggested would teach. Check the speaker and direction in the rendered answer. Require the full name Elira Vale alone, no external citation, no Graph action and unchanged protected state.
 
 At `bb804a177bf` three origins passed. Prep had the earlier exchange in the writer input and Jev selected conversation-only discussion. The output schema allowed an authored excerpt or revision offer but omitted plain discussion. The first change exposed discussion but failed on retained validation. The other three origins passed again. With the admitted history digest checked on replay, Prep returned “You suggested Elira Vale would be Nolan Vale’s tutor.” in 1,840 ms after a 2,345 ms opener. The Prep namesake write and fresh lookup passed separately. Retain the exact previous Graph result contract when a receipt is present.
 
 Across those three runs the recorded Jev 1.14.0 calls were 8/7/9 (input 7,447/6,449/12,888 and output 917/790/1,967). GPT-6 Luna calls were 8/7/4 (input 8,092/6,980/3,764, reported cached 0/2,147/0 and output 1,246/1,090/304). The interrupted turn has incomplete usage. No price was supplied. These are focused checks, not panel results.
+
+An independent repeat passed all four origins with the open wording (Jev 8 calls, 7,480 input / 917 output, Luna 8 calls, 8,155 input including 2,147 cached / 1,278 output, no price returned). Review found that testing name presence alone could accept a reversal. The stricter follow-up asks for only the teacher’s full name. Score the exact saved answer and check it appears in chat.
 
 #### OM03 Shepherd
 

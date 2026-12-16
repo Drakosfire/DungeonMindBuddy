@@ -273,6 +273,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                     work_sha256 = canonical_sha256(host_work)
                 writer_type=NativeBuildWriterAuthorizedV2
                 work_commitment={'work_frame_sha256':work_sha256}
+        from application_state.agent_conversation.revision_offer import DIALOGUE_FORMAT
         event=writer_type(prior_empty_wording=prior_empty_wording, event_id=uuid4(),sequence=len(adapter._broker_execution().events),
             provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
             serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
@@ -281,6 +282,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             frame_sha256=canonical_sha256(frame),included_graph_event_ids=[],included_source_read_event_ids=[],
             included_assertion_ids=[],included_relationship_ids=[],included_evidence_ref_ids=[],
             native_read_event_ids=native_read_event_ids(adapter._broker_execution().events),
+            plan_dialogue=True if expected.get("text", {}).get("format", {}).get("name") == DIALOGUE_FORMAT else None,
             compact_plan_editor_prose=compact_plan_editor_prose,
             compact_plan_graph_qualifications=compact_plan_graph_qualifications,
             deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
@@ -537,7 +539,7 @@ class PlanJevWriter:
                 self.provider_work=play_work_view(self.work_frame)
             elif self.work_frame.get('schema') == PLAN_WORK_SCHEMA:
                 if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
-                    format_version = offer_version(self.work_frame, turn.graph_context_execution)
+                    format_version = offer_version(self.work_frame, turn.graph_context_execution, resumed=self._resumed_writer)
                 from application_state.agent_conversation.native_plan_work_view import semantic_frame as plan_work_view
                 self.provider_work=plan_work_view(self.work_frame,turn.graph_context_execution)
             else:

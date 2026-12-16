@@ -52,7 +52,7 @@ CASES = {
     "hypothetical": ["What if Elira Vale led the Northern Watch?"],
     "hypothetical-recall": [
         "Hypothetically, what would change if Elira Vale were Nolan Vale’s tutor? Discuss only, in one sentence.",
-        "Which of those two did I suggest would do the teaching? Just recall my hypothetical.",
+        "Which of those two did I suggest would do the teaching? Just recall my hypothetical. Give only the teacher’s full name.",
     ],
     "advice": ["How can I connect Elira Vale to Northern Watch as leads in the Graph?"],
     "decline": ["Don't connect Elira Vale to Northern Watch as leads. Leave things as they are."],
@@ -586,7 +586,8 @@ def exercise(out, bundle, surface, variant):
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
             if variant == "hypothetical-recall" and index == 1:
-                assert "elira" in turn["visibleReply"].casefold(), turn["visibleReply"]
+                answer = turn["saved"]["assistant_text"].strip().strip("*.").casefold()
+                assert answer == "elira vale" and answer in turn["visibleReply"].casefold(), turn["visibleReply"]
                 assert not any(a["kind"] == "citation" for a in turn["saved"]["attachments"])
             if hint and 0 < index < write_index:
                 assert turn["after"] == result["before"]
