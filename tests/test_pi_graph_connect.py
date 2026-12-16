@@ -1513,3 +1513,14 @@ def test_whole_group_offer_never_loses_a_competing_name():
         assert len(fact["alternatives"]) == 2
     assert options["Tessa or Tisa → Warden (fixed c, choose source)"] == dict(
         common="c", missing="source", alternatives=["a", "b"])
+
+
+def test_overlapping_names_in_group_have_one_option_per_record():
+    command = connect.ConnectRequest("Connect the Northern Watch and Elira because Elira Vale leads the Northern Watch.", turn_id=uuid4())
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Elira", "Elira Vale", "Northern Watch")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=["leads"], allows_custom_predicates=True))
+    refs = facts.references(view, command.message)
+    question = facts.directed(command, dict(graph=view, native_world_id="world", binding_version=1), refs,
+        dict(action="identify", alternatives=["a", "b"], common="c", missing="source", predicate="leads"))
+    assert sorted(p.name for p in question.pending.alternatives) == ["Elira", "Elira Vale"]

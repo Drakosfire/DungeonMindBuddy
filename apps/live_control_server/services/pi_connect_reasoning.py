@@ -61,6 +61,8 @@ async def interpret(action, state):
     def closed(properties):
         return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
 
+    # Only open directed proposals need to reason about orientation.
+    effort = "medium" if {"identify", "connect"}.intersection(state["actions"]) else "low"
     objects = state.get("objects", {})
     endpoint = choice(objects)
     grouped = state.get("competing_aliases", [])
@@ -93,7 +95,7 @@ async def interpret(action, state):
             tools=[],
             stream=False,
             service_tier="fast",
-            reasoning={"effort": "low"},
+            reasoning={"effort": effort},
             text={"format": dict(type="json_schema", name="connection", schema=schema, strict=True)},
         )
         if (
@@ -120,6 +122,7 @@ async def interpret(action, state):
             call = dict(
                 provider="openai",
                 requested_model=MODEL,
+                request_summary={"reasoning_effort": effort},
                 status="error",
                 runtime_api_request_id=f"generationengine:{admitted.attempt_id}",
                 usage=dict(status="unavailable"),
@@ -138,7 +141,7 @@ async def interpret(action, state):
                 user_prompt=json.dumps(messages),
                 system_prompt=INSTRUCTIONS,
                 temperature=None,
-                reasoning_effort="low",
+                reasoning_effort=effort,
                 max_output_tokens=1024,
                 max_transport_retries=0,
                 max_conformance_retries=0,

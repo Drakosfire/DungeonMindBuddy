@@ -257,6 +257,8 @@ At `2392d07b03a`, 8/12 passed. All four namesake cases passed. All four spelling
 
 At `ef62b219f9f`, 11/12 passed. Saved Build reported a missing relationship on the first conflicting instruction and asked about identity on its repeat. There was no effect, but the user should have seen the identity choice immediately. All four namesake cases passed. The run used 65 Jev calls (91,563 input and 14,233 output) and 26 gpt-6-luna calls (23,865 input and 3,400 output). Compare a directed choice between groups of competing names with the independent alternatives array.
 
+At `ac4372058f9`, 10/12 passed. The first saved Build conflict returned a generic gap. The Prep question reversed the proposed fact and the identity reply saved that inversion. The run used 67 Jev calls (95,162 input and 14,752 output) and 26 gpt-6-luna calls (24,791 input and 3,466 output). Measure medium reasoning on open directed proposals. Keep role-only fills and search-only requests at low effort. The related review correction deduplicates overlapping aliases by object identity before rendering a choice.
+
 Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
 
 #### OM03 conversation admission

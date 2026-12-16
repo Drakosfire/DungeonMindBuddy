@@ -114,7 +114,7 @@ def directed(command, envelope, refs, decision):
         common = decision["common"]
         if common in aliases:
             raise ValueError("Fixed object cannot be an alternative")
-        options = tuple(p for key in aliases for p in refs.groups[key])
+        options = tuple({p.object_id: p for key in aliases for p in refs.groups[key]}.values())
         fixed = refs.groups[common]
         missing = decision["missing"]
         used = {*aliases, common}
