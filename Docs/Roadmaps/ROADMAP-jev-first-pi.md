@@ -1,7 +1,17 @@
 # Jev-first Pi delivery
 
-**December 15, 2026 · 0/32 qualified · J01 and J02 reopened · J03 blocked on conversational access**
+**December 15, 2026 · 0/32 qualified · J01 experiment only · J02–J32 deferred**
 [Architecture](../Design/DESIGN-jev-first-pi.md) · [GM requests](../Reports/REPORT-agent-actions.md) · [Starting matrix](https://github.com/Drakosfire/DungeonMindBuddy/blob/c95476c2160/Docs/Reports/agent-actions.csv) · [Current runtime audit](../Reports/REPORT-pi-operation-access.md)
+
+## J01 experiment
+
+**Only J01 is active.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
+
+1. **Freeze the comparison.** Use fetched main and the [released clarification evidence](../../evals/old-mill.md#om03-clarification-release) plus the loaded Build Retry control. Preserve the conflicting-name fixtures and direction failures from [#7369](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` as a challenger. Keep that patch out of the baseline. Validate the research preflight before inference.
+2. **Prove one working path.** Implement the Connect loop with the shared tools and retire its scripted handoff in the same PR. Trace a direct save, a missing fact resolved by a tool and a correction requiring interpretation. Compare bounded Jev choices with selective reasoning on matched difficult turns. Record which observation changed the next decision.
+3. **Qualify or keep open.** Apply the conversational and release gates below to OM03-1/2/3 across all four origins. Include conflicting names, spelling-only corrections, explicit reversal, cancellation and a lost acknowledgement. Score the stored direction independently of the reply. Run relevant Right Action, mounted core, retrieval and recovery controls. Publish matched costs, timings, failures, removals, serving revision and verified cleanup. Any wrong or duplicate write, false success or missing required cell keeps J01 open.
+
+## Preserved roadmap scope
 
 Give Buddy the 32 existing application outcomes where App was Yes and Chat was No. Preserve the 18 available and 14 partial workflows. Keep the other eight gaps separately tracked. Reuse the shipped retrieval and recovery systems. This roadmap leaves the retired conversation roadmap closed.
 
@@ -13,7 +23,7 @@ Give Buddy the 32 existing application outcomes where App was Yes and Chat was N
 
 ## Delivery rules
 
-Deliver serially in table order from fetched main. Each row is a review boundary. Dependencies name the technical prerequisites. Split independent commands into smaller PRs with the same gates when necessary. Land the smallest useful operation with its adapter, tests, documentation and deletion. Avoid a framework-only opening PR. The architecture is a target, not evidence of shipped behavior.
+If expansion is approved, deliver serially in table order from fetched main. Each row is a review boundary. Dependencies name the technical prerequisites. Split independent commands into smaller PRs with the same gates when necessary. Land the smallest useful operation with its adapter, tests, documentation and deletion. Avoid a framework-only opening PR. The architecture is a target, not evidence of shipped behavior.
 
 Every row starts **planned**. On merge update the row with PR, deleted path, evidence and remaining gaps. Mark **qualified** only after release and signed-in readback. Update the [live matrix and CSV](../Reports/agent-actions.csv), [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) and [owning benchmark](../../evals/README.md) as evidence changes. Count an ID once, only after all its named outcomes pass. Preserve this baseline even as the live matrix changes.
 
@@ -23,7 +33,7 @@ Every row starts **planned**. On merge update the row with PR, deleted path, evi
 
 **Correction to the December 15 qualification.** The original checks proved execution once Buddy recognized a command. They missed the decision that kept ordinary requests away from Jev. In signed-in Elderwyld Build, a GM asked to add a patron connection between two people. The first Jev menu offered page writing and relationship review but no direct Connect. Four Jev calls and one writer call later, Build rejected proposed prose with `BuildComposeTargetMismatch` after 33.1 s. No Graph tool invocation or receipt appeared. Correcting the spelling alone did not change discovery. Use the [synthetic reproduction and audit](../../evals/old-mill.md#graph-conversation-access) for public replay. Keep the original private.
 
-**Next delivery order.** Requalify J01 first, then both J02 operations, then J03 before J04. G03 and G02 count toward the frozen 32. Atomic creation (G01) and composition are required controls without additional job credit. Retain verified domain writes, authority, unique identity resolution, receipts and recovery. Preserve the existing DO-IT failures, model comparison and other milestone gates. The [empty-card release](https://github.com/Drakosfire/DungeonMindBuddy/pull/7321) at [9ee184dd9dc](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49643506230) answered a signed-in question with the heading-only card intact after reload. Verified removal of its test chat and Adventure. That result covers reading only.
+**Current boundary.** Requalify J01 only. G03 and G02 count toward the frozen 32. Atomic creation (G01) and composition are required controls without additional job credit. Retain verified domain writes, authority, unique identity resolution, receipts and recovery. Preserve the existing DO-IT failures, model comparison and other milestone gates. The [empty-card release](https://github.com/Drakosfire/DungeonMindBuddy/pull/7321) at [9ee184dd9dc](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49643506230) answered a signed-in question with the heading-only card intact after reload. Verified removal of its test chat and Adventure. That result covers reading only.
 
 For **every job**, record these separately before and after the change.
 

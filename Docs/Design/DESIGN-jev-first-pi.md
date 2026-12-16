@@ -26,27 +26,48 @@ After selection, deterministic code may validate typed arguments, look up exact 
 - [Unseen contextual routing](../../evals/jev-clarify-hill-climb.md#frozen-unseen-panels) scored 97/120. A completed exchange was sometimes forwarded again. Keep completion and effect state explicit. Another model vote cannot establish permission or success.
 - [Mounted timings](../Reports/REPORT-pi-conversation.md#L1432) include a 507 ms Jev median and 1,922 ms writer median on different tasks. [Anchored Build](../Roadmaps/archive/ROADMAP-shared-retrieval.md#L310) removed three of four Jev calls and unnecessary reads. Measure whole turns. Billing is missing from many runs. These data justify testing Jev first, without claiming a measured win on the new workflows.
 
+## J01 experiment
+
+Can Buddy preserve a GM’s intended fact across a correction, retrieve only what is missing and save it exactly once? Test a single Pi loop with bounded Jev decisions, selective reasoning and a small amount of durable objective state. The [roadmap](../Roadmaps/ROADMAP-jev-first-pi.md#j01-experiment) defines the proof. The other 31 jobs remain deferred.
+
 ## One decision cycle
 
 ~~~mermaid
 flowchart TD
-  U[Request or continuation] --> A[Authorize World and restore objective]
-  A --> P[Pi asks for the next step]
-  P --> J[Jev chooses from scoped options]
-  J -->|Need evidence| R[Shared retrieval or exact lookup]
-  J -->|Act| T[Typed Pi tool]
-  J -->|Need content| W[Writer or specialist]
-  J -->|Done or material ambiguity| F[Verified answer or focused question]
-  T --> H[Buddy resolves arguments and checks authority]
-  H --> D[Domain command used by app and chat]
-  UI[Existing UI] --> D
-  D --> E[Record outcome and return a safe result]
-  W --> E
-  R --> E
-  E --> P
-  E -->|Uncertain effect| V[Recover through original owner]
-  V --> E
+  U[Send or clarification] --> H[Python restores authorized objective and receipt]
+  H -->|Uncertain write| V[Reconcile original operation]
+  H -->|Open work| J[Jev selects workflow and evidence needs]
+  subgraph Pi
+    J --> P[Prepare scoped context and available tools]
+    P -->|Resolved fact| T[graph_connect]
+    P -->|Missing evidence| R[Inspect Graph or use shared retrieval]
+    P -->|Interpret correction or compose query| L[Reasoning model]
+    L -->|Need evidence| R
+    R --> O[Observe evidence and remaining gap]
+    O --> P
+    L -->|Complete directed fact| T
+    L -->|Only the GM can decide| Q[Save objective and ask once]
+  end
+  Q -->|Later answer| U
+  T --> X[Python validates and commits atomically]
+  X -->|Verified receipt| F[Show saved relationship]
+  X -->|Unknown outcome| V
+  V -->|Verified| F
+  V -->|Still unknown| B[Report pending and prevent replay]
 ~~~
+
+**Jev returns planned JSON only.** Give it a schema with finite choices for objective, capability scope, evidence gaps and next action. Combine choices where useful. It can choose offered references or escalate. A reasoning model handles free-form interpretation, new query text, clarification wording and arguments that cannot be selected reliably. A sufficient-context decision is a hint. The model may still request evidence. Python applies product constraints and never interprets a correction through phrase rules.
+
+**Example.** After “Myra both times”, carry forward the pending relationship. Resolve the corrected identity and preserve who is patron of whom unless the GM also changed direction. Evaluate the complete directed fact together. If two authorized candidates still fit, keep the unresolved choice across turns. Cancellation ends the objective without a write.
+
+| Existing primitive | J01 responsibility |
+| --- | --- |
+| Pi `runAgentLoop`, `prepareRequest`, `prepareNextTurn` | Project relevant dialogue, pending facts, evidence and permitted tools. Change what is available as observations arrive. |
+| `streamFn` and `AgentTool` | Adapt bounded decisions or genuine reasoning calls. Expose inspection, shared retrieval and Connect. Allow a deterministic continuation when all arguments and intent are settled. |
+| Tool results and `finishTurn` | Reconsider gaps using scoped observations. Stop on a verified receipt, cancellation, a necessary question or the existing attempt limits. Never repeat unchanged reads. |
+| Buddy attempt and Graph services | Own durable state, alias binding, authority, revision, operation key and recovery. Reconstruct after interruption without retaining a worker lease. |
+
+Replace the [exclusive Connect branch](../../apps/live_control_server/services/pi_world_loop.py) and [worker’s forced stop after an observation](../../apps/pi-worker/main.ts) for J01. Keep a single source of tool definitions. Demonstrate that a tool result can change the next operation. Skip retrieval, extra votes and generated prose on a fully resolved write. The shared scheduler still owns search, traversal, evidence budgets and citations.
 
 ### Replace the synthetic tool incrementally
 
