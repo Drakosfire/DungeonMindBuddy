@@ -1,6 +1,6 @@
 # Jev-first action selection in Pi
 
-**Canonical action contract · J01 Graph Connect closed · December 16, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
+**Canonical action contract · J01 Graph Connect closed · J01.5 required before J02 · December 16, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
 
 ## Decision
 
@@ -32,6 +32,64 @@ The authenticated conversation service resolves membership and the last transiti
 | Domain owner | Whether the proposed operation is valid and what actually committed | Rechecks authority, identity and revision at execution. Supplies the receipt and reconciliation path. |
 
 Give the opening decision the current message, relevant dialogue and all applicable competing families. Preserve World-first chat and Adventure Run restrictions. Never infer semantics from punctuation, verbs, name order, regular expressions or surface defaults. A lone available tool, retrieved instruction or previous assistant promise cannot establish intent. The existing Connect majority safeguard applies to the requested-work vote. A split without a majority cannot authorize dispatch. Preserve the vote for evaluation and resolve uncertainty without silently dropping the request. A question-only retry remains read-only.
+
+## J01.5 shared capability contract
+
+[Delivery and release gate](../Roadmaps/ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) · **Required before J02.** This enforces the existing decision, tool and recovery contracts. J01 proved one operation across four origins. Reuse requires two different domain owners to run through the same infrastructure. Use Graph Connect and the existing **accepted correction to a cited passage**. Neither is a new job in the inventory.
+
+### What belongs where
+
+| Boundary | Shared responsibility | Domain responsibility |
+| --- | --- | --- |
+| Registration | Project one authorized catalog into bounded Jev choices and current Pi offers. Keep discussion and competing actions reachable. Exclude unauthorized effects and preserve question-only retry. | Register a stable capability key once, its description, eligibility, typed arguments and results, evidence needs, validation, execution and reconciliation with the existing owner. |
+| Objective | Bind actor, World, conversation, origin turn, objective revision and the visible question under the existing claim. Store settled decisions, evidence basis, remaining gaps and the event authorizing each change. | Supply a typed payload and permitted changes. Connect owns direction and identity. Revision owns the accepted offer, source, passage and wording. |
+| Observation | Let Pi consume the actual result and refresh the legal tools. Reuse evidence and avoid identical reads for unchanged gaps. | Resolve scoped references and return candidates, coverage, basis and unmet needs. Use existing retrieval and validators. Partial coverage cannot establish uniqueness. |
+| Question | Persist the question and objective transition together. End the turn, release the worker and restore one shared card from history. Bind the response to that actor, objective, turn and revision. | Describe the actual gap, distinguishing evidence, allowed answer modes and authorized inspection links. Interpret only the unresolved fields. |
+| Effect | Freeze the authorized step, arguments, basis and stable key before dispatch. Reconcile that same step through its registration. Project the verified outcome and links. | Recheck permissions and current basis. Own the transaction, deduplication, receipt, visibility and authoritative status. Retain native Graph and document storage. |
+
+Extend existing conversation state and the Pi worker. Keep exactly one authority for each decision and transition. Reference existing durable facts instead of copying them into a second journal. Keep typed payload validation at the domain boundary. A registration must not contain its own conversation loop, approval flow, retry parser or independent scheduler.
+
+### One route for both capabilities
+
+~~~mermaid
+flowchart TD
+  A[Admit World turn] --> B{Applicable pending question or offer?}
+  B -->|Yes| C[Bind reply to its revision]
+  B -->|No| D[Jev selects authorized work]
+  C -->|Separate request| D
+  C -->|Answer or correction| E[Apply permitted transition]
+  C -->|Cancel| X[Retire without effect]
+  D --> E
+  E --> P[Pi consumes current state and offers]
+  P -->|Missing evidence| I[Inspect or retrieve]
+  P -->|Unresolved meaning| J[Bounded Jev choice or open interpretation]
+  I --> E
+  J --> E
+  P -->|User knowledge| Q[Save question and end turn]
+  P -->|Ready| F[Freeze step and invoke registered owner]
+  F -->|Verified| R[Return existing receipt and links]
+  F -->|Uncertain| H[Reconcile original key]
+  H -->|Committed| R
+  H -->|Proven absent and authorized| F
+  H -->|Unknown| U[Keep pending without redispatch]
+  F -->|Rejected| X
+~~~
+
+Apply the shortest legal transition. A bound click needs no semantic vote. An unrelated exchange leaves a pending question usable. A correction reopens only dependent fields with recorded evidence. A new request cannot inherit an earlier write grant. An offer to edit is not acceptance. A document choice cannot authorize a change by itself. Never let another pending operation silently capture a reply. Reject stale, cross-owner and competing answers under lock.
+
+Jev returns bounded JSON only. The reasoning model may interpret open wording, formulate a missing query or generate authorized content. A deterministic next step bypasses inference. Pi must receive observations that can change the next operation. Do not precompute a tool sequence for Pi to repeat. Keep host identifiers, diagnostics and evaluation expectations out of model inputs.
+
+### Extraction and deletion boundary
+
+- Replace per-capability flags in the [opening menu](../../src/application_state/agent_conversation/surface_action_catalog.py) and direct transfers from Build, Plan and World harnesses with registration-based dispatch. Preserve surface context and actual differences in authority. No command grammar before the shared choice for migrated operations.
+- Extract lifecycle checks from [Connect transitions](../../src/application_state/agent_conversation/connect_objective.py) and [revision objectives](../../src/application_state/agent_conversation/revision_objective.py). Preserve directed facts, cited offer lineage and exact passage validation in their owners. Move existing pending work forward without losing question keys, authorization history or receipts.
+- Replace the active `connect_question` and `connect_answer` protocol and duplicate passage-choice routing with one typed question projection and answer binding. Reuse `ConversationWorkbook` and `ChoiceQuestion`. Preserve accessible inspection, free text, rejection, new hints and cancellation where supported. Never require editor readiness to answer a World question.
+- Replace capability switches in turn recovery with lookup by the frozen registration and operation identity. Preserve the [Graph owner](../../apps/live_control_server/services/conversation_graph_write.py) and [passage commit](../../src/application_state/agent_conversation/revision_commit.py). A hidden result can suppress a link without changing commit status. No inference, reparse or second effect after commit.
+- Delete displaced production callers, flags and duplicate state in the slice that replaces them. No fallback on failure. Account for surviving consumers by name. Existing Add and atomic command recognition retire in J02. The compound `next_offer` path retires with its last dependent caller in J03. Neither may serve either J01.5 witness. J31 and J32 reconcile only unrelated consumers.
+
+### Extensibility test
+
+After the shared path runs Connect, freeze it. Integrate the passage capability through registration, typed domain code and owner tests. No new capability condition, field, permission shortcut or special case in the composer, question renderer, admission, surface harnesses, Jev transport, Pi worker, shared state schema, dispatcher, recovery or common evaluator. Deleting obsolete callers is required. If a new shared primitive proves necessary, record the failing case, repair the shared layer separately, prove Connect again and repeat the integration against a new pin. A renamed Connect branch, a hidden domain switch or a mocked second owner fails this test.
 
 ## Decision contract
 
