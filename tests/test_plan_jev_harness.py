@@ -1049,6 +1049,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             turn = service.list_turns(world, conversation)[-1]
             for mutation in (
                 "assistant_text=NULL",
+                "submitted_intent_fingerprint_v1=repeat('a',64)",
+                "request_fingerprint=repeat('a',64)",
+                "idempotency_fingerprint=repeat('a',64)",
                 "submitted_intent_fingerprint_v2=NULL",
                 "user_text=user_text || '!'",
                 "attempt=attempt+1",

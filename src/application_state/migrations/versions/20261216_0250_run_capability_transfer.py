@@ -14,11 +14,8 @@ IF NOT COALESCE((
     AND NEW.submitted_intent_fingerprint_v2 IS NOT NULL
     AND NEW.graph_context_receipt IS NULL AND NEW.graph_context_execution IS NULL
     AND NEW.completion IS NULL AND NEW.play_context_receipt IS NOT NULL
-    AND (NEW.turn_id, NEW.world_id, NEW.conversation_id, NEW.idempotency_key, NEW.surface_id,
-         NEW.surface_instance_id, NEW.submitted_intent_fingerprint_v2, NEW.play_context_receipt, NEW.user_text)
-      IS NOT DISTINCT FROM
-        (OLD.turn_id, OLD.world_id, OLD.conversation_id, OLD.idempotency_key, OLD.surface_id,
-         OLD.surface_instance_id, OLD.submitted_intent_fingerprint_v2, OLD.play_context_receipt, OLD.user_text)
+    AND NEW.submitted_intent_fingerprint_v1 IS NULL
+    AND NOT (identity_changed)
     AND EXISTS (
         SELECT 1 FROM agent.capability_claim c
         WHERE c.turn_id=NEW.turn_id AND c.grant_basis IN ('instruction','preview')
@@ -67,16 +64,19 @@ def upgrade():
         SELECT pg_get_triggerdef(oid) FROM pg_trigger
         WHERE tgrelid='agent.turn'::regclass AND tgname='turn_graph_validate_update'
     """).scalar_one()
-    columns = ("turn_id", "world_id", "conversation_id", "attempt", "idempotency_key",
-               "surface_id", "surface_instance_id", "submitted_intent_fingerprint_v2",
-               "play_context_receipt", "user_text")
-    changed = " OR ".join(f"OLD.{col} IS DISTINCT FROM NEW.{col}" for col in columns)
+    identity = (
+        "turn_id", "world_id", "conversation_id", "sequence", "idempotency_key",
+        "request_fingerprint", "idempotency_fingerprint", "submitted_intent_schema",
+        "submitted_intent_fingerprint_v1", "submitted_intent_fingerprint_v2",
+        "surface_id", "surface_instance_id", "play_context_receipt", "user_text",
+    )
+    changed = " OR ".join(f"OLD.{col} IS DISTINCT FROM NEW.{col}" for col in identity)
     if trigger.count(" WHEN (") != 1:
         raise RuntimeError("Expected a conditional turn update guard")
-    trigger = trigger.replace(" WHEN (", f" WHEN ((OLD.surface_id='play' AND ({changed})) OR ")
+    trigger = trigger.replace(" WHEN (", f" WHEN ((OLD.surface_id='play' AND (OLD.attempt IS DISTINCT FROM NEW.attempt OR {changed})) OR ")
     conn.exec_driver_sql(trigger.replace("CREATE TRIGGER", "CREATE OR REPLACE TRIGGER", 1))
     conn.exec_driver_sql("ALTER TABLE agent.turn ENABLE ALWAYS TRIGGER turn_graph_validate_update")
-    checks[0] += _TRANSFER
+    checks[0] += _TRANSFER.replace("identity_changed", changed)
     checks[3] += "END IF;\n"
     conn.exec_driver_sql("IF (SELECT (".join(checks))
 
