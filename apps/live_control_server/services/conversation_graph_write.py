@@ -145,6 +145,11 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
         assistant_text=reply.text if clarification or isinstance(reply, CommittedGraphWrite) else reply,
         graph_write_receipt=reply.receipt if isinstance(reply, CommittedGraphWrite) else None,
     )
+    if isinstance(command, pi_graph_connect.ConnectOperation):
+        if isinstance(reply, HiddenCommit):
+            return fence.service.complete_unlinked_connect(result, outcome="committed")
+        if isinstance(reply, pi_graph_connect.RejectedWrite):
+            return fence.service.complete_unlinked_connect(result, outcome="rejected")
     if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.pending):
         outcome = ("question" if reply.pending else "cancelled") if clarification else (
             "committed" if result.graph_write_receipt else "rejected"
@@ -154,9 +159,11 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             previous_question=command.pending.question_turn if command.pending else None,
             outcome=outcome, pending=reply.pending if clarification else None,
         ))
-    if isinstance(command, pi_graph_connect.ConnectRecovery) and isinstance(reply, pi_graph_connect.RejectedWrite):
-        return fence.service.complete_rejected_connect(result)
     return fence.service.complete_turn(result)
+
+
+class HiddenCommit(str):
+    """The owner verified publication but cannot expose the original edge."""
 
 
 class GraphReceiptUnavailable(RuntimeError):
@@ -236,4 +243,4 @@ def committed_reply(result, tool):
         return CommittedGraphWrite(
             f'{label} — {names[source]} → {edge["predicate"]} → {names[target]}.',
             ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion))
-    return "The connection was committed. It isn't visible in the current Graph view."
+    return HiddenCommit("The connection was committed. It isn't visible in the current Graph view.")

@@ -296,7 +296,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
 
 
 @pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint",
-                                      "rejected_before", "rejected_during"])
+                                      "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -535,7 +535,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         # The ordinary opening cannot authorize this cancellation.
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
-    clicked = scenario in {"click", "cancel_click", "rejected_before", "rejected_during"}
+    hidden = scenario in {"hidden", "lost_hidden"}
+    clicked = hidden or scenario in {"click", "cancel_click", "rejected_before", "rejected_during"}
     if clicked:
         choice = next(c for c in pending.card()["choices"] if c["node_id"] == ids["alice"])
         answer = {"question_turn": str(pending.question_turn), "action": "select", "key": choice["key"]}
@@ -552,6 +553,29 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert session.client.post(TURN_URL, json={**payload, "message": "A different choice"}).status_code == 409
         monkeypatch.setattr(connect, "classify_continuation", lambda *a: pytest.fail("Reopened choice"))
     rejected = scenario in {"rejected_before", "rejected_during"}
+    if hidden:
+        # Verify the true receipt, then withhold the assertion from the current projection.
+        original_edge = graph._existing_edge
+
+        def visibility(*args, **kwargs):
+            return False if kwargs.get("assertion_id") else original_edge(*args, **kwargs)
+
+        monkeypatch.setattr(graph, "_existing_edge", visibility)
+        if scenario == "lost_hidden":
+            from tests.test_saved_turn_recovery import _status
+            confirm = graph.confirm
+
+            def drop(identity, principal):
+                result = confirm(identity, principal)
+                assert result["status"] == "committed"
+                raise graph.NativeGraphExplorerError("lost", "Lost acknowledgement", 503)
+
+            monkeypatch.setattr(graph, "confirm", drop)
+            response = session.client.post(TURN_URL, json=payload)
+            assert response.status_code == 503, response.text[:400]
+            status = _status(session.client, session.world, payload["turn_id"]).json()
+            payload["continuation"] = {k: status[k] for k in ("conversation_id", "turn_id", "revision")}
+            monkeypatch.setattr(graph, "confirm", lambda *a: pytest.fail("Reconfirmed a hidden commit"))
     if rejected:
         from tests.test_saved_turn_recovery import _status
         from application_state.agent_conversation import connect_objective
@@ -605,7 +629,15 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
-        if rejected:
+        if hidden:
+            assert not saved.get("graph_write_receipt") and "committed" in saved["assistant_text"]
+            request = graph.NativeGraphExplorerGraphRequest(managed_world_id=session.world)
+            edge, = graph.graph(request, principal)["graph"]["edges"]
+            assert edge["source_id"] == ids["alice"] and edge["target_id"] == ids["tower"]
+            with service._transaction() as conn:
+                assert conn.execute("SELECT outcome FROM agent.connect_transition WHERE turn_id=%s",
+                                    (saved["turn_id"],)).fetchone()[0] == "committed"
+        elif rejected:
             assert not saved.get("graph_write_receipt") and "rejected" in saved["assistant_text"]
             request = graph.NativeGraphExplorerGraphRequest(managed_world_id=session.world)
             assert not graph.graph(request, principal)["graph"]["edges"]
