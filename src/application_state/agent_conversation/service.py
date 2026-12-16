@@ -2356,9 +2356,8 @@ class AgentConversationService:
                               expected_revision, expected_attempt, observation_id, actor, observed_reply_id):
         """Transfer an unopened source request to the Graph owner under the same live claim."""
         from .retry import require_leaf
-        from .surface_action_catalog import require_connect_selection
-
-        from .connect_objective import claim_question
+        from .surface_action_catalog import CANCEL_CONNECT, require_connect_selection
+        from .connect_objective import Transition, append_transition, claim_question
 
         with self._transaction(_ready_dsn()) as conn:
             repo.lock_conversation(conn, world_id, conversation_id)
@@ -2369,7 +2368,21 @@ class AgentConversationService:
             require_leaf(conn, turn)
             choice = require_connect_selection(turn, observation_id)
             pending, seen = claim_question(conn, turn, actor, observed_reply_id)
-            return repo.claim_opening_connect(conn, turn, seen), True, (pending, seen, choice)
+            claimed = repo.claim_opening_connect(conn, turn, seen)
+            if choice == CANCEL_CONNECT:
+                # A no-write decision must never expose a resumable Graph command.
+                from .rules_authority_store import close_unused_locked
+                close_unused_locked(conn, claimed)
+                append_transition(conn, claimed, Transition(
+                    actor_key=actor, previous_question=seen, outcome="cancelled"))
+                completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=claimed.revision, expected_attempt=claimed.attempt,
+                    assistant_text=("Cancelled. Nothing changed." if pending else
+                                    "No connection is pending. Nothing changed."), completion=None)
+                if completed is None:
+                    raise ApplicationStateConflictError("The Connect cancellation lost its claim")
+                return completed, True, None
+            return claimed, True, (pending, seen)
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):

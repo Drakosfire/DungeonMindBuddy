@@ -303,7 +303,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt"])
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -428,22 +428,53 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             return service.complete_turn(result)
 
         monkeypatch.setattr(service, "complete_connect_turn", receipt_only)
-    if scenario == "cancel":
+    cancelling = scenario in {"cancel", "lost_cancel"}
+    if cancelling:
         session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire("cancel_connection"))
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
-    next_message("Never mind." if scenario == "cancel" else "Elira Vale, not Elira Reed.")
+    next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
+    if scenario == "lost_cancel":
+        import os
+        import signal
+        from tests.turn_worker_loss import kill_worker_at
+
+        def lose_handoff():
+            claim = service.claim_opening_connect
+
+            def stop_after_transfer(*args, **kwargs):
+                result = claim(*args, **kwargs)
+                assert result[0].status == "completed"
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            service.claim_opening_connect = stop_after_transfer
+            session.client.post(TURN_URL, json=payload)
+
+        kill_worker_at(lose_handoff)
+        assert service.pending_connect(scope, actor) is None
     if scenario == "restart":
         payload["observed_reply_id"] = intervening
     for _ in range(2):
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
-        if scenario == "cancel":
+        if cancelling:
             assert not saved.get("graph_write_receipt") and "Cancelled" in saved["assistant_text"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         assert service.pending_connect(scope, actor) is None
-        assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "cancel"})
+        assert len(offers) == 2 + (scenario == "repeat") - (scenario == "restart" or cancelling)
+
+    if scenario in {"answer", "cancel"}:
+        # A new client request can still be answering the old question in another tab.
+        from datetime import datetime, timezone
+        from application_state.agent_conversation.connect_objective import claim_question
+        from application_state.errors import ApplicationStateConflictError
+        late = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
+                               sequence=3, accepted_at=datetime.now(timezone.utc))
+        with service._transaction() as conn:
+            with pytest.raises(ApplicationStateConflictError, match="does not belong"):
+                claim_question(conn, late, actor, pending.question_turn)
+            assert claim_question(conn, late, actor, saved["turn_id"]) == (None, None)
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):

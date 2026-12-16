@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
 from application_state.agent_conversation.connect_objective import Transition, actor_key
-from application_state.agent_conversation.surface_action_catalog import CANCEL_CONNECT
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
@@ -50,22 +49,12 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
                             actor=actor_key(adapter.native_principal.subject),
                             observed_reply_id=adapter.request.observed_reply_id)
     turn = _require_fresh_execution_append(transfer[:2])
-    pending, seen, choice = transfer[2]
     try:
-        if choice == CANCEL_CONNECT:
-            # Cancellation never receives a Graph command or enters the owner retry path.
-            current, error = fence.stop()
-            if error is not None:
-                raise AgentTurnServiceError("The conversation changed.", code="conversation_unavailable",
-                                            status_code=409) from error
-            from application_state.agent_conversation.types import TurnResult
-            result = TurnResult(world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision,
-                assistant_text="Cancelled. Nothing changed." if pending else "No connection is pending. Nothing changed.")
-            adapter.turn = fence.service.complete_connect_turn(result, Transition(
-                actor_key=actor_key(adapter.native_principal.subject), previous_question=seen, outcome="cancelled"))
-            return adapter.turn
-        command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, pending, seen)
+        if turn.status == "completed":
+            fence.stop()
+            adapter.turn = turn
+            return turn
+        command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2])
         adapter.turn = complete_claim(
             fence, command, principal=adapter.native_principal, calls=calls,
             transport=transport, capture=adapter.context_capture,

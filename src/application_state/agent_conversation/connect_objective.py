@@ -93,11 +93,11 @@ def claim_question(conn, turn, actor, observed_reply_id):
     ).fetchone():
         raise ApplicationStateConflictError("A Graph request is already being handled in this conversation")
     pending = current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
-    if pending is None:
+    if pending is None and observed_reply_id is None:
         return None, None
     # Resolve the submitted view independently of the latest conversation state.
     seen = conn.execute(
-        """SELECT c.turn_id FROM agent.turn visible
+        """SELECT CASE WHEN c.outcome='question' THEN c.turn_id END FROM agent.turn visible
            JOIN agent.turn prior ON prior.world_id=visible.world_id
              AND prior.conversation_id=visible.conversation_id AND prior.sequence<=visible.sequence
            JOIN agent.connect_transition c ON c.turn_id=prior.turn_id
@@ -106,9 +106,10 @@ def claim_question(conn, turn, actor, observed_reply_id):
            ORDER BY prior.sequence DESC LIMIT 1""",
         (turn.world_id, turn.conversation_id, observed_reply_id, turn.sequence, actor),
     ).fetchone()
-    if not seen or seen[0] != pending.question_turn:
+    observed = seen[0] if seen else None
+    if observed != (pending.question_turn if pending else None):
         raise ApplicationStateConflictError("This reply does not belong to the current Connect question")
-    return pending, seen[0]
+    return pending, observed
 
 
 def recovered_transition(conn, turn):
