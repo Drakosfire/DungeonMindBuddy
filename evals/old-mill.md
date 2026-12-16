@@ -997,3 +997,11 @@ Review added separate controls for literal labels, underscore spellings and mixe
 On `789aca4d4ae`, signed-in Build correctly saved Corvin Vale as Elira Quill’s mentor from a target-first instruction (8.9 s trace). The difference and linked relationship matched after reload. Undo removed the links and the contribution. Two soft navigations showed 34 relationships. Only hard reload showed the expected 33 and the preserved opposite edge.
 
 Warm the managed Graph before a chat save. Navigate through the ordinary Graph header after save and again after Undo, with no reload or manual Refresh. Compare actual IDs and counts with a subsequent hard reload. A late pre-save read cannot restore stale data. Unchanged revisits, duplicate observations and other Worlds must retain reuse. A lost Undo response must not assert success or leave a reusable stale snapshot.
+
+On `5520c69d993`, signed-in ordinary Build saved one sponsorship (16.6 s trace). The displayed addition, relationship link after reopening and header Graph agreed. While Undo was pending the header showed 34 relationships, then updated to 33 without intervention. Reload agreed, including preservation of the older mentor relationship. This is a navigation check, not a lost-acknowledgement test.
+
+#### GM Run question admission
+
+On `fe10dedda09`, ordinary signed-in Send from an existing session answered a discussion-only question in one Jev and one writer call (4.0 s trace). The exact turn and current scene survived reload. Cleanup of both test conversations was verified. No production passage action was available.
+
+When a registration includes Run, select a candidate on its saved card. Require the same visible conversation, reply, question, edition and scene. Verify stale choices cannot fall through to a new turn, pending references and unsent text remain separate, and ineligible cards cannot authorize a Run write. Include a guest, changed scene and changed edition. Repeat after reload.

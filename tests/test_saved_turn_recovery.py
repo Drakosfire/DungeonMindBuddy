@@ -470,6 +470,24 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
     if surface == "play":
         play_context, = [item["value"] for item in saved["attachments"] if item["kind"] == "play_context"]
         assert play_context["beat_id"] == "beat:hold-the-gate"
+        # A Run answer must use the registered question. A stale choice
+        # cannot become ordinary discussion, and an offline Run cannot vote.
+        reply = {**payload, "turn_id": str(uuid4()), "conversation_baseline": {
+            **baseline, "observed_reply_id": saved["turn_id"],
+            "question_answer": {"action": "cancel", "question_turn": saved["turn_id"]}}}
+        denied = chat.client.post(TURN_URL, json={**reply, "graph_request": {"mode": "none"}})
+        assert denied.status_code == 403, denied.text[:300]
+        reply["graph_request"] = {"mode": "world", "world_id": chat.world, "campaign_id": None,
+                                  "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}}
+        with monkeypatch.context() as identity:
+            principal = SimpleNamespace(role="gm", subject="fixture", auth_method="hosted_guest")
+            identity.setattr(agent, "_chat_turn_principal", lambda *_: principal)
+            assert chat.client.post(TURN_URL, json=reply).status_code == 403
+            principal.auth_method = "hosted_owner"
+            rejected = chat.client.post(TURN_URL, json=reply)
+        assert rejected.status_code == 409, rejected.text[:300]
+        assert rejected.json()["detail"]["code"] == "question_answer_stale"
+        assert _saved_history(chat.client, chat.world, saved["conversation_id"]) == [saved]
     # Ordinary Send must not drift to the newly active conversation, even
     # when the original Run edition, Build page or Plan is still current.
     _new_conversation(chat.service, chat.world)

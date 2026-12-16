@@ -18,6 +18,9 @@ class Binding:
     recover: Callable
     undo: Callable
 
+    def allows(self, request, principal):
+        return request.surface.surface_id in self.capability.surfaces and self.eligible(request, principal)
+
 
 class ReceiptUnavailable(RuntimeError):
     """The owner cannot currently read its journal."""
@@ -74,7 +77,7 @@ def recovery(owner, request, principal):
     from application_state.errors import ApplicationStateConflictError
 
     binding = _registered_owner(owner, principal)
-    if not binding.eligible(request, principal):
+    if not binding.allows(request, principal):
         raise ApplicationStateConflictError("This operation cannot resume under the current authority")
     step = binding.recover(owner.root)
     if step.root != owner.root or step.tool != owner.capability:
@@ -93,7 +96,7 @@ def available(adapter):
         return ()
     principal = getattr(adapter, "native_principal", None)
     return tuple(binding.capability.key for binding in bindings()
-                 if binding.eligible(adapter.request, principal))
+                 if binding.allows(adapter.request, principal))
 
 
 def pending_offer(adapter, candidates, examined_candidates):
@@ -150,7 +153,7 @@ async def resolve_question(adapter, calls, transport):
 
     key = adapter.request._admission.question_capability
     owner = next((b for b in bindings() if b.capability.key == key), None)
-    if owner is None or not owner.eligible(adapter.request, adapter.native_principal):
+    if owner is None or not owner.allows(adapter.request, adapter.native_principal):
         raise ApplicationStateConflictError("The owner of this question is unavailable")
     request = adapter.request
     admission = request._admission

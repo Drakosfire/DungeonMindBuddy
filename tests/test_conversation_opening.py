@@ -371,7 +371,7 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
     from application_state.errors import ApplicationStateValidationError
 
     first, = opening.bindings()
-    spec = replace(first.capability, key="sample", alternatives=())
+    spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",))
     second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm")
     monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
     monkeypatch.setattr(opening, "bindings", lambda: (first, second))

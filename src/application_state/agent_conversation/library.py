@@ -433,7 +433,10 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 question = row["pending_question"]
                 owner = CAPABILITIES.get(question["capability"])
                 if owner is not None:
-                    message["user_question"] = owner.restore(question["payload"]).card(preview=question["preview"])
+                    message["user_question"] = {
+                        **owner.restore(question["payload"]).card(preview=question["preview"]),
+                        "surfaces": list(owner.surfaces),
+                    }
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])

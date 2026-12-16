@@ -51,6 +51,7 @@ export function isSavedPassage(value: unknown): value is import('./types').Saved
 }
 
 export interface UserQuestion {
+  surfaces: string[]
   question_turn: string
   prompt: string
   preview: string
@@ -62,8 +63,10 @@ export interface UserQuestion {
 
 function validQuestion(question: UserQuestion, turn: string): boolean {
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
-  return exactObject(question, ['question_turn','prompt','preview','consequence','mode','choices',
+  return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
+    && Array.isArray(question.surfaces) && question.surfaces.length > 0
+    && question.surfaces.every(surface => ['build','plan','index','play'].includes(surface))
     && question.question_turn === turn && text(question.prompt) && text(question.preview)
     && Array.isArray(question.choices)
     && (question.mode === 'choose' ? question.choices.length > 0 && text(question.consequence)

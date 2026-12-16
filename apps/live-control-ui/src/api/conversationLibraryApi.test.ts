@@ -300,7 +300,7 @@ it('requests and verifies 100 turns only for export, keeping normal history boun
 it('accepts only distinct choices attached to the saved question', async () => {
   const choice = {key: tid, name: 'Shepherd', view: {path:'/graph', parameter:'node', id:'one'}, kind: 'person', detail: 'Keeps the flock'}
   const other = {...choice, key: cid, view: {path:'/graph', parameter:'node', id:'two'}, detail: 'Ferryman'}
-  const question = {question_turn: tid, mode:'choose', prompt:'Which Shepherd?', preview:'… → leads → Watch', consequence:'Choose a match to save this connection.', choices: [choice, other]}
+  const question = {surfaces:["build","plan"], question_turn: tid, mode:'choose', prompt:'Which Shepherd?', preview:'… → leads → Watch', consequence:'Choose a match to save this connection.', choices: [choice, other]}
   const message = {turn_id:tid, idempotency_key:tid, revision:2, sequence:1, status:'completed',
     user_text:'Connect', assistant_text:'Which one?', citation_preview:null, reply_object:null,
     authored_references:null, provenance:{world_id:'world',surface_id:'plan'}, user_question:question}
@@ -308,7 +308,7 @@ it('accepts only distinct choices attached to the saved question', async () => {
     conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[message],next_before_sequence:null}
   response(page)
   expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(question)
-  for (const patch of [{question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
+  for (const patch of [{surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
       {choices:[choice, {...other, href:'bad'}]}]) {
     response({...page, messages:[{...message, user_question:{...question,...patch}}]})
     await expect(readActiveConversationMessages('world')).rejects.toThrow()
