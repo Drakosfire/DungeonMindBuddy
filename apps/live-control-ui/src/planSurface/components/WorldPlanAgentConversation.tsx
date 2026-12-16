@@ -24,7 +24,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { ownerResultKeys, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -334,17 +334,12 @@ function isDirectGraphCommand(message: string): boolean {
 
 // The durable server result identifies the operation, including no-effect
 // clarifications. A retrieval answer or a proposal cannot stand in for it.
-function graphResultKeys(reply: unknown): string[] | null {
+function ownerReplyKeys(reply: unknown): string[] | null {
   if (!isRecord(reply) || reply.schema !== "dmb_agent_turn_response_v1"
-    || !commandUuid(reply.graph_write_root_turn_id) || !isRecord(reply.conversation)
+    || !isRecord(reply.conversation)
     || !commandUuid(reply.conversation.conversation_id) || reply.conversation.pointer_status !== "reused"
     || reply.conversation.pointer_id !== null || Object.hasOwn(reply, "plan_proposal")) return null;
-  const keys = ["graph_write_root_turn_id"];
-  if (Object.hasOwn(reply, "graph_write_receipt")) {
-    if (!isConversationGraphWriteReceipt(reply.graph_write_receipt)) return null;
-    keys.push("graph_write_receipt");
-  }
-  return keys;
+  return ownerResultKeys(reply);
 }
 
 function matchesPlayGraphResponse(value: unknown, request: WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1): boolean {
@@ -1995,6 +1990,7 @@ function isHistoryTurn(
   const provenance = value.provenance;
   if (!isRecord(provenance) || !hasExactKeys(provenance, [
     "world_id", "surface_resolution", "surface_id", "surface_instance_id", "primary_work", "supporting_work", "selected_object",
+    ...(provenance.capability_reply === true && !provenance.direct_graph_write && !provenance.graph_write_root_turn_id ? ["capability_reply"] : []),
     ...(provenance.direct_graph_write === true ? ["direct_graph_write"] : []),
     ...(typeof provenance.graph_write_root_turn_id === "string" ? ["graph_write_root_turn_id"] : []),
   ])
@@ -2436,7 +2432,7 @@ function completedHistoryTurnMatchesPendingAsk(
     || typeof request.surface.instance_id !== "string"
     || turn.provenance.surface_instance_id !== request.surface.instance_id) return false;
 
-  if (!request.plan_context_policy || turn.provenance.direct_graph_write)
+  if (!request.plan_context_policy || turn.provenance.direct_graph_write || turn.provenance.capability_reply)
     return isGraphOffPlanHistoryBound(turn,request,origin);
   const unclaimed = rulesContextForTurn(turn)?.unclaimed_context;
   if (unclaimed) {
@@ -2522,7 +2518,7 @@ function failedHistoryTurnMatchesPendingAsk(
     || typeof request.surface.instance_id !== "string"
     || turn.provenance.surface_instance_id !== request.surface.instance_id) return false;
 
-  if (!request.plan_context_policy || turn.provenance.direct_graph_write)
+  if (!request.plan_context_policy || turn.provenance.direct_graph_write || turn.provenance.capability_reply)
     return isGraphOffPlanHistoryBound(turn,request,origin);
   const context = "plan_context" in turn ? turn.plan_context : undefined;
   if (!context
@@ -2630,7 +2626,7 @@ async function validateWorldPlanResponse(
   value: unknown,
   request: WorldPlanAgentTurnRequestV1,
 ): Promise<ValidationResult> {
-  const graphKeys = graphResultKeys(value);
+  const graphKeys = ownerReplyKeys(value);
   const directGraph = graphKeys !== null;
   const hasPolicy = !directGraph && request.plan_context_policy !== undefined;
   const baseKeys = [
@@ -5434,7 +5430,7 @@ export function WorldPlanAgentConversation({
       const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
-      const graphKeys = graphResultKeys(response);
+      const graphKeys = ownerReplyKeys(response);
       const directGraphReply = graphKeys !== null && !pendingBuild && request.primary_work.kind === "build" && !guestBuildActive()
         && !("clarification_choice" in request && request.clarification_choice)
         && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });

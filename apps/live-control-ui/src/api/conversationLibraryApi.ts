@@ -54,6 +54,18 @@ function validQuestion(question: UserQuestion, turn: string): boolean {
     && new Set(question.choices.map(c => c.view.path + ':' + c.view.id)).size === question.choices.length
 }
 
+/** An owner can answer without reserving a write. Never accept a receipt for that reply. */
+export function ownerResultKeys(reply: Record<string, unknown>): string[] | null {
+  if (Object.hasOwn(reply, 'capability_reply')) {
+    return reply.capability_reply === true && !Object.hasOwn(reply, 'graph_write_root_turn_id')
+      && !Object.hasOwn(reply, 'graph_write_receipt') ? ['capability_reply'] : null;
+  }
+  if (!uuid(reply.graph_write_root_turn_id)) return null;
+  if (!Object.hasOwn(reply, 'graph_write_receipt')) return ['graph_write_root_turn_id'];
+  return isConversationGraphWriteReceipt(reply.graph_write_receipt)
+    ? ['graph_write_root_turn_id', 'graph_write_receipt'] : null;
+}
+
 export function isConversationGraphWriteReceipt(value: unknown): value is import('./types').ConversationGraphWriteReceipt {
   const more = Object.hasOwn(value ?? {}, 'additional_assertion_id');
   if (!exactObject(value, ['node_id', 'assertion_id', ...(more ? ['additional_assertion_id'] : [])])) return false;

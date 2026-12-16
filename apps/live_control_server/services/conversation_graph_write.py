@@ -56,7 +56,7 @@ def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     answer = baseline and baseline.question_answer
     command = pi_graph_connect.ConnectRequest(
         turn.user_text, tuple(dialogue), turn.turn_id, state[0], state[1], decision, preview=state[2],
-        dispatch=Dispatch(capability=turn.provenance.capability_key,
+        dispatch=Dispatch(capability=pi_graph_connect.CONNECT.key,
                           turn_id=turn.turn_id, attempt=turn.attempt),
         choice_key=str(answer.key) if answer and answer.action == "select" else None,
     )

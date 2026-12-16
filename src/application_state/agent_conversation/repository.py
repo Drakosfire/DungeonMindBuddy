@@ -717,7 +717,7 @@ def turn_provenance(row, references):
     primary, supporting, selected = references
     graph_write_root = row.get("graph_write_root_turn_id")
     return TurnProvenance(
-        capability_key=row.get("capability_key"),
+        capability_reply=True if row.get("capability_key") and graph_write_root is None else None,
         direct_graph_write=True if graph_write_root is not None else None,
         graph_write_root_turn_id=graph_write_root,
         world_id=row["world_id"],

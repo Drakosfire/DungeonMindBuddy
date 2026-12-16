@@ -998,6 +998,10 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert "capability_key" not in saved["provenance"]
+        assert response.json().get("capability_reply") == saved["provenance"].get("capability_reply")
+        if expected == "clarify" and message != ADD:
+            assert response.json()["capability_reply"] is True
+            assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
         assert wire.calls == 1 + int(message == SAVE)

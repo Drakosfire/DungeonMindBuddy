@@ -6355,7 +6355,7 @@ def _completed_turn_replay(
         turn_meta.provenance.primary_work.resolution != "absent"
         or turn_meta.provenance.surface_id != request.surface.surface_id
         or turn_meta.provenance.surface_instance_id != request.surface.instance_id
-        or (turn_meta.provenance.capability_key is None and turn_meta.provenance.graph_write_root_turn_id is None)
+        or (not turn_meta.provenance.capability_reply and turn_meta.provenance.graph_write_root_turn_id is None)
         or request.graph_request.mode != "none"
     ):
         raise AgentTurnServiceError("Graph command identity differs from its saved turn.",
@@ -6481,6 +6481,7 @@ def _completed_turn_replay(
             "graph_grounded_partial",
         }
     response = AgentTurnResponse(
+        capability_reply=turn_meta.provenance.capability_reply,
         **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
             "graph_write_receipt": turn_meta.graph_write_receipt}
            if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build"} else {}),
