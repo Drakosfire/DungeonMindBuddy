@@ -748,41 +748,27 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
 
   const destinationOptions = useMemo((): BuildSourceDestinationOption[] => {
     const options: BuildSourceDestinationOption[] = [];
-    const seen = new Set<string>();
     for (const campaignId of guestBuildActive() ? [] : creatableCampaignIds) {
       const worldId = resolveWorldIdForBuildCreate(campaignId);
       if (!worldId) continue;
-      const value = `campaign:${campaignId}`;
-      if (seen.has(value)) continue;
-      seen.add(value);
-      options.push({
-        kind: "campaign",
-        campaignId,
-        worldId,
-        label: campaignId,
-        value,
-      });
+      // A World-level Page repeats its World ID as the campaign tag. Only the
+      // World option supports PDF import. Keep campaigns mapped to another World.
+      if (campaignId === selectedWorldId && worldId === selectedWorldId) continue;
+      options.push({ kind: "campaign", campaignId, worldId, label: campaignId, value: `campaign:${campaignId}` });
     }
+    const seenWorlds = new Set<string>();
     if (selectedWorld.kind === "managed") {
       options.push({ kind: "world", worldId: selectedWorld.worldId, label: selectedWorld.name,
         value: `world:${selectedWorld.worldId}` });
-      seen.add(`world:${selectedWorld.worldId}`);
+      seenWorlds.add(selectedWorld.worldId);
     }
     for (const world of managedWorlds ?? []) {
-      // Kind-qualified values stay distinct even when world_id collides with a
-      // campaign id (e.g. managed world "Longmont C2" → world_id longmont-c2).
-      const value = `world:${world.world_id}`;
-      if (seen.has(value)) continue;
-      seen.add(value);
-      options.push({
-        kind: "world",
-        worldId: world.world_id,
-        label: world.name,
-        value,
-      });
+      if (seenWorlds.has(world.world_id)) continue;
+      seenWorlds.add(world.world_id);
+      options.push({ kind: "world", worldId: world.world_id, label: world.name, value: `world:${world.world_id}` });
     }
     return options;
-  }, [creatableCampaignIds, managedWorlds, selectedWorld]);
+  }, [creatableCampaignIds, managedWorlds, selectedWorld, selectedWorldId]);
 
   const createDocument = useCallback(
     async ({

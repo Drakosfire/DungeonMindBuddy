@@ -181,6 +181,28 @@ describe("useBuildWorkspaceDocumentController", () => {
       .toEqual(["second"]);
   });
 
+  it.each(["eldyrwild", "longmont-c2"])("shows one destination per World and campaign pair in %s", async (worldId) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId, name: "Selected World", documentId: DOC_A,
+    });
+    try {
+      vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(
+        mockSnapshot(DOC_A, {world_id: worldId, campaign_id: worldId}),
+      );
+      window.history.replaceState({}, "", `/build?world=${worldId}&documentId=${DOC_A}`);
+      const {result} = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
+      expect(result.current.destinationOptions.map(option => [option.value, option.worldId])).toEqual([
+        ["campaign:longmont-c1", "eldyrwild"],
+        ["campaign:longmont-c2", "eldyrwild"],
+        [`world:${worldId}`, worldId],
+      ]);
+      expect(result.current.suggestedDestinationValue).toBe(`world:${worldId}`);
+    } finally {
+      selected.mockRestore();
+    }
+  });
+
   it("rejects a Page owned by another World even when its campaign tag matches", async () => {
     const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({kind:"managed",worldId:"world",name:"World",documentId:DOC_A});
     try {
