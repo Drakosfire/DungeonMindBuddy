@@ -274,8 +274,10 @@ for key, (_, answer) in SHEPHERD_ANSWERS.items():
     CASES[key] = [*CASES["shepherd"], answer]
 NO_GRAPH_WRITE.add("shepherd-cancel")
 SHEPHERD_ANSWERS["shepherd-hint"] = ("hint", "None of these")
+SHEPHERD_ANSWERS["shepherd-exact"] = SHEPHERD_ANSWERS["shepherd-hint"]
 SHEPHERD_ANSWERS["shepherd-spoken"] = ("hint", "None of those are the one I mean.")
 CASES["shepherd-hint"] = [*CASES["shepherd"], "None of these", "Zzxywv", "Westbridge", "Mara Westbridge · person"]
+CASES["shepherd-exact"] = [*CASES["shepherd-hint"][:3], "Nolan Vale", "Nolan Vale · person"]
 
 
 CASES["shepherd-spoken"] = [CASES["shepherd"][0], SHEPHERD_ANSWERS["shepherd-spoken"][1], *CASES["shepherd-hint"][2:]]
@@ -397,13 +399,14 @@ def exercise(out, bundle, surface, variant):
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     from apps.live_control_server.services import pi_connect_evidence
-    hint = variant in {"shepherd-hint", "shepherd-spoken"}
+    hint = variant in {"shepherd-hint", "shepherd-spoken", "shepherd-exact"}
+    nominee = "Nolan Vale" if variant == "shepherd-exact" else "Mara Westbridge"
     if hint:
-        names.append(("Mara Westbridge", "person"))
+        names.append((nominee, "person"))
     principal = seed_graph(world, space, names)
     shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
     if shepherd:
-        source = "Mara Westbridge" if hint else "Shepherd"
+        source = nominee if hint else "Shepherd"
         shepherds = seed_shepherds(space, variant=variant)
         names.extend((name, "person" if name == "Shepherd" else "object") for name, _ in SHEPHERDS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
@@ -495,7 +498,8 @@ def exercise(out, bundle, surface, variant):
     result = json.loads((out / "result.json").read_text())
     check_admissions(result, admissions, world, principal.subject, spec["firstSend"])
     if hint:
-        assert [c.args[3] for c in searches.call_args_list] == spec["prompts"][2:4]
+        expected = spec["prompts"][2:3] if variant == "shepherd-exact" else spec["prompts"][2:4]
+        assert [c.args[3] for c in searches.call_args_list] == expected
     observed = result["turns"]
     assert len(observed) == len(result["posts"]) == len(turns)
     if retry:
