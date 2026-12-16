@@ -96,6 +96,10 @@ async def resolve_question(adapter, calls, transport):
             return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
         if answer.action in {"cancel", "reject", "search", "apply"}:
             return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change=answer.action)
+    # An unbound follow-up belongs to the latest exchange. A retained preview
+    # stays clickable, but cannot take an acceptance away from a newer offer.
+    if type(pending) is owner.capability.proposal_type and admission.observed_reply_id != pending.question_turn:
+        return None
     if turn.user_text == instruction:
         return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     return await owner.resolve(adapter, calls, transport, pending, instruction)

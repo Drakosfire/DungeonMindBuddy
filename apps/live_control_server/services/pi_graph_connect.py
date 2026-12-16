@@ -562,9 +562,8 @@ async def classify_continuation(action, pending, turn_id, message):
         replacement = None
         if change == "role":
             from .pi_connect_reasoning import interpret
-            result = await interpret(action, dict(request=message, objects={"source": pending.source.name},
-                                                   actions=["role", "missing_relationship"]))
-            if result["action"] == "role":
+            result = await interpret(action, dict(request=message, actions=["replace_predicate", "missing_relationship"]))
+            if result["action"] == "replace_predicate":
                 replacement = result["predicate"]
             else:
                 change = "unresolved"

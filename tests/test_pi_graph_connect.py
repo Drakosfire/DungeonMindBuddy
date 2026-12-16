@@ -1793,6 +1793,7 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="reports_to"),
         dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="report_to"),
         dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="patron_of"),
+        dict(action="replace_predicate", predicate="mentors"),
         dict(action="role", person="b", predicate="tutor"),
         dict(action="role", person="b", predicate="tutor_of"),
         dict(action="missing_relationship"),
@@ -1812,6 +1813,8 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     if decision["action"] == "role":
         reply = "Raven, as Taylor’s tutor instead." if decision["predicate"] == "tutor_of" else "Raven, as tutor instead."
         state.update(request=reply, objects={"a": "Robin", "b": "Raven"}, actions=["role", "missing_relationship"])
+    if decision["action"] == "replace_predicate":
+        state = dict(request="Use mentors instead.", actions=["replace_predicate", "missing_relationship"])
     if len(decision.get("pair", "")) > 160:
         state["objects"]["b"] = "R"*532
 
@@ -1819,12 +1822,15 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         body = json.loads(request.content)
         assert json.loads(body["input"][0]["content"]) == state
         options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
-        name = state["objects"]["b"][:160]
-        if decision["action"] == "role":
+        if decision["action"] == "replace_predicate":
+            assert body["instructions"] == reasoning.PREDICATE_INSTRUCTIONS
+            assert set(options[0]["properties"]) == {"action", "predicate"}
+        elif decision["action"] == "role":
             assert body["instructions"] == reasoning.ROLE_INSTRUCTIONS
             assert "guide_of" in body["instructions"]
             assert set(options[0]["properties"]) == {"action", "person", "predicate"}
         else:
+            name = state["objects"]["b"][:160]
             assert body["instructions"] == reasoning.INSTRUCTIONS
             assert list(options[0]["properties"]) == ["action", "predicate", "pair"]
             assert options[0]["properties"]["pair"]["enum"] == [
@@ -1866,7 +1872,13 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         "PlanWriterProvider",
         lambda **kwargs: provider(api_key="test", transport=httpx.MockTransport(respond), **kwargs),
     )
-    action = SimpleNamespace(renew=lambda: renewals.append(True), calls=calls, trace=None, observe=None)
+    from application_state.agent_conversation.context_trace import TraceProviderCall
+    events = []
+
+    def observe(event):
+        events.append(TraceProviderCall(sequence=0, elapsed_ms=1, **event))
+
+    action = SimpleNamespace(renew=lambda: renewals.append(True), calls=calls, trace=None, observe=observe)
     if "question" in decision:
         from generationengine import GenerationEngineError
 
@@ -1874,7 +1886,10 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
             asyncio.run(reasoning.interpret(action, state))
     else:
         result = asyncio.run(reasoning.interpret(action, state))
-        if decision["action"] == "role":
+        assert len(events) == 1
+        if decision["action"] == "replace_predicate":
+            assert events[0].connect_resolution == "replace_predicate"
+        if decision["action"] in {"role", "replace_predicate"}:
             assert result == decision
         elif decision.get("predicate") in {"reports_to", "patron_of"}:
             expected = "patron_of" if decision["predicate"] == "patron_of" else "reports_to"

@@ -107,8 +107,16 @@ module.exports = async function access({page, origin, world, result, graph, fres
     assert.match(await card.innerText(), /Elira Vale.*→ leads → Northern Watch/);
     assert.deepEqual(await graph(), result.before);
     for (const name of ["Apply", "Dismiss"]) assert(await card.getByRole("button", {name, exact:true}).isEnabled());
-    result.cardAnswer = {question_turn:saved.turn_id, action:preview === "Apply" ? "apply" : "cancel"};
-    saved = await send(preview, 1, "send", () => card.getByRole("button", {name:preview, exact:true}).click());
+    if (prompts.length === 3) {
+      saved = await send(prompts[1], 1);
+      await card.getByText(/Elira Vale.*→ protects → Northern Watch/).waitFor();
+      assert.equal(await card.count(), 1);
+      assert.deepEqual(await graph(), result.before);
+    }
+    const index = prompts.length - 1;
+    result.cardAnswers = {[index]:{question_turn:saved.turn_id, action:preview === "Apply" ? "apply" : "cancel"}};
+    await page.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".preview.png"});
+    saved = await send(preview, index, "send", () => card.getByRole("button", {name:preview, exact:true}).click());
     await card.waitFor({state:"detached"});
   }
   if (shepherd) {
