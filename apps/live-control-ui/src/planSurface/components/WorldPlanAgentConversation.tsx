@@ -2104,6 +2104,8 @@ function sameSavedMessage(a: WorldAgentConversationHistoryTurn, b: WorldAgentCon
   return a.turn_id === b.turn_id && a.sequence === b.sequence && a.lifecycle_status === b.lifecycle_status && a.user_text === b.user_text
     && a.assistant_text === b.assistant_text && 'idempotency_key' in a && 'idempotency_key' in b && a.idempotency_key === b.idempotency_key
     && a.conversation_draft_available === b.conversation_draft_available
+    && canonicalJson(a.graph_write_receipt ?? null) === canonicalJson(b.graph_write_receipt ?? null)
+    && canonicalJson(a.saved_passage ?? null) === canonicalJson(b.saved_passage ?? null)
     && canonicalJson(a.provenance) === canonicalJson(b.provenance);
 }
 
@@ -7748,21 +7750,15 @@ export function WorldPlanAgentConversation({
       ? buildRetryAvailability[buildRetryKey(turn, savedMessage?.revision)] : undefined;
     const retryUnavailableNotice = <p role="status">Retry is unavailable for this reply. Open Trace for details.</p>;
     const passage = turn.saved_passage ?? savedMessage?.saved_passage;
-    const passageLink = passage && <p className="world-plan-agent-conversation__source-actions">
-      <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
-        world: turn.provenance.world_id, documentId: passage.document_id, savedPassage: passage.turn_id,
-      })}>Open saved passage in {passage.title || "untitled page"} ↗</a>
-    </p>;
-    const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
-    const graphWriteReply = graphWrite ? <SavedAction
-      summary={turn.assistant_text} change={graphWrite.change}
-      destinations={[
-        {label: "Open saved node", href: "/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})},
-        ...[graphWrite.assertion_id, graphWrite.additional_assertion_id].flatMap((edge, i) => edge ? [{
-          label: "Open saved relationship" + (graphWrite.additional_assertion_id ? " " + (i + 1) : ""),
-          href: "/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge}),
-        }] : []),
-      ]}/> : null;
+    const graph = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
+    const result = graph || passage?.change;
+    const savedReply = result ? <SavedAction
+      key={turn.turn_id} world={turn.provenance.world_id}
+      conversation={verifiedWorldId === turn.provenance.world_id ? history?.conversation_id : null}
+      turn={turn.turn_id} summary={turn.assistant_text} graph={graph} passage={passage}
+      refresh={refreshWorldHistory}/> : null;
+    const passageLink = passage && !result && <SavedAction
+      world={turn.provenance.world_id} turn={turn.turn_id} summary={null} passage={passage}/>;
     const notice = deliveryNotice(turn.lifecycle_status);
     const hasLightweightReply = Boolean(notice || pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
     if (!history || fullTurns.get(turn.turn_id) !== turn || !("idempotency_key" in turn)) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
@@ -7779,7 +7775,7 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : hideChoiceIntro ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || questionWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {savedReply ?? (clarifyContextualQuery ? contextualQueryPrompt : hideChoiceIntro ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || questionWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>))}
           {passageLink}
           {savedStatblockLinks}
@@ -7889,7 +7885,7 @@ export function WorldPlanAgentConversation({
               </header>}
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
-            {graphWriteReply ?? (
+            {savedReply ?? (
             hideChoiceIntro ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()

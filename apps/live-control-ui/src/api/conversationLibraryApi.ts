@@ -19,9 +19,34 @@ export type LibraryReplyObject=((ConversationQuestions & {continuations?:string[
 export interface LibraryTurn{authored_references?:AuthoredReferenceInput;turn_id:string;sequence:number;status:string;user_text:string;assistant_text:string|null;reply_object:LibraryReplyObject|null;retry_context:TurnRetryContext|null}
 export interface LibraryTurns{schema:'dmb_conversation_library_turns_v3';world_id:string;conversation_id:string;turns:LibraryTurn[];next_before_sequence:number|null}
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
+function isInverse(value: unknown): value is import('./types').InverseReceipt {
+  const undo = value as Record<string, unknown>;
+  return exactObject(value, ['operation_id','receipt']) && uuid(undo.operation_id)
+    && typeof undo.receipt === 'string' && Boolean(undo.receipt.trim());
+}
+
+function isChange(value: unknown): value is import('./types').VerifiedChange {
+  const change = value as Record<string, unknown>;
+  const undone = Object.hasOwn(value ?? {}, 'undo');
+  return exactObject(value, ['before','after', ...(undone ? ['undo'] : [])])
+    && (!undone || isInverse(change.undo))
+    && (change.before === null || typeof change.before === 'string')
+    && typeof change.after === 'string' && Boolean(change.after.trim()) && change.before !== change.after;
+}
+
+export async function undoSavedAction(world: string, conversation: string, turn: string) {
+  const value = await read(path(world) + '/' + encodeURIComponent(conversation)
+    + '/turns/' + encodeURIComponent(turn) + '/undo', {method: 'POST'});
+  if (!exactObject(value, ['turn_id','undo']) || value.turn_id !== turn || !isInverse(value.undo))
+    throw new Error('Could not verify Undo.');
+  return value.undo;
+}
+
 export function isSavedPassage(value: unknown): value is import('./types').SavedPassageLink {
-  if (!exactObject(value, ['turn_id', 'document_id', 'title'])) return false;
+  const changed = Object.hasOwn(value ?? {}, 'change');
+  if (!exactObject(value, ['turn_id', 'document_id', 'title', ...(changed ? ['change'] : [])])) return false;
   const link = value as Record<string, unknown>;
+  if (changed && (!isChange(link.change) || link.change.before === null)) return false;
   return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
@@ -74,8 +99,7 @@ export function isConversationGraphWriteReceipt(value: unknown, provenance?: unk
       ...(changed ? ['change'] : [])])) return false;
   const receipt = value as Record<string, unknown>;
   const change = receipt.change as Record<string, unknown>;
-  if (changed && (more || !receipt.assertion_id || !exactObject(change, ['before','after'])
-      || change.before !== null || typeof change.after !== 'string' || !change.after.trim())) return false;
+  if (changed && (more || !receipt.assertion_id || !isChange(change) || change.before !== null)) return false;
   const second = receipt.additional_assertion_id;
   if (more && (typeof second !== 'string' || !second.length || !receipt.assertion_id || second === receipt.assertion_id)) return false;
   return typeof receipt.node_id === 'string' && receipt.node_id.length > 0

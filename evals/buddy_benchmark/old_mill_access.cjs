@@ -245,7 +245,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
       await page.keyboard.press("Enter");
       await difference.waitFor();
       assert.equal(await difference.innerText(), change.after);
-      await difference.locator("xpath=ancestor::div[contains(@class, 'buddy-saved-action')]").screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".difference.png"});
+      await difference.locator("xpath=ancestor::div[@class='buddy-saved-action']").screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + "." + page.viewportSize().width + ".difference.png"});
       await toggle.click();
     }
     await inspectChange();
@@ -294,4 +294,50 @@ module.exports = async function access({page, origin, world, result, graph, fres
     }
   }
   result.after = await graph();
+  // Preserve the original pre-Undo oracle, including fresh lookup and citation.
+  if (saved.graph_write_receipt && (frozen || answer === "keyboard" || answer === "click")) {
+    await button("Conversation history").click();
+    await page.getByTitle("[TEST] Old Mill access", {exact:true}).first().click();
+    await button("Continue conversation").click();
+    await button("Undo").waitFor();
+    await open();
+    await button("Undo").waitFor();
+    const path = origin + "/api/live/agent/worlds/" + world + "/conversations/"
+      + saved.conversation_id + "/turns/" + saved.turn_id + "/undo";
+    const replies = [];
+    const before = posts.length;
+    await page.route(path, async route => {
+      const response = await route.fetch({maxRedirects:0, headers:{...route.request().headers(),
+        authorization:"Bearer " + env.DMB_BENCHMARK_BROWSER_TOKEN}});
+      assert.equal(response.status(), 200);
+      replies.push(await response.json());
+      if (replies.length === 1) return route.abort();
+      await route.fulfill({response});
+    });
+    const start = performance.now();
+    await button("Undo").click();
+    await button("Check Undo").waitFor();
+    const first = await graph();
+    assert.deepEqual(first.nodes, result.before.nodes);
+    assert.deepEqual(first.edges, result.before.edges);
+    assert.equal(replies.length, 1);
+    await button("Check Undo").click();
+    const undone = page.getByText("Undone", {exact:true});
+    await undone.waitFor();
+    const ms = performance.now() - start;
+    await open();
+    await undone.waitFor();
+    assert.equal(await button("Undo").count(), 0);
+    assert.equal(await page.getByRole("link", {name:"Open saved relationship"}).count(), 0);
+    assert.equal(replies.length, 2);
+    assert.deepEqual(replies[0], replies[1]);
+    assert.equal(replies[0].turn_id, saved.turn_id);
+    const original = posts.findIndex((_, i) => turns[i].saved.turn_id === saved.turn_id);
+    const recovered = (await outcome(posts[original].id)).saved_turn;
+    assert.equal(recovered.assistant_text, saved.assistant_text);
+    assert.deepEqual(recovered.graph_write_receipt.change.undo, replies[0].undo);
+    assert.deepEqual(await graph(), first);
+    assert.equal(posts.length, before);
+    result.inverse = {ms, replies, first};
+  }
 };

@@ -16,6 +16,7 @@ class Binding:
     resolve: Callable
     execute: Callable
     recover: Callable
+    undo: Callable
 
 
 @dataclass(frozen=True)
@@ -26,13 +27,46 @@ class Recovery:
     resume: Callable
 
 
+def _registered_owner(owner, principal):
+    from application_state.errors import ApplicationStateConflictError
+
+    binding = next((b for b in bindings() if owner and b.capability.key == owner.capability), None)
+    if (not binding or owner.grant != "instruction" or not principal
+            or owner.actor != actor_key(principal.subject)):
+        raise ApplicationStateConflictError("This operation is unavailable under the current authority")
+    return binding
+
+
+def undo_action(world, conversation, turn, principal):
+    """The URL identifies a saved turn. The client never supplies inverse arguments."""
+    from uuid import uuid5
+    from application_state.agent_conversation.conversation_objective import effect_owner
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        if not conn.execute(
+            """SELECT 1 FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
+               WHERE t.world_id=%s AND t.conversation_id=%s AND t.turn_id=%s
+                 AND t.status='completed' AND c.status <> 'trashed'
+               FOR UPDATE OF t FOR SHARE OF c""", (world, conversation, turn),
+        ).fetchone():
+            raise ApplicationStateConflictError("The original saved turn is unavailable")
+        owner = effect_owner(conn, world, turn)
+        binding = _registered_owner(owner, principal)
+        key = uuid5(owner.root, f"undo:{owner.capability}")
+        receipt = binding.undo(conn, world, turn, owner.root, principal, key)
+        if receipt.operation_id != key:
+            raise ApplicationStateConflictError("The owner returned a different inverse")
+        return receipt
+
+
 def recovery(owner, request, principal):
     """Resolve only the recorded registration. A withdrawn owner cannot fall through to discovery."""
     from application_state.errors import ApplicationStateConflictError
 
-    binding = next((b for b in bindings() if b.capability.key == owner.capability), None)
-    if (not binding or owner.grant != "instruction" or not principal
-            or owner.actor != actor_key(principal.subject) or not binding.eligible(request, principal)):
+    binding = _registered_owner(owner, principal)
+    if not binding.eligible(request, principal):
         raise ApplicationStateConflictError("This operation cannot resume under the current authority")
     step = binding.recover(owner.root)
     if step.root != owner.root or step.tool != owner.capability:

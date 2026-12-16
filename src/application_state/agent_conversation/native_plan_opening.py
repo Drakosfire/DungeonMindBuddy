@@ -900,7 +900,8 @@ def prior_graph_save(turns):
         return None
     turn = turns[-1]
     if (isinstance(turn, t.Turn) and turn.status == "completed"
-            and turn.provenance.direct_graph_write and turn.graph_write_receipt and turn.assistant_text):
+            and turn.provenance.direct_graph_write and turn.graph_write_receipt and turn.assistant_text
+            and not (turn.verified_change and turn.verified_change.undo)):
         return t.canonical_sha256(historical_graph_reply(turn.assistant_text))
     return None
 

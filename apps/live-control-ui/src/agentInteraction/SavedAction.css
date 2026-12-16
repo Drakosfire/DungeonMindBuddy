@@ -25,3 +25,24 @@
   white-space: pre-wrap;
   margin: .2rem 0 .5rem;
 }
+.buddy-saved-action__controls {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .25rem .85rem;
+  margin-block-start: .35rem;
+}
+.buddy-saved-action__controls details { min-inline-size: 0; }
+.buddy-saved-action__controls details[open] { flex-basis: 100%; }
+.buddy-saved-action__controls button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  padding: .35rem .6rem;
+  cursor: pointer;
+}
+.buddy-saved-action__controls button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

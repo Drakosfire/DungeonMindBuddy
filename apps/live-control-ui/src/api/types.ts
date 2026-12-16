@@ -1738,7 +1738,13 @@ export function isConversationLifecycle(value: unknown): value is AgentConversat
   return conversationLifecycles.some(state => state === value);
 }
 
+export interface InverseReceipt {
+  operation_id: string;
+  receipt: string;
+}
+
 export interface VerifiedChange {
+  undo?: InverseReceipt;
   before: string | null;
   after: string;
 }
@@ -1751,6 +1757,7 @@ export interface ConversationGraphWriteReceipt {
 }
 
 export interface SavedPassageLink {
+  change?: VerifiedChange;
   turn_id: string;
   document_id: string;
   title: string;

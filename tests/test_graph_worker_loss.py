@@ -167,3 +167,57 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         assert conn.execute("SELECT operation_id::text, status FROM application_state.native_graph_explorer_operations "
                             "WHERE managed_world_id=%s", (chat.world,)).fetchall() == [
             (str(commands._identity(chat.world, identity["turn_id"], step=step).operation_id), "committed")]
+
+    from apps.live_control_server.services import hosted_native_graph_access as access, conversation_opening
+    path = (f"/api/live/agent/worlds/{chat.world}/conversations/{identity['conversation_id']}"
+            f"/turns/{identity['turn_id']}/undo")
+    monkeypatch.setattr(access, "conversation_graph_principal", lambda *a, **kw: principal)
+    assert chat.client.post(path, json={"operation_id": str(uuid4())}).status_code == 422
+    if operation != "connect":
+        assert chat.client.post(path).status_code == 409
+        return
+    assert chat.client.post(path.replace(str(identity["conversation_id"]), str(uuid4()))).status_code == 409
+    with monkeypatch.context() as denied:
+        denied.setattr(access, "conversation_graph_principal",
+                       lambda *a, **kw: NativeGraphPrincipal("other", "gm", "hosted_owner"))
+        assert chat.client.post(path).status_code == 409
+    with monkeypatch.context() as denied:
+        denied.setattr(conversation_opening, "bindings", lambda: ())
+        assert chat.client.post(path).status_code == 409
+    assert graph.graph(read, principal)["graph"] == after
+    epochs = []
+
+    def withdraw(source, *, expected_head, authorize):
+        authorize()
+        epoch = explorer.lane.repo.withdraw_native_source(
+            space_id=source.space_id, source_artifact_id=source.source_artifact_id,
+            source_revision_id=source.source_revision_id)
+        epochs.append(epoch)
+        if len(epochs) == 1 and draft:
+            raise graph.NativeGraphExplorerError("unconfirmed", "Lost receipt", 503)
+        return epoch
+
+    monkeypatch.setattr(graph.native, "withdraw_support", withdraw)
+    if draft:
+        assert chat.client.post(path).status_code == 503
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(chat.client.post, (path, path)))
+    assert first.status_code == second.status_code == 200, first.text
+    assert first.json() == second.json()
+    assert epochs == [epochs[0]] * (2 if draft else 1)
+    inverse = first.json()["undo"]
+    assert inverse["receipt"] == str(epochs[0])
+    assert inverse["operation_id"] != receipt["operation_id"]
+    replay = chat.client.post(TURN_URL, json={**payload, "continuation": identity})
+    assert replay.status_code == 200, replay.text[:200]
+    history = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+    assert history["graph_write_receipt"]["change"]["undo"] == inverse
+    assert history["assistant_text"] == saved["assistant_text"]
+    assert graph.graph(read, principal)["graph"]["edges"] == before["edges"]
+    assert chat.app.state.native_statement_writer_transport.calls == 0
+    from application_state.agent_conversation.dialogue_projection import completed_pair
+    from uuid import UUID
+    restored = chat.service.inspect_turn(world_id=chat.world, turn_id=UUID(identity["turn_id"]))
+    assert completed_pair(restored)["assistant"] == saved["assistant_text"] + "\nThis change was subsequently undone."
+    assert restored.assistant_text == saved["assistant_text"]

@@ -938,3 +938,11 @@ Signed-in release `4686f3d8c1f` preserved the earlier receipt and links without 
 #### OM03 Graph withdrawal
 
 [Owner controls](../tests/test_graph_connection_undo.py) verify the native contribution independently of chat. A second assertion supporting the same relationship must survive. Evidence reused by another relationship prevents withdrawal. A stale Graph head or revoked grant must roll back inside the native transaction. Retrying after reply loss must return the same withdrawal epoch without invoking the original write. These checks alone do not qualify the chat control.
+
+#### OM03 Undo in chat
+
+Candidate `cd7d1289ce2b` passed 4/4 mounted. Blank Build chose the flock keeper by keyboard, saved Build recovered after commit and Prep chose the ferryman. All three checked the original exact change, both links, Graph reload and fresh citation. Returning to the originating chat, each dropped the Undo reply after commit, clicked **Check Undo** and reloaded. The two server responses agreed, the original message survived, and nodes and edges matched their starting state. No additional turn. World dismissed the preview with zero operations. All protected fixtures matched and all disposable databases were removed.
+
+First completion p50/p95 was 2598/4362 ms, first dispatch 252/315 ms and effect or dismissal 1336/3344 ms. Undo including lost acknowledgement and retry took 289/303 ms (three observations). Jev made 16 calls (26510 input and 4195 output tokens), Luna 8 (8834 input and 1036 output), including fresh readback. Prices unavailable. No inference for Undo. Earlier trials stopped at an ambiguous screenshot locator and a missing fixture credential on intercepted requests. Fixed both and tested the hosted browser allowlist separately.
+
+The 390 and 1280 px cards showed readable wrapped facts, distinct underlined links, high contrast keyboard focus and a bordered Undo button below the expanded difference. The [worker interruption cases](../tests/test_graph_worker_loss.py) also exercise concurrent clicks, a failure between Core and App commits, replay of the original command, withheld registration, wrong actor, wrong conversation and non-Connect receipts. This sample does not qualify the document owner or replace the full Connect panel.

@@ -2057,3 +2057,19 @@ it("shares matching visualizer mention searches without invalidating other Graph
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(getReadWaveVersion()).toBe(before);
 });
+
+it("only posts an empty Undo request for an exact saved Graph turn on the hosted origin", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const path = `/api/live/agent/worlds/managed/conversations/${id}/turns/${id}/undo`;
+  await api.authenticatedApiFetch(path, { method: "POST" });
+  expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "same-origin" });
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method:"POST",body:"{}"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path + "?other=turn", {method:"POST"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

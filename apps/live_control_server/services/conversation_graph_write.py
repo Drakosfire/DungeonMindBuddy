@@ -72,8 +72,41 @@ def journal_step(root, command):
                     partial(complete_claim, command=command))
 
 
+def undo_connection(conn, world, turn, root, principal, key):
+    from application_state.agent_conversation.types import InverseReceipt
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateUnavailableError
+    from psycopg.types.json import Jsonb
+
+    row = conn.execute(
+        "SELECT receipt FROM agent.turn_graph_write WHERE turn_id=%s AND root_turn_id=%s FOR UPDATE",
+        (turn, root),
+    ).fetchone()
+    if not row or not row[0]:
+        raise ApplicationStateConflictError("No verified change is available")
+    saved = ConversationGraphWriteReceipt.model_validate(row[0])
+    if not saved.change:
+        raise ApplicationStateConflictError("No verified change is available")
+    if saved.change.undo:
+        return saved.change.undo
+    try:
+        epoch = explorer.withdraw_connection(
+            _identity(world, root, step=pi_graph_connect.ConnectOperation.step), principal,
+            source_id=saved.node_id, assertion_id=saved.assertion_id)
+    except explorer.NativeGraphExplorerError as exc:
+        if exc.status >= 500:
+            raise ApplicationStateUnavailableError("Check Undo again.") from exc
+        raise ApplicationStateConflictError("Undo unavailable. Check the current record.") from exc
+    inverse = InverseReceipt(operation_id=key, receipt=str(epoch))
+    conn.execute(
+        """UPDATE agent.turn_graph_write SET receipt=jsonb_set(receipt,'{change,undo}',%s)
+           WHERE turn_id=%s AND root_turn_id=%s""",
+        (Jsonb(inverse.model_dump(mode="json")), turn, root),
+    )
+    return inverse
+
+
 CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_question, _start_connect,
-                          lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()))
+                          lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()), undo_connection)
 
 
 def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
