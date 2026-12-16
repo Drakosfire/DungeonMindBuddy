@@ -92,6 +92,7 @@ PATRON_IDENTITIES = {
     "patron-repeat": PATRON_CONFLICT,
     "patron-reverse": "Myra both times, but reverse the direction.",
     "patron-correct": "Myra, as captain instead.",
+    "patron-possessive": "Myra, as the Weaver’s captain instead.",
 }
 for key, answer in PATRON_IDENTITIES.items():
     CASES[key] = [PATRON_CONFLICT, answer]
@@ -325,7 +326,7 @@ def check_workflow(observed, variant, write_index):
             "replace-pair": "new", "redirect": "reverse",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
             "patron-repeat": "unchanged", "patron-reverse": "reverse", "correct-role": "role",
-            "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",
+            "correct-collision": "role", "patron-correct": "role", "patron-possessive": "role", "correct-inverse": "role",
         }.get(variant, "select")
         return assert_connect_owner(observed[:2], expected_change=expected)
     if write_index is not None:
@@ -528,8 +529,8 @@ def exercise(out, bundle, surface, variant):
         if variant == "patron-reverse":
             source, target = target, source
             lookup = "Who is Myra’s patron?"
-        if variant == "patron-correct":
-            label = "captain"
+        if variant in {"patron-correct", "patron-possessive"}:
+            label = "captain" if variant == "patron-correct" else "captain_of"
             lookup = "Who is the Weaver’s captain?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))

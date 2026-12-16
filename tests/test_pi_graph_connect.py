@@ -1648,6 +1648,7 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="report_to"),
         dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="patron_of"),
         dict(action="role", person="b", predicate="tutor"),
+        dict(action="role", person="b", predicate="tutor_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
         dict(action="connect", pair="Subject/role holder: "+("R"*160)+" → counterpart: Taylor (b,a)", predicate="reports_to"),
@@ -1663,7 +1664,8 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     state = dict(request="Raven reports to Taylor" if decision.get("predicate") != "patron_of" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
     if decision["action"] == "role":
-        state.update(request="Raven, as tutor instead.", actions=["role", "missing_relationship"])
+        reply = "Raven, as Taylor’s tutor instead." if decision["predicate"] == "tutor_of" else "Raven, as tutor instead."
+        state.update(request=reply, objects={"a": "Robin", "b": "Raven"}, actions=["role", "missing_relationship"])
     if len(decision.get("pair", "")) > 160:
         state["objects"]["b"] = "R"*532
 
@@ -1674,6 +1676,7 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         name = state["objects"]["b"][:160]
         if decision["action"] == "role":
             assert body["instructions"] == reasoning.ROLE_INSTRUCTIONS
+            assert "guide_of" in body["instructions"]
             assert set(options[0]["properties"]) == {"action", "person", "predicate"}
         else:
             assert body["instructions"] == reasoning.INSTRUCTIONS

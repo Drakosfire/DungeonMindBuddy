@@ -421,7 +421,7 @@ CASES = {
                      "contrast-reverse", "repeat-fixed", "caretaker", "patron-spelling", "patron-contrast",
                      "patron-namesakes", "patron-setting", "patron-heading", "patron-mixed",
                      "patron-mixed-first", "shepherd-text"), ("open", "select")),
-    **dict.fromkeys(("patron-correct", "correct-role", "correct-inverse", "correct-collision"), ("open", "role")),
+    **dict.fromkeys(("patron-correct", "patron-possessive", "correct-role", "correct-inverse", "correct-collision"), ("open", "role")),
     **dict.fromkeys(("patron-reverse", "redirect"), ("open", "reverse")),
     **dict.fromkeys(("patron-unresolved", "undecided"), ("open", "unresolved")),
     **dict.fromkeys(("shepherd-ferry", "shepherd-flock", "shepherd-cross"), ("open", "click")),
