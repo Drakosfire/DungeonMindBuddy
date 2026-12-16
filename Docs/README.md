@@ -19,7 +19,7 @@ describes is implemented or deployed.
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
 | See what a GM can delegate and which actions exist only in the app | [Agent action matrix](Reports/REPORT-agent-actions.md) · [Filterable CSV](Reports/agent-actions.csv) |
-| Plan Jev-first tool execution and the 32 app-supported GM requests | [Design](Design/DESIGN-jev-first-pi.md) and [delivery roadmap](Roadmaps/ROADMAP-jev-first-pi.md) |
+| Implement Jev-first Pi action selection and verify J01 | [Canonical action contract](Design/DESIGN-jev-first-pi.md) and [delivery roadmap](Roadmaps/ROADMAP-jev-first-pi.md) |
 | Find Buddy operations and their implementation owners | [Application inventory](Reports/REPORT-buddy-operation-inventory.md) |
 | Check which operations Pi can reach and where execution stops | [Pi access audit](Reports/REPORT-pi-operation-access.md) · [Operation matrix](Reports/pi-operation-access.csv) |
 | Understand and improve the conversation experience | [Experience and architecture](Design/DESIGN-conversation-experience.md), [product goals](Design/GOALS-conversation-experience.md), and [retired delivery record](Roadmaps/ROADMAP-conversation-experience.md) |

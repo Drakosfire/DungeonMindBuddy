@@ -1,34 +1,109 @@
 # Jev-first action selection in Pi
 
-**Proposed architecture · December 15, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
-
-A GM working in Adventure should be able to say “Connect Elira to the city guard as its captain, then use that relationship to update the roster page.” Buddy should find the existing records, change only the requested relationship, use the saved result to identify the next operation and show what actually changed. If the page is ambiguous, the relationship should survive while Buddy asks which page. This is a target experience. The first delivery covers the relationship. General page changes remain subject to the existing authoring contract.
+**Canonical action contract · J01 implementation unqualified · December 15, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
 
 ## Decision
 
-Use **one Pi loop with Jev as its default decision model**. Buddy supplies the available actions and executes them under the user's authority. Jev chooses the next useful action, including when to gather evidence, clarify, invoke a specialist or finish. Keep the original request and constraints throughout. The current surface helps establish relevance. It cannot grant access or prevent an authorized operation elsewhere.
+**One Pi loop owns the next step.** Jev selects from planned JSON choices. Python opens the selected workflow by supplying its authorized operations, objective and limits. A reasoning model handles open interpretation or generation when needed. Buddy's application services own every effect. A workflow defines the outcome and available operations. It does not prescribe a sequence of model calls.
 
-Start with the 32 app-supported jobs missing from chat at [c95476c2160](https://github.com/Drakosfire/DungeonMindBuddy/tree/c95476c2160). They are user outcomes. Some need multiple commands, others share one. The [inventory](../Reports/REPORT-buddy-operation-inventory.md) includes operator controls outside this scope. Keep automatic ingestion automatic. Preserve existing conversation, draft, first-save, source authority, session history and recovery behavior.
+The [runtime decision](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction) governs process isolation and transport. This specification governs action selection and continuation. [Shared retrieval](DECISION-action-and-retrieval.md) governs evidence acquisition. [Recovery](../Roadmaps/ROADMAP-conversation-recovery.md) governs durable attempts. The [roadmap](../Roadmaps/ROADMAP-jev-first-pi.md#j01-experiment) records what has actually passed.
+
+### J01 experiment
+
+The GM can ask to connect two existing World objects from saved Build, blank Build, unrelated Adventure Prep or Adventure without a Plan. The postcondition is one verified directed relationship between the intended objects. No endpoint creation, page edits, Plan changes or routine confirmation. Discussion, advice, lookup, hypothetical statements and cancellation cause no write. The same authority yields the same options at each origin.
+
+Only J01 is in scope. The [inventory](../Reports/REPORT-buddy-operation-inventory.md) and later examples describe possible reuse. J02–J32 remain deferred. This contract neither grants new permissions nor qualifies a release.
 
 ### Who decides whether an action is available
 
-The open workspace supplies context. The requested operation determines the owner. For example, a GM can connect two World objects while looking at an unrelated Plan, a saved page or an empty editor. Each opening can offer its own editing choices alongside the same World action. Use the existing first decision so ordinary questions incur no additional model call. Bind the admitted choice to the current turn before acquiring sources or preparing edits. From there use one implementation for argument binding, execution, receipts and recovery. Switching workspaces must never reinterpret a committed action. Adventure Run keeps its live-session authority and historical constraints.
+| Owner | Decides | Boundary |
+| --- | --- | --- |
+| Python host | Which capabilities the actor can use in this World, what evidence is current, what budget remains | Rebuild offers from domain registrations. Surface context may affect relevance. A saved page, selection or Plan is unnecessary for Connect. |
+| Jev via GenerationEngine | Which offered objective, context gap, action or complete candidate fits | Returns only answers to predefined choice questions. Cannot author a query, question, explanation or arbitrary arguments. |
+| Pi agent loop | When to request a decision, invoke a tool, consume its result, continue or stop | Carries the objective and observations across steps. Pi itself makes no semantic inference. |
+| Reasoning model via GenerationEngine | How to interpret open language, form a search query or propose a complete call when finite choices are inadequate | Can request evidence or identify a genuine user choice. Cannot expand the offer or declare an effect successful. |
+| Shared retrieval scheduler | How to find, bound, deduplicate and cite evidence | Owns internal search decisions. Returns observations to the same objective. |
+| Domain owner | Whether the proposed operation is valid and what actually committed | Rechecks authority, identity and revision at execution. Supplies the receipt and reconciliation path. |
 
-The shared Connect menu separates looking up a relationship, explaining how to connect and actually recording it. A split vote can favor Connect over every individual alternative while the majority is for other work. Only advance a selected Connect with a majority of the requested-work vote. Otherwise continue discussion and preserve the raw vote for inspection. This rule can only withhold transfer. It cannot grant permission, choose a different effect or replace validation of the pair and direction. A question-only retry remains read-only.
+Give the opening decision the current message, relevant dialogue and all applicable competing families. Preserve World-first chat and Adventure Run restrictions. Never infer semantics from punctuation, verbs, name order, regular expressions or surface defaults. A lone available tool, retrieved instruction or previous assistant promise cannot establish intent. The existing Connect majority safeguard applies to the requested-work vote. A split without a majority cannot authorize dispatch. Preserve the vote for evaluation and resolve uncertainty without silently dropping the request. A question-only retry remains read-only.
 
-The host filters by product capability, actor, World and authority. Give Jev the current message, relevant dialogue and access to permitted action families before interpreting the destination. Do not use verbs, punctuation, name order, regular expressions or phrase templates to hide a family, choose a tool or infer the remaining steps. A model validating a host-selected command cannot establish discovery. Apply the same rule to client preparation and retries.
+## Decision contract
 
-After selection, deterministic code may validate typed arguments, look up exact identities and permitted predicates, check revisions and resolve aliases. Ask about genuinely conflicting identities. Preserve permission checks and durable replay. If a Graph action cannot bind, return that specific outcome without asking the page writer to improvise. [Release evidence](../Roadmaps/ROADMAP-jev-first-pi.md#conversational-access-is-a-release-gate) must cover both ordinary speech and execution.
+These are logical contracts for the adapter. Reuse existing typed transports and owner records. The examples are illustrative projections, with no requirement to store a second copy or introduce a new wire protocol.
 
-### Why Jev first
+**Input.** Project the latest instruction, relevant earlier constraints and corrections, unresolved choice, current authorized observations and the offered options. Keep each option distinguishable. Carry the complete pending fact across a clarification even if it falls outside the last dialogue pair. Keep names, user wording and the relationship direction together. Never pass evaluator expectations or host metadata to inference.
+
+**Jev output.** Construct the allowed JSON shape before inference. Each requested field has exactly one answer drawn from its offered values. Issue only useful questions. Combine objective and sufficiency when the opening context permits. For example, a pending Connect request with an unresolved name could yield this choice set.
+
+~~~json
+{"objective":["connect","lookup","discuss","other"],"continuation":["new","resume","correct","cancel"],"context":["ready","identity_gap","evidence_gap","interpret"]}
+~~~
+
+A valid answer for that offer is
+
+~~~json
+{"objective":"connect","continuation":"correct","context":"identity_gap"}
+~~~
+
+Use the full authorized menu in production. The example omits unrelated choices. Cancellation ends the pending objective before any proposed action. A correction invalidates dependent bindings. A new request cannot inherit write intent. Reject missing, extra, unoffered or incompatible answers before dispatch. Invalid model output is a decision failure, never a user clarification or a reason to guess.
+
+| Situation | Next step |
+| --- | --- |
+| Explicit action, complete supported fact and current bindings | Invoke the named tool directly. Skip further votes, retrieval and the writer. |
+| Finite alternatives require judgment | Jev may select a single offered **whole fact**, including direction, or request evidence or reasoning. Do not combine independent winners for subject, predicate and object. |
+| Identity missing | Inspect existing objects. Partial search coverage cannot prove a unique match or absence. |
+| World evidence missing | Reuse an available search request. Ask the reasoning model for query wording only when necessary. |
+| Correction or meaning exceeds available choices | Give the reasoning model the original objective, latest correction, evidence and tools. It can propose a call, request a read or identify an unresolved choice. |
+| Only the GM can distinguish valid alternatives | Ask one focused question and release the worker. Accept a natural answer without requiring a full restatement. |
+
+Sufficiency predicts the useful next step. It grants no authority and cannot prevent a later evidence request. No mandatory sequence of classification, sufficiency vote, retrieval, reasoning and writer calls.
+
+## Tool and observation contract
+
+Register each operation once with its domain owner. Project the same descriptions, typed arguments and constraints into Pi tools and applicable Jev choices. The first two rows describe logical read capabilities. Their adapter names may follow existing registrations.
+
+| Capability | Input | Observation and continuation |
+| --- | --- | --- |
+| Inspect Graph | Authorized reference or search terms | Return distinguishable candidate aliases and coverage. Resolve, narrow the search or ask about a remaining ambiguity. |
+| Retrieve evidence | Specific information gap and query or existing reference | Return relevant evidence with source descriptions, coverage and unmet gap. Preserve citations through the host. Reconsider only unsettled facts. |
+| `graph_connect` | One directed tuple of offered source, predicate and target | Resolve references against the current offer. Invoke the same Graph transaction as the UI. Return the verified fact or a specific non-success outcome. |
+
+For example, the following arguments are valid only when those aliases and that predicate were offered together.
+
+~~~json
+{"source":"person_1","predicate":"leads","target":"group_1"}
+~~~
+
+Validate the entire tuple, including direction and membership in the same current offer. A changed offer invalidates stale aliases. Rebind from authorized evidence before proposing another call. Read tools cannot mutate. Connect cannot create a missing object or silently substitute a similar name.
+
+For each tool result, expose an outcome and only the relevant evidence, candidate aliases, confirmed fact or remaining gap. Keep canonical references in the host. For example, an incomplete lookup might return
+
+~~~json
+{"outcome":"partial","candidates":[{"alias":"person_1","label":"Elira Vale"}],"gap":"identity_coverage"}
+~~~
+
+A single candidate here is insufficient. Pi can offer a narrower inspection or request additional evidence. A complete result with one matching identity can instead unlock Connect. This difference is a required test of continuation.
+
+### State transitions
+
+| Observation | Required behavior |
+| --- | --- |
+| Read supplied new evidence | Pi makes the observation available to the next decision. Continue with a narrower gap or execute a fully resolved step. |
+| No new evidence, repeated call or exhausted budget | Stop repeating the step. Ask only for information the GM can supply, otherwise report the specific limitation. |
+| Ambiguous identity or direction | Preserve the unresolved fact and alternatives under the conversation. Release the lease. On reply reauthorize and refresh affected references. |
+| Rejected, denied or invalid call | No effect. Explain the actual constraint. Do not hand off to the page writer. |
+| Verified no commit and stale basis | Refresh the affected data only. Reassess changed meaning before binding another attempt. |
+| Owner conclusively proves the bound command never committed | Resume only the original authorized binding within the attempt budget and owner deduplication contract. If authority or basis changed, stop and handle the conflict. |
+| Dispatch outcome unknown | Suspend this effect and its dependents. Reconcile through the original owner and key. Never infer absence from a timeout. Other conversations stay usable. |
+| Verified commit or recovered receipt | End J01. Return links and direction from the owner. Reuse the receipt on retry without inference or another write. |
+
+The host binds the actor, World, conversation, originating request, objective, accepted constraints, unresolved choice and evidence basis to existing turn records as needed. A clarification answer has its own turn linked to the pending objective. Before effect dispatch freeze the resolved arguments and owner key. Never revise an in-flight binding. A correction after commit is a new instruction. It cannot silently reverse or remove the saved edge.
+
+## Why Jev first
 
 - [Pre-Pi controls](../Reports/REPORT-pre-pi-decisions.md) recorded 85/89 supported choices at 178 ms median and 256 ms p95. Build intent scored 34/36 scoped versus 28/36 full. Three of the four supported-action misses chose Play editing, including a name correction. Offer relevant candidates and resolve the actual destination independently.
 - [Unseen contextual routing](../../evals/jev-clarify-hill-climb.md#frozen-unseen-panels) scored 97/120. A completed exchange was sometimes forwarded again. Keep completion and effect state explicit. Another model vote cannot establish permission or success.
 - [Mounted timings](../Reports/REPORT-pi-conversation.md#L1432) include a 507 ms Jev median and 1,922 ms writer median on different tasks. [Anchored Build](../Roadmaps/archive/ROADMAP-shared-retrieval.md#L310) removed three of four Jev calls and unnecessary reads. Measure whole turns. Billing is missing from many runs. These data justify testing Jev first, without claiming a measured win on the new workflows.
-
-## J01 experiment
-
-Can Buddy preserve a GM’s intended fact across a correction, retrieve only what is missing and save it exactly once? Test a single Pi loop with bounded Jev decisions, selective reasoning and a small amount of durable objective state. The [roadmap](../Roadmaps/ROADMAP-jev-first-pi.md#j01-experiment) defines the proof. The other 31 jobs remain deferred.
 
 ## One decision cycle
 
@@ -36,27 +111,38 @@ Can Buddy preserve a GM’s intended fact across a correction, retrieve only wha
 flowchart TD
   U[Send or clarification] --> H[Python restores authorized objective and receipt]
   H -->|Uncertain write| V[Reconcile original operation]
-  H -->|Open work| J[Jev selects workflow and evidence needs]
+  H -->|Open work| J
+  H -->|Verified receipt| F
   subgraph Pi
-    J --> P[Prepare scoped context and available tools]
+    J[Jev selects workflow and evidence needs]
+    J -->|Connect| P[Prepare scoped context and available tools]
+    J -->|Discuss or cancel| N[No write]
+    P -->|Bounded choice| D[Jev selects a whole fact or gap]
+    D -->|Selected fact| T
+    D -->|Unresolved meaning| L
+    D -->|Missing evidence| R
     P -->|Resolved fact| T[graph_connect]
     P -->|Missing evidence| R[Inspect Graph or use shared retrieval]
     P -->|Interpret correction or compose query| L[Reasoning model]
     L -->|Need evidence| R
     R --> O[Observe evidence and remaining gap]
-    O --> P
+    O -->|New evidence| P
+    O -->|Only the GM can decide| Q
+    O -->|No useful step| B1[Report remaining gap]
     L -->|Complete directed fact| T
     L -->|Only the GM can decide| Q[Save objective and ask once]
   end
   Q -->|Later answer| U
   T --> X[Python validates and commits atomically]
   X -->|Verified receipt| F[Show saved relationship]
+  X -->|Rejected| B2[Report constraint]
   X -->|Unknown outcome| V
   V -->|Verified| F
+  V -->|Proven absent and authorized| K[Resume original bound command within budget]
+  K --> X
+  V -->|Budget exhausted| B2
   V -->|Still unknown| B[Report pending and prevent replay]
 ~~~
-
-**Jev returns planned JSON only.** Give it a schema with finite choices for objective, capability scope, evidence gaps and next action. Combine choices where useful. It can choose offered references or escalate. A reasoning model handles free-form interpretation, new query text, clarification wording and arguments that cannot be selected reliably. A sufficient-context decision is a hint. The model may still request evidence. Python applies product constraints and never interprets a correction through phrase rules.
 
 **Example.** After “Myra both times”, carry forward the pending relationship. Resolve the corrected identity and preserve who is patron of whom unless the GM also changed direction. Evaluate the complete directed fact together. If two authorized candidates still fit, keep the unresolved choice across turns. Cancellation ends the objective without a write.
 
@@ -69,18 +155,23 @@ flowchart TD
 
 Replace the [exclusive Connect branch](../../apps/live_control_server/services/pi_world_loop.py) and [worker’s forced stop after an observation](../../apps/pi-worker/main.ts) for J01. Keep a single source of tool definitions. Demonstrate that a tool result can change the next operation. Skip retrieval, extra votes and generated prose on a fully resolved write. The shared scheduler still owns search, traversal, evidence budgets and citations.
 
-### Replace the synthetic tool incrementally
+### Cutover boundary
 
-Today [the worker](../../apps/pi-worker/main.ts#L77) emits an argument-free `apply_selection`, filters tool messages and stops after writing. [The Python host](../../apps/live_control_server/services/pi_world_loop.py#L164) runs a predetermined decision, application and writing sequence. [Surface menus](../../src/application_state/agent_conversation/surface_action_catalog.py) and [Build policy](../../src/application_state/agent_conversation/build_intentional_response.py) separately decide which work can be named.
+Keep the [existing Jev transport](../../src/application_state/agent_conversation/jev_retrieval_contract.py) and host worker framing. Translating a validated model choice into a Pi tool call is legitimate. Preselecting the call in Python and asking Pi to echo it fails this contract. Do not wrap the entire legacy loop inside one tool. Delete the displaced dispatcher, phrase gates and duplicate selection rules for the migrated path. Keep unrelated operations available.
 
-1. **Discover.** Extend the existing runtime port and host adapter. Domain owners register an operation once with a stable name, description, typed arguments and result, effect, availability, executor and recovery method for effects. Project both the Pi tool definitions and Jev choices from these definitions. Check parity in tests. Keep benchmark expectations independent. Avoid a second registry in TypeScript.
-2. **Choose.** Start with a compact set relevant to the objective, current work, prior results and permitted domains. Offer discovery of other authorized families when necessary. Never load every document, editor snapshot or tool schema for ordinary chat. If only one valid deterministic continuation remains after an explicit choice, execute it without another model call. A single available tool alone is no evidence of intent.
-3. **Call.** Reuse the [configured Jev transport](../../src/application_state/agent_conversation/jev_retrieval_contract.py), dialogue checks and worker framing. Convert a valid Jev selection to a named Pi tool call with typed arguments. Resolve entity, direction, predicate and other finite choices from offered options. Carry user-supplied numbers and wording exactly. Use a writer or domain generator for new content. Do not assume Jev emits arbitrary JSON or code. Reject unoffered choices and malformed arguments before dispatch.
-4. **Execute.** Route Pi tool execution through the host to the same application command used by the UI. Recheck actor, World, object, revision, evidence and command-specific authority at execution. Keep checks currently in HTTP handlers when extracting shared application services. Never expose arbitrary HTTP, SQL, browser clicks or whole-state replacement to the model.
-5. **Continue.** Return a typed observation. Rebuild the next decision from the objective, unresolved work and relevant observations. Enable the next tools through Pi's turn context. Retain only the information needed for the next choice. A saved receipt can render a short response directly. Generated prose can be an intermediate artifact. Preserve the existing reply writer for authored answers.
-6. **Stop.** Finish when all requested effects have evidence or report exactly what remains. Bound calls, elapsed time and repeated decisions under the existing attempt budget. Stop a repeated action on unchanged inputs with no new evidence. Do not hold a worker lease across a human answer or long provider job. Resume through durable state.
+The host enforces attempt budgets and cancellation. Pi may continue on a useful observation within that attempt. Disable independent retries, automatic follow-ups and provider calls after a terminal outcome. Keep decisions and effects ordered. Never hold a worker lease across user input.
 
-Keep the [shared retrieval scheduler](DECISION-action-and-retrieval.md) responsible for candidate acquisition, evidence bounds, citations and stopping. A lookup can use its existing Jev decisions. Avoid an outer vote for each inner read. Batch independent authorized reads, serialize dependent mutations and skip rechecking settled facts. The current explicit Graph command must stay fast and atomic through migration.
+### Conformance examples
+
+| Ordinary conversation | Observable proof |
+| --- | --- |
+| “Record that Elira leads the Northern Watch.” with both identities settled | One Connect invocation, verified Elira → leads → Watch, no evidence search or prose generation. |
+| “The Northern Watch is led by Elira. Save that.” with two Eliras | Inspection yields two candidates. A distinguishing source or the GM's answer resolves one. The Watch remains the target. |
+| “Myra both times.” after a pending patron correction | Replace the mistaken identity while preserving direction. An explicit reversal changes direction. Check the stored tuple in each case. |
+| “What would change if Elira led the Watch?” or “Never mind.” | No effect. Cancellation retires the pending choice. |
+| Disconnect after commit | Recover the original receipt, open both links and verify a single edge after reload. Fresh chat must find it independently. |
+
+Capture the offered choices, selected path, tool observations, resulting decision, owner outcome and readback separately in protected traces. Publish redacted results and aggregate timings. The [J01 gates](../Roadmaps/ROADMAP-jev-first-pi.md#j01-experiment) require natural wording and unseen cases. A passing transcript alone cannot qualify the implementation.
 
 ### What crosses the model boundary
 
@@ -111,7 +202,7 @@ Extend [existing turn ownership](../../src/application_state/agent_conversation/
 - **On conflict**, reread only when it can resolve the conflict. Preserve dirty drafts and changed targets. Ask one focused question for a material unresolved choice. Report partial completion honestly. An unsupported destination, missing selection or incomplete search is a reason to investigate when useful work remains.
 - **On deliberate requests**, execute within existing authority without introducing routine review. Preserve existing required domain approvals and exact review bindings. Preview, suggestion, saved draft, published fact and live session change have distinct outcomes. A request to discuss, quote or preview has no write authority.
 
-## Implementation boundaries
+## Implementation boundaries and deferred examples
 
 | Where the behavior lives | Reuse | Build or remove |
 | --- | --- | --- |
@@ -122,6 +213,6 @@ Extend [existing turn ownership](../../src/application_state/agent_conversation/
 
 ## Model policy and evidence
 
-Default to Jev for semantic choices. Use deterministic code for known continuations, validation and readback. Escalate unresolved reasoning only if a measured comparison supports it. Preserve existing specialist calls with defined purposes. Never let an escalation substitute a target or expand authority.
+Default to Jev for semantic choices. Use deterministic code for known continuations, validation and readback. Test selective escalation on unresolved J01 cases before adopting it in production. Preserve existing specialist calls with defined purposes. Never let an escalation substitute a target or expand authority.
 
 At the first compositional milestone compare Jev-first, a general reasoning control and selective escalation in the isolated benchmark harness. Hold tools, fixtures, provider budgets, retrieval, permissions and scoring constant. Count all calls and costs. Compare complete outcomes, wrong destinations, avoidable questions, first useful response and p95 time. Keep alternate strategies out of production dispatch. If comparative evidence is incomplete, report it and retain the Jev-first default without claiming superiority.
