@@ -266,6 +266,7 @@ SHEPHERD_ANSWERS = {
     "shepherd-cross": ("cross", "Shepherd · person · Old Mill ferryman"),
     "shepherd-recap": ("click", "Shepherd · person · Old Mill ferryman"),
     "shepherd-span": ("click", "Shepherd · person · Old Mill ferryman"),
+    "shepherd-catalogued": ("click", "Shepherd · person · Old Mill ferryman"),
     "shepherd-flock": ("keyboard", "Shepherd · person · Keeps the northern flock"),
     "shepherd-text": ("text", "The one who runs the ferry"),
     "shepherd-cancel": ("cancel", "Cancel request"),
@@ -298,18 +299,26 @@ def seed_shepherds(space, *, variant):
         key = f"shepherd-{i}"
         passage = f"{name} — {detail}"
         text = passage if variant != "shepherd-span" else f"Village register\n{passage}\nEnd of register."
+        catalogued = variant == "shepherd-catalogued"
+        if catalogued:
+            text = f"## Village register\n\n{passage}\n\n## Minutes\n\nThe council met at noon to discuss repairs to the quay."
         start = text.encode().index(passage.encode())
         digest = sha256(text.encode()).hexdigest()
+        spans = [dict(client_ref=key, evidence_role="support", start_byte=start,
+                      end_byte=start + len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())]
+        if catalogued:
+            from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+            spans.extend(_recap_source_spans(text, text.encode(), digest))
         source = g.publish_native_text_source_evidence(
             repository=repo, domain_contract=domain, semantic_profile=profile,
             request=g.NativeTextSourceAdmissionV1(
                 space_id=space, admission_id=key, expected_parent_revision_id=head,
                 created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
-                source_classification=("dungeonbuddy.source:session_recap" if variant in {"shepherd-recap", "shepherd-span"}
+                source_classification=("dungeonbuddy.source:session_recap" if catalogued or variant in {"shepherd-recap", "shepherd-span"}
                                        else g.SOURCE_CLASSIFICATION), authority="primary",
                 visibility={"kind": "labels_any", "labels": [g.GM_LABEL]},
-                spans=[dict(client_ref=key, evidence_role="support", start_byte=start,
-                            end_byte=start + len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())],
+                spans=spans,
             ),
         )
         head = source.published_revision_id
@@ -329,7 +338,11 @@ def seed_shepherds(space, *, variant):
     runtime = g.transport.runtime(repo, domain, profile, now=datetime.now(UTC), operation_id="seed-shepherds")
     receipt = runtime.commit_prepared_change(runtime.prepare_change(
         wk.WorldChangeIntent(space, "Old Mill namesakes", tuple(operations))), confirmed_by="local_operator")
-    return {r.durable_object_id: SHEPHERDS[int(r.client_op_id.split("-")[-1])] for r in receipt.object_results}
+    facts = {item.client_op_id: item.durable_assertion_id for item in receipt.assertion_results}
+    return (
+        {r.durable_object_id: SHEPHERDS[int(r.client_op_id.split("-")[-1])] for r in receipt.object_results},
+        {r.durable_object_id: facts[r.client_op_id + "-name"] for r in receipt.object_results},
+    )
 
 
 def exercise(out, bundle, surface, variant):
@@ -407,7 +420,7 @@ def exercise(out, bundle, surface, variant):
     shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
     if shepherd:
         source = nominee if hint else "Shepherd"
-        shepherds = seed_shepherds(space, variant=variant)
+        shepherds, name_assertions = seed_shepherds(space, variant=variant)
         names.extend((name, "person" if name == "Shepherd" else "object") for name, _ in SHEPHERDS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
@@ -670,10 +683,19 @@ def exercise(out, bundle, surface, variant):
         o["tool"] == "graph_connect" and o["operation_id"] == operation for o in actions
     )
     assert operation not in before and after == {**before, operation: "committed"}
-    assert (
-        source in result["readback"]
-        and source in observed[-1]["saved"]["assistant_text"]
-    )
+    reply = observed[-1]["saved"]["assistant_text"]
+    steps = [step for attempt in observed[-1]["trace"]["attempts"]
+             for step in attempt.get("native_assertion_steps") or [] if step["writer_evidence"]]
+    if variant == "shepherd-catalogued":
+        assert any(name_assertions[ids[source]] in step["assertion_ids"] for step in steps)
+    if variant in {"shepherd-recap", "shepherd-span"}:
+        assert any(step["unavailable_count"] for step in steps)
+        assert all(name_assertions[ids[source]] not in step["assertion_ids"] for step in steps)
+        gap = "I can’t verify both names"
+        assert gap in reply and gap in result["readback"]
+        assert not any(name in reply for name in (source, "Elira", "Old Mill"))
+    else:
+        assert source in result["readback"] and source in reply
     assert not observed[-1]["saved"].get("graph_write_receipt")
     assert edge["id"] in result["citedAssertions"], "Fresh reply must cite the saved assertion"
     assert any(

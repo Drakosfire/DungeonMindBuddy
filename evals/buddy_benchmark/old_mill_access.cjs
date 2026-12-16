@@ -227,7 +227,8 @@ module.exports = async function access({page, origin, world, result, graph, fres
     const answer = await send(lookup, 0);
     assert.notEqual(answer.conversation_id, saved.conversation_id);
     const log = page.getByRole("log");
-    await log.getByText(node.name, {exact:false}).first().waitFor();
+    await log.getByText(node.name, {exact:false})
+      .or(log.getByText("I can’t verify both names", {exact:false})).first().waitFor();
     result.readback = await log.innerText();
     const citations = answer.attachments.filter(a => a.kind === "citation" && a.family === "native_assertion_source");
     assert.ok(citations.length, "No Graph citation in fresh reply");
