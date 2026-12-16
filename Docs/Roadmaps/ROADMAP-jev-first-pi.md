@@ -1,11 +1,11 @@
 # Jev-first Pi delivery
 
-**December 15, 2026 · 0/32 qualified · J01 experiment only · J02–J32 deferred**
+**December 16, 2026 · 0/32 qualified · J01 experiment only · J02–J32 deferred**
 [Architecture](../Design/DESIGN-jev-first-pi.md) · [GM requests](../Reports/REPORT-agent-actions.md) · [Starting matrix](https://github.com/Drakosfire/DungeonMindBuddy/blob/c95476c2160/Docs/Reports/agent-actions.csv) · [Current runtime audit](../Reports/REPORT-pi-operation-access.md)
 
 ## J01 experiment
 
-**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b is in progress.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
+**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b is deployed with a contextual-name failure.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
 
 1. **Freeze the comparison.** Use fetched main and the [released clarification evidence](../../evals/old-mill.md#om03-clarification-release) plus the loaded Build Retry control. Preserve the conflicting-name fixtures and direction failures from [#7369](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` as a challenger. Keep that patch out of the baseline. Validate the research preflight before inference.
    - [Seven conflicting-name variants](../../evals/old-mill.md#om03-conflicting-patron-names) preserve the alternate patch’s local evidence separately from main. Replay them across all four origins, including explicit reversal and a repeated conflict.
@@ -18,7 +18,7 @@
 
 ### J01 implementation slices
 
-Deliver one PR per row in order, each based on the previous merge. At resumption, reconcile draft #7378 against these slices. Include the owning tests and remove the replaced path in that PR. Reuse the candidate’s verified pieces only where they meet the [cutover boundary](../Design/DESIGN-jev-first-pi.md#cutover-boundary).
+Deliver one PR per row in order, each based on the previous merge. Include the owning tests and remove the replaced path in that PR. Reuse the candidate’s verified pieces only where they meet the [cutover boundary](../Design/DESIGN-jev-first-pi.md#cutover-boundary).
 
 | Slice | Required code and demolition | Proof before closing |
 | --- | --- | --- |
@@ -60,13 +60,17 @@ The conversation owner now records the question and partially bound relationship
 
 The durable opening originally permitted only an attempt, a receipt and execution evidence. The first integration attempt rejected the new field. Migration `0247` retains those requirements and admits a scoped continuation tied to the exact question and answering turn. This migration, the shared opening and the scorer ship together. Review the Pi worker and whole-fact changes in a dependent PR. Both rows must pass before J01b.1.
 
-See the [scoped answer comparison](../../evals/old-mill.md#om03-scoped-answers). The original request, directed predicate and fixed endpoint remain on the question. The answering claim can consume only an offered identity, scoped correction, cancellation or unresolved result. A new topic returns to the ordinary opening. The draft observation loop in #7378 remains experimental.
+See the [scoped answer comparison](../../evals/old-mill.md#om03-scoped-answers). The original request, directed predicate and fixed endpoint remain on the question. The answering claim can consume only an offered identity, scoped correction, cancellation or unresolved result. A new topic returns to the ordinary opening. Closed #7378 as superseded. Its inverted Prep result remains experimental evidence.
 
 ### J01b whole facts and observations
 
-**Release hold.** [#7386](https://github.com/Drakosfire/DungeonMindBuddy/pull/7386#issuecomment-7761721621) passed 9/11 mounted cases. The existing pair election saved Mira twice before a user could distinguish Mira from Myra. Keep the scoped-answer PR and its whole-fact child together for qualification. Merge the parent first, rebase the child onto its verified squash, then deploy only the combined tree. A premature write fails even when another turn could repair it.
+[#7386](https://github.com/Drakosfire/DungeonMindBuddy/pull/7386) removed the repeated opening vote. The initial 9/11 sample exposed two premature writes on conflicting names. [#7387](https://github.com/Drakosfire/DungeonMindBuddy/pull/7387) removed the pair, wording and direction elections and the second discussion ballot. Pi consumes a bound observation and Python validates the complete directed fact. Both squash trees matched independent review. Only the combined image went to deployment.
 
-[The child PR #7387](https://github.com/Drakosfire/DungeonMindBuddy/pull/7387) removes the pair, wording and direction elections and the second discussion ballot. Pi consumes a bound tool observation. Python validates a complete directed fact or keeps a question open. See [the failed controls and reruns](../../evals/old-mill.md#om03-whole-facts). Require a verified operation, matching stored predicate, no unaccounted participant and protected state. Replay all four origins before lifting the hold. Preserve #7378 as experimental evidence until replacement is proved. Interactive questions and frozen execution remain separate gates.
+[The joint panel](../../evals/old-mill.md#om03-whole-facts) passed 12/12 including all four origins. Median first-turn completion increased by 235 ms on ten matched successes. Preserve the earlier failures. Interactive choice, frozen execution and full qualification remain open.
+
+[Release fingerprint #7388](https://github.com/Drakosfire/DungeonMindBuddy/pull/7388) and [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49745730827) verified App 0247, live `60ee6ddfba0` and public readiness. Removed the temporary packet secret and verified absence. Saved Build initially asked a generic question when the test prefix named a third object. The unprefixed request offered three Eliras. After reload a contrast selected Elira North once and saved Elira North → patron_of → Corvin Vale. Both links worked after another reload. The unrelated page text and saved time stayed unchanged. The answer trace showed one Jev choice and no new workflow vote, although the timeline still labeled it as choosing Connect.
+
+**Next gate.** Account for contextual names in the existing directed proposal. Preserve the no-drop rule for competing names and verify a setting alongside an ambiguous endpoint. Correct the misleading choice timeline. Keep J01b.1 behind this check.
 
 ### J01 decision checks
 
