@@ -6,6 +6,8 @@ from hashlib import sha256
 from contextlib import contextmanager
 from unittest.mock import patch
 
+from . import action_invariants as invariants
+
 
 @contextmanager
 def observe_connect():
@@ -14,7 +16,17 @@ def observe_connect():
     from apps.live_control_server.services.pi_graph_connect import GraphConnect
     from apps.live_control_server.services.plan_jev_dispatch import _ObservedJevTransport
 
+    from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+
     events, offers, votes = [], {}, {}
+    withdrawals = []
+    withdraw = native.withdraw_support
+
+    def observe_withdrawal(*args, **kwargs):
+        epoch = withdraw(*args, **kwargs)
+        withdrawals.append(str(epoch))
+        return epoch
+
     directed = pi_connect_evidence.directed
     decide = GraphConnect.decide
     invoke = GraphConnect.invoke
@@ -59,43 +71,21 @@ def observe_connect():
             event["question"] = action.question.pending.model_dump(mode="json")
         return result
 
-    with (patch.object(GraphConnect, "invoke", capture),
+    with (patch.object(native, "withdraw_support", observe_withdrawal),
+          patch.object(GraphConnect, "invoke", capture),
           patch.object(GraphConnect, "decide", observe_decision),
           patch.object(pi_connect_evidence, "directed", observe_directed),
           patch.object(_ObservedJevTransport, "handle_async_request", observe_dispatch)):
-        yield dict(events=events, offers=offers, votes=votes)
-
-
-def read_objectives(conn):
-    return {
-        turn: dict(previous=previous, continuation=decision, outcome=outcome, pending=pending)
-        for turn, previous, decision, outcome, pending in conn.execute(
-            """SELECT g.turn_id::text, g.answer_to::text, g.opening->'continuation', c.outcome, c.pending
-               FROM agent.capability_claim g LEFT JOIN agent.objective_transition c USING (turn_id)"""
-        )
-    }
+        yield dict(events=events, offers=offers, votes=votes, withdrawals=withdrawals)
 
 
 def dispatches(attempts):
-    """The opening and the transfer can both observe the same provider response."""
-    unique = {}
-    for attempt in attempts:
-        for event in attempt["observations"]:
-            if event["kind"] != "provider_call" or event["outcome"] in {"denied", "authorized"}:
-                continue
-            key = event["provider_attempt_id"]
-            assert key and event["outcome"] == "response_received", "Unverified provider dispatch"
-            prior = unique.setdefault(key, event)
-            for field in ("model", "provider", "connect_choice", "connect_resolution"):
-                assert prior.get(field) == event.get(field), "Contradictory provider evidence"
-    return unique
+    return invariants.dispatches(attempts, fields=("connect_choice", "connect_resolution"))
 
 
-def check_answer(question, continuation, expected, turn_id):
+def check_answer(question, continuation):
     """Derive the only legal tuple from the persisted question and independent case intent."""
-    assert continuation["turn_id"] == turn_id and continuation["question_turn"] == question["question_turn"], "Stale answer"
     change = continuation["change"]
-    assert change == expected, "Unsupported invalidation"
     person = continuation.get("participant")
     replacement = continuation.get("replacement")
     assert bool(replacement) == (change == "role"), "Unauthorized predicate change"
@@ -113,23 +103,12 @@ def check_answer(question, continuation, expected, turn_id):
 
 def check_effect(turn, events, operations, expected):
     receipt = turn["saved"].get("graph_write_receipt")
-    calls = [e for e in events if e["tool"] == "graph_connect"]
+    invariants.check_effect(events, operations, expected, receipt, "graph_connect")
     if expected is None:
-        assert not calls and not receipt, "Unexpected write"
-        assert not any("fact" in e for e in events), "Prematurely settled a fact"
         return
-    assert len(calls) == 1 and receipt, "Missing verified effect or duplicate dispatch"
-    assert len(events) >= 2 and "fact" in events[-2], "Missing decision before write"
-    op = calls[0]["operation"]
-    assert operations.get(op) == "committed", "Missing journal commit"
     assert receipt["node_id"] == expected[0]
     edges = [e for e in turn["after"]["edges"] if e["id"] == receipt["assertion_id"]]
     assert len(edges) == 1 and [edges[0][k] for k in ("source_id", "predicate", "target_id")] == expected
-    for event in events:
-        if "fact" in event:
-            assert event["fact"] == expected, "Unauthorized intermediate fact"
-            assert event is events[-2] or event is events[-1], "Redecided a settled fact"
-    assert calls[0].get("fact") == expected and calls[0] is events[-1], "Work after completion"
 
 
 def check_question_change(previous, pending, change, saved):
@@ -176,14 +155,7 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
     """Score one transferred Connect turn. The caller supplies the case's authorized change."""
     saved = turn["saved"]
     turn_id = saved["turn_id"]
-    attempts = sorted(turn["trace"]["attempts"], key=lambda a: a["attempt"])
-    assert attempts and all(a["capture_status"] == "complete" and a["turn_id"] == turn_id for a in attempts)
-    for retry in attempts[1:]:
-        assert not retry.get("decision_actions") and not any(
-            e["kind"] in {"provider_call", "prompt_reference"} for e in retry["observations"]
-        ), "Inference during recovery"
-    opening = [d for d in attempts[0].get("decision_actions") or []
-               if d["action"] in {"scope_recorded", "opening_validated"}]
+    attempts, opening = invariants.check_attempts(turn, "graph_connect", previous, objective, change)
     calls = dispatches(attempts)
     tools = [event["tool"] for event in events]
     if change == "cancel":
@@ -194,9 +166,7 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
     searches = tools.count("search_graph")
     if previous is None:
         assert change == "open", "Expected a different continuation"
-        assert len(opening) == 1 and opening[0]["choice"] == "graph_connect", "Expected one opening"
         assert opening[0]["provider_attempt_id"] in calls
-        assert not objective["previous"] and not objective["continuation"]
         resolved = [c["connect_resolution"] for c in calls.values() if c.get("connect_resolution")]
         assert searches == resolved.count("search") <= 1, "Unmatched search decision"
         assert resolved[:searches] == ["search"] * searches
@@ -205,9 +175,8 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
                    for call in calls.values()), "Unexpected writer during Connect"
     else:
         assert searches <= (2 if change == "search" else 0), "Unauthorized search"
-        assert not opening and objective["previous"] == previous["question_turn"], "Reopened or stale objective"
         decision = objective["continuation"]
-        assert check_answer(previous, decision, change, turn_id) == expected, "Wrong settled tuple"
+        assert check_answer(previous, decision) == expected, "Wrong settled tuple"
         choices = [c["connect_choice"] for c in calls.values() if c.get("connect_choice")]
         assert len(choices) == int(not explicit), "Repeated or missing continuation decision"
         assert len(calls) == len(choices) + int(change == "role"), "Redundant semantic decision"
@@ -221,20 +190,10 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
             if change in {"select", "reverse"}:
                 index = int(choice["effective"].partition("_")[2])
                 assert previous["alternatives"][index]["object_id"] == decision["participant"]
-    reads = set()
-    for event in events:
-        assert event["turn"] == turn_id and event["tool"] == event["offered"]["name"]
-        assert set(event["arguments"]) == set(event["offered"]["choices"])
-        for name, choices in event["offered"]["choices"].items():
-            value = event["arguments"][name]
-            assert value == choices if name == "choices" else value in choices
-        if event["tool"] == "search_graph":
-            query = " ".join(event["query"].casefold().split())
-            if change == "search":
-                assert query == " ".join(saved["user_text"].casefold().split())
-            key = (event["revision"], query)
-            assert key not in reads, "Duplicate retrieval for unchanged gap"
-            reads.add(key)
+    reads = [(e["revision"], e["query"]) for e in events if e["tool"] == "search_graph"]
+    invariants.check_tools(events, turn_id, reads)
+    if change == "search":
+        assert all(query.casefold().split() == saved["user_text"].casefold().split() for _, query in reads)
     pending = objective["pending"]
     if pending:
         assert expected is None and change != "cancel"
@@ -285,11 +244,7 @@ def check_run(result, state, audit, changes):
     """Run after the independent OM03 effect oracle. Changes are evaluator-only, in turn order."""
     objectives = audit["objectives"]
     events = audit["events"]
-    turns = [t for t in result["turns"] if t["saved"]["turn_id"] in objectives]
-    assert len(turns) == len(changes) == len(objectives) and turns, "Missing Connect evidence"
-    assert all(e["turn"] in objectives for e in events)
-    assert state["protected"]
-    assert len({t["saved"]["turn_id"] for t in turns}) == len(objectives)
+    turns = invariants.check_sequence(result, objectives, changes, events, state["protected"])
     assert set(audit["votes"]).issubset(objectives)
     assert set(audit["journal"]) == set(state["operations"])
     assert len(audit["journal"]) == sum(bool(t["saved"].get("graph_write_receipt")) for t in turns)
@@ -304,21 +259,8 @@ def check_run(result, state, audit, changes):
         steps = [e for e in events if e["turn"] == key]
         attempts = turn["trace"]["attempts"]
         calls = dispatches(attempts)
-        assert seen.isdisjoint(calls), "Reused dispatch across turns"
-        seen.update(calls)
-        menus = []
-        for key_id, call in calls.items():
-            if call["provider"] == "typesafe":
-                offers = audit["offers"].get(key_id, [])
-                assert len(offers) == 1, "Missing or repeated dispatch"
-                menus.append(offers[0])
-        openings = [m for m in menus if "requested_work" in m]
-        assert len(openings) == int(previous is None), "Repeated or missing workflow menu"
+        menus = invariants.check_menus(attempts, calls, audit["offers"], seen, previous)
         if previous is None:
-            assert calls and "requested_work" in audit["offers"][next(iter(calls))][0], "Late workflow decision"
-            assert any("requested_work" in audit["offers"][a["provider_attempt_id"]][0]
-                       for a in attempts[0].get("decision_actions") or []
-                       if a["action"] in {"scope_recorded", "opening_validated"}), "Wrong workflow provider"
             assert len(menus) <= 2, "Repeated whole-fact vote"
         for menu in menus:
             if "requested_work" in menu:
@@ -380,7 +322,12 @@ def exercise(out, bundle, surface, variant, changes):
             old_mill_access.exercise(out, bundle, surface, variant)
         finally:
             with psycopg.connect(os.environ[old_mill_access.APP_DSN]) as conn:
-                audit["objectives"] = read_objectives(conn)
+                audit["objectives"] = invariants.read_objectives(conn)
+                audit["stored"] = [
+                    dict(turn_id=key, receipt=receipt) for key, receipt in conn.execute(
+                        "SELECT turn_id::text, receipt FROM agent.turn_graph_write WHERE receipt IS NOT NULL"
+                    ) if key in audit["objectives"]
+                ]
                 audit["journal"] = dict(conn.execute(
                     """SELECT operation_id::text, request_json::jsonb
                        FROM application_state.native_graph_explorer_operations
@@ -395,7 +342,23 @@ def exercise(out, bundle, surface, variant, changes):
     state = json.loads((out / "state.json").read_text())
     if variant in old_mill_access.PATRON_IDENTITIES or variant in old_mill_access.NAMESAKES - old_mill_access.MIXED:
         check_patron_question(result, audit, namesakes=variant in old_mill_access.NAMESAKES)
+    check_result(result, audit)
     print("Verified Connect dispatches", check_run(result, state, audit, changes))
+
+
+def check_result(result, audit):
+    writes = [t["saved"] for t in result["turns"] if t["saved"].get("graph_write_receipt")]
+    if not writes:
+        assert not audit["stored"] and not audit["withdrawals"] and not result.get("inverse")
+        return
+    saved, = writes
+    stored, = audit["stored"]
+    receipt = saved["graph_write_receipt"]
+    edge, = [e for e in result["after"]["edges"] if e["id"] == receipt["assertion_id"]]
+    names = {node["id"]: node["name"] for node in result["before"]["nodes"]}
+    text = " → ".join((names[edge["source_id"]], edge["predicate"], names[edge["target_id"]]))
+    invariants.check_result(saved["turn_id"], receipt, dict(before=None, after=text), stored,
+                            result.get("inverse"), audit["withdrawals"], capability="graph_connect")
 
 
 def check_patron_question(result, audit, *, namesakes):

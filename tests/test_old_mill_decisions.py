@@ -259,3 +259,53 @@ def test_readback_requires_rendered_reply_and_exact_directed_evidence(capsys):
                                      (reply, reply, citations[:-1]), (reply, reply, citations + ["other"])):
         with pytest.raises(AssertionError):
             check_relationship_answer(text, rendered, evidence, edge, names, "Dara", "Jory")
+
+
+@pytest.mark.parametrize("mutation", [
+    "wrong_difference", "missing_result", "other_turn", "missing_inverse", "invented_inverse",
+    "duplicate_effect", "wrong_receipt", "changed_reply", "unexpected_undo", "wrong_key",
+])
+def test_shared_result_oracle_rejects_inconsistent_evidence(mutation):
+    from evals.buddy_benchmark.action_invariants import check_result
+
+    from uuid import UUID, uuid5
+
+    turn = str(UUID(int=1))
+    change = dict(before="earlier", after="later")
+    inverse = dict(operation_id=str(uuid5(UUID(turn), "undo:sample")), receipt="version")
+    stored = dict(turn_id=turn, receipt=dict(change=dict(change, undo=inverse.copy())))
+    replies = [dict(turn_id=turn, undo=inverse.copy()) for _ in range(2)]
+    case = dict(capability="sample", turn_id=turn, receipt=dict(change=change.copy()), difference=change,
+                stored=stored, inverse=dict(replies=replies), owner_reversals=["version"])
+    check_result(**case)
+    if mutation == "wrong_difference":
+        case["receipt"]["change"]["after"] = "wrong"
+    elif mutation == "missing_result":
+        case["stored"] = None
+    elif mutation == "other_turn":
+        stored["turn_id"] = "different"
+    elif mutation == "missing_inverse":
+        del stored["receipt"]["change"]["undo"]
+    elif mutation == "invented_inverse":
+        case["owner_reversals"].clear()
+    elif mutation == "duplicate_effect":
+        case["owner_reversals"].append("version")
+    elif mutation == "wrong_key":
+        case["capability"] = "other"
+    elif mutation == "wrong_receipt":
+        case["owner_reversals"] = ["another"]
+    elif mutation == "changed_reply":
+        replies[1]["undo"]["operation_id"] = "second"
+    elif mutation == "unexpected_undo":
+        case["inverse"] = None
+    with pytest.raises(AssertionError):
+        check_result(**case)
+
+
+
+def test_shared_sequence_rejects_an_unrequested_approval():
+    from evals.buddy_benchmark.action_invariants import check_sequence
+
+    turns = [dict(saved=dict(turn_id=key)) for key in ("instruction", "approval")]
+    with pytest.raises(AssertionError, match="approval count"):
+        check_sequence(dict(turns=turns), {"instruction": {}, "approval": {}}, ["open"], [], True)
