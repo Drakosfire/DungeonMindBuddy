@@ -431,8 +431,9 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             if row.get("pending_question") and row["status"] == "completed":
                 from .surface_action_catalog import CAPABILITIES
                 question = row["pending_question"]
-                pending = CAPABILITIES[question["capability"]].pending_type.model_validate(question["payload"])
-                message["user_question"] = pending.card()
+                owner = CAPABILITIES.get(question["capability"])
+                if owner is not None:
+                    message["user_question"] = owner.pending_type.model_validate(question["payload"]).card()
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])

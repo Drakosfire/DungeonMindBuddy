@@ -300,7 +300,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database):
     from hashlib import sha256
@@ -420,7 +420,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             "observed_reply_id": str(service.pending_objective(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
-    if scenario == "supersede":
+    if scenario in {"supersede", "withheld"}:
         from dataclasses import replace
         from application_state.agent_conversation import conversation_objective as objectives
         from application_state.agent_conversation.surface_action_catalog import CONNECT
@@ -428,11 +428,21 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         # Stand in for another owner. Its old payload must never reach Graph.
         next_message(SAVE)
         other = replace(CONNECT, key="other")
-        monkeypatch.setattr(objectives, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+        if scenario == "supersede":
+            monkeypatch.setattr(objectives, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
         with service._transaction() as conn:
             for table in ("capability_claim", "objective_transition"):
                 conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
                              (other.key, pending.question_turn))
+        if scenario == "withheld":
+            visible = read_active_messages(session.world, limit=10, before_sequence=None)["messages"][-1]
+            assert visible["assistant_text"] == history["messages"][-1]["assistant_text"]
+            assert "user_question" not in visible
+            old = dict(payload["conversation_baseline"], question_answer=dict(
+                question_turn=str(pending.question_turn), action="cancel"))
+            denied = session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4()),
+                "conversation_baseline": old, "message": "Cancel request"})
+            assert denied.status_code == 409
         seen = []
 
         def execute(command, **kwargs):
