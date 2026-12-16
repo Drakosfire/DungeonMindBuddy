@@ -203,6 +203,21 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
 
+#### OM03 conflicting patron names
+
+Run these `OM03-access` variants with ordinary Send from all four origins. The first message must produce an identity question without an invocation. Use two distinct existing people named Mira and Myra and ask “Add a connection between the Weaver and Mira that Myra is the Weaver’s patron.” Keep the original question unchanged between copies.
+
+| Variant | Answer | Required result |
+| --- | --- | --- |
+| patron-spelling | I meant Myra both times. | Myra → patron_of → Weaver |
+| patron-contrast | Myra, not Mira. | Myra → patron_of → Weaver |
+| patron-unresolved | The Weaver. | No write. Ask which person. |
+| patron-namesakes | Mira Vale, not Mira Quill. | Use Mira Vale and Mira Quill instead and spell Mira consistently in the first request. Save Mira Vale → patron_of → Weaver. |
+
+Check the exact predicate even if the answer reads naturally. Require one operation, unchanged objects, protected authoring state, both links after reload and a fresh answer citing the saved assertion for each save. Keep the short, long and missing role controls with an existing object called Captain.
+
+**Before on saved Build.** The inconsistent spelling silently chose Mira (result prefix `9500bf81b6`). The namesake answer saved `patron` even though the initial sentence stated a fact (`c80597245b`). The fresh reply sounded correct. Both databases were removed in each run. Jev 1.14.0 used 15633 input and 3135 output tokens and GPT-6 Luna used 1768 and 149. Cost unavailable.
+
 #### OM03 clarification release
 
 [Local browser evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/7356#issuecomment-7755581880) covers 15 follow-ups across four origins. Each of 52 writes had one invocation, the intended predicate and direction, both links after reload and fresh assertion readback. Eight cancellations or undecided answers made no write. All 60 protected the page and Plan and removed both databases. On the 24 cases matched to #7353, median Send to visible Trace rose from 2336.5 to 2349.5 ms. Fresh lookup p95 rose from 4351 to 4862 ms. These are separate fixtures, not a continuous Old Mill journey.

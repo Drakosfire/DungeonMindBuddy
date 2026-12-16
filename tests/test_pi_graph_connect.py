@@ -476,6 +476,68 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
         action.request(dict(args, predicate="caretaker"))
 
 
+def test_extra_participant_prevents_saving_an_inconsistent_pair():
+    import asyncio
+
+    view = dict(nodes=[dict(id=f"private-{name}", presentation=dict(recorded_names=[name]))
+                       for name in ("Mira", "Myra", "Weaver")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Mira and Weaver, since Myra is Weaver’s patron."
+    binding = connect.bind(prior, view)
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+    opening = action.decision(prior)
+    assert "private-" not in str(opening)
+    assert {q.name for q in opening.questions if q.name.startswith("mention_")} == {
+        "mention_a", "mention_b", "mention_c",
+    }
+    for pair in action.endpoint_choices():
+        answers = dict(action="connect", endpoints=pair, wording="describe",
+                       mention_a="object", mention_b="object", mention_c="object")
+        assert asyncio.run(action.selection(prior, answers)) is None
+        assert all(name in action.declined for name in binding.names)
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content=action.declined))
+    for name in binding.names[:2]:
+        answer = f"I meant {name}."
+        command = connect.ConnectRequest(answer, dialogue, lambda: True)
+        resolved, history = connect.bind_conversation(command, view, (prior,))
+        assert history == (prior,)
+        assert len(resolved.pairs) == 2
+        assert all(f"private-{name}" in pair for pair in resolved.pairs)
+        assert not resolved.check_mentions
+        ordinary, _ = connect.bind_conversation(
+            connect.ConnectRequest(answer, dialogue, lambda: False), view, (prior,)
+        )
+        assert ordinary.check_mentions and not ordinary.original_pairs
+
+
+def test_replacing_a_conflicting_fact_cannot_reuse_the_previous_label(monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Mira", "Myra", "Weaver")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Mira and Weaver, since Myra is Weaver’s patron."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which names?"))
+    answer = "Instead connect Myra to Mira as sibling."
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    binding, history = connect.bind_conversation(command, view, (prior,))
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
+    options = {q.name: q.options for q in action.decision(answer).questions}["endpoints"]
+    assert {key for key in options if key.startswith("replace_")} == {"replace_ab"}
+
+    async def decide(request):
+        question, = request.questions
+        assert request.state["request"] == answer
+        assert not request.state["previous_user_messages"]
+        assert not any("patron" in label for label in question.option_descriptions.values())
+        return {"action": next(k for k, label in question.option_descriptions.items() if label == "Myra → sibling → Mira")}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="replace_ab", wording="literal")))
+    assert args == dict(source="b", target="a", predicate="sibling")
+    assert set(action.binding.pairs) == {("Mira", "Myra")}
+
+
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
     import asyncio
 
@@ -497,7 +559,8 @@ def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
         return {"action": next(k for k, text in options.items() if text == expected)}
 
     monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(message, dict(action="connect", endpoints="bc", wording="literal")))
+    args = asyncio.run(action.selection(message, dict(action="connect", endpoints="bc", wording="literal",
+        mention_a="label", mention_b="object", mention_c="object")))
     common = dict(managed_world_id="managed", native_world_id="world", binding_version=1,
                   expected_revision_id="rev", operation_id=str(uuid4()))
     request = action.request(args, **common)
