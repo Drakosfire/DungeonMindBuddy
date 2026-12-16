@@ -517,6 +517,30 @@ def test_extra_participant_prevents_saving_an_inconsistent_pair():
         assert ordinary.check_mentions and not ordinary.original_pairs
 
 
+def test_described_fact_resolves_direction_with_the_predicate(monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Zara", "Zora", "Harbor")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Zara and Harbor, since Zora is Harbor’s patron."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which names?"))
+    answer = "I meant Zora both times."
+    binding, history = connect.bind_conversation(connect.ConnectRequest(answer, dialogue, lambda: True), view, (prior,))
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
+    assert binding.revised_labels
+
+    async def decide(request):
+        question, = request.questions
+        labels = question.option_descriptions
+        assert "Harbor → patron of → Zora" in labels.values()
+        return {"action": next(key for key, text in labels.items() if text == "Zora → patron of → Harbor")}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ac", wording="describe", source="a")))
+    assert args == dict(source="c", target="a", predicate="patron_of")
+
+
 def test_replacing_a_conflicting_fact_cannot_reuse_the_previous_label(monkeypatch):
     import asyncio
 

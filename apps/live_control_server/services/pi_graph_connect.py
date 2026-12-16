@@ -647,12 +647,15 @@ class GraphConnect(GraphAction):
         label_request = self.previous_user_messages[-1] if completing and not revised else message
         labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
         directions = ((a, b), (b, a))
-        if completing and self.binding.revised_labels:
+        wording_key = "replacement_wording" if self.binding.original_pairs and not completing else "wording"
+        literal = revised or answers[wording_key] == "literal"
+        # A role label needs the supplied direction. For a stated fact
+        # direction depends on the predicate, so offer both together after
+        # resolving the names instead of pinning a subject before translation.
+        if completing and literal and self.binding.revised_labels:
             directions = tuple(d for d in directions if d[0] == answers["source"])
             if not directions:
                 return None
-        wording_key = "replacement_wording" if self.binding.original_pairs and not completing else "wording"
-        literal = revised or answers[wording_key] == "literal"
         for label in labels:
             if literal and not literal_label(label, label_request):
                 continue
