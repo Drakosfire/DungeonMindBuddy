@@ -389,8 +389,16 @@ class GraphConnect(GraphAction):
         participants = (*command.pending.alternatives, command.pending.fixed) if command.pending else ()
         mentions = "\n".join((*self.previous_user_messages, command.message, *(p.name for p in participants),
                               *(hits or {}).values()))
-        current = explorer.action_candidates(world, self.principal, mentions)
         searching = decision is not None and decision.change == "search"
+        pending = command.pending
+        if searching and not self.query and pending.searched_before(command.message):
+            current = explorer.action_candidates(world, self.principal, mentions,
+                if_changed_from=(pending.native_world_id, pending.binding_version, pending.revision_id))
+            if current is None:
+                return self.stop(ask_identity(pending.searched(
+                    command.turn_id, command.message, (), pending.revision_id)))
+        else:
+            current = explorer.action_candidates(world, self.principal, mentions)
         previous = self.envelope
         changed = bool(previous) and current["graph"]["revision_id"] != previous["graph"]["revision_id"]
         if previous and (any(current[k] != previous[k] for k in ("native_world_id", "binding_version"))
@@ -398,7 +406,6 @@ class GraphConnect(GraphAction):
             return self.stop("The Graph changed during lookup. Nothing was saved.")
         self.envelope = current
         if searching:
-            pending = command.pending
             if (current["native_world_id"] != pending.native_world_id
                     or current["binding_version"] != pending.binding_version
                     or explorer.incomplete_identity_lookup(current["graph"])
@@ -419,7 +426,7 @@ class GraphConnect(GraphAction):
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
             revision = current["graph"]["revision_id"]
-            if revision == pending.revision_id and pending.search_key(command.message) in pending.searches:
+            if changed and revision == pending.revision_id and pending.searched_before(command.message):
                 return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
             # Inspect already admitted every name matching the hint. A broad
             # surname search can truncate even when the exact records are here.

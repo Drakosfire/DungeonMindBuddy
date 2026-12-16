@@ -478,7 +478,13 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         pending = submit("search", "Westbridge")
         assert pending.card()["no_match"] and pending.fixed == original.fixed
         assert pending.predicate == original.predicate and pending.origin_turn == original.origin_turn
-        repeated = submit("search", "WESTBRIDGE")
+        def unchanged(*args, **kwargs):
+            assert kwargs["if_changed_from"] == (pending.native_world_id, pending.binding_version, pending.revision_id)
+            assert candidates(*args, **kwargs) is None
+
+        with monkeypatch.context() as reuse:
+            reuse.setattr(graph, "action_candidates", unchanged)
+            repeated = submit("search", "WESTBRIDGE")
         assert repeated == pending.model_copy(update={"question_turn": repeated.question_turn})
         assert queries == ["Westbridge"] and len(offers) == 1
 
@@ -486,7 +492,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         # resolve the very same hint without trusting the previous hit.
         revisions = iter(["old", "later", "later"])
 
-        def updated(*args):
+        def updated(*args, if_changed_from=None):
             result = competing(*args)
             result["graph"]["revision_id"] = next(revisions, "later")
             result["graph"]["nodes"].append(dict(id="new", presentation=dict(recorded_names=["Mara Westbridge"])))

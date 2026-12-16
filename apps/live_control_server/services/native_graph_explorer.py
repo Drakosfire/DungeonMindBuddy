@@ -545,7 +545,8 @@ def _graph_envelope(
     return envelope
 
 
-def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str) -> dict:
+def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str,
+                      *, if_changed_from: tuple[str, int, str] | None = None) -> dict | None:
     """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
     _require_gm(principal)
     _require_access(principal, world_id)
@@ -556,6 +557,9 @@ def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: s
             parsed_cache=native_graph_inspection._shared_parsed_cache)
         if admitted != bound:
             raise ValueError("World binding changed")
+        if if_changed_from == (pin.native_world_id, pin.binding_version, pin.revision_id):
+            _assert_binding(bound, principal, authorize_after_read=True)
+            return None
         index = read.parsed
         # Core's lexical tokens are ASCII only. Compare casefolded words in the
         # name predicate index so Straße and Strasse share candidates. A raw
@@ -604,6 +608,8 @@ def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: s
         nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases),
                       **({"detail": next(iter(details[key]))} if len(details[key]) == 1 else {})))
                  for key, aliases in names.items()]
+    except NativeGraphExplorerError:
+        raise
     except Exception as exc:
         raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
     _assert_binding(bound, principal, authorize_after_read=True)

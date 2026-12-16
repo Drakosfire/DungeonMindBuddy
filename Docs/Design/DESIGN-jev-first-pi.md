@@ -83,6 +83,8 @@ The conversation owner locks the pointer, conversation and current turn in that 
 
 [Conversation objectives](../../src/application_state/agent_conversation/conversation_objective.py) read the immutable opening from `agent.capability_claim`. Each question turn is its own revision. `agent.objective_transition` records the preceding question and the result in the same transaction as the reply. The domain validates the typed payload and permitted changes. Graph retains its own root key and receipt. Migration 0249 moves the original opening once and preserves pending questions. Historical records without an attributable actor cannot authorize new work.
 
+[ObjectiveGap](../../src/application_state/agent_conversation/objective_evidence.py) scopes exhausted hints to one unresolved fact in that claim. Repeating a question rotates its answer key. The conversation owner compares the entire successor against the change allowed by the retained opening. Rejecting candidates retires their identities. A changed authoritative revision invalidates the previous search results, never the initiating instruction, direction or rejected set. Verify access and the binding before reusing evidence. With an unchanged pin, skip both name enumeration and retrieval for a repeated hint. A new question about a different fact starts with empty search history.
+
 ### One route for both capabilities
 
 ~~~mermaid
