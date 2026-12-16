@@ -96,6 +96,15 @@ def available(adapter):
                  if binding.eligible(adapter.request, principal))
 
 
+def pending_offer(adapter, candidates, examined_candidates):
+    """World and Run can transfer only before source acquisition."""
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+
+    if type(adapter.native_query) is not NativePlayWorldPendingV1 or candidates or examined_candidates:
+        return ()
+    return available(adapter)
+
+
 def selected(event):
     """Only a retained opening observation or an admitted continuation can dispatch."""
     from application_state.agent_conversation.surface_action_catalog import opening_choice

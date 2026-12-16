@@ -231,8 +231,8 @@ class PlanJevDispatch:
             codec = NativePlayRetrievalDecisionInputV1
             if play_intent_opening:
                 codec = NativePlayIntentDecisionInputV1
-                from .conversation_opening import available
-                fields["capabilities"] = available(adapter)
+                from .conversation_opening import pending_offer
+                fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
                 from .revision_selection import run_revision_objective
                 fields["revision_objective"] = run_revision_objective(adapter)
             elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
@@ -255,10 +255,8 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
-            from .conversation_opening import available
-            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
-            if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates):
-                fields["capabilities"] = available(adapter)
+            from .conversation_opening import pending_offer
+            fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1

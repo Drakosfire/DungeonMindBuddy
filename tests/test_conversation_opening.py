@@ -378,7 +378,12 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
     adapter = _adapter("play", "owner")
     assert not opening.available(_adapter("play", "unadmitted"))
     assert not opening.available(_adapter("play", "guest"))
-    offer = opening.available(adapter)
+    adapter.native_query = object()  # Already acquired, e.g. an attached reference or retry.
+    assert not opening.pending_offer(adapter, (), ())
+    adapter.native_query = NativePlayWorldPendingV1.model_construct()
+    assert not opening.pending_offer(adapter, ("candidate",), ())
+    assert not opening.pending_offer(adapter, (), ("examined",))
+    offer = opening.pending_offer(adapter, (), ())
     assert offer == (spec.key,)
     request = play.NativePlayOpeningInputV1(question="Use this fact.")
     wire = play.prepare_play_opening(request, capabilities=offer)
