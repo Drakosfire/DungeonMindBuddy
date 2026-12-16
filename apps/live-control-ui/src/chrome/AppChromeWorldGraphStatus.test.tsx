@@ -61,7 +61,7 @@ it("explains an unavailable canvas and clears the notice once focus succeeds", (
   const action = screen.getByRole("button", { name: "Focus graph for Elderwyld" });
   fireEvent.click(action);
   expect(screen.getByRole("status")).toHaveTextContent("Couldn’t focus the canvas");
-  view.rerender(<><AppChromeWorldGraphStatus activeRoute="graph" /><main id="loaded-native-graph-canvas" tabIndex={-1}>Loaded graph</main></>);
+  view.rerender(<><AppChromeWorldGraphStatus activeRoute="graph" /><svg id="loaded-native-graph-canvas" tabIndex={0} /></>);
   fireEvent.click(screen.getByRole("button", { name: "Focus graph for Elderwyld" }));
   expect(document.getElementById("loaded-native-graph-canvas")).toHaveFocus();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -78,7 +78,7 @@ it("clears unavailable-canvas feedback when switching Worlds", () => {
 });
 
 it("targets the canvas on the Graph page without opening a separate graph dialog", () => {
-  render(<><AppChromeWorldGraphStatus activeRoute="graph" /><main id="loaded-native-graph-canvas" tabIndex={-1}>Loaded graph</main></>);
+  render(<><AppChromeWorldGraphStatus activeRoute="graph" /><svg id="loaded-native-graph-canvas" tabIndex={0} /></>);
   const target = screen.getByRole("button", { name: "Focus graph for Elderwyld" });
   const canvas = document.getElementById("loaded-native-graph-canvas");
   fireEvent.click(target);
