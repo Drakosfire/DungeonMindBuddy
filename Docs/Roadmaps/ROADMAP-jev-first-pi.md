@@ -110,9 +110,13 @@ A publication during a successful hint lookup previously retired the whole quest
 
 ### J01d decision evidence
 
-[The matched comparison](../../evals/old-mill.md#om03-decision-audit) rose from 37 to 61 mechanical passes out of 65. Four requests stalled without writing. An additional five mounted decision probes passed. The audit rejects intermediate violations even when the final edge is correct. Repeating the same reversal exposed inconsistent grouping across runs.
+[#7402](https://github.com/Drakosfire/DungeonMindBuddy/pull/7402) merged at `d768599b688`. [The matched comparison](../../evals/old-mill.md#om03-decision-audit) rose from 37 to 61 mechanical passes out of 65. Four requests stalled without writing. An additional five mounted decision probes passed. The audit rejects intermediate violations even when the final edge is correct. Repeating the same reversal exposed inconsistent grouping across runs.
 
-Keep J01 open. Make identity-only and role-changing answers distinct while preserving the majority requirement. Preserve the common participant in spelling conflicts. Check the saved Build source decision against the same question from all origins. Capture multi-section discussion answers in the mounted controls. Rerun the affected panels, verify the required signed-in cases including interruption and check owned cleanup before closing.
+Keep J01 open. Make identity-only and role-changing answers distinct while preserving the majority requirement. Preserve the common participant in spelling conflicts. Capture multi-section discussion answers in the mounted controls. Rerun the affected panels, verify the required signed-in cases including interruption and check owned cleanup before closing.
+
+### Saved Build factual questions
+
+[Saved Build source checks](../../evals/old-mill.md#om03-saved-build-source-scope) found that the source decision had changed since the earlier qualified capture. The original decision input both missed and found evidence across independent runs. Share the current factual question across saved Build with and without Connect authority and bind the menu through request construction and validation. Keep the saved historical proofs intact. The revised comparison passed 16/16 versus 13/16, four mounted controls passed and the writer-disabled Q01 reopened five supporting assertions. Verify the deployed behavior before closing this regression. Keep the existing retrieval pipeline.
 
 ### J01 decision checks
 

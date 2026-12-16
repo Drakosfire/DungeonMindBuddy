@@ -265,7 +265,15 @@ def source_need_question(*, contextual=False):
 
 def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
-    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, WORLD_MENU, _SAVED_WORLD_MENU):
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, WORLD_MENU):
+        question["instructions"] = (
+            "Choose anchored for discussion of a supplied premise, hypothetical, correction, draft or prior dialogue. "
+            "A correction supplies information. Honor any request to avoid new searches. "
+            "Choose source_lookup for factual questions about what happened, even without a named source. "
+            "Names in the request and an open draft are leads, not evidence. Use source_lookup to research "
+            "the World, resolve competing accounts, or cite or verify a saved page."
+        )
+    elif not saved_page_scope and menu_digest in (_PRIOR_SCOPED_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
         question["instructions"] = (
             "Choose anchored when the author supplies a correction or asks for an offer "
             "based on it, unless they also ask you to research it. A correction supplies "
@@ -345,7 +353,8 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     if question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
         options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
     elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
-                    opening_discussion_source_question(),
+                    opening_discussion_source_question(menu_digest=SCOPED_BUILD_MENU_DIGEST),
+                    opening_discussion_source_question(menu_digest=_PRIOR_SCOPED_MENU),
                     opening_discussion_source_question(menu_digest=_RESEARCH_MENU_DIGEST)):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
@@ -998,13 +1007,18 @@ _RESEARCH_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
 Researching the World corpus, verifying what was recorded, or resolving competing
 accounts from evidence is discussion unless the author also requests an edit.
 """
-_SCOPED_BUILD_GUIDANCE = _RESEARCH_SCOPED_BUILD_GUIDANCE + """
+_PRIOR_SCOPED_GUIDANCE = _RESEARCH_SCOPED_BUILD_GUIDANCE + """
 Choose discuss for a correction to the account, a statement of what should change,
 or a request to offer a revision for the author to decide. Even detailed replacement
 facts are discussion until the author asks for writing. Choose write_current_page
 only for a direction to write on the active page. Its presence alone never selects it.
 """
 _RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
+_PRIOR_SCOPED_MENU = digest(question(guidance=_PRIOR_SCOPED_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
+_SCOPED_BUILD_GUIDANCE = _PRIOR_SCOPED_GUIDANCE + (
+    "Use discuss for factual questions about past events and offers to revise later. "
+    "A draft requires a request to produce the actual text.\n"
+)
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
 from .surface_action_catalog import CANCEL_CONNECT, GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, WORLD_RELATIONSHIPS, _RECORDED_RELATIONSHIPS, conversation_work
@@ -1014,10 +1028,13 @@ _WORLD_WORK = MappingProxyType({
        for key, description in WORLD_RELATIONSHIPS.items()},
     **_SCOPED_BUILD_WORK,
 })
-_WORLD_GUIDANCE = (
+_WORLD_PREFIX = (
     "Choose the destination the user requested. The active page and its available editor "
-    "operations do not constrain World actions.\n" + _SCOPED_BUILD_GUIDANCE
+    "operations do not constrain World actions.\n"
 )
+_PRIOR_WORLD_GUIDANCE = _WORLD_PREFIX + _PRIOR_SCOPED_GUIDANCE
+_PRIOR_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_WORLD_WORK))
+_WORLD_GUIDANCE = _WORLD_PREFIX + _SCOPED_BUILD_GUIDANCE
 WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_WORLD_WORK))
 WORLD_RESOLVER = _resolver_digest(_WORLD_WORK)
 
@@ -1028,13 +1045,15 @@ _SAVED_WORLD_WORK = MappingProxyType({
        for key, description in _RECORDED_RELATIONSHIPS.items()},
     **_SCOPED_BUILD_WORK,
 })
-_SAVED_WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_SAVED_WORLD_WORK))
+_SAVED_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_SAVED_WORLD_WORK))
 
 _MENU_CONTRACTS = MappingProxyType({
     WORLD_MENU: (_WORLD_GUIDANCE, _WORLD_WORK, WORLD_RESOLVER),
-    _SAVED_WORLD_MENU: (_WORLD_GUIDANCE, _SAVED_WORLD_WORK, _resolver_digest(_SAVED_WORLD_WORK)),
+    _PRIOR_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _WORLD_WORK, WORLD_RESOLVER),
+    _SAVED_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _SAVED_WORLD_WORK, _resolver_digest(_SAVED_WORLD_WORK)),
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     _RESEARCH_MENU_DIGEST: (_RESEARCH_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
+    _PRIOR_SCOPED_MENU: (_PRIOR_SCOPED_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     digest(question(guidance=_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
         (_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
@@ -1616,7 +1635,8 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     instructions = decision_instructions(menu_digest)
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
-        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _RESEARCH_MENU_DIGEST, WORLD_MENU, _SAVED_WORLD_MENU):
+        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _PRIOR_SCOPED_MENU, _RESEARCH_MENU_DIGEST,
+                               WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
             raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None

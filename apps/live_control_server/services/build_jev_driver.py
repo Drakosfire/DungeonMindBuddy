@@ -625,7 +625,8 @@ class BuildJevDriver:
             )
 
             if opening_discussion_scope:
-                source_question = opening_discussion_source_question(saved_page_scope=mounted_draft_scope)
+                source_question = opening_discussion_source_question(
+                    saved_page_scope=mounted_draft_scope, menu_digest=menu)
             elif mounted_draft_scope and a.request.build_write_capability is None and capture is None:
                 source_question = read_only_source_need_question()
             else:
