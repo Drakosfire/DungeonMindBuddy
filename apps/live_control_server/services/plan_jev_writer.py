@@ -430,10 +430,13 @@ def _competing_directions(frame):
     return not sources.isdisjoint(targets)
 
 
-def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring):
-    """Give admitted Build discussions more room to satisfy user constraints."""
+def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring, task=None, evidence=None):
+    """Give complex answers more room without changing authoring or Rules."""
     if default != "low" or not shared or rules_active or authoring or not isinstance(provider_work, dict):
         return default
+    if (task in {"answer", "build_discussion", "scoped_discussion", "plan_contextual_discussion"}
+            and _competing_directions(evidence)):
+        return "medium"
     build = provider_work.get("build_work")
     work = build.get("requested_work") if isinstance(build, dict) else None
     if (isinstance(work, dict) and work.get("requested_work") == "discuss"
@@ -655,10 +658,8 @@ class PlanJevWriter:
             provider_work=self.provider_work if self.shared else None,
             rules_active=bool(rule_frame.lookups),
             authoring=getattr(rules, 'authoring', None) is not None,
+            task=task, evidence=self.provider_frame if self.shared else None,
         )
-        if (self.shared and self.reasoning_effort == "low" and task in {"answer", "build_discussion", "scoped_discussion"}
-                and not rule_frame.lookups and _competing_directions(self.provider_frame)):
-            self.reasoning_effort = "medium"
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance

@@ -564,3 +564,14 @@ def test_competing_directions_require_same_entity_and_predicate():
     assert not _competing_directions(dict(native_assertions=None))
     assert not competing(edge("a", "b"), edge("a", "c"), edge("b", "a", "knows"))
     assert competing(edge("a", "b"), edge("b", "c"))
+
+    from apps.live_control_server.services.plan_jev_writer import _discussion_reasoning_effort
+
+    def effort(task="plan_contextual_discussion", *, rules=False, authoring=False):
+        return _discussion_reasoning_effort("low", shared=True, provider_work={"requested_work": "discuss"},
+            task=task, rules_active=rules, authoring=authoring,
+            evidence=dict(native_assertions=dict(assertions=[edge("a", "b"), edge("b", "c")])))
+
+    assert effort() == "medium"
+    assert effort("answer") == "medium"
+    assert effort(rules=True) == effort(authoring=True) == effort("clarify") == "low"
