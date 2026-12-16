@@ -238,3 +238,17 @@ it('puts exact names and aliases ahead of more than 50 longer matches', async ()
  expect(rows[2]).toHaveTextContent('Object 0');
  expect(list.getByRole('button', {name:'Show all 52 objects'})).toBeVisible();
 });
+
+it("indexes supporting sources once for the selected records across label changes", async () => {
+ const packet = detail();
+ const role = vi.fn(() => "support");
+ packet.entity.evidence = [{evidence_ref_id:"ev", get evidence_role() { return role(); }}];
+ packet.entity.assertions = Array.from({length: 12}, (_,i) => ({...record(0), assertion_id:String(i)}));
+ const props = {detail:packet, entityId:"e0", label:"Object 0"};
+ const {rerender} = render(<NativeGraphObjectDetails {...props} />);
+ await screen.findByText(/No statblock linked/);
+ expect(screen.getAllByLabelText("Reviewed Graph record")).toHaveLength(12);
+ expect(role).toHaveBeenCalledTimes(1);
+ rerender(<NativeGraphObjectDetails {...props} label="Renamed" />);
+ expect(role).toHaveBeenCalledTimes(1);
+});

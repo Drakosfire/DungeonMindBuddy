@@ -131,3 +131,21 @@ describe("GraphNodeExplorer", () => {
     expect(inspect).not.toHaveBeenCalled();
   });
 });
+
+it("shares one supporting source index across dossier sections and respects source access changes", () => {
+  const role = vi.fn(() => "support");
+  const selected = { ...detail, entity: { ...detail.entity,
+    evidence: [{ evidence_ref_id: "e", get evidence_role() { return role(); } }],
+    assertions: Array.from({ length: 12 }, (_, i) => ({ ...detail.entity.assertions[0]!, assertion_id: String(i) })),
+  } };
+  const props = { detail: selected, node: { id: "lysandra", name: "Lysandra", kind: "person" as const },
+    revision: "rev", labels: new Map([["stafl", "Stafl"]]), onFocus: vi.fn(), onClose: vi.fn(), onExplore: vi.fn() };
+  const { rerender } = render(<GraphNodeExplorer {...props} entityOnly />);
+  expect(role).not.toHaveBeenCalled();
+  rerender(<GraphNodeExplorer {...props} entityOnly sourceReads />);
+  expect(role).toHaveBeenCalledTimes(1);
+  rerender(<GraphNodeExplorer {...props} entityOnly sourceReads navigationDisabled />);
+  expect(role).toHaveBeenCalledTimes(1);
+  rerender(<GraphNodeExplorer {...props} entityOnly />);
+  expect(screen.queryByText(/1 supporting source/)).toBeNull();
+});

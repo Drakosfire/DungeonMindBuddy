@@ -1,6 +1,6 @@
 import { NodeDossier } from "../graphLens/NodeDossier";
 import { GraphNodeViewer } from "../graphLens/GraphNodeViewer";
-import { useRef, useEffect, type Ref } from "react";
+import { useRef, useEffect, useMemo, type Ref } from "react";
 import { type NativeGraphEntity } from "../api/nativeGraphInspection";
 import { projectNativeObject } from "../graphLens/nativeObjectProjection";
 import { compactNodeLabel, type NodeLabels } from "./graphNodeExplorerModel";
@@ -22,8 +22,9 @@ export function NativeGraphNodeExplorer({ node, revision, detail, labels, entity
   const menuRef = useRef<HTMLDetailsElement>(null);
   const menuTriggerRef = useRef<HTMLElement>(null);
   useEffect(() => { if (menuRef.current) menuRef.current.open = false; }, [node.id, revision]);
-  const model = mode === "managed" && status === "ready" && detail?.entity.found
-    ? projectNativeObject({ kind: "admitted-native", entityId: node.id, pin: detail.scope }, detail, labels).dossier : null;
+  const model = useMemo(() => mode === "managed" && status === "ready" && detail?.entity.found
+    ? projectNativeObject({ kind: "admitted-native", entityId: node.id, pin: detail.scope }, detail).dossier(labels) : null,
+    [mode, status, detail, node.id, labels]);
   const isPartial = partial || (detail?.entity.completeness.status !== undefined && detail.entity.completeness.status !== "complete");
   return <GraphNodeViewer label={nodeLabel}
     kind={presentation.displayKind === "character (role unspecified)" ? "character" : presentation.displayKind}
