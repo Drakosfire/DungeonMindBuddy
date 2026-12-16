@@ -148,9 +148,10 @@ it('does not present whole-body exposure as a smaller passage',async()=>{
  expect(screen.getByRole('combobox',{name:'Read passage'})).toHaveValue('');
  expect(screen.queryByRole('option',{name:/Full source · lines/})).not.toBeInTheDocument();
 });
-it.each(['missing','overlap','duplicate','utf16','line-mismatch','line-overflow'] as const)('rejects %s passage descriptors without showing text',async problem=>{
+it.each(['missing','truncated','overlap','duplicate','utf16','line-mismatch','line-overflow'] as const)('rejects %s passage descriptors without showing text',async problem=>{
  const packet=passageBody();
  if(problem==='missing')delete (packet as Partial<NativeSourceBody>).section_catalog;
+ else if(problem==='truncated')packet.section_catalog!.sections.pop();
  else if(problem==='overlap')packet.section_catalog!.sections[1].char_start=16;
  else if(problem==='duplicate')packet.section_catalog!.sections[1].section_id='a'.repeat(64);
  else if(problem==='line-mismatch')packet.section_catalog!.sections[0].line_end=1;
