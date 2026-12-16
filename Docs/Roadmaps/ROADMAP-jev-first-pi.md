@@ -70,7 +70,7 @@ See the [scoped answer comparison](../../evals/old-mill.md#om03-scoped-answers).
 
 [Release fingerprint #7388](https://github.com/Drakosfire/DungeonMindBuddy/pull/7388) and [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49745730827) verified App 0247, live `60ee6ddfba0` and public readiness. Removed the temporary packet secret and verified absence. Saved Build initially asked a generic question when the test prefix named a third object. The unprefixed request offered three Eliras. After reload a contrast selected Elira North once and saved Elira North → patron_of → Corvin Vale. Both links worked after another reload. The unrelated page text and saved time stayed unchanged. The answer trace showed one Jev choice and no new workflow vote, although the timeline still labeled it as choosing Connect.
 
-**Next gate.** Account for contextual names in the existing directed proposal. Preserve the no-drop rule for competing names and verify a setting alongside an ambiguous endpoint. Correct the misleading choice timeline. Keep J01b.1 behind this check.
+**Contextual names · local 4/4.** With two exact names and an ambiguous group, offer a complete pair or a namesake question with an explicit setting in the same proposal. A setting can never authorize a direct write. Keep all competing spellings. Label a bound pair as resolved rather than claiming a fresh Jev decision. Verify the previously failed heading and trace in production before J01b.1.
 
 ### J01 decision checks
 

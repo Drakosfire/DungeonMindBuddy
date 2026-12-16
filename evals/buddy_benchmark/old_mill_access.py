@@ -88,6 +88,11 @@ for key, answer in PATRON_IDENTITIES.items():
     CASES[key] = [PATRON_CONFLICT, answer]
 
 CASES["patron-namesakes"] = [*CASES["patron"], "Mira Vale, not Mira Quill."]
+CASES["patron-setting"] = ["At the Old Mill, add a connection between the Weaver and Mira that Mira is the Weaver’s patron.",
+                           "Mira Vale, not Mira Quill."]
+CASES["patron-heading"] = ["Old Mill notes — Add a connection between the Weaver and Mira that Mira is the Weaver’s patron.",
+                           "Mira Vale, not Mira Quill."]
+NAMESAKES = {"patron-namesakes", "patron-setting", "patron-heading"}
 CASES["loaded-retry"] = [
     "What might a baker sell at a fair? Just discuss it.",
     *CASES["patron"],
@@ -224,7 +229,7 @@ def assert_connect_owner(turns, *, expected_change=None):
 
 
 def check_workflow(observed, variant, write_index):
-    answers = (IDENTITY_CASES | PATRON_IDENTITIES.keys() | {"patron-namesakes"}) - {
+    answers = (IDENTITY_CASES | PATRON_IDENTITIES.keys() | NAMESAKES) - {
         "ambiguous"
     }
     if variant in answers:
@@ -271,7 +276,7 @@ def exercise(out, bundle, surface, variant):
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
-    if variant == "patron-namesakes":
+    if variant in NAMESAKES:
         names += [("Mira Vale", "person"), ("Mira Quill", "person"), ("Weaver", "person")]
         source, label, target = "Mira Vale", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
@@ -361,7 +366,7 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant == "patron-namesakes")
+    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
@@ -455,13 +460,15 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if (variant in PATRON_IDENTITIES or variant == "patron-namesakes") and (index == 0 or variant in NO_GRAPH_WRITE):
+            if (variant in PATRON_IDENTITIES or variant in NAMESAKES) and (index == 0 or variant in NO_GRAPH_WRITE):
                 question = turn["visibleReply"].casefold()
                 assert "?" in question and "mira" in question, "Expected an identity question"
                 if variant in PATRON_IDENTITIES:
                     assert "myra" in question, "Clarification must distinguish both people"
                 else:
                     assert "vale" in question and "quill" in question
+                    if variant in {"patron-setting", "patron-heading"}:
+                        assert "old mill" not in question and "→ patron of → weaver" in question
                 assert turn["after"] == result["before"], "No changes during clarification"
             elif index == 0 and variant in IDENTITY_CASES:
                 assert "elira" in turn["saved"]["assistant_text"].casefold() and "?" in turn["saved"]["assistant_text"]

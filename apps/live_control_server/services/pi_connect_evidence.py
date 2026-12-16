@@ -129,6 +129,13 @@ def directed(command, envelope, refs, decision):
     if refs.search_alias and refs.search_alias not in used:
         return "Which search match did you mean? Nothing changed."
     omitted = refs.explicit.keys() - used
+    if "setting" in decision:
+        # An incidental name may narrow a question, never authorize a write.
+        context = decision["setting"]
+        if (decision["action"] != "resolve" or len(refs.explicit) != 2 or omitted != {context} or len(options) < 2 or len(fixed) != 1
+                or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):
+            return "Which names belong in the relationship? Nothing changed."
+        omitted = set()
     if decision["action"] == "named_role" and omitted != {decision["role_alias"]}:
         return "Which object names refer to the role? Nothing changed."
     for alias in omitted:
@@ -191,6 +198,10 @@ async def resolve(action, command, hits=None):
         else:
             # Optional fragments and contextual references need not participate.
             actions.append("resolve")
+            if len(refs.explicit) == 2:
+                groups = [key for key, group in refs.groups.items() if key not in refs.explicit and len(group) > 1]
+                if groups:
+                    state.update(mentioned=list(refs.explicit), ambiguous_groups=groups)
     if len(actions) == 1:
         return "Which existing objects should I use? Nothing changed."
     decision = await interpret(action, dict(state, actions=actions))

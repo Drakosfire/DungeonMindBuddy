@@ -1524,3 +1524,32 @@ def test_overlapping_names_in_group_have_one_option_per_record():
     question = facts.directed(command, dict(graph=view, native_world_id="world", binding_version=1), refs,
         dict(action="identify", alternatives=["a", "b"], common="c", missing="source", predicate="leads"))
     assert sorted(p.name for p in question.pending.alternatives) == ["Elira", "Elira Vale"]
+
+
+def test_contextual_name_can_only_propose_a_question(monkeypatch):
+    from types import SimpleNamespace
+
+    message = "At the Orchard, record that Dara mentors Leon."
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    envelope = dict(graph=view, native_world_id="world", binding_version=1)
+    command = connect.ConnectRequest(message, turn_id=uuid4())
+    refs = facts.references(view, message)
+    decision = dict(action="resolve", source="a", target="b", setting="c", predicate="mentors")
+
+    async def interpret(action, state):
+        from apps.live_control_server.services.pi_connect_reasoning import contextual_pairs
+        pairs = contextual_pairs(state["objects"], state["mentioned"], state["ambiguous_groups"])
+        assert len(pairs) == 6
+        for pair in pairs.values():
+            assert {"b", "c"} <= set(pair.values())
+            assert ("a" in pair.values()) == ("setting" in pair)
+        return decision
+
+    monkeypatch.setattr(facts, "interpret", interpret)
+    result = asyncio.run(facts.resolve(SimpleNamespace(envelope=envelope, previous_user_messages=()), command))
+    assert result.pending.fixed.name == "Leon"
+    assert {p.name for p in result.pending.alternatives} == {"Dara Reed", "Dara Holt"}
+    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a")):
+        assert isinstance(facts.directed(command, envelope, refs, decision | invalid), str)
