@@ -14,7 +14,7 @@ from apps.live_control_server.services.graph_document_source import GraphDocumen
 from application_state.content.connected_pages import locked_operation
 from apps.live_control_server.services import connected_page_native_graph as native_graph
 from apps.live_control_server.services.workspace_document_registry import (
-    create_workspace_document, get_workspace_document, get_committed_page_snapshot, list_workspace_documents,
+    create_workspace_document, get_workspace_document, get_committed_page_snapshot, WorkspaceDocumentRegistryError,
 )
 from apps.live_control_server.services.tiptap_markdown_write import (
     TiptapMarkdownWritePrepareRequest, TiptapMarkdownWriteCommitRequest,
@@ -299,9 +299,14 @@ def _legacy_graph_request(root, state, intent):
 
 
 def _response(root, state):
-    page = (get_workspace_document(root, state['page_id']) if state['phase'] != 'reserved'
-            else next((record for record in list_workspace_documents(root, kind='worldbuilding_source')
-                       if record.document_id == state['page_id']), None))
+    try:
+        page = get_workspace_document(root, state['page_id'])
+    except WorkspaceDocumentRegistryError as exc:
+        if state['phase'] != 'reserved' or exc.status_code != 404:
+            raise
+        page = None
+    if state['phase'] == 'reserved' and page and page.status != 'active':
+        page = None
     intent = parse_connected_page_intent(state['intent'])
     if page and (page.status != 'active' or page.kind != 'worldbuilding_source'
                  or page.world_id != intent.world_id or page.campaign_id != intent.world_id
@@ -346,8 +351,7 @@ def prepare_connected_page(root: Path, intent: ConnectedPageRequest, *, principa
             raise ConnectedPageError('This historical page is retained; its retired Graph writer cannot resume')
         source = _ownership(root, intent, initial=state is None)
         if state is None:
-            if any(record.connected_page_operation_id == str(intent.operation_id)
-                   for record in list_workspace_documents(root, kind='worldbuilding_source', status=None)):
+            if journal.retained_page_world() is not None:
                 raise ConnectedPageError('The created page is retained but its operation is unavailable')
             working_hash = verify_saved_excerpt(root,intent) if isinstance(intent,SavedConnectedPageIntent) else working_hash
             native_graph.validate_identities(intent, principal)
@@ -388,17 +392,19 @@ def prepare_connected_page(root: Path, intent: ConnectedPageRequest, *, principa
         return response
 
 
+def _require_world_operation(journal, world_id):
+    state = _read(journal)
+    if state is None and journal.retained_page_world() == world_id:
+        raise ConnectedPageError('The created page is retained but its operation is unavailable')
+    if state is None or state['intent']['world_id'] != world_id:
+        raise ConnectedPageError('Connected-page operation not found in this World', status_code=404)
+    return state
+
+
 def get_connected_page(root: Path, operation_id, world_id: str, *, principal=None, authorize=None):
     root = artifact_data_root(root)
     with locked_operation(operation_id) as journal:
-        state = _read(journal)
-        if state is None:
-            if any(record.connected_page_operation_id == str(operation_id) and record.world_id == world_id
-                   for record in list_workspace_documents(root, kind='worldbuilding_source', status=None)):
-                raise ConnectedPageError('The created page is retained but its operation is unavailable')
-            raise ConnectedPageError('Connected-page operation not found in this World', status_code=404)
-        if state['intent']['world_id'] != world_id:
-            raise ConnectedPageError('Connected-page operation not found in this World', status_code=404)
+        state = _require_world_operation(journal, world_id)
         if state.get('hosted_owner') is not None:
             _require_operation_owner(state, principal)
         _ownership(root, parse_connected_page_intent(state['intent']))
@@ -412,14 +418,7 @@ def confirm_connected_page(root: Path, operation_id, world_id: str, confirm_toke
     native_graph.require_native_graph_gm(principal)
     root = artifact_data_root(root)
     with locked_operation(operation_id) as journal:
-        state = _read(journal)
-        if state is None:
-            if any(record.connected_page_operation_id == str(operation_id) and record.world_id == world_id
-                   for record in list_workspace_documents(root, kind='worldbuilding_source', status=None)):
-                raise ConnectedPageError('The created page is retained but its operation is unavailable')
-            raise ConnectedPageError('Connected-page operation not found in this World', status_code=404)
-        if state['intent']['world_id'] != world_id:
-            raise ConnectedPageError('Connected-page operation not found in this World', status_code=404)
+        state = _require_world_operation(journal, world_id)
         _require_operation_owner(state, principal)
         _ownership(root, parse_connected_page_intent(state['intent']))
         _response(root, state)

@@ -190,10 +190,10 @@ def test_utf16_selection_and_marks_are_verified(case):
     assert case.client.post('/api/live/connected-pages/prepare', json=request).status_code == 409
 
 
-@pytest.mark.parametrize('failure_point', ['create', 'save', 'evidence', 'prepare', 'publish'])
+@pytest.mark.parametrize('failure_point', ['before_create', 'create', 'save', 'evidence', 'prepare', 'publish'])
 def test_response_loss_retries_one_reserved_page(case, monkeypatch, failure_point):
     c = case
-    functions = {'create': 'create_workspace_document', 'save': 'commit_tiptap_markdown_write',
+    functions = {'before_create': 'create_workspace_document', 'create': 'create_workspace_document', 'save': 'commit_tiptap_markdown_write',
         'evidence': 'publish_native_source_evidence_extension', 'prepare': 'prepare', 'publish': 'confirm'}
     name = functions[failure_point]
     boundary = owner.native_graph if failure_point in ('evidence', 'prepare', 'publish') else owner
@@ -201,6 +201,8 @@ def test_response_loss_retries_one_reserved_page(case, monkeypatch, failure_poin
     failed = False
     def lose_response(*args, **kwargs):
         nonlocal failed
+        if failure_point == 'before_create':
+            raise owner.ConnectedPageError('Interrupted before creating the reserved Page')
         result = original(*args, **kwargs)
         if not failed:
             failed = True
@@ -216,7 +218,7 @@ def test_response_loss_retries_one_reserved_page(case, monkeypatch, failure_poin
         assert c.client.post('/api/live/connected-pages/prepare', json=c.request).status_code == 409
         retained = get(c)
         assert retained.status_code == 200, retained.text
-        assert retained.json()['page'], retained.text
+        assert (retained.json()['page'] is None) == (failure_point == 'before_create'), retained.text
         monkeypatch.setattr(boundary, name, original)
         operation = prepare(c)
         assert confirm(c, operation).status_code == 200
@@ -390,17 +392,32 @@ def test_operation_rejects_non_loopback_even_with_operator_bearer(case):
     assert case.authority.publish_calls == 0
 
 
-def test_missing_operation_with_retained_page_is_not_reported_as_safe_absence(case):
+@pytest.mark.parametrize('discarded', [False, True])
+def test_missing_operation_with_retained_page_is_not_reported_as_safe_absence(case, monkeypatch, discarded):
+    from application_state.content import pages
+
+    def reject_inventory(**kwargs):
+        pytest.fail('operation lookup should never enumerate the Page catalog')
+
+    original_inventory = pages.page_inventory
+    monkeypatch.setattr(pages, 'page_inventory', reject_inventory)
     operation = prepare(case)
+    page_id = operation['page']['document_id']
+    if discarded:
+        discard_workspace_document(case.root, page_id)
     from application_state.unit_of_work import unit_of_work
     with unit_of_work() as conn:
         conn.execute('DELETE FROM content.connected_page_operation WHERE operation_id=%s', (case.request['operation_id'],))
+    foreign = case.client.get('/api/live/connected-pages/' + operation['operation_id'],
+                              params={'world_id': 'another-world'})
+    assert foreign.status_code == 404
+    assert confirm(case, operation).status_code == 409
     response = get(case)
     assert response.status_code == 409
     retry = case.client.post('/api/live/connected-pages/prepare', json=case.request)
     assert retry.status_code == 409
-    assert len(list_workspace_documents(case.root, kind='worldbuilding_source')) == 2
-    assert get_workspace_document(case.root, operation['page']['document_id']).status == 'active'
+    assert len(original_inventory(status=None, world_id=case.record.world_id)) == 2
+    assert get_workspace_document(case.root, page_id).status == ('discarded' if discarded else 'active')
     assert case.authority.publish_calls == 0
 
 
