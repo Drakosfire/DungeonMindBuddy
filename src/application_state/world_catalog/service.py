@@ -7,6 +7,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
+from itertools import chain, groupby
+from operator import itemgetter
 import re
 import unicodedata
 from uuid import uuid4
@@ -120,34 +122,38 @@ def _binding_payload(row):
 
 
 def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[str]] | None = None) -> list[StoredWorld]:
-    where = '' if world_id is None else ' WHERE world_id=%s'
+    where = '' if world_id is None else ' WHERE w.world_id = %s'
     params = () if world_id is None else (world_id,)
     if owner_scope is not None:
-        where = (' WHERE world_id IN (SELECT world_id FROM workspace.managed_world'
-                 ' WHERE owner_subject=%s AND world_id=ANY(%s))')
+        where = ' WHERE w.owner_subject = %s AND w.world_id = ANY(%s)'
         params = owner_scope
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute('SELECT * FROM workspace.managed_world' + where + ' ORDER BY world_id', params)
+        cur.execute("""
+            SELECT w.*, b.native_world_id, b.status, b.binding_version, b.validated_at,
+                   b.validated_head_revision_id, b.provisioning_id, b.initialization_revision_id,
+                   g.subject, g.granted_by_subject, g.can_read, g.can_write, g.can_manage, g.can_share
+            FROM workspace.managed_world w
+            LEFT JOIN workspace.world_native_binding b USING (world_id)
+            LEFT JOIN workspace.world_access_grant g USING (world_id)
+        """ + where + ' ORDER BY w.world_id, g.ordinal', params)
         rows = cur.fetchall()
-        cur.execute('SELECT * FROM workspace.world_native_binding' + where, params)
-        bindings = {row['world_id']: row for row in cur.fetchall()}
-        cur.execute('SELECT * FROM workspace.world_access_grant' + where + ' ORDER BY world_id,ordinal', params)
-        grants = {}
-        for row in cur.fetchall():
-            grants.setdefault(row['world_id'], []).append({
-                'subject': row['subject'], 'granted_by_subject': row['granted_by_subject'],
-                'permissions': [p for p in _PERMISSIONS if row['can_' + p]],
-            })
     result = []
     try:
-        for row in rows:
-            data = dict(row)
-            revision = data.pop('revision')
-            binding = bindings.get(row['world_id'])
-            if binding is not None:
-                data['native_graph_binding'] = _binding_payload(binding)
-            data['access_grants'] = grants.get(row['world_id'], [])
-            result.append(StoredWorld(_require_storage_metadata(WorldContainerRecord.model_validate(data)), revision))
+        for _, group in groupby(rows, itemgetter('world_id')):
+            # Only grants vary within a World. The left join keeps unshared Worlds.
+            row = next(group)
+            grants = [{
+                'subject': grant['subject'], 'granted_by_subject': grant['granted_by_subject'],
+                'permissions': [p for p in _PERMISSIONS if grant['can_' + p]],
+            } for grant in chain((row,), group) if grant['subject'] is not None]
+            data = {key: row[key] for key in ('world_id', 'name', 'source_root_relpath', 'created_at', 'owner_subject')}
+            if row['native_world_id'] is not None:
+                data['native_graph_binding'] = _binding_payload({key: row[key] for key in (
+                    'world_id', 'native_world_id', 'status', 'binding_version', 'validated_at',
+                    'validated_head_revision_id', 'provisioning_id', 'initialization_revision_id',
+                )})
+            data['access_grants'] = grants
+            result.append(StoredWorld(_require_storage_metadata(WorldContainerRecord.model_validate(data)), row['revision']))
     except (ValueError, ApplicationStateValidationError) as exc:
         raise ApplicationStateIntegrityError('stored World metadata is invalid') from exc
     return result
