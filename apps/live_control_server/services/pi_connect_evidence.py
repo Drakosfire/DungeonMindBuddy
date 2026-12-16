@@ -1,7 +1,6 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
-import re
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
@@ -32,21 +31,26 @@ def search(envelope, world, principal, query):
 class References:
     groups: dict[str, tuple[Participant, ...]]
     labels: dict[str, str]
+    explicit: dict[str, set[str]]
+    search_alias: str | None
 
 
 def references(graph, message, *, context="", hits=None):
-    """Resolve exact spans first. A shorter name may denote a set, never a guessed member."""
+    """Keep exact mentions, possible fragments and search alternatives distinct."""
     if explorer.incomplete_identity_lookup(graph):
         return "Graph lookup is incomplete. Nothing changed."
-    names, display = {}, {}
+    names, display, words = {}, {}, {}
     for node in graph["nodes"]:
+        key = node["id"]
         for name in node["presentation"]["recorded_names"]:
             if name.strip():
-                names.setdefault(name.casefold(), set()).add(node["id"])
-                display[node["id"]] = max(name, display.get(node["id"], ""), key=len)
-    found = {}
+                names.setdefault(name.casefold(), {})[key] = name
+                display[key] = max(name, display.get(key, ""), key=len)
+                for word in name.casefold().split():
+                    words.setdefault(word, set()).add(key)
+    found, explicit = {}, {}
 
-    def collect(text):
+    def collect(text, current):
         occupied = []
         for name in sorted(names, key=lambda n: (-len(n), n)):
             for match in name_matches(name, text):
@@ -60,27 +64,41 @@ def references(graph, message, *, context="", hits=None):
                 for alias, values in names.items():
                     if alias.startswith(name + " ") or alias == "the " + name or name == "the " + alias:
                         ids.update(values)
-                found.setdefault(frozenset(ids), name)
-        for part in re.finditer(r"\w+", text):
-            if any(a <= part.start() and part.end() <= b for a, b in occupied):
-                continue
-            if any(m.span() == part.span() for m in name_matches(part.group(), text)):
-                matches = {i for n, ids in names.items() if part.group() in n.split() for i in ids}
-                if len(matches) > 1:
-                    found.setdefault(frozenset(matches), part.group())
+                group = frozenset(ids)
+                found.setdefault(group, name)
+                if current:
+                    explicit.setdefault(group, set()).add(name)
+        for word, matches in words.items():
+            if len(matches) > 1 and any(
+                not any(a <= m.start() and m.end() <= b for a, b in occupied)
+                for m in name_matches(word, text)
+            ):
+                found.setdefault(frozenset(matches), word)
         return True
 
-    if not collect(message.casefold()) or (len(found) < 2 and context and not collect(context.casefold())):
+    if not collect(message.casefold(), True) or (len(explicit) < 2 and context and not collect(context.casefold(), False)):
         return "Which two objects do you mean? Their names overlap."
-    for key, name in (hits or {}).items():
-        if names.get(name.casefold()) == {key} and not any(key in group for group in found):
-            found[frozenset([key])] = name.casefold()
-    groups, labels = {}, {}
+    nominated = None
+    if hits is not None:
+        # A complete search can still yield multiple plausible answers to one gap.
+        # Never discard an unverified hit to manufacture a unique survivor.
+        if any(set(names.get(label.casefold(), {})) != {key} for key, label in hits.items()):
+            return "I couldn't verify all search matches. Which objects did you mean?"
+        nominated = frozenset(hits).difference(*found)
+        if not nominated:
+            return "The search found no new matches. Which objects did you mean?"
+        found[nominated] = " / ".join(sorted(hits[k] for k in nominated)).casefold()
+    groups, labels, required = {}, {}, {}
+    search_alias = None
     for i, (keys, label) in enumerate(sorted(found.items(), key=lambda x: x[1])):
         alias = chr(97 + i) if i < 26 else f"item{i}"
-        groups[alias] = tuple(Participant(object_id=k, name=display[k]) for k in sorted(keys))
-        labels[alias] = display[next(iter(keys))] if len(keys) == 1 else label
-    return References(groups, labels)
+        groups[alias] = tuple(Participant(object_id=k, name=names.get(label, {}).get(k, display[k])) for k in sorted(keys))
+        labels[alias] = groups[alias][0].name if len(keys) == 1 else label
+        if keys in explicit:
+            required[alias] = explicit[keys]
+        if keys == nominated:
+            search_alias = alias
+    return References(groups, labels, required, search_alias)
 
 
 def directed(command, envelope, refs, decision):
@@ -104,10 +122,10 @@ def directed(command, envelope, refs, decision):
         source, target = refs.groups[left], refs.groups[right]
         options, fixed, missing = (source, target, "source") if len(source) > 1 else (target, source, "target")
     # Never drop a third participant. A named object can also be the supplied role.
-    for alias in refs.groups.keys() - used:
-        name = refs.labels[alias].casefold()
-        if (any(name_matches(name, command.message.casefold()))
-                and not any(name_matches(name, predicate.replace("_", " ")))):
+    if refs.search_alias and refs.search_alias not in used:
+        return "Which search match did you mean? Nothing changed."
+    for alias in refs.explicit.keys() - used:
+        if not any(any(name_matches(name, predicate.replace("_", " "))) for name in refs.explicit[alias]):
             return "Which names belong in the relationship? Nothing changed."
     if len(fixed) == 1 and len(options) > 1:
         options = tuple(p for p in options if p.object_id != fixed[0].object_id)
@@ -133,10 +151,10 @@ async def resolve(action, command, hits=None):
         return refs
     if not command.turn_id and any(len(g) > 1 for g in refs.groups.values()):
         return "I found several matching objects. Which one did you mean?"
-    state = dict(request=command.message, objects=refs.labels, previous_user_messages=[] if len(refs.groups) >= 2 and all(
-        any(name_matches(label.casefold(), command.message.casefold())) for label in refs.labels.values()) else list(history))
+    state = dict(request=command.message, objects=refs.labels,
+                 previous_user_messages=[] if len(refs.explicit) >= 2 else list(history))
     if hits is not None:
-        state["search_matches"] = [k for k, group in refs.groups.items() if any(p.object_id in hits for p in group)]
+        state["search_matches"] = [refs.search_alias]
     decisions = {}
     if len(refs.groups) == 2:
         for label in graph["capabilities"]["allowed_predicates"]:

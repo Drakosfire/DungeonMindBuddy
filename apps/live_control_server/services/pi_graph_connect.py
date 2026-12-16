@@ -351,7 +351,7 @@ class GraphConnect(GraphAction):
         if self.query:
             result = search(self.envelope, world, self.principal, self.query)
             hits = {n.node_id: n.label for n in result.nodes if n.node_id in result.matched_node_ids}
-            if result.outcome != "enough" or not hits:
+            if result.outcome != "enough" or not hits or set(hits) != set(result.matched_node_ids):
                 return self.stop("Which existing objects should I use? I couldn't verify both references.")
         command = self.command
         participants = (*command.pending.alternatives, command.pending.fixed) if command.pending else ()

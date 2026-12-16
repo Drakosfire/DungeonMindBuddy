@@ -244,6 +244,10 @@ The two intermediate scoped runs passed 3/4 and 6/8. Together they used 64 Jev c
 | --- | --- | --- | --- |
 | Structured custom labels | 2/4. Both conflicts asked first. Reversal and namesake passed. Split role vote repeated the question. Restated inverse saved `report_to` instead of `reports_to`. | 20 (28,599 / 4,493) | 7 (6,130 / 1,038) |
 | Quoted role and separate form | 2/6. Restated inverse and cancel passed. Two `patron` writes lost `_of`. Role vote split. Replacement began without the required identity question. | 30 (41,577 / 6,220) | 11 (9,875 / 1,944) |
+| Grounded predicate plus quotation | 5/6. Both directed reversals, namesake, replacement and cancellation passed. The combined person and role ballot split again. | 31 (42,591 / 6,467) | 11 (9,908 / 1,473) |
+| One role correction followed by constrained person and role extraction | 4/4 across Adventure without a Plan (Myra), saved Build (changed role), unrelated Prep (role also named object), blank Build (inverse). All four fresh lookups cited the stored relationship. | 23 (32,591 / 5,003) | 12 (9,946 / 1,738) |
+
+Independent review of the 4/4 candidate found three untested failures. Preserve the matched name when an object has a longer alias. Treat partial words shared by other names as candidates without requiring them as endpoints. Keep a search tie together, including when the provider selects only one of the matches. Reject unverifiable hits and unchanged results before reconsidering a fact.
 
 Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
 

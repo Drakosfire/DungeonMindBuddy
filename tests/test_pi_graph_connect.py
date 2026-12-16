@@ -1281,6 +1281,7 @@ def test_conflicting_references_cannot_drop_an_identity():
     view = dict(revision_id="rev", nodes=[dict(id="id-"+name, presentation=dict(recorded_names=[name]))
                 for name in ("Mira", "Myra", "Weaver")], completeness={},
                 capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    view["nodes"][1]["presentation"]["recorded_names"].append("Myra the Grey")
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     refs = facts.references(view, message)
     assert refs.labels == dict(a="Mira", b="Myra", c="Weaver")
@@ -1295,7 +1296,7 @@ def test_conflicting_references_cannot_drop_an_identity():
     assert [p.name for p in question.pending.alternatives] == ["Mira", "Myra"]
 
 
-@pytest.mark.parametrize("outcome", ["partial", "changed", "empty", "resolved"])
+@pytest.mark.parametrize("outcome", ["partial", "changed", "empty", "resolved", "same", "multiple", "unverified"])
 def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
     from types import SimpleNamespace
 
@@ -1309,7 +1310,7 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         reads.append(mentions)
         if len(reads) == 1:
             return envelope("rev", ["Dara"])
-        return envelope("new" if outcome == "changed" else "rev", ["Dara", "Lio"])
+        return envelope("new" if outcome == "changed" else "rev", ["Dara", "Lio", "Nia"])
 
     async def interpret(action, state):
         states.append(state)
@@ -1322,15 +1323,17 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 
     def search(previous, world, principal, query):
         queries.append(query)
+        hits = {"same": ["Dara"], "multiple": ["Lio", "Nia"], "unverified": ["Lio", "Ines"],
+                "empty": []}.get(outcome, ["Lio"])
         return SimpleNamespace(outcome="partial" if outcome == "partial" else "enough",
-            nodes=[SimpleNamespace(node_id="id-Lio", label="Lio")],
-            matched_node_ids=[] if outcome == "empty" else ["id-Lio"])
+            nodes=[SimpleNamespace(node_id="id-"+name, label=name) for name in hits],
+            matched_node_ids=["id-"+name for name in hits])
 
     monkeypatch.setattr(facts, "interpret", interpret)
     monkeypatch.setattr(facts, "search", search)
     monkeypatch.setattr(graph, "action_candidates", candidates)
     action = connect.GraphConnect({}, None, SimpleNamespace(managed_world_id="world"), None, lambda: None, None, [])
-    action.command = connect.ConnectRequest("Connect Dara as adviser to the local guildmaster.", turn_id=uuid4())
+    action.command = connect.ConnectRequest("Dara advises the local guildmaster. Record it.", turn_id=uuid4())
 
     async def invoke():
         assert action.offer["name"] == "inspect_graph"
@@ -1341,12 +1344,15 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
             assert [o["name"] for o in second.offers] == ["graph_connect"]
             assert second.evidence == dict(source="Dara", predicate="advises", target="Lio")
             assert action.binding.target.object_id == "id-Lio"
+        elif outcome == "multiple":
+            assert action.binding is None and second[0] == "unbound"
+            assert {p.name for p in second[1].pending.alternatives} == {"Lio", "Nia"}
         else:
             assert second[0] == "unbound" and action.binding is None
 
     asyncio.run(invoke())
     assert queries == ["the local guildmaster"]
-    assert len(states) == (2 if outcome == "resolved" else 1)
+    assert len(states) == (2 if outcome in {"resolved", "multiple"} else 1)
     assert len(reads) == (1 if outcome in {"partial", "empty"} else 2)
 
 
@@ -1423,3 +1429,17 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     assert renewals == [True] and len(calls) == 1
     if "question" not in decision:
         assert calls[0]["usage"]["output_tokens"] == 30
+
+
+def test_incidental_shared_word_is_not_a_required_participant():
+    command = connect.ConnectRequest("Connect the Weaver and Mira because Mira is the Weaver’s patron.", turn_id=uuid4())
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Mira Vale", "Mira Quill", "Weaver", "The Forge", "The Docks")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    refs = facts.references(view, command.message)
+    aliases = {label:key for key, label in refs.labels.items()}
+    assert aliases["the"] not in refs.explicit
+    result = facts.directed(command, dict(graph=view, native_world_id="world", binding_version=1), refs,
+        dict(action="connect", source=aliases["mira"], target=aliases["Weaver"], predicate="patron_of"))
+    assert {p.name for p in result.pending.alternatives} == {"Mira Vale", "Mira Quill"}
+    assert result.pending.fixed.name == "Weaver"
