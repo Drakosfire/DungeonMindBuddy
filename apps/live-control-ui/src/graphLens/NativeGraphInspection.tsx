@@ -1,4 +1,5 @@
 import './NativeGraphInspection.css';
+import { createGraphObjectSearch } from '../worldGraph/graphObjectSearch';
 import {sameInspectionPin,isObjectIndexForWorld} from '../api/nativeGraphInspection';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {getNativeGraphObjects,inspectNativeGraph} from '../api/liveApi';
@@ -45,36 +46,21 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    .catch(e=>{if(active&&!abort.signal.aborted)setDetailFailure(errorText(e));});
   return()=>{active=false;abort.abort();};
  },[catalog,selected]);
- const labels = useMemo(() => new Map((catalog?.objects ?? []).map(({id, names}) =>
-  [id, names.length ? [...new Set(names)].sort().join(' / ') : id] as const
- )), [catalog]);
- const term = query.trim().toLocaleLowerCase();
- const results = useMemo(() => {
-  const matches = [];
-  for (const {id, names} of catalog?.objects ?? []) {
-   const label = labels.get(id) ?? id;
-   const key = compactPicker && term ? id.toLocaleLowerCase() : '';
-   const text = term ? label.toLocaleLowerCase() : '';
-   if (term && !key.includes(term) && !text.includes(term)) continue;
-   let priority = 0;
-   if (term && key !== term && text !== term) {
-    priority = text.startsWith(term) ? 1 : 2;
-    for (const name of names) {
-     const alias = name.toLocaleLowerCase();
-     if (alias === term) { priority = 0; break; }
-     if (alias.startsWith(term)) priority = 1;
-    }
-   }
-   matches.push({id, label, priority});
-  }
-  // Keep catalog order for equally relevant matches in the full inspector.
+ const { labels, searchObjects } = useMemo(() => {
+  const rows = (catalog?.objects ?? []).map(({id, names}) => ({
+   id, names, label: names.length ? [...new Set(names)].sort().join(' / ') : id,
+  }));
+  const labels = new Map(rows.map(({id, label}) => [id, label]));
   if (compactPicker) {
-   matches.sort((a,b) => a.priority - b.priority || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
-  } else if (term) {
-   matches.sort((a,b) => a.priority - b.priority);
+   rows.sort((a,b) => Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
   }
-  return matches;
- }, [catalog, labels, term, compactPicker]);
+  const searchObjects = createGraphObjectSearch(rows, ({id, label, names}) => ({
+   names: [label, ...names], text: label, exactId: compactPicker ? id : undefined,
+  }), true);
+  return { labels, searchObjects };
+ }, [catalog, compactPicker]);
+ const term = query.trim();
+ const results = useMemo(() => searchObjects(term), [searchObjects, term]);
  if (compactPicker && onChoose) {
   const limit = term ? 20 : 3;
   const occurrences = new Map<string,number>();
