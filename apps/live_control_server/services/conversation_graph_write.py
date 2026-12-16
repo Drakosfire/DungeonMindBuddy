@@ -154,6 +154,8 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             previous_question=command.pending.question_turn if command.pending else None,
             outcome=outcome, pending=reply.pending if clarification else None,
         ))
+    if isinstance(command, pi_graph_connect.ConnectRecovery) and isinstance(reply, pi_graph_connect.RejectedWrite):
+        return fence.service.complete_rejected_connect(result)
     return fence.service.complete_turn(result)
 
 
@@ -197,7 +199,7 @@ def recover_committed(command, *, principal, world_id, turn_id):
         recovering = isinstance(command, pi_graph_connect.ConnectRecovery)
         checks = {"resume": True, "expected_kind": command.kind} if recovering else {}
         result = explorer.operation(identity, principal, receipt_only=True, **checks)
-        if recovering and (result["status"] == "prepared" or result.get("recovery_action") in {
+        if recovering and (result["status"] in {"prepared", "rejected"} or result.get("recovery_action") in {
                 "retry_prepare", "retry_confirm"}):
             # Only the newly fenced owner may resume this journal entry.
             return None

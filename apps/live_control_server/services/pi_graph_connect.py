@@ -827,6 +827,10 @@ def record_action(observe, identity, stage, reply=None, *, tool="graph_connect")
                      **({"node_id": receipt.node_id} if receipt and tool != "graph_connect" else {})))
 
 
+class RejectedWrite(str):
+    """Terminal journal rejection, distinct from a commit with hidden links."""
+
+
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
@@ -842,7 +846,7 @@ def finish(result, identity, principal, renew, observe, tool):
             return status, "That object already exists. I left it unchanged."
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
-        return status, "The Graph rejected that change. Nothing was saved."
+        return status, RejectedWrite("The Graph rejected that change. Nothing was saved.")
     record_action(observe, identity, "unknown", tool=tool)
     raise GraphWriteUnverified("The Graph hasn't confirmed this change yet.")
 

@@ -96,6 +96,8 @@ Pi now receives a bound `ask_user` offer for an unresolved identity. Python veri
 
 [Mounted interruption checks](../../evals/old-mill.md#om03-frozen-connect) use the original turn, the existing Graph journal checkpoint before source admission and the verified publication receipt. Recovery has no conversation text or model dispatch. A transferred Connect bypasses creation syntax on continuation and explicit Retry. A lost acknowledgement needs only the verified receipt. Resume preparation or confirmation under a new claim only when the owner permits that exact journal entry. A missing journal never permits argument regeneration. Keep an unknown outcome unresolved.
 
+A journal rejection before or during recovery closes only the question bound to the original turn. Both disposable database cases passed with zero edges, no active card and no change to a newer question. After this repair both mounted interruptions passed again (2,848–2,850 ms, one saved edge each, correct fresh readback, no recovery inference, both database pairs removed). Across setup, action and readback Jev used 12 calls (22,324 input / 3,431 output), Luna 6 calls (6,992 input including 4,352 reported cached / 1,166 output). Pricing unavailable.
+
 Verify release continuity and protected state in production. Continue to track the contradictory fresh readback, revision changes during search and the earlier-sequence history check before full qualification.
 
 ### J01 decision checks
