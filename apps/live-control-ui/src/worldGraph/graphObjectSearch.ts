@@ -20,18 +20,29 @@ export function createGraphObjectSearch<T>(
     };
   }
   let index: ReturnType<typeof indexObject>[] | undefined;
+  // Keep only one narrowing step, in original order. A former exact match
+  // can become a partial match when a longer query matches a different alias.
+  let previous: { term: string; matches: ReturnType<typeof indexObject>[] } | undefined;
   return (query: string): readonly T[] => {
     const term = query.trim().toLocaleLowerCase();
-    if (!term) return objects;
+    if (!term) {
+      previous = undefined;
+      return objects;
+    }
     index ??= objects.map(indexObject);
+    const candidates = previous && term.includes(previous.term) ? previous.matches : index;
+    const matches: typeof index = [];
     // Stable buckets preserve the surface's display order without sorting per key.
     const exact: T[] = [], prefixes: T[] = [], partial: T[] = [];
-    for (const { object, names, text, id } of index) {
+    for (const entry of candidates) {
+      const { object, names, text, id } = entry;
       if (!text.includes(term) && !id?.includes(term)) continue;
+      matches.push(entry);
       if (id === term || names.includes(term)) exact.push(object);
       else if (rankPrefixes && names.some(name => name.startsWith(term))) prefixes.push(object);
       else partial.push(object);
     }
+    previous = { term, matches };
     return exact.concat(prefixes, partial);
   };
 }
