@@ -95,7 +95,8 @@ def references(graph, message, *, context="", hits=None):
     if hits is not None:
         # A complete search can still yield multiple plausible answers to one gap.
         # Never discard an unverified hit to manufacture a unique survivor.
-        if any(set(names.get(label.casefold(), {})) != {key} for key, label in hits.items()):
+        if any(key not in names.get(label.casefold(), {}) or not names[label.casefold()].keys() <= hits.keys()
+               for key, label in hits.items()):
             return "I couldn't verify all search matches. Which objects did you mean?"
         nominated = frozenset(hits)
         if not nominated.difference(*found):
@@ -210,8 +211,11 @@ def directed(command, envelope, refs, decision):
         return "Which two distinct objects do you mean?"
     if len(options) == 1:
         return DirectedFact(source[0], predicate, target[0])
-    if not command.turn_id or len({p.name.casefold() for p in options}) != len(options):
+    if not command.turn_id:
         return "I found several matching objects. Which one did you mean?"
+    nodes = {node["id"]: node for node in envelope["graph"]["nodes"]}
+    options = tuple(p.model_copy(update=dict(kind=nodes[p.object_id].get("kind", "object"),
+        detail=nodes[p.object_id]["presentation"].get("detail", ""))) for p in options)
     return ask_identity(PendingIdentity(origin_turn=command.turn_id, question_turn=command.turn_id,
         missing=missing, fixed=fixed[0], predicate=predicate, alternatives=options,
         native_world_id=envelope["native_world_id"], binding_version=envelope["binding_version"],

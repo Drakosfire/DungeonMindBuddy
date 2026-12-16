@@ -1,6 +1,6 @@
 import { runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
-import { obj, oneOf } from "@earendil-works/pi-schema";
+import { obj, oneOf, tuple, lit } from "@earendil-works/pi-schema";
 import { createHash } from "node:crypto";
 
 // One host lease at a time. The host discards the process on broken framing,
@@ -106,6 +106,7 @@ async function invoke(start: unknown) {
       || !choices || typeof choices !== "object" || Array.isArray(choices)) throw Error();
     const properties = Object.entries(choices).map(([field, values]) => {
       if (!Array.isArray(values) || !values.length || values.some(v => typeof v !== "string")) throw Error();
+      if (name === "ask_user" && field === "choices") return [field, tuple(values.map(v => lit(v)))];
       return [field, oneOf(values)];
     });
     if (!properties.length) throw Error();

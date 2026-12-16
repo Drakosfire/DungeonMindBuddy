@@ -325,9 +325,15 @@ class GraphConnect(GraphAction):
     declined = "Which relationship should I save, and in which direction? Nothing changed."
     command: ConnectRequest
     query: str | None = None
+    question = None
 
     @property
     def offer(self):
+        if self.question:
+            pending = self.question.pending
+            return dict(name="ask_user", description="Ask which existing record fills the open identity.",
+                        choices=dict(gap=[pending.missing + "_identity"],
+                                     choices=[f"candidate_{i}" for i in range(len(pending.alternatives))]))
         if self.binding:
             return dict(name=self.name, description="Save this directed fact.",
                         choices=dict(source=["a"], target=["b"], predicate=[self.binding.predicate]))
@@ -338,12 +344,21 @@ class GraphConnect(GraphAction):
     async def choose(self, question):
         if self.binding:
             record_action(self.observe, self.identity, "selected")
-        return pi_world_loop.ToolCall(self.offer["name"], {k: v[0] for k, v in self.offer["choices"].items()})
+        return self.bound_call()
+
+    def bound_call(self):
+        offer = self.offer
+        return pi_world_loop.ToolCall(offer["name"], {
+            key: values if key == "choices" else values[0] for key, values in offer["choices"].items()
+        })
 
     async def invoke(self, call):
         from .pi_connect_evidence import Search, resolve, search
-        if call.name != self.offer["name"] or call.arguments != {k: v[0] for k, v in self.offer["choices"].items()}:
+        if call != self.bound_call():
             raise ValueError("Unbound Graph call")
+        if self.question:
+            record_action(self.observe, self.identity, "clarify", tool="ask_user")
+            return "awaiting_user", self.question
         if self.binding:
             return await super().invoke(call)
         if self.command.continuation and self.command.continuation.change == "unresolved":
@@ -378,6 +393,12 @@ class GraphConnect(GraphAction):
         return pi_world_loop.ToolObservation(evidence, (self.offer,))
 
     def stop(self, result):
+        if isinstance(result, Clarification) and result.pending:
+            self.question = result
+            pending = result.pending
+            return pi_world_loop.ToolObservation(
+                dict(fixed=pending.fixed.name, predicate=pending.predicate,
+                     candidates=[p.label() for p in pending.alternatives]), (self.offer,))
         record_action(self.observe, self.identity, "clarify" if isinstance(result, Clarification)
                       or result == self.declined else "unbound")
         return "unbound", result
@@ -397,7 +418,7 @@ class Clarification:
 
 
 def ask_identity(pending):
-    options = " or ".join(person.name for person in pending.alternatives)
+    options = " or ".join(pending.display(person) for person in pending.alternatives)
     left, right = ("…", pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, "…")
     return Clarification(f"Did you mean {options}?\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}",
                          pending)
@@ -417,14 +438,25 @@ async def classify_continuation(action, pending, turn_id, message):
                "role": "Explicitly replace the relationship with a newly specified role, keeping direction.",
                "new": ("A different task, a fact dropping the fixed object, or discussion. "
                        "Includes connecting two alternatives to each other instead of choosing one.")}
+    answer = message.strip().casefold().rstrip(".!?")
+    if sum(p.name.casefold() == answer for p in pending.alternatives) > 1:
+        return Continuation(question_turn=pending.question_turn, turn_id=turn_id, change="unresolved")
     selections = {}
+    people = {}
+    labels = [pending.display(p).casefold() for p in pending.alternatives]
     for number, item in enumerate(pending.alternatives):
-        source, target = (item.name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, item.name)
-        for change, label in (("select", f"Choose {item.name}"),
+        name = pending.display(item)
+        if labels.count(name.casefold()) > 1:
+            continue
+        people[f"person_{number}"] = item
+        source, target = (name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, name)
+        for change, label in (("select", f"Choose {name}"),
                               ("reverse", f"Explicit reversal to {target} → {pending.predicate.replace('_', ' ')} → {source}")):
             key = f"{change}_{number}"
             choices[key] = label
             selections[key] = item, change
+    if not people:
+        del choices["role"]
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which reply matches the user? Naming or contrasting people chooses one. "
@@ -436,8 +468,7 @@ async def classify_continuation(action, pending, turn_id, message):
     replacement = None
     if key == "role":
         from .pi_connect_reasoning import interpret
-        people = {f"person_{i}": p for i, p in enumerate(pending.alternatives)}
-        result = await interpret(action, dict(request=message, objects={k: p.name for k, p in people.items()},
+        result = await interpret(action, dict(request=message, objects={k: pending.display(p) for k, p in people.items()},
                                               actions=["role", "missing_relationship"]))
         if result["action"] == "role":
             item = people[result["person"]]
@@ -458,7 +489,18 @@ async def answer_identity(command, action):
     item = next(p for p in pending.alternatives if p.object_id == decision.participant)
     graph = action.envelope["graph"]
     names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
-    if (explorer.incomplete_identity_lookup(graph)
+    current = next((node for node in graph["nodes"] if node["id"] == item.object_id), None)
+    # A once-unique textual discriminator may now identify another record too.
+    conflict = any(
+        node["id"] != item.object_id
+        and any(alias.casefold() == item.name.casefold() for alias in names[node["id"]])
+        and (not item.kind or node.get("kind", "object") == item.kind)
+        and node["presentation"].get("detail", "").casefold() == item.detail.casefold()
+        for node in graph["nodes"]
+    )
+    if (explorer.incomplete_identity_lookup(graph) or conflict
+            or not current or (item.kind and current.get("kind", "object") != item.kind)
+            or current["presentation"].get("detail", "").casefold() != item.detail.casefold()
             or action.envelope["native_world_id"] != pending.native_world_id
             or action.envelope["binding_version"] != pending.binding_version
             or any(person.name not in names.get(person.object_id, ()) for person in (item, pending.fixed))

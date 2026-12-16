@@ -47,7 +47,13 @@ async function run() {
     const graph = async () =>
       (await read("/api/live/native-graph-explorer/graph", { managed_world_id: world })).graph;
     const before = (result.before = await graph());
-    assert.equal(before.completeness.status, "complete");
+    if (env.DMB_ACCESS && JSON.parse(env.DMB_ACCESS).shepherd) {
+      // The three admitted descriptions are deliberately outside the node/edge canvas.
+      assert.deepEqual(before.completeness, {
+        status: "partial", listed_entities: 6, omitted_entities: 0, unexamined_entities: 0,
+        listed_assertions: 11, omitted_assertions: 3, unexamined_assertions: 0, reasons: ["non_graph_assertions"]
+      });
+    } else assert.equal(before.completeness.status, "complete");
     assert.equal(before.capabilities.allows_custom_predicates, true);
     assert.deepEqual(before.edges, []);
     const names = before.nodes.map((x) => x.name).sort();

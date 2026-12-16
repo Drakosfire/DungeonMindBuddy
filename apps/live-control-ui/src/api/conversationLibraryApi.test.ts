@@ -292,3 +292,21 @@ it('requests and verifies 100 turns only for export, keeping normal history boun
  response({...page(), turns: turns.slice(0, 51)});
  await expect(readConversationTurns('world', cid)).rejects.toThrow('Transcript differs');
 });
+
+it('accepts only distinct choices attached to the saved question', async () => {
+  const choice = {key: tid, name: 'Shepherd', node_id: 'one', kind: 'person', detail: 'Keeps the flock'}
+  const other = {...choice, key: cid, node_id: 'two', detail: 'Ferryman'}
+  const question = {question_turn: tid, missing: 'source', fixed: 'Watch', predicate: 'leads', choices: [choice, other]}
+  const message = {turn_id:tid, idempotency_key:tid, revision:2, sequence:1, status:'completed',
+    user_text:'Connect', assistant_text:'Which one?', citation_preview:null, reply_object:null,
+    authored_references:null, provenance:{world_id:'world',surface_id:'plan'}, connect_question:question}
+  const page = {schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',
+    conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[message],next_before_sequence:null}
+  response(page)
+  expect((await readActiveConversationMessages('world')).messages[0]?.connect_question).toEqual(question)
+  for (const patch of [{question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, node_id:'one'}]},
+      {choices:[choice, {...other, href:'bad'}]}]) {
+    response({...page, messages:[{...message, connect_question:{...question,...patch}}]})
+    await expect(readActiveConversationMessages('world')).rejects.toThrow()
+  }
+})

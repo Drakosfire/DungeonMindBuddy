@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry, firstSend} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry, firstSend, shepherd} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -89,6 +89,19 @@ module.exports = async function access({page, origin, world, result, graph, fres
     if (i + 1 < prompts.length) assert.deepEqual(turns[i].after, result.before);
   }
   const saved = turns.at(-1).saved;
+  if (shepherd) {
+    const question = async () => {
+      const history = await read("/api/live/agent/worlds/" + world + "/conversations/active/messages?limit=50&retry_lineage=true");
+      return history.messages.find(m => m.turn_id === saved.turn_id).connect_question;
+    };
+    result.question = await question();
+    assert.ok(result.question);
+    await page.reload();
+    if (!await composer.isVisible()) await button("Open").click();
+    await page.getByText("Trace", {exact:true}).first().waitFor();
+    assert.ok(await composer.isEnabled());
+    assert.deepEqual(await question(), result.question);
+  }
   if (saved.graph_write_receipt) {
     const {node_id, assertion_id} = saved.graph_write_receipt;
     const link = name => page.getByRole("link", {name:"Open saved " + name, exact:true});

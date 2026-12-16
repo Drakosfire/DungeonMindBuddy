@@ -82,7 +82,7 @@ export type BuddyTraceObservation =
   | (Observation & { kind: 'graph_tool'; tool_name: 'expand_graph_retrieval'; execution_event_id: string; request_arguments_sha256: string; result_packet_sha256: string; scope_mode: 'campaign' | 'world'; campaign_id: string | null; revision_pin: string; request: BuddyTraceGraphRequest; result: BuddyTraceGraphResult; duration_ms?: number | null })
   | BuddyTraceSourcePassage
   | BuddyTracePromptReference
-  | (Observation & { kind: 'pi_action'; tool: 'graph_connect' | 'graph_add' | 'graph_create_and_connect'; operation_id: string; node_id?: string; assertion_id?: string | null
+  | (Observation & { kind: 'pi_action'; tool: 'graph_connect' | 'graph_add' | 'graph_create_and_connect' | 'ask_user'; operation_id: string; node_id?: string; assertion_id?: string | null
       stage: 'unbound' | 'selected' | 'clarify' | 'discuss' | 'invoked' | 'committed' | 'recovered' | 'already_exists' | 'rejected' | 'unknown' | 'committed_hidden' })
   | (Observation & { kind: 'provider_call'; provider_attempt_id?: string | null; provider: string; model: string; outcome: 'authorized' | 'response_received' | 'denied' | 'failed' | 'unknown'; input_tokens?: number | null; output_tokens?: number | null; input_upper_bound?: number | null; input_estimator?: string | null; duration_ms?: number | null })
   | (Observation & { kind: 'failure'; code: string; phase: string; stage?: string | null; diagnostic_id?: string | null; diagnostic_sha256?: string | null; exception_type?: string | null; cause_type?: string | null })

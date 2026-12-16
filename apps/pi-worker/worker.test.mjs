@@ -137,3 +137,16 @@ test("an inspection changes the tool set and binds the next decision to evidence
   }
   assert.deepEqual(exchange([...after,answer(3,read)],1).map(e=>e.event),["decide","invoke","decide"]);
 });
+
+test("ask_user binds the whole offer and releases the loop without waiting for input", () => {
+  const choices = ["candidate_0", "candidate_1", "candidate_2"];
+  const offer = {name:"ask_user",description:"Ask",choices:{gap:["source_identity"],choices}};
+  const turn = {...start,offer};
+  const call = {name:"ask_user",arguments:{gap:"source_identity",choices}};
+  assert.deepEqual(exchange([turn,answer(1,call),answer(2,{outcome:"awaiting_user"}),
+    turn,answer(4,"declined")]).map(e=>e.event),["decide","invoke","complete","decide","complete"]);
+  for (const changed of [choices.slice(1), [...choices].reverse(), [...choices,"invented"]]) {
+    assert.deepEqual(exchange([turn,answer(1,{...call,arguments:{...call.arguments,choices:changed}})],1)
+      .map(e=>e.event), ["decide"]);
+  }
+});

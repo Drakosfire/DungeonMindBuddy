@@ -31,6 +31,7 @@ FROZEN = {
 
 IDENTITY = "Connect Elira to Northern Watch as leads."
 CASES = {
+    "shepherd": ["Shepherd leads the Northern Watch. Save that relationship."],
     **{key: messages for key, (_, _, messages, _) in FROZEN.items()},
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
     "role": ["Connect Elira Vale to Northern Watch as captain."],
@@ -106,7 +107,7 @@ IDENTITY_CASES = {
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
     "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
 }
-NO_GRAPH_WRITE = {"patron-repeat", "patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+NO_GRAPH_WRITE = {"shepherd", "patron-repeat", "patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 @contextmanager
@@ -248,6 +249,59 @@ def check_workflow(observed, variant, write_index):
         assert_connect_owner(observed[:write_index + 1])
 
 
+SHEPHERDS = (
+    ("Shepherd", "Keeps the northern flock"),
+    ("Shepherd", "Old Mill ferryman"),
+    ("The Shepherd", "Deity and patron of travelers"),
+)
+
+
+def seed_shepherds(space):
+    """Import distinct records with the same name and independently inspectable support."""
+    from datetime import UTC, datetime
+    from hashlib import sha256
+    from worldkeeper.application import contracts as wk
+    from apps.live_control_server.services import native_graph_explorer as g
+
+    repo = g.native.repository()
+    head = repo.get_head(space).head_revision_id
+    domain, profile = g.native.descriptors(repo, space, head)
+    operations = []
+    for i, (name, detail) in enumerate(SHEPHERDS):
+        key = f"shepherd-{i}"
+        text = f"{name} — {detail}"
+        digest = sha256(text.encode()).hexdigest()
+        source = g.publish_native_text_source_evidence(
+            repository=repo, domain_contract=domain, semantic_profile=profile,
+            request=g.NativeTextSourceAdmissionV1(
+                space_id=space, admission_id=key, expected_parent_revision_id=head,
+                created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
+                source_classification="dungeonbuddy.source:session_recap", authority="primary",
+                visibility={"kind": "labels_any", "labels": [g.GM_LABEL]},
+                spans=[dict(client_ref=key, evidence_role="support", start_byte=0,
+                            end_byte=len(text.encode()), expected_slice_sha256=digest)],
+            ),
+        )
+        head = source.published_revision_id
+        meta = wk.AssertionMetadata(
+            scope=(), visibility=wk.Visibility("labels_any", (g.GM_LABEL,)),
+            epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact",
+            standing="established", temporal_scope=wk.TemporalScope(kind="unknown"),
+            evidence_ref_ids=(source.bindings[0].evidence_ref_id,),
+        )
+        facts = [
+            wk.CreateFact(key+"-name", "dnd5e:name", wk.LiteralFactValue.from_json(name), meta),
+            wk.CreateFact(key+"-summary", "dnd5e:summary", wk.LiteralFactValue.from_json(detail), meta),
+        ]
+        if name == "Shepherd":
+            facts.append(wk.CreateFact(key+"-kind", "dnd5e:classification", wk.TermRefFactValue("dnd5e:npc"), meta))
+        operations.append(wk.CreateObject(key, tuple(facts)))
+    runtime = g.transport.runtime(repo, domain, profile, now=datetime.now(UTC), operation_id="seed-shepherds")
+    receipt = runtime.commit_prepared_change(runtime.prepare_change(
+        wk.WorldChangeIntent(space, "Old Mill namesakes", tuple(operations))), confirmed_by="local_operator")
+    return {r.durable_object_id: SHEPHERDS[int(r.client_op_id.split("-")[-1])] for r in receipt.object_results}
+
+
 def exercise(out, bundle, surface, variant):
     retry = variant == "loaded-retry"
     if retry and surface != "saved":
@@ -315,6 +369,9 @@ def exercise(out, bundle, surface, variant):
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     principal = seed_graph(world, space, names)
+    if variant == "shepherd":
+        shepherds = seed_shepherds(space)
+        names.extend((name, "person" if name == "Shepherd" else "object") for name, _ in SHEPHERDS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
     commit_plan(
@@ -372,7 +429,7 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
+    spec = dict(entry=entry, shepherd=variant == "shepherd", prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
@@ -466,7 +523,15 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if (variant in PATRON_IDENTITIES or variant in NAMESAKES) and (index == 0 or variant in NO_GRAPH_WRITE):
+            if variant == "shepherd":
+                assert_connect_owner([turn])
+                card = result["question"]
+                assert card["question_turn"] == turn["saved"]["turn_id"]
+                assert (card["missing"], card["predicate"], card["fixed"]) == ("source", "leads", "Northern Watch")
+                assert len(card["choices"]) == len({c["key"] for c in card["choices"]}) == 3
+                assert {c["node_id"]: (c["name"], c["detail"]) for c in card["choices"]} == shepherds
+                assert "?" in turn["visibleReply"] and all(detail in turn["visibleReply"] for _, detail in SHEPHERDS)
+            elif (variant in PATRON_IDENTITIES or variant in NAMESAKES) and (index == 0 or variant in NO_GRAPH_WRITE):
                 question = turn["visibleReply"].casefold()
                 assert "?" in question and "mira" in question, "Expected an identity question"
                 if variant in PATRON_IDENTITIES:
@@ -493,6 +558,11 @@ def exercise(out, bundle, surface, variant):
                 for a in turn["trace"]["attempts"]
                 for o in a["observations"]
             )
+    if variant == "shepherd" or variant in NAMESAKES or variant in PATRON_IDENTITIES:
+        questions = observed if variant in {"patron-repeat", "patron-unresolved"} else observed[:1]
+        for turn in questions:
+            assert [o["tool"] for a in turn["trace"]["attempts"] for o in a["observations"]
+                    if o["kind"] == "pi_action" and o["stage"] == "clarify"] == ["ask_user"]
     check_workflow(observed, variant, write_index)
     if variant == "cancel":
         assert observed[-1]["saved"]["assistant_text"] == "Cancelled. Nothing changed."

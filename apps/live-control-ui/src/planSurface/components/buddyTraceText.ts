@@ -20,6 +20,7 @@ export function authoredTraceLabel(event:BuddyAuthoredTraceEvent):string {
 }
 
 export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_action'}>): string {
+  if (event.tool === 'ask_user') return 'Buddy asked which record to use'
   if (event.tool === 'graph_create_and_connect') {
     switch (event.stage) {
       case 'selected': return 'Jev chose to add and connect an object'
