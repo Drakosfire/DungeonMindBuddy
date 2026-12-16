@@ -500,7 +500,9 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 
 The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.
 
-For open two-object interpretation, propose the predicate and one complete pair with explicit actor or role holder and counterpart labels. For a clarification, each reversal option names the choice and the resulting directed fact. Preserve the selected workflow and predicate. Compare selection alone, spelling correction, role replacement and explicit reversal with the same majority check. Count split votes as unresolved, never successful.
+For open two-object interpretation, propose the predicate and one complete pair with explicit subject or role holder and counterpart labels. The passive control must invoke interpretation and save Northern Watch → protected_by → Elira Vale. For a clarification, each reversal option names the choice and the resulting directed fact. Preserve the selected workflow and predicate. Compare selection alone, spelling correction, role replacement and explicit reversal with the same majority check. Count split votes as unresolved, never successful.
+
+**Intermediate candidate.** At `17b7523f1e9` all four reversal answers passed. One Prep role correction selected replacement but the generic interpretation returned missing relationship. Saved Build reversed a correct outgoing save in a fresh answer. Overall 14/16, with 86 Jev calls (192371/38361) and 32 Luna calls (53204/4334 including 9359 cached). The replacement schema already excludes direction. Remove the full interpretation instructions from that call as well. Require only the new predicate and the chosen alias or an unresolved answer.
 
 ### OM03 relationship perspective
 

@@ -41,6 +41,7 @@ CASES = {
     "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
     "missing-role": ["Connect Elira Vale to Missing Watch as captain."],
     "reverse": ["Connect Northern Watch to Elira Vale as led by."],
+    "passive": ["Record that Northern Watch is protected by Elira Vale."],
     "reports": ["Connect Northern Watch to Elira Vale as reports to."],
     "natural": [
         "Add a connection between the Northern Watch and Elira Vale that Elira Vale leads the Watch."
@@ -506,9 +507,9 @@ def exercise(out, bundle, surface, variant):
         names.append(("Captain", "person"))
         label = "captain_of_the_royal_city_guard" if variant == "long-role" else "captain"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
-    if variant in {"reverse", "reports"}:
+    if variant in {"reverse", "reports", "passive"}:
         source, target = target, source
-        label = "led_by" if variant == "reverse" else "reports_to"
+        label = {"reverse": "led_by", "reports": "reports_to", "passive": "protected_by"}[variant]
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
     if variant == "patron" or retry:
         names += [("Mira", "person"), ("Weaver", "person")]
@@ -822,6 +823,9 @@ def exercise(out, bundle, surface, variant):
         )
         return
     write = observed[write_index]
+    if variant == "passive":
+        assert any(o.get("connect_resolution") == "connect"
+                   for attempt in write["trace"]["attempts"] for o in attempt["observations"])
     receipt = write["saved"].get("graph_write_receipt")
     assert receipt, "No verified Graph save"
     assert len(turns) == len(spec["prompts"]) + 1

@@ -1644,12 +1644,13 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 @pytest.mark.parametrize(
     "decision",
     [
-        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="reports_to"),
-        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="report_to"),
-        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="patron_of"),
+        dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="report_to"),
+        dict(action="connect", pair="Subject/role holder: Raven → counterpart: Taylor (b,a)", predicate="patron_of"),
+        dict(action="role", person="b", predicate="tutor"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
-        dict(action="connect", pair="Actor/role holder: "+("R"*160)+" → counterpart: Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair="Subject/role holder: "+("R"*160)+" → counterpart: Taylor (b,a)", predicate="reports_to"),
     ],
 )
 def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
@@ -1661,6 +1662,8 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     calls, renewals = [], []
     state = dict(request="Raven reports to Taylor" if decision.get("predicate") != "patron_of" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
+    if decision["action"] == "role":
+        state.update(request="Raven, as tutor instead.", actions=["role", "missing_relationship"])
     if len(decision.get("pair", "")) > 160:
         state["objects"]["b"] = "R"*532
 
@@ -1669,11 +1672,16 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         assert json.loads(body["input"][0]["content"]) == state
         options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
         name = state["objects"]["b"][:160]
-        assert list(options[0]["properties"]) == ["action", "predicate", "pair"]
-        assert options[0]["properties"]["pair"]["enum"] == [
-            f"Actor/role holder: Taylor → counterpart: {name} (a,b)",
-            f"Actor/role holder: {name} → counterpart: Taylor (b,a)",
-        ]
+        if decision["action"] == "role":
+            assert body["instructions"] == reasoning.ROLE_INSTRUCTIONS
+            assert set(options[0]["properties"]) == {"action", "person", "predicate"}
+        else:
+            assert body["instructions"] == reasoning.INSTRUCTIONS
+            assert list(options[0]["properties"]) == ["action", "predicate", "pair"]
+            assert options[0]["properties"]["pair"]["enum"] == [
+                f"Subject/role holder: Taylor → counterpart: {name} (a,b)",
+                f"Subject/role holder: {name} → counterpart: Taylor (b,a)",
+            ]
         assert not body["tools"]
         return httpx.Response(
             200,
@@ -1717,7 +1725,9 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
             asyncio.run(reasoning.interpret(action, state))
     else:
         result = asyncio.run(reasoning.interpret(action, state))
-        if decision.get("predicate") in {"reports_to", "patron_of"}:
+        if decision["action"] == "role":
+            assert result == decision
+        elif decision.get("predicate") in {"reports_to", "patron_of"}:
             expected = "patron_of" if decision["predicate"] == "patron_of" else "reports_to"
             assert result == dict(action="connect", source="b", target="a", predicate=expected)
         else:
