@@ -66,7 +66,7 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
     capability = CAPABILITIES.get(row[3])
     if not capability:
         return UnavailableQuestion(origin_turn=row[4], question_turn=row[5]), row[2]
-    payload = capability.pending_type.model_validate(row[0])
+    payload = capability.restore(row[0])
     if (payload.origin_turn, payload.question_turn) != (row[4], row[5]):
         raise ApplicationStateConflictError("Question revision differs from its objective")
     return payload, row[2]
@@ -137,23 +137,26 @@ def append_transition(conn, turn, change: Transition):
         raise ApplicationStateConflictError("The pending question has changed")
     pending = change.pending
     owner = CAPABILITIES.get(change.capability)
-    if not owner or (pending and type(pending) is not owner.pending_type):
+    if not owner or (pending and not owner.owns(pending)):
         raise ApplicationStateConflictError("Wrong question payload")
     root = turn.provenance.graph_write_root_turn_id or turn.turn_id
     claim = conn.execute(
-        """SELECT origin_turn, opening #>> '{continuation,change}' FROM agent.capability_claim
+        """SELECT origin_turn, opening->'continuation', grant_basis FROM agent.capability_claim
            WHERE turn_id=%s AND actor_key=%s AND capability=%s AND answer_to IS NOT DISTINCT FROM %s""",
         (root, change.actor_key, change.capability, change.previous_question),
     ).fetchone()
     if not claim or (pending and pending.origin_turn != claim[0]):
         raise ApplicationStateConflictError("Transition does not match the admitted objective")
+    if pending and type(pending) is owner.proposal_type and claim[2] != "preview":
+        raise ApplicationStateConflictError("Only a preview can offer Apply")
     if pending and (pending.question_turn != turn.turn_id or pending.origin_turn not in
                     (turn.turn_id, previous.origin_turn if previous else turn.turn_id)):
         raise ApplicationStateConflictError("Wrong pending question owner")
     if pending and previous and pending.origin_turn == previous.origin_turn:
-        if type(previous) is not owner.pending_type:
+        if not owner.owns(previous):
             raise ApplicationStateConflictError("Wrong question owner")
-        expected = previous.successor(turn, claim[1], pending)
+        decision = owner.reply_type.model_validate(claim[1])
+        expected = previous.successor(turn, decision, pending)
         if pending != expected:
             raise ApplicationStateConflictError("A repeated question cannot change a settled fact")
     conn.execute(

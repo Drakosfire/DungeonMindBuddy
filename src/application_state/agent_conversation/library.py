@@ -333,8 +333,8 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
-        (SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending)
-           FROM agent.objective_transition q
+        (SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending, 'preview', c.grant_basis='preview')
+           FROM agent.objective_transition q JOIN agent.capability_claim c USING (turn_id)
            WHERE t.turn_id=q.turn_id AND q.outcome='question'
              AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
         ) AS pending_question,
@@ -433,7 +433,7 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 question = row["pending_question"]
                 owner = CAPABILITIES.get(question["capability"])
                 if owner is not None:
-                    message["user_question"] = owner.pending_type.model_validate(question["payload"]).card()
+                    message["user_question"] = owner.restore(question["payload"]).card(preview=question["preview"])
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])

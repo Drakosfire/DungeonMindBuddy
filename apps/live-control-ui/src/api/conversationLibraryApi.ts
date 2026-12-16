@@ -30,7 +30,7 @@ export interface UserQuestion {
   prompt: string
   preview: string
   consequence: string
-  mode: 'choose' | 'search'
+  mode: 'choose' | 'search' | 'preview'
   no_match?: true
   choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string}}[]
 }
@@ -42,6 +42,7 @@ function validQuestion(question: UserQuestion, turn: string): boolean {
     && question.question_turn === turn && text(question.prompt) && text(question.preview)
     && Array.isArray(question.choices)
     && (question.mode === 'choose' ? question.choices.length > 0 && text(question.consequence)
+        : question.mode === 'preview' ? !question.choices.length && text(question.consequence)
         : question.mode === 'search' && !question.choices.length && question.consequence === '')
     && (!('no_match' in question) || (question.no_match === true && question.mode === 'search'))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])

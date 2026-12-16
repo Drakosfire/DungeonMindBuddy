@@ -2460,16 +2460,18 @@ class AgentConversationService:
                 raise ApplicationStateConflictError("The requested capability is unavailable")
             pending, seen = claim_question(conn, turn, actor, admission.question_turn, continuation=continuation)
             if continuation is None:
-                require_selection(turn, observation_id, capability)
+                selection = require_selection(turn, observation_id, capability)
             else:
+                selection = None
                 if (type(continuation) is not capability.reply_type or observation_id is not None
-                        or admission.question_capability != capability.key or type(pending) is not capability.pending_type):
+                        or admission.question_capability != capability.key or not capability.owns(pending)):
                     raise ApplicationStateConflictError("Conflicting capability authority")
                 try:
                     continuation.validate_for(pending, turn.turn_id)
                 except ValueError as exc:
                     raise ApplicationStateConflictError("Invalid objective continuation") from exc
-            claimed = repo.claim_capability(conn, turn, capability, actor, pending, seen, continuation=continuation)
+            claimed, preview = repo.claim_capability(conn, turn, capability, actor, pending, seen,
+                                                      continuation=continuation, preview=selection == capability.preview_key)
             if continuation is not None and continuation.change == "cancel":
                 # A no-write decision must never expose a resumable Graph command.
                 from .rules_authority_store import close_unused_locked
@@ -2483,7 +2485,7 @@ class AgentConversationService:
                     raise ApplicationStateConflictError("Cancellation lost its claim")
                 return completed, True, None
             # Supersession closes the old question but does not import its facts.
-            return claimed, True, (pending if continuation is not None else None, seen)
+            return claimed, True, (pending if continuation is not None else None, seen, preview)
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):

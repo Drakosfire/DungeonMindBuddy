@@ -7121,3 +7121,28 @@ it('restores a pending Graph question without blocking the composer or requiring
   expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
   expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });
+
+it.each(['Apply', 'Dismiss'])('restores a requested preview and retires stale %s without blocking chat', async control => {
+  const id = '33333333-3333-4333-8333-333333333332';
+  const page = history('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 4, [makeTurn(1, id, 'Preview this', 'Preview only.')]);
+  const api = setupApi(page, false);
+  api.getMessages.mockImplementation(async () => {
+    const light = api.messages(page);
+    return {...light, messages: light.messages.map(row => ({...row, user_question: {
+      question_turn: id, mode:'preview' as const, prompt:'Proposed change', preview:'One → two',
+      consequence:'Apply saves the change.', choices:[]
+    }}))};
+  });
+  render(conversationElement());
+  await waitForConversationReady(false);
+  expect(screen.getByRole('group', {name:'Proposed change'})).toHaveTextContent('One → two');
+  expect(screen.queryByRole('button', {name:'Send answer'})).toBeNull();
+  const post = vi.spyOn(turnApi, 'postWorldQuestion').mockRejectedValueOnce(
+    new liveApi.LiveApiError('Changed', 409, {code:'question_answer_stale'}));
+  api.getMessages.mockResolvedValue(api.messages(page));
+  fireEvent.click(screen.getByRole('button', {name:control}));
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(screen.queryByRole('group', {name:'Proposed change'})).toBeNull());
+  expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
+  expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
+});

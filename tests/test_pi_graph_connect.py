@@ -31,7 +31,7 @@ class Wire(httpx2.AsyncBaseTransport):
         self.calls += 1
         body = json.loads(request.content)
         if "action" not in body["questions"]:
-            work = "graph_connect"
+            work = self.selected if self.selected == "preview_graph_connect" else "graph_connect"
             assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             choices = {"operation": work, "requested_work": work,
                        "source_use": "conversation_only", "source_need": "anchored"}
@@ -300,7 +300,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database):
     from hashlib import sha256
@@ -332,6 +332,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         offers.append(options)
         if "unknown" in options:
             return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch")
+        if scenario == "preview_reverse":
+            return "reverse"
         if scenario in {"cancel", "lost_cancel"}:
             return "cancel"
         if scenario == "repeat" and len(offers) == 2:
@@ -340,7 +342,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
     monkeypatch.setattr(connect, "identity_decision", decide)
     monkeypatch.setattr(facts, "identity_decision", decide)
-    opening_wire = Wire()
+    opening_wire = Wire("preview_graph_connect" if scenario.startswith("preview_") else "graph_connect")
     session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=opening_wire)
     key = str(uuid4())
     payload = {
@@ -371,7 +373,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     scope = SimpleNamespace(world_id=session.world, conversation_id=pointer.active_conversation_id)
     actor = sha256(principal.subject.encode()).hexdigest()
     pending = service.pending_objective(scope, actor)[0]
-    assert len(offers) == int(scenario != "restart")
+    assert len(offers) == int(scenario != "restart"), response.text[:330] if scenario != "restart" else offers
     if scenario == "rollback":
         assert response.status_code != 200 and pending is None
         return
@@ -381,7 +383,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     assert str(pending.question_turn) == saved["turn_id"]
     from application_state.agent_conversation.library import read_active_messages
     history = read_active_messages(session.world, limit=10, before_sequence=None)
-    assert history["messages"][-1]["user_question"] == pending.card()
+    preview = scenario.startswith("preview_")
+    assert history["messages"][-1]["user_question"] == pending.card(preview=preview)
     if scenario == "upgrade":
         import psycopg
         from alembic import command
@@ -419,6 +422,57 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
             "observed_reply_id": str(service.pending_objective(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
+
+    if preview:
+        assert "preview" in pending.card(preview=True)["consequence"]
+        next_message("Apply")
+        payload["conversation_baseline"]["question_answer"] = dict(
+            question_turn=str(pending.question_turn), action="apply")
+        assert session.client.post(TURN_URL, json=payload).status_code == 409
+        item = next(p for p in pending.alternatives if p.object_id == ids["alice"])
+        next_message(item.label())
+        payload["conversation_baseline"]["question_answer"] = dict(
+            question_turn=str(pending.question_turn), action="select", key=pending.choice_key(item))
+        result = session.client.post(TURN_URL, json=payload)
+        assert result.status_code == 200, result.text[:360]
+        proposal = service.pending_objective(scope, actor)[0]
+        assert proposal.origin_turn == pending.origin_turn and proposal.source == item
+        card = read_active_messages(session.world, limit=10, before_sequence=None)["messages"][-1]["user_question"]
+        assert card["mode"] == "preview" and card == proposal.card()
+        assert not _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"].get("graph_write_receipt")
+        if scenario == "preview_reverse":
+            next_message("Show the opposite direction instead")
+            result = session.client.post(TURN_URL, json=payload)
+            assert result.status_code == 200, result.text[:360]
+            reversed_fact = service.pending_objective(scope, actor)[0]
+            assert (reversed_fact.source, reversed_fact.target) == (proposal.target, proposal.source)
+            assert not _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"].get("graph_write_receipt")
+            next_message("Apply")
+            payload["conversation_baseline"]["question_answer"] = dict(
+                question_turn=str(proposal.question_turn), action="apply")
+            assert session.client.post(TURN_URL, json=payload).status_code == 409
+            assert service.pending_objective(scope, actor)[0] == reversed_fact
+            return
+        if scenario == "preview_changed":
+            def changed(*args):
+                current = competing(*args)
+                for node in current["graph"]["nodes"]:
+                    if node["id"] == item.object_id:
+                        node["presentation"]["recorded_names"] = ["Someone else"]
+                return current
+            monkeypatch.setattr(graph, "action_candidates", changed)
+        apply = scenario != "preview_dismiss"
+        next_message("Apply" if apply else "Dismiss")
+        payload["conversation_baseline"]["question_answer"] = dict(
+            question_turn=str(proposal.question_turn), action="apply" if apply else "cancel")
+        for _ in range(2):
+            result = session.client.post(TURN_URL, json=payload)
+            assert result.status_code == 200, result.text[:360]
+        saved = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
+        assert bool(saved.get("graph_write_receipt")) == (scenario == "preview_apply")
+        assert service.pending_objective(scope, actor)[0] is None
+        assert len(offers) == 1
+        return
 
     if scenario in {"supersede", "withheld"}:
         from dataclasses import replace

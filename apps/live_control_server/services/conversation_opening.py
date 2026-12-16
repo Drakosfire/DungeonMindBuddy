@@ -30,19 +30,12 @@ def available(adapter):
 
 def selected(event):
     """Only a retained opening observation or an admitted continuation can dispatch."""
-    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
-    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
-    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import opening_choice
 
-    if type(event) is NativePlanAuthorScopeObservedV1:
-        key = event.scope_observation.requested_work
-    elif type(event) is NativeRetrievalSelectedV1:
-        key = event.world_action
-    elif type(event) is BuildOpeningIntentSelectedV1:
-        key = event.requested_work
-    else:
-        return next((b for b in bindings() if type(event) is b.capability.reply_type), None)
-    return next((b for b in bindings() if b.capability.key == key), None)
+    choice = opening_choice(event)
+    return next((b for b in bindings() if type(event) is b.capability.reply_type
+                 or choice == b.capability.key
+                 or (b.capability.proposal_type and choice == b.capability.preview_key)), None)
 
 
 def dispatch(adapter, event, dialogue, calls, transport):
@@ -92,7 +85,7 @@ async def resolve_question(adapter, calls, transport):
     pending, instruction = adapter.service.pending_objective(turn, admission.actor)
     if pending is None or pending.question_turn != admission.question_turn:
         raise ApplicationStateConflictError("The pending question changed before classification")
-    if type(pending) is not owner.capability.pending_type:
+    if not owner.capability.owns(pending):
         raise ApplicationStateConflictError("Wrong question owner")
     answer = request.conversation_baseline.question_answer
     reply = owner.capability.reply_type
@@ -101,7 +94,7 @@ async def resolve_question(adapter, calls, transport):
             raise ApplicationStateConflictError("The question has changed")
         if answer.action == "select":
             return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
-        if answer.action in {"cancel", "reject", "search"}:
+        if answer.action in {"cancel", "reject", "search", "apply"}:
             return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change=answer.action)
     if turn.user_text == instruction:
         return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")

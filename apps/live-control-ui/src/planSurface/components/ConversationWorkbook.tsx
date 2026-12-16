@@ -179,6 +179,18 @@ export function ConversationWorkbook({source, worldId, conversationId, turnId, o
   collaboration?:ConversationCollaboration|ConversationConnectedPageProposal|ConversationRelationshipProposal|null; source: string; worldId: string; conversationId: string; turnId: string; onAdd?: (text: string) => void|boolean; disabled?: boolean; onReply?: Reply; choiceUnavailable?: string; choiceRequests?: string[]; durable?:{disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void}
 }) {
   const [chosenMode,setMode]=useState<Mode|null|undefined>(undefined)
+  if (askUser?.question.mode === 'preview') {
+    const {question: {question_turn, prompt, preview, consequence}, send} = askUser
+    return <fieldset className="conversation-workbook" disabled={disabled}>
+      <legend>{prompt}</legend>
+      <p>{preview}</p>
+      <p>{consequence}</p>
+      <div className="conversation-workbook__choices">
+        <button type="button" onClick={() => send('Apply', {question_turn, action:'apply'})}>Apply</button>
+        <button type="button" onClick={() => send('Dismiss', {question_turn, action:'cancel'})}>Dismiss</button>
+      </div>
+    </fieldset>
+  }
   if (askUser) {
     return <ChoiceQuestion question={askUser.question.prompt}
       options={[]} disabled={disabled} askUser={askUser}/>

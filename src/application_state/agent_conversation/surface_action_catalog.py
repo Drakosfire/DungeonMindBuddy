@@ -100,6 +100,16 @@ class Capability:
     begin: Callable
     alternatives: tuple[tuple[str, str], ...] = ()
 
+    proposal_type: type | None = None
+
+    def owns(self, payload):
+        return type(payload) in (self.pending_type, self.proposal_type)
+
+    def restore(self, payload):
+        if self.proposal_type and payload.get("proposal") is True:
+            return self.proposal_type.model_validate(payload)
+        return self.pending_type.model_validate(payload)
+
     @property
     def preview_key(self):
         return f"preview_{self.key}"
@@ -114,6 +124,7 @@ CONNECT = Capability(
     "Save this directed fact.",
     connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.begin,
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
+    proposal_type=connect_objective.ConnectionProposal,
 )
 CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
 
@@ -231,6 +242,27 @@ def validate_opening_action_wire(expected, raw: bytes) -> None:
         raise ValueError("Opening action wire differs from its offered semantic choices")
 
 
+def opening_choice(event):
+    """Project the same retained choice at dispatch and claim time."""
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .types import BuildOpeningIntentSelectedV1
+
+    if type(event) is NativePlanAuthorScopeObservedV1:
+        key = event.scope_observation.requested_work
+    elif type(event) is NativeRetrievalSelectedV1:
+        key = event.world_action or "discuss"
+    elif type(event) is BuildOpeningIntentSelectedV1:
+        key = event.requested_work
+    else:
+        return None
+    preview = getattr(getattr(event, "scope_observation", event), "preview_capability", None)
+    if preview is None:
+        return key
+    owner = CAPABILITIES.get(preview)
+    return owner.preview_key if key == "discuss" and owner and owner.proposal_type else None
+
+
 def require_selection(turn, observation_id, capability):
     """Only the admitted opening of this claim may transfer to the World writer."""
     from application_state.errors import ApplicationStateValidationError
@@ -250,18 +282,16 @@ def require_selection(turn, observation_id, capability):
     decision = events[-1]
     if (type(decision) is NativeRetrievalSelectedV1 and type(action) is NativeWorldActionV1
             and type(receipt.native_query) is NativePlayWorldPendingV1):
-        choice = decision.world_action
         valid = decision.operation == "finish_retrieval"
     elif type(decision) is BuildOpeningIntentSelectedV1:
-        choice = decision.requested_work
         valid = menu_offered(action.requested_work_menu_sha256, capability.key)
     elif (isinstance(getattr(receipt, "source_authority", None), NativePlanSourcePendingV1)
           and len(events) == 4 and getattr(action.intent, "plan_requested_operation", None) is None):
         observed = validate_graph_need_intent_prefix(execution, events, require_source_use=False)
-        choice = observed.scope_observation.requested_work
         valid = observed == decision
     else:
         valid = False
-    if not valid or choice != capability.key:
+    choice = opening_choice(decision)
+    if not valid or choice not in (capability.key, capability.preview_key):
         raise ApplicationStateValidationError("The opening did not select the requested capability")
     return choice

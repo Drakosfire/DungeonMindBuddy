@@ -6775,7 +6775,7 @@ def world_turn_key(world_id: str, client_turn_id: str) -> UUID:
 
 class QuestionAnswer(StrictModel):
     question_turn: UUID
-    action: Literal["select", "cancel", "text", "reject", "search"]
+    action: Literal["select", "cancel", "text", "reject", "search", "apply"]
     key: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
