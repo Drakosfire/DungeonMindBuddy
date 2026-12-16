@@ -17,10 +17,15 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     const lifetime = new AbortController();
     type GraphRead = ReturnType<GraphClient["readGraph"]>;
     let warmRead: { result: GraphRead; signal?: AbortSignal } | undefined;
+    let generation = 0;
     const stop = watchGraphReceipts(worldId, () => {
       // Detach even an in-flight warmup. Its completion can no longer
       // replace the next read. Keep server-validated projection reuse.
+      generation++;
       warmRead = undefined;
+      // A Graph opened before Undo settled already took the old promise.
+      setCurrent(previous => previous?.api.readGraph === readGraph
+        ? {worldId, api: {...previous.api}} : previous);
     });
     const readGraph: GraphClient["readGraph"] = signal => {
       const result = owned.api.readGraph(signal
@@ -34,24 +39,27 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       return result;
     };
     const readInitialGraph = () => warmRead && !warmRead.signal?.aborted ? warmRead.result : readGraph();
-    const rememberGraph = (graph: Awaited<GraphRead>) => {
-      if (!lifetime.signal.aborted) warmRead = { result: Promise.resolve(graph) };
+    const rememberGraph = (graph: Awaited<GraphRead>, started: number) => {
+      if (!lifetime.signal.aborted && generation === started) warmRead = { result: Promise.resolve(graph) };
     };
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
       async prepare(input) {
+        const started = generation;
         const result = await owned.api.prepare(input);
-        if (result.status === "already_exists") rememberGraph(result.graph);
+        if (result.status === "already_exists") rememberGraph(result.graph, started);
         return result;
       },
       async confirm(operationId) {
+        const started = generation;
         const result = await owned.api.confirm(operationId);
-        if (result.status === "committed") rememberGraph(result.graph);
+        if (result.status === "committed") rememberGraph(result.graph, started);
         return result;
       },
       async readOperation(operationId) {
+        const started = generation;
         const result = await owned.api.readOperation(operationId);
-        if (result.status === "committed" && result.graph) rememberGraph(result.graph);
+        if (result.status === "committed" && result.graph) rememberGraph(result.graph, started);
         return result;
       },
     } });
@@ -62,11 +70,10 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     };
   }, [worldId, projectionReuse]);
 
+  const initial = current?.worldId === worldId ? current.api.readInitialGraph : undefined;
   useEffect(() => {
-    if (warmOnEntry && !deferGraphWarmupForTiming && current?.worldId === worldId) {
-      void current.api.readInitialGraph?.();
-    }
-  }, [current, worldId, warmOnEntry]);
+    if (warmOnEntry && !deferGraphWarmupForTiming) void initial?.();
+  }, [initial, warmOnEntry]);
 
   return <WarmWorldGraph.Provider value={current?.worldId === worldId ? current.api : null}>
     {children}
