@@ -2073,3 +2073,9 @@ Keep one selection rule for Adventure context and the Build recap list. Select t
 Disposable PostgreSQL EXPLAIN ANALYZE with buffers, limit 3, 15 unreviewed runs plus 1 or 16 reviewed runs. A lateral lookup per active run cut shared hits from 162 to 68 at 40 revisions each but raised them from 2 to 17 with one review and 6 to 126 with 16 single revisions. Grouping keys then joining payloads cost 229 hits at 40 revisions each. Retain DISTINCT ON. Both readers matched the original results across 1, 16, 640 and 3,840 total revisions. No latency claim.
 
 Nine focused consumer cases passed. The separate completion persistence cases 1 and 3 failed identically with original and changed storage and tests. Follow up on the obsolete downgrade expectation now blocked by the Graph opening guard and the missing producing input for version 3 session citations. Preserve both guards.
+
+### Session citation persistence at eb6b6c11c974
+
+10,070 paths, 2,766,043 text lines and 116 binary candidates. Reviewed tests/application_state/test_session_evidence_consumers.py 239–276 and updated case, test_agent_conversation_postgres.py 1049–1064, migration 0040 downgrade, src/application_state/agent_conversation/native_answer_output.py 120–153 and 180–214, apps/live_control_server/services/agent_turn_service.py 781–795, 3188–3206 and 5421–5444, tests/test_native_answer_output.py 141–160.
+
+Resolved both baseline failures from the recent selection audit. The shared rollback-only helper isolates migration 0040's refusal to lose session evidence without walking back unrelated newer migrations. Supply the version 3 fixture with the producing attempt, envelope, context receipt, Graph revision and frozen title. A fresh service must recover the source title and exact run/revision URL. All 12 consumer tests passed on disposable PostgreSQL. No runtime or migration changes.

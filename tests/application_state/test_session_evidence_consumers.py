@@ -241,7 +241,7 @@ def test_session_evidence_completion_persists_at_actual_database_boundary(applic
     from application_state.agent_conversation import AgentConversationService
     from application_state.agent_conversation.types import TurnResult,ProviderOutcomeEventV1
     from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn,_provider_authorization_event
-    from apps.live_control_server.services.agent_turn_service import _parse_policy_completion
+    from apps.live_control_server.services.agent_turn_service import _BuildClaimEvidence, _parse_policy_completion
     import json
     world="session-completion-world";run_id=str(uuid4());service=AgentConversationService()
     refs=[HistoricalReference(resolution="resolved",kind="session_evidence_v1",object_id=run_id,revision="54",content_sha256="a"*64)]
@@ -255,7 +255,17 @@ def test_session_evidence_completion_persists_at_actual_database_boundary(applic
     for sequence,outcome in ((1,"sdk_entered"),(2,"response_received")):
         current,_=service.record_provider_outcome(world,conversation.conversation_id,accepted.turn_id,expected_revision=current.revision,expected_attempt=claimed.attempt,outcome=ProviderOutcomeEventV1(event_id=uuid4(),sequence=sequence,kind="provider_outcome",provider_attempt_id=attempt,outcome=outcome))
     raw=json.dumps({"answer_context_status":"plan_only_graph_unused","answer_segments":[{"kind":"session_evidence_claim","text":"Closing reflections: players want more combat.","run_id":run_id,"review_revision":54}],"citation_map":None})
-    completion,bindings,answer=_parse_policy_completion(raw,current,attempt)
+    support = None
+    if execution_version == 3:
+        support = _BuildClaimEvidence(
+            provider_attempt_id=attempt,
+            envelope_sha256=auth.envelope_sha256,
+            context_receipt_sha256=receipt.context_receipt_sha256,
+            graph_revision=receipt.graph_authority.graph_revision,
+            closures=(),
+            session_titles=((run_id, "54", "The crossing"),),
+        )
+    completion,bindings,answer=_parse_policy_completion(raw,current,attempt,build_evidence=support)
     completed=service.complete_turn(TurnResult(world_id=world,conversation_id=conversation.conversation_id,turn_id=accepted.turn_id,expected_revision=current.revision,assistant_text=answer,completion=completion,producing_provider_attempt_id=attempt,claim_graph_event_ids=bindings))
     loaded=AgentConversationService().list_turns(world,conversation.conversation_id)[0]
     assert loaded==completed and loaded.status=="completed"
@@ -264,14 +274,16 @@ def test_session_evidence_completion_persists_at_actual_database_boundary(applic
 
     if execution_version==1:
         import psycopg
-        from alembic import command
-        from application_state.cli import alembic_config,_current_and_head
+        from tests.application_state.test_agent_conversation_postgres import _assert_downgrade_refused
         with psycopg.connect(application_state_dsn) as conn:
             with pytest.raises(psycopg.errors.CheckViolation),conn.transaction():
                 conn.execute("UPDATE agent.turn SET completion=jsonb_set(completion,'{answer_segments}','[{\"kind\":\"proposal\",\"text\":\"not session evidence\"}]') WHERE turn_id=%s",(accepted.turn_id,))
-        with pytest.raises(RuntimeError,match="retained session-evidence"):
-            command.downgrade(alembic_config(),"20261019_0039")
-        assert _current_and_head(application_state_dsn)==("20261020_0041","20261020_0041")
+        _assert_downgrade_refused(
+            application_state_dsn, "20261019_0040_session_evidence_completion", "retained session-evidence",
+        )
+    if execution_version == 3:
+        assert "[The crossing — notes and reflections]" in loaded.assistant_text
+        assert f"run={run_id}&evidence_revision=54" in loaded.assistant_text
 
 
 @pytest.mark.usefixtures("api")
