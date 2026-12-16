@@ -241,16 +241,17 @@ def test_loaded_retry_only_excludes_the_witnessed_local_interruption():
         jev_dispatches(result, state)
 
 
-def test_readback_requires_exact_direction_and_both_name_citations():
+def test_readback_requires_rendered_reply_and_exact_directed_evidence():
     from evals.buddy_benchmark.old_mill_access import check_relationship_answer
 
     edge = dict(source_id="a", target_id="b", id="relationship", predicate="reports_to")
     names = {"a": "first", "b": "second"}
-    reply = 'Graph records (fact): "Dara" → reports to → "Jory"'
+    reply = "Graph records (fact): Dara reports to Jory."
     inverse = 'Graph records (fact): "Jory" → reports to → "Dara"'
     citations = ["second", "relationship", "first"]
     check_relationship_answer(reply, reply, citations, edge, names, "Dara", "Jory")
     for text, rendered, evidence in ((inverse, inverse, citations), (reply, inverse, citations),
+                                     (reply, reply, ["second", "inverse", "first"]),
                                      (reply, reply, citations[:-1]), (reply, reply, citations + ["other"])):
         with pytest.raises(AssertionError):
             check_relationship_answer(text, rendered, evidence, edge, names, "Dara", "Jory")

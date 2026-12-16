@@ -19,13 +19,6 @@ def test_response_contract_has_no_inactive_capability_instructions():
     assert len(prompt.instructions) < 3000
 
 
-def test_only_selectable_relationships_get_the_fact_guide():
-    assert "relationship_fact" not in compose_response_prompt().instructions
-    prompt = compose_response_prompt(relationship_facts=True)
-    assert [c.name for c in prompt.components].count("relationship_facts") == 1
-    assert "relationship_fact" in prompt.instructions and "equivalent lookup" in prompt.instructions
-
-
 def test_component_manifest_is_host_only_and_binds_actual_instructions():
     prompt = compose_response_prompt()
     manifest = prompt.manifest()

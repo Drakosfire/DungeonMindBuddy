@@ -109,9 +109,9 @@ Pi binds the current offer and observation to its next turn. Inspection may yiel
 
 ### Reading a directed fact in a fresh conversation
 
-A fresh question has its own evidence. Keep the original operation receipt for recovery. Do not use it to answer an independent lookup. When the same named participant occupies both positions for a predicate under the same qualifications, the shared answer schema offers `relationship_fact`. The writer selects one admitted edge per fact in its existing response. Python derives the displayed triple and all three citations from that selection. An unknown handle, supplied prose or extra citation fails validation.
+A fresh conversation answers from independently retrieved World evidence. Keep the operation receipt for recovery. Present directed assertions and eligible name handles through the common evidence view. Use the ordinary assertion and citation contract regardless of which participant is named, the predicate spelling or the number of competing edges. Never manufacture a menu of possible user questions from Graph facts.
 
-Offer only facts touching a competing participant for the same predicate and qualifications. Require one name per endpoint and one endpoint per normalized name in the evidence. The writer selects a complete lookup including its local suffix. A schema label alone cannot establish identity. Describe the two possible questions for each fact independently of the user's wording. The question hints grant no authority and cannot initiate retrieval or a write. Keep ordinary source synthesis and limitations available. Check both that the selected relationship answers the question and that the displayed direction and citations match the selection. [OM03 readback](../../evals/old-mill.md#om03-directed-fact-readback) scores these separately.
+Verify the Graph operation against its owner. Separately check that the answer describes the intended direction and cites the correct record. [OM03 readback](../../evals/old-mill.md#om03-directed-fact-readback) records these separately. A correct write cannot establish the accuracy of a later answer.
 
 ### Asking the user in Pi
 
