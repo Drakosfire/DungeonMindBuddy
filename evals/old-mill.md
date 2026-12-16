@@ -1036,3 +1036,18 @@ Compare the authorization design at `8f324253883` with the implementation at `93
 **Outstanding deletion review for S6.** Trace Build's `build_response` and `complete_replay`, Plan and World’s `revision_response`, Run’s `run_revision_objective`, the accepting-turn requirement in `revision_commit.writer_input` and the separate completion branch in `AgentConversationService`. Replace callers that implement the migrated operation. Preserve saved offer lineage, historical links, explicit previews, [paragraph verification](../apps/live_control_server/services/tiptap_markdown_write.py) and unrelated editor actions. Add and atomic creation still own their initial recognition until J02. Compound offers remain with J03.
 
 At integration, enumerate every changed production file and inspect additions against the frozen tree. Identify registration entries, domain implementation, and removed callers separately. Inspect new files too. Reject new behavior in shared routing, persistence, UI, transport, worker, recovery or common scoring. A missing primitive reopens S5. Record the failing witness, requalify and repin before resuming.
+
+#### OM03 unresolved direction
+
+The S5 comparison at `33316dd37a9d` (production code `93ed44b18a8`) passed 64/65 mounted cases and 56/57 decision audits. Saved Build passed 16/17. Blank Build, Prep and Adventure without a Plan each passed 16/16. All 65 protected snapshots matched and both databases were removed per case. The saved Build unresolved-name case recognized the right alternatives but proposed them as the target of the possessive. The contradiction guard stopped the write. A later free-text question does not count as the missing first card.
+
+The first directed menu experiment `ade68bf72108` passed 3/4, including that failure. Adventure without a Plan retained the wrong participant during a correction and did not save. Preserve this failure separately. Present each complete assignment with the subject, counterpart, fixed participant and the group that needs a question. Mention counts come from the same supplied request. Never filter, rank, select or reverse a proposal based on frequency. No change to the opening, model settings, writer instructions, evidence guard or scoring.
+
+| Comparison | First dispatch p50/p95 ms | First completion p50/p95 ms | Effect or last turn p50/p95 ms | Jev calls, in/out | Luna calls, in/out |
+| --- | --- | --- | --- | --- | --- |
+| History 65 | 272/333 | 3358/4375 | 2340/3883 | 286, 408109/62812 | 120, 132692/19315 |
+| Directed labels 4 | 269/303 | 3602/4850 | 1343/2838 | 17, 21602/3191 | 7, 7249/1522 |
+
+Counts use the same trace accounting as the [direction comparison](#om03-direction-evidence). No priced cost returned. Both runs used Jev 1.14.0 and GPT-6 Luna. First dispatch is a server measure. It does not measure first visible text.
+
+ACT protection checks on that release passed 37 with one database fixture skipped. The skipped PostgreSQL rollback and recovery case passed separately on its dedicated fixture. Two further owner checks verified no-op and lost acknowledgement. These are targeted controls, separate from mounted ACT qualification.

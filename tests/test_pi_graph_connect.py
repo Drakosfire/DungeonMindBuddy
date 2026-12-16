@@ -2001,13 +2001,28 @@ def test_three_explicit_references_require_accounting_for_the_third(monkeypatch)
 def test_whole_group_offer_never_loses_a_competing_name():
     from apps.live_control_server.services.pi_connect_reasoning import directed_options
     objects = {"a": "Tessa", "b": "Tisa", "c": "Warden"}
-    options = directed_options(objects, list(objects))
+    options = directed_options(objects, list(objects), ["c", "a", "b", "c"])
     assert len(options) == 6
     for key, fact in options.items():
         assert {fact["common"], *fact["alternatives"]} == set(objects)
         assert len(fact["alternatives"]) == 2
-    assert options["(Tessa or Tisa) → Warden (fixed c, choose source)"] == dict(
+    assert options["Subject/role holder: ask (Tessa or Tisa) → counterpart: fixed Warden, mentions=2 (group,c)"] == dict(
         common="c", missing="source", alternatives=["a", "b"])
+    assert options["Subject/role holder: fixed Warden, mentions=2 → counterpart: ask (Tessa or Tisa) (c,group)"] == dict(
+        common="c", missing="target", alternatives=["a", "b"])
+
+
+def test_group_orientation_survives_equal_and_truncated_display_names():
+    from apps.live_control_server.services.pi_connect_reasoning import directed_options
+    objects = {key: "N" * 161 for key in "abcdefgh"}
+    options = directed_options(objects, list(objects))
+    assert len(options) == 2 * len(objects)
+    for key, fact in options.items():
+        left, right = key.rsplit(" (", 1)[1].removesuffix(")").split(",")
+        fixed, group = (right, left) if fact["missing"] == "source" else (left, right)
+        assert fixed == fact["common"]
+        assert group == "group" and len(key) <= 512
+        assert set(fact["alternatives"]) == set(objects) - {fixed}
 
 
 def test_overlapping_names_in_group_have_one_option_per_record():

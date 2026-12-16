@@ -54,6 +54,8 @@ Each row depends on the preceding merged row. Start S1 from fetched main. Keep t
 
 [#7478](https://github.com/Drakosfire/DungeonMindBuddy/pull/7478) served `93ed44b18a8` via [49928914927](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49928914927) on the second attempt after an SSH timeout. Signed-in Build loaded history after reload and kept New conversation and the composer enabled. Removed duplicated passive link handling. Active history and full turns read the same authorized owner receipt. 63 server and 37 client checks passed. Synthetic registration only. Direct passage edits require S6. The architecture audit passed 85 focused checks. Removed the single-owner assumption from opening tests.
 
+[#7479](https://github.com/Drakosfire/DungeonMindBuddy/pull/7479) merged the [boundary tests and removal inventory](../../evals/old-mill.md#j015-shared-boundary-audit) at `100cfbc4b7c`. No production change. The [S5 comparison](../../evals/old-mill.md#om03-unresolved-direction) failed saved Build on the first identity question. The first revision of the choices missed an Adventure correction. Both failed without writing. 26 focused owner checks passed for the revised group choices.
+
 ### Second-owner acceptance
 
 1. **Act.** From an unrelated surface, direct Buddy to correct the founding account in one Send. It must find and revise the smallest correct passage without a prior offer, confirmation, placement demand or selection. Test corrections within an active objective, matched discussion and preview with zero writes, and a genuine ambiguity resolved by one answer.
