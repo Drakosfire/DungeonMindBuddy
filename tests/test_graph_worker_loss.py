@@ -216,3 +216,8 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     assert history["assistant_text"] == saved["assistant_text"]
     assert graph.graph(read, principal)["graph"]["edges"] == before["edges"]
     assert chat.app.state.native_statement_writer_transport.calls == 0
+    from application_state.agent_conversation.dialogue_projection import completed_pair
+    from uuid import UUID
+    restored = chat.service.inspect_turn(world_id=chat.world, turn_id=UUID(identity["turn_id"]))
+    assert completed_pair(restored)["assistant"] == saved["assistant_text"] + "\nThis change was subsequently undone."
+    assert restored.assistant_text == saved["assistant_text"]

@@ -7162,3 +7162,34 @@ it.each(['Apply', 'Dismiss'])('restores a requested preview and retires stale %s
   expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
   expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });
+
+it('drops stale saved Graph links after full inspection when only the undo receipt changes', async () => {
+  const change = {before:null, after:'Elira → leads → Northern Watch'};
+  const receipt = {node_id:'node', assertion_id:'edge', change};
+  const turn = {...makeTurn(1,'33333333-3333-4333-8333-333333333331','Connect','Saved.'), graph_write_receipt:receipt};
+  const other = {...makeTurn(2,'33333333-3333-4333-8333-333333333332','Connect again','Saved again.'),
+    graph_write_receipt:{...receipt, assertion_id:'other'}};
+  const page = history('conversation-a',4,[turn,other]);
+  const api = setupApi(page);
+  let undone = false;
+  api.getMessages.mockImplementation(async () => {
+    const light = api.messages(page);
+    const latest = undone ? {...change,undo:{operation_id:turn.turn_id,receipt:'1'}} : change;
+    return {...light,messages:light.messages.map(row => ({...row,graph_write_receipt:{
+      ...(row.sequence === 1 ? receipt : other.graph_write_receipt), change:latest}}))};
+  });
+  render(conversationElement());
+  await waitForConversationReady();
+  await waitFor(() => expect(api.getHistory).toHaveBeenCalled());
+  await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Loading reply details…')).toBeNull());
+  // Another surface has undone the first. Undoing the second refreshes both.
+  const undo = vi.spyOn(conversationLibraryApi,'undoSavedAction')
+    .mockResolvedValueOnce({operation_id:other.turn_id,receipt:'2'});
+  undone = true;
+  fireEvent.click(screen.getAllByRole('button',{name:'Undo'})[1]!);
+  await waitFor(() => expect(screen.getAllByText('Undone')).toHaveLength(2));
+  undo.mockRestore();
+  expect(screen.queryByRole('button',{name:'Undo'})).toBeNull();
+  expect(screen.queryByRole('link',{name:'Open saved relationship'})).toBeNull();
+});

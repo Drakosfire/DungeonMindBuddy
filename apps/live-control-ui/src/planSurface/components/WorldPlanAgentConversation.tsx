@@ -2104,6 +2104,8 @@ function sameSavedMessage(a: WorldAgentConversationHistoryTurn, b: WorldAgentCon
   return a.turn_id === b.turn_id && a.sequence === b.sequence && a.lifecycle_status === b.lifecycle_status && a.user_text === b.user_text
     && a.assistant_text === b.assistant_text && 'idempotency_key' in a && 'idempotency_key' in b && a.idempotency_key === b.idempotency_key
     && a.conversation_draft_available === b.conversation_draft_available
+    && canonicalJson(a.graph_write_receipt ?? null) === canonicalJson(b.graph_write_receipt ?? null)
+    && canonicalJson(a.saved_passage ?? null) === canonicalJson(b.saved_passage ?? null)
     && canonicalJson(a.provenance) === canonicalJson(b.provenance);
 }
 

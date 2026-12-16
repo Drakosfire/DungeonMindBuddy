@@ -7350,6 +7350,10 @@ class ConversationGraphWriteReceipt(StrictModel):
 
 
 class Turn(StrictModel):
+    @property
+    def verified_change(self):
+        return self.graph_write_receipt.change if self.graph_write_receipt else None
+
     turn_id: UUID
     conversation_id: UUID
     world_id: str

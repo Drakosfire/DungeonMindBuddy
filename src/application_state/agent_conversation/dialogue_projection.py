@@ -116,6 +116,9 @@ def completed_pair(stored, *, scope=None):
     if envelope.status != "completed" or not (stored.assistant_text or card):
         return None
     pair = {"user": envelope.user_text, "assistant": stored.assistant_text or ""}
+    change = getattr(envelope, "verified_change", None)
+    if change and change.undo:
+        pair["assistant"] += "\nThis change was subsequently undone."
     if card is not None:
         pair["collaboration"] = card.model_dump(mode="json")
     return pair
