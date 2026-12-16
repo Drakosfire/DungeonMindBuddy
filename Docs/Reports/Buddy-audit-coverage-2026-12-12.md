@@ -2185,3 +2185,9 @@ Synthetic Node comparison of two equivalent indexes with 3,024 objects and 5,446
 10,088 paths, 2,772,818 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/localWorld/worldGraphCanvas/graphProjection.ts 204–267 and 311–359, WorldGraphCanvas.tsx 705–745 and graphProjection.test.ts 529–562.
 
 Automatic placement started the connected graph at x=640 and unconnected rows at x=40. Center the row grid beneath connected bubble bounds, clamp to existing margins and retain explicit pins. Skip this scan if there are no unconnected objects. No change to all-isolated placement, connected packing or saved layouts. The two-pair regression previously missed the connected midpoint by 597.42 units. Twenty-seven focused tests and TypeScript passed. Baseline signed-in Fit graph showed 49 nodes at median 32.24 CSS pixels diameter in an 824.61 CSS pixel wide SVG.
+
+### Small Graph label placement at 5b633ff7cd7a
+
+10,090 paths, 2,773,098 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/localWorld/worldGraphCanvas/GraphCircleGlyph.tsx 1–23, WorldGraphCanvas.tsx 66–116 and 1351–1361 and worldGraphCanvas.css 141–171.
+
+The full graph used a 17-unit name baseline below center even on 18-unit circles. Move labels toward the center and bound long labels on small circles with SVG textLength. Preserve existing character limits, full accessible names and native titles. A disposable 825px canvas with 49 objects and seven relationships showed the two lines separated at 65% fit and 100% zoom. Text remains small at fit zoom. Twenty-five focused checks and TypeScript passed including a wide five-letter name.
