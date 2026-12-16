@@ -270,7 +270,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         calls.append(options)
         assert options["select_0"] == "Choose Elira Vale only. Keep the role and direction unchanged."
         assert "replace the existing relationship" in options["role"]
-        assert options["reverse_0"] == "Explicit reversal to Northern Watch → leads → Elira Vale"
+        assert options["reverse_0"] == "Choose Elira Vale and reverse the direction. Keep the role. Result: Northern Watch → leads → Elira Vale"
         assert not any("leads" in value for key, value in options.items() if not key.startswith("reverse_"))
         return choice if choice in options else choice + "_0"
 
@@ -1644,12 +1644,12 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
 @pytest.mark.parametrize(
     "decision",
     [
-        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="reports_to"),
-        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="report_to"),
-        dict(action="connect", pair="Raven → Taylor (b,a)", predicate="patron_of"),
+        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="report_to"),
+        dict(action="connect", pair="Actor/role holder: Raven → counterpart: Taylor (b,a)", predicate="patron_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
-        dict(action="connect", pair=("R"*160)+" → Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair="Actor/role holder: "+("R"*160)+" → counterpart: Taylor (b,a)", predicate="reports_to"),
     ],
 )
 def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
@@ -1669,7 +1669,11 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         assert json.loads(body["input"][0]["content"]) == state
         options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
         name = state["objects"]["b"][:160]
-        assert options[0]["properties"]["pair"]["enum"] == [f"Taylor → {name} (a,b)", f"{name} → Taylor (b,a)"]
+        assert list(options[0]["properties"]) == ["action", "predicate", "pair"]
+        assert options[0]["properties"]["pair"]["enum"] == [
+            f"Actor/role holder: Taylor → counterpart: {name} (a,b)",
+            f"Actor/role holder: {name} → counterpart: Taylor (b,a)",
+        ]
         assert not body["tools"]
         return httpx.Response(
             200,

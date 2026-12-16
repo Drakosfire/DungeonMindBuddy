@@ -496,6 +496,12 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 whole pair selection
+
+The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.
+
+For open two-object interpretation, propose the predicate and one complete pair with explicit actor or role holder and counterpart labels. For a clarification, each reversal option names the choice and the resulting directed fact. Preserve the selected workflow and predicate. Compare selection alone, spelling correction, role replacement and explicit reversal with the same majority check. Count split votes as unresolved, never successful.
+
 ### OM03 relationship perspective
 
 **Release.** [#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) merged at `e7bc51807a8`. Four runners timed out before reaching the host. [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) merged at `b4fd4046540`. [Combined deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49808427284) verified the live image against the last serving parent. In signed-in Adventure without a Plan, guidance gave the correct From, To, leads and Save connection steps (2659/4520 ms first usable/saved). Fresh lookup still inverted the relationship (16056/17685 ms). The writer cited assertion18, Elira Vale → patron of → Rowan Vale, to claim Rowan was Elira’s patron. Assertion11 stated Nolan Vale → patron of → Elira Vale. Both directed lines and the names were present.
