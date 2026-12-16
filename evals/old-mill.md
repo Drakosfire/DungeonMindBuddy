@@ -369,7 +369,7 @@ Run these `OM03-access` variants with ordinary Send from all four origins. The f
 
 Check the exact predicate even if the answer reads naturally. Require one operation, unchanged objects, protected authoring state, both links after reload and a fresh answer citing the saved assertion for each save. Keep the short, long and missing role controls with an existing object called Captain.
 
-**Before on saved Build.** The inconsistent spelling silently chose Mira (result prefix `9500bf81b6`). The namesake answer saved `patron` even though the initial sentence stated a fact (`c80597245b`). The fresh reply sounded correct. Both databases were removed in each run. Jev 1.14.0 used 15633 input and 3135 output tokens and GPT-6 Luna used 1768 and 149. Cost unavailable.
+**Before on saved Build.** The inconsistent spelling silently chose Mira (result prefix `9500bf81b6`). The namesake answer saved `patron` even though the initial sentence stated a fact (`c80597245b`). The fresh reply sounded correct. Three later probes passed on saved Build (reject, search and select), Prep (cancel) and blank Build (direct connection). Both databases were removed in each run. Jev 1.14.0 used 15633 input and 3135 output tokens and GPT-6 Luna used 1768 and 149. Cost unavailable.
 
 **Comparison only.** The [alternate binding patch](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` passed its 64 local browser checks across 16 variants and four origins, including the 28 cases above. All protected the page and Plan and removed both disposable databases. Send to visible Trace median/p95 was 1840.5/2847 ms, fresh lookup 3842.5/4359 ms. Jev 1.14.0 used 474 calls and 616753/104357 input/output tokens. GPT-6 Luna used 57 calls and 82210/7041. Billed cost and first useful response unavailable. Keep this result separate from main. It used the scripted handoff and cannot prove the [canonical loop](../Docs/Design/DESIGN-jev-first-pi.md). Rescoring the saved snapshots shows unchanged Graph during clarification in 28/28 cases. All four saved namesake replies asked for a full name without listing options in prose. Prior runs did not capture the visible choices and cannot establish the stricter gate. Require distinguishable names in the clarification and an unchanged Graph in subsequent runs.
 
@@ -491,7 +491,7 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 
 | Additional controls incl. recorded failures | Jev calls · input / output | Luna calls · input / output | Luna cached reported |
 | --- | ---: | ---: | ---: |
-| Decision instrumentation, all 13 cases including fresh lookups | 69 · 109168 / 17148 | 27 · 30551 / 5112 | 9885 |
+| Decision instrumentation, all 16 cases including fresh lookups | 79 · 124432 / 19583 | 32 · 35924 / 5623 | 9885 |
 | Mounted Right Action released | 13 · 16036 / 2035 | 7 · 11596 / 1669 | 2100 |
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |

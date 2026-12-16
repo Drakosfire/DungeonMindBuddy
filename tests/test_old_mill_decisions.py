@@ -106,7 +106,10 @@ def test_duplicate_workflow_vote_even_if_both_agree():
     offers = {"one": [{"requested_work": ["graph_connect", "discuss"]}]}
     audit = dict(events=case["events"], votes={}, offers=offers, journal={"op": edge},
                  objectives={"answer": dict(previous=None, continuation=None, pending=None, outcome=None)})
-    assert check_run(result, state, audit, ["open"]) == 1
+    proposal = dict(call, provider="openai", provider_attempt_id="proposal", connect_resolution="connect")
+    attempt["observations"].append(proposal)
+    assert check_run(result, state, audit, ["open"]) == 2
+    attempt["observations"].pop()
     offers["one"][0]["predicate"] = ["patron_of", "captain"]
     with pytest.raises(AssertionError, match="opening election"):
         check_run(result, state, audit, ["open"])
@@ -119,23 +122,29 @@ def test_duplicate_workflow_vote_even_if_both_agree():
     with pytest.raises(AssertionError, match="repeated dispatch"):
         check_run(result, state, audit, ["open"])
     offers["one"].pop()
+    attempt["observations"].append(proposal)
     attempt["decision_actions"].append(vote.copy())
     with pytest.raises(AssertionError, match="one opening"):
         check_run(result, state, audit, ["open"])
     attempt["decision_actions"].pop()
+    attempt["observations"].pop()
     attempt["observations"].append(dict(call, provider_attempt_id="two"))
     attempt["observations"].pop()
     search = dict(call, provider="openai", provider_attempt_id="search", connect_resolution="search")
     attempt["observations"].append(search)
+    attempt["observations"].append(proposal)
     with pytest.raises(AssertionError, match="Unmatched search"):
         check_run(result, state, audit, ["open"])
     attempt["observations"].pop()
+    attempt["observations"].pop()
+    attempt["observations"].append(proposal)
     redundant = dict(case["events"][0])
     del redundant["fact"]
     case["events"].insert(0, redundant)
     with pytest.raises(AssertionError, match="Repeated inspection"):
         check_run(result, state, audit, ["open"])
     case["events"].pop(0)
+    attempt["observations"].pop()
     attempt["observations"].append(dict(call, provider_attempt_id="two"))
     offers["two"] = [{"action": ["fact_0", "fact_1", "interpret", "unknown"]}]
     audit["votes"] = {"answer": [dict(selected="fact_0", descriptions={
@@ -149,6 +158,11 @@ def test_duplicate_workflow_vote_even_if_both_agree():
     audit["votes"]["answer"][0]["selected"] = "interpret"
     with pytest.raises(AssertionError, match="Missing interpretation"):
         check_run(result, state, audit, ["open"])
+    for outcome in ("missing_relationship", "ungrounded_predicate", "search"):
+        attempt["observations"].append(dict(proposal, connect_resolution=outcome))
+        with pytest.raises(AssertionError, match="Missing grounded interpretation"):
+            check_run(result, state, audit, ["open"])
+        attempt["observations"].pop()
     audit["votes"]["answer"][0]["selected"] = "fact_0"
     attempt["observations"].insert(1, search)
     event = case["events"][0]

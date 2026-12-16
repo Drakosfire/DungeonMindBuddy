@@ -327,6 +327,9 @@ def check_run(result, state, audit, changes):
                 assert index == len(sequence) - 1, "Reinterpreted settled fact"
             else:
                 assert sequence[index + 1:] and sequence[index + 1].get("connect_resolution"), "Missing interpretation"
+        if previous is None and (not votes or votes[0]["selected"] == "interpret"):
+            final = list(calls.values())[-1].get("connect_resolution")
+            assert final in {"connect", "identify", "resolve", "named_role"}, "Missing grounded interpretation"
         expected = None
         if turn["saved"].get("graph_write_receipt"):
             # The original fixture has already checked this edge against its independent gold.
