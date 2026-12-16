@@ -506,6 +506,8 @@ The focused repeat passed 8/8 with decision checks, independent effect readback,
 
 ### OM03 saved Build source scope
 
+**Hosted replay at `e2b2159d53d`.** From the unrelated saved Old Mill page, “Who is Corvin Vale’s tutor?” returned Elira Vale and included the committed tutor assertion in its evidence. First usable reply 10721 ms, saved reply 12817 ms. The follow-up hypothetical selected discussion with anchored context (6913/11571 ms). It added an unwarranted assumption about replacing a prior relationship. Keep that quality miss separate from action correctness. The page text stayed unchanged.
+
 The [decision audit](#om03-decision-audit) found a missed World lookup. A second run with identical Jev input reopened 30 supports. The original case used a saved page without Connect authority. The mounted Graph controls offered Connect. Test both. Both now bind the same source question to their current work menu at construction, admission and verification. Earlier signed decisions verify against their recorded menus. Retrieval, citation selection and the number of questions on the opening request stay unchanged.
 
 **Matched decision check.** Keep a fresh saved Build state with and without Graph access. In each, use two factual history questions, a request to cite the saved page, a supplied correction with an offer to revise, brainstorming, an explicit no-search limit and two hypotheticals. Expect discussion on all eight, with lookup on the first three. Preserve the request unchanged across versions. Score any tie as unsettled and keep evaluator expectations out of the packet.
