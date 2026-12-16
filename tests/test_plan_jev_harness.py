@@ -1090,7 +1090,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert inspect(conn, world, conversation, {current.turn_id: result.assistant_text})[current.turn_id] == completed.saved_passage
                 return completed
 
-            first, = opening.bindings()
+            first, = (b for b in opening.bindings() if b.capability is catalog.CONNECT)
             spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",),
                            atomic=catalog.AtomicEffect(Change, apply, inspect, SavedPassageLink, "saved_passage"),
                            verified_change=lambda t: t.saved_passage.change if t.saved_passage else None)
