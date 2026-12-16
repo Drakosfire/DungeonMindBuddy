@@ -1,3 +1,4 @@
+import { createGraphObjectSearch } from "../worldGraph/graphObjectSearch";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -406,30 +407,15 @@ function NativeGraphDemoContext({
   const [find, setFind] = useState({ graph, query: "", page: 0 });
   if (find.graph !== graph) setFind({ graph, query: "", page: 0 });
   const { query: objectQuery, page: objectPage } = find;
-  const hasQuery = Boolean(objectQuery.trim());
-  const objectSearchIndex = useMemo(() => {
-    if (!hasQuery || !canvasSnapshot) return [];
-    return canvasSnapshot.objects.map(node => {
-      const raw = nodesById.get(node.id)!;
-      const { recordedNames } = node.properties;
-      return {
-        node,
-        names: [raw.name, node.name, ...recordedNames].map(name => name.trim().toLocaleLowerCase()),
-        text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`.toLocaleLowerCase(),
-      };
-    });
-  }, [hasQuery, canvasSnapshot, nodesById]);
-  const matchingObjects = useMemo(() => {
-    const query = objectQuery.trim().toLocaleLowerCase();
-    if (!query) return canvasSnapshot?.objects ?? [];
-    const exact = [];
-    const partial = [];
-    for (const { node, names, text } of objectSearchIndex) {
-      if (names.includes(query)) exact.push(node);
-      else if (text.includes(query)) partial.push(node);
-    }
-    return exact.concat(partial);
-  }, [objectQuery, objectSearchIndex, canvasSnapshot]);
+  const searchObjects = useMemo(() => createGraphObjectSearch(canvasSnapshot?.objects ?? [], node => {
+    const raw = nodesById.get(node.id)!;
+    const { recordedNames } = node.properties;
+    return {
+      names: [raw.name, node.name, ...recordedNames],
+      text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`,
+    };
+  }), [canvasSnapshot, nodesById]);
+  const matchingObjects = useMemo(() => searchObjects(objectQuery), [objectQuery, searchObjects]);
   const searchPageSize = 20;
   const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
   const currentObjectPage = Math.min(objectPage, lastObjectPage);
