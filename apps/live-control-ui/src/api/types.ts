@@ -762,11 +762,16 @@ export interface WorldPlanGraphContextFailureV1 {
 }
 
 /** Host-only identity shared by World conversation turns, independent of editable work. */
+export type ConnectAnswer = {question_turn:string} & (
+  {action:"select"; key:string} | {action:"cancel" | "text"}
+);
+
 export interface WorldConversationSubmission {
   conversation_baseline: {
     expected_active_conversation_id: string | null;
     expected_pointer_revision: number;
     observed_reply_id: string | null;
+    connect_answer?: ConnectAnswer;
   };
 }
 

@@ -7107,7 +7107,9 @@ it('restores a pending Graph question without blocking the composer or requiring
   });
   render(conversationElement());
   await waitForConversationReady(false);
-  expect(screen.getByText('Which Shepherd?')).toBeInTheDocument();
+  expect(screen.getByRole('group', {name: 'Which Shepherd do you mean?'})).toBeInTheDocument();
+  expect(screen.getByRole('button', {name: /Shepherd.*Ferryman/})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'Cancel request'})).toBeEnabled();
   expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
   expect(api.getHistory).not.toHaveBeenCalled();
 });

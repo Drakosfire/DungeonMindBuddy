@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry, firstSend, shepherd} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry, firstSend, shepherd, answer, cardEntry} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -19,13 +19,14 @@ module.exports = async function access({page, origin, world, result, graph, fres
     if (!await composer.isVisible()) await button("Open").click();
     await composer.waitFor();
   }
-  async function send(message, index, mode = "send") {
+  async function send(message, index, mode = "send", select) {
     const count = posts.length;
-    if (mode !== "retry") await composer.fill(message);
+    if (!select && mode !== "retry") await composer.fill(message);
     const start = performance.now();
     const response = page.waitForResponse(r => r.url() === origin + "/api/live/agent/turn", {timeout:95000});
     response.catch(() => {});
-    await button(mode === "retry" ? "Retry" : "Send message").click();
+    if (select) await select();
+    else await button(mode === "retry" ? "Retry" : "Send message").click();
     const reply = await response;
     assert.equal(reply.status(), 200);
     // The recovered answer can replace the failed bubble in the transcript.
@@ -67,6 +68,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
   await open();
   if (!firstSend) await fresh("[TEST] Old Mill access");
   for (const [i, prompt] of prompts.entries()) {
+    if (answer && i === 1) break;
     if (firstSend && i === 1) {
       await button("Conversation history").click();
       await page.getByRole("button", {name:/Current · 1 turn/}).click();
@@ -88,11 +90,15 @@ module.exports = async function access({page, origin, world, result, graph, fres
     } else await send(prompt, i);
     if (i + 1 < prompts.length) assert.deepEqual(turns[i].after, result.before);
   }
-  const saved = turns.at(-1).saved;
+  let saved = turns.at(-1).saved;
   if (shepherd) {
+    const question_turn = saved.turn_id;
+    const card = page.getByRole("group", {name:"Which Shepherd do you mean?", exact:true});
+    await card.waitFor();
+    assert.equal(await card.count(), 1);
     const question = async () => {
       const history = await read("/api/live/agent/worlds/" + world + "/conversations/active/messages?limit=50&retry_lineage=true");
-      return history.messages.find(m => m.turn_id === saved.turn_id).connect_question;
+      return history.messages.find(m => m.turn_id === question_turn).connect_question;
     };
     result.question = await question();
     assert.ok(result.question);
@@ -101,6 +107,60 @@ module.exports = async function access({page, origin, world, result, graph, fres
     await page.getByText("Trace", {exact:true}).first().waitFor();
     assert.ok(await composer.isEnabled());
     assert.deepEqual(await question(), result.question);
+    if (cardEntry) {
+      await page.goto(origin + cardEntry);
+      if (!await composer.isVisible()) await button("Open").click();
+      await card.waitFor();
+      assert.deepEqual(await question(), result.question);
+    }
+    await card.waitFor();
+    assert.ok(await button("New conversation").isEnabled());
+    const field = card.getByRole("textbox", {name:"Your answer"});
+    await field.fill("Check these records first");
+    for (const c of result.question.choices) {
+      const label = [c.name,c.kind,c.detail].join(" · ");
+      const link = card.getByRole("link", {name:"View " + label, exact:true});
+      const url = new URL(await link.getAttribute("href"), origin);
+      assert.equal(url.searchParams.get("world"), world);
+      assert.equal(url.searchParams.get("node"), c.node_id);
+      if (answer === "click") {
+        const opened = page.waitForEvent("popup");
+        await link.click();
+        const view = await opened;
+        await view.getByRole("heading", {name:c.name, exact:true}).waitFor();
+        assert.equal(new URL(view.url()).searchParams.get("node"), c.node_id);
+        await view.close();
+        assert.equal(await field.inputValue(), "Check these records first");
+      }
+    }
+    await field.fill("");
+    if (answer === "keyboard") await page.setViewportSize({width:390,height:844});
+    await card.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".png"});
+    assert.equal(posts.length, 1);
+    if (answer) {
+      await composer.fill("Keep this unsent message");
+      const target = result.question.choices.find(c => prompts[1] === [c.name,c.kind,c.detail].join(" · "));
+      result.cardAnswer = target ? {question_turn, action:"select", key:target.key} : {question_turn, action:answer};
+      saved = await send(prompts[1], 1, "send", async () => {
+        if (answer === "cancel") return button("Cancel request").click();
+        if (answer === "text") {
+          await field.fill(prompts[1]);
+          return button("Send answer").click();
+        }
+        const pick = card.getByRole("button").filter({hasText:target.detail});
+        if (answer === "keyboard") {
+          await pick.focus();
+          await page.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".focus.png"});
+          return page.keyboard.press("Enter");
+        }
+        await pick.click();
+      });
+      assert.equal(await composer.inputValue(), "Keep this unsent message");
+      assert.equal(await question(), undefined);
+      await card.waitFor({state:"detached"});
+      await composer.fill("");
+      if (answer === "keyboard") await page.setViewportSize({width:1280,height:720});
+    }
   }
   if (saved.graph_write_receipt) {
     const {node_id, assertion_id} = saved.graph_write_receipt;

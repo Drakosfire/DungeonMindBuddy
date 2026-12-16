@@ -52,6 +52,14 @@ async def resolve_question(adapter, calls, transport):
     pending, instruction = adapter.service.pending_connect(turn, admission.actor)
     if pending is None or pending.question_turn != admission.question_turn:
         raise ApplicationStateConflictError("The pending question changed before classification")
+    answer = request.conversation_baseline.connect_answer
+    if answer:
+        if answer.question_turn != pending.question_turn:
+            raise ApplicationStateConflictError("That Graph question has changed")
+        if answer.action == "select":
+            return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
+        if answer.action == "cancel":
+            return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="cancel")
     if turn.user_text == instruction:
         return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     action = pi_graph_connect.GraphAction(
@@ -79,7 +87,12 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
             fence.stop()
             adapter.turn = turn
             return turn
-        command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2], decision)
+        baseline = adapter.request.conversation_baseline
+        answer = baseline and baseline.connect_answer
+        command = pi_graph_connect.ConnectRequest(
+            turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2], decision,
+            choice_key=str(answer.key) if answer and answer.action == "select" else None,
+        )
         adapter.turn = complete_claim(
             fence, command, principal=adapter.native_principal, calls=calls,
             transport=transport, capture=adapter.context_capture,

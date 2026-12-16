@@ -111,15 +111,43 @@ function Card({source, identity, mode, items, onAdd, onReply, disabled, onSavePl
   </section>
 }
 
-function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable, choiceRequests}: {
+type ConnectCard = {
+  question: import('../../api/conversationLibraryApi').ConnectQuestion
+  world: string
+  send: (message:string, answer:import('../../api/types').ConnectAnswer) => void
+}
+
+function ConnectionOptions({card}: {card: ConnectCard}) {
+  const {question: {missing, fixed, predicate, choices, question_turn}, world, send} = card
+  const role = predicate.replaceAll('_', ' ')
+  const preview = (name:string) => (missing === 'source' ? [name, role, fixed] : [fixed, role, name]).join(' → ')
+  const labels = choices.map(c => [c.name,c.kind,c.detail].filter(Boolean).join(' · '))
+  return <>
+    <p>{preview('…')}</p>
+    <p>Choose a match to save this connection.</p>
+    {choices.map((c,i) => <div className="conversation-workbook__match" key={c.key}>
+      <button type="button" onClick={()=>send(labels[i], {question_turn, action:'select', key:c.key})}>
+        <strong>{c.name}</strong>
+        <span>{[c.kind === 'object' && c.detail ? '' : c.kind, c.detail].filter(Boolean).join(' · ')}</span>
+      </button>
+      <a target="_blank" rel="noopener noreferrer" aria-label={'View ' + labels[i]}
+        href={'/graph?' + new URLSearchParams({world, node:c.node_id})}>View ↗</a>
+    </div>)}
+    {new Set(labels.map(s=>s.toLowerCase())).size < choices.length &&
+      <p>Some records look alike. Open View to check them before choosing.</p>}
+  </>
+}
+
+function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable, choiceRequests, connect}: {
+  connect?: ConnectCard
   question: string; options: string[]; choiceRequests?: string[]; disabled: boolean; onReply?: Reply; choiceUnavailable?: string
 }) {
   const [answer, setAnswer] = useState('')
   const choiceId = useId()
-  return <fieldset className="conversation-workbook" disabled={disabled || !onReply}>
+  return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !connect)}>
     <legend>{question}</legend>
     <div className="conversation-workbook__choices">
-      {options.map((option, index) => {
+      {connect ? <ConnectionOptions card={connect}/> : options.map((option, index) => {
         const request = choiceRequests?.[index]
         const descriptionId = request ? `${choiceId}-${index}` : undefined
         return <div key={option}>
@@ -134,15 +162,25 @@ function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable
     <WorkbookTextArea aria-label="Your answer" placeholder="Or write your own answer" value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
-      onClick={()=>onReply?.({answers:[answer.trim()]})}>Send answer</button>
+      onClick={()=>connect ? connect.send(answer.trim(), {question_turn:connect.question.question_turn, action:'text'})
+        : onReply?.({answers:[answer.trim()]})}>Send answer</button>
+    {connect && <button type="button" onClick={()=>connect.send('Cancel request',
+      {question_turn:connect.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>
 }
 
 /** The author chooses the interpretation. Lists are never promoted to facts or executed. */
-export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd=()=>false, disabled=false, onReply, choiceUnavailable, choiceRequests, durable, collaboration}: {
+export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd=()=>false, disabled=false, onReply, choiceUnavailable, choiceRequests, durable, collaboration, connect}: {
+  connect?:ConnectCard
   collaboration?:ConversationCollaboration|ConversationConnectedPageProposal|ConversationRelationshipProposal|null; source: string; worldId: string; conversationId: string; turnId: string; onAdd?: (text: string) => void|boolean; disabled?: boolean; onReply?: Reply; choiceUnavailable?: string; choiceRequests?: string[]; durable?:{disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void}
 }) {
   const [chosenMode,setMode]=useState<Mode|null|undefined>(undefined)
+  if (connect) {
+    const names = connect.question.choices.map(c=>c.name)
+    const shared = names.find(name=>names.every(n=>n === name || n === 'The '+name))
+    return <ChoiceQuestion question={shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
+      options={[]} disabled={disabled} connect={connect}/>
+  }
   const mode=chosenMode===undefined?(collaboration?.kind==='plan'?'plan':collaboration?.kind==='questions'?'questions':null):chosenMode
   const items:Row[]=collaboration?.kind==='plan'?collaboration.steps.map(s=>({...s,include:true,answer:''})):collaboration?.kind==='questions'?collaboration.questions.map(q=>({...q,include:true,answer:''})):collaboration===undefined?candidates(source).map(text=>({text,include:true,answer:''})):[]
   const noteSource=collaboration?JSON.stringify([source,collaboration]):source

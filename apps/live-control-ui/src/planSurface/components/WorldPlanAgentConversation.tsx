@@ -6001,11 +6001,13 @@ export function WorldPlanAgentConversation({
     return isReadOnly ? submitReadOnlyComposer(event) : submitComposer(event);
   }
 
-  async function submitWorldQuestion(event: FormEvent<HTMLFormElement>, basis?: {documentId:string;revision:number}) {
-    event.preventDefault();
+  async function submitWorldQuestion(event?: FormEvent<HTMLFormElement>, basis?: {documentId:string;revision:number},
+    reply?: {message:string; answer:import('../../api/types').ConnectAnswer}) {
+    event?.preventDefault();
     const pointer = historySnapshotRef.current;
-    const message = composerMessage.trim();
-    if ((!worldOnly && !savedWorldQuestion && !basis) || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
+    const message = reply?.message ?? composerMessage.trim();
+    if (reply ? !availabilityFor(true).sendReady : ((!worldOnly && !savedWorldQuestion && !basis) || sendDisabled)) return;
+    if (!visible || !account || !pointer || pointer.world_id !== verifiedWorldId
         || verifiedWorldId !== worldId || pointer.conversation_id !== pointer.active_conversation_id) return;
     const surface = isBuild ? "build" : "plan";
     const turn = crypto.randomUUID();
@@ -6032,21 +6034,23 @@ export function WorldPlanAgentConversation({
     let dispatched = false;
     try {
       setConversationNotice(null);
-      const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface, basis);
-      if (!draft.apply && (basis || requestedChange(message) === "replace_selection")) {
+      const draft = reply ? undefined : prepareDraftTurn(readWorkingTarget, message, account, worldId, surface, basis);
+      if (!reply && !draft?.apply && (basis || requestedChange(message) === "replace_selection")) {
         setError("Select a single passage or check the open page before trying again.");
         return;
       }
-      const workingText = draft.content;
+      const workingText = draft?.content;
       timing.correlation = worldTurnIdempotencyKey(worldId, turn);
       timing.idempotencyKey = await timing.correlation;
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       recovery.clearInterruption();
+      const submission = conversationSubmission(pointer, displayHistory);
+      if (reply) submission.conversation_baseline.connect_answer = reply.answer;
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
-        ...conversationSubmission(pointer, displayHistory),
+        ...submission,
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
@@ -6063,14 +6067,14 @@ export function WorldPlanAgentConversation({
       }, {...observer, onDispatch: () => {
         dispatched = true;
         observer?.onDispatch();
-        if (current() && originalGeneration === composerEditGenerationRef.current)
+        if (!reply && current() && originalGeneration === composerEditGenerationRef.current)
           setComposerMessage(previous => previous === composerMessage ? "" : previous);
       }});
       delivered = true;
       if (!current()) return;
       timing.conversationId = result.conversationId;
       timing.mark("reply-validated");
-      if (draft.apply && presenting()) {
+      if (draft?.apply && presenting()) {
         let applied = false;
         try {
           if ("proposal" in result && result.proposal) applied = draft.apply(result.proposal);
@@ -7602,7 +7606,21 @@ export function WorldPlanAgentConversation({
       : descriptor?.kind === 'questions' ? descriptor.continuations : undefined;
     const singleChoice = questions?.questions.length === 1 && !!questions.questions[0].options?.length;
     const buildQuestion = turn.provenance.surface_id === 'build';
-    const questionWorkbook = questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
+    const connect = savedMessage?.connect_question;
+    const graphQuestion = connect && authoringWorkspace && !historicalAttempt && verifiedWorldId
+      && turn.provenance.world_id === verifiedWorldId && history?.conversation_id
+      && history.active_conversation_id === history.conversation_id
+      ? <ConversationWorkbook key={connect.question_turn} source="" worldId={verifiedWorldId}
+          conversationId={history.conversation_id} turnId={turn.turn_id}
+          disabled={!visible || !availabilityFor(true).sendReady}
+          connect={{question:connect, world:verifiedWorldId, send:(message, answer)=>{
+            if (!latestRef.current.mounted || !surfaceVisibleRef.current ||
+                latestRef.current.verifiedWorldId !== verifiedWorldId ||
+                historySnapshotRef.current?.conversation_id !== history.conversation_id ||
+                historySnapshotRef.current?.pointer_revision !== history.pointer_revision) return;
+            void submitWorldQuestion(undefined, undefined, {message, answer});
+          }}}/> : null;
+    const questionWorkbook = graphQuestion ?? (questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
       && verifiedWorldId && history?.conversation_id ? (
         <ConversationWorkbook
           key={`questions:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
@@ -7639,8 +7657,8 @@ export function WorldPlanAgentConversation({
               turn_id: turn.turn_id, pointer_revision: history.pointer_revision, ...reply,
             }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
           }} />
-      ) : null;
-    const hideChoiceIntro = singleChoice && questionWorkbook && contextualChoiceRequests;
+      ) : null);
+    const hideChoiceIntro = graphQuestion || (singleChoice && questionWorkbook && contextualChoiceRequests);
     const referenceDigest = completion?.schema === 'dmb_build_graph_reference_completion_v1'
       ? completion.action_id === turn.turn_id ? completion.placement_sha256 : null
       : !completion && descriptor?.kind === 'build_graph_reference'

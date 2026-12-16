@@ -181,11 +181,15 @@ def check_admissions(result, admissions, world, subject, first_send):
         assert owner["world"] == world and owner["actor"] == actor_key(subject)
         assert owner["client"] == post["id"] == saved["client_turn_id"]
         assert owner["conversation"] == conversation and owner["reply"] == reply
-        assert post["baseline"] == {
+        expected = {
             "expected_active_conversation_id": None if first else conversation,
             "expected_pointer_revision": owner["revision"] - int(first),
             "observed_reply_id": reply,
         }
+        if i == 1 and result.get("cardAnswer"):
+            expected["connect_answer"] = result["cardAnswer"]
+            assert owner["question"] == reply == result["cardAnswer"]["question_turn"]
+        assert post["baseline"] == expected
         if first_send:
             assert result["reloaded"]
             assert owner["question"] == (result["turns"][0]["saved"]["turn_id"] if i == 1 else None)
@@ -256,7 +260,21 @@ SHEPHERDS = (
 )
 
 
-def seed_shepherds(space):
+SHEPHERD_ANSWERS = {
+    "shepherd-ferry": ("click", "Shepherd · person · Old Mill ferryman"),
+    "shepherd-cross": ("cross", "Shepherd · person · Old Mill ferryman"),
+    "shepherd-recap": ("click", "Shepherd · person · Old Mill ferryman"),
+    "shepherd-span": ("click", "Shepherd · person · Old Mill ferryman"),
+    "shepherd-flock": ("keyboard", "Shepherd · person · Keeps the northern flock"),
+    "shepherd-text": ("text", "The one who runs the ferry"),
+    "shepherd-cancel": ("cancel", "Cancel request"),
+}
+for key, (_, answer) in SHEPHERD_ANSWERS.items():
+    CASES[key] = [*CASES["shepherd"], answer]
+NO_GRAPH_WRITE.add("shepherd-cancel")
+
+
+def seed_shepherds(space, *, variant):
     """Import distinct records with the same name and independently inspectable support."""
     from datetime import UTC, datetime
     from hashlib import sha256
@@ -269,17 +287,20 @@ def seed_shepherds(space):
     operations = []
     for i, (name, detail) in enumerate(SHEPHERDS):
         key = f"shepherd-{i}"
-        text = f"{name} — {detail}"
+        passage = f"{name} — {detail}"
+        text = passage if variant != "shepherd-span" else f"Village register\n{passage}\nEnd of register."
+        start = text.encode().index(passage.encode())
         digest = sha256(text.encode()).hexdigest()
         source = g.publish_native_text_source_evidence(
             repository=repo, domain_contract=domain, semantic_profile=profile,
             request=g.NativeTextSourceAdmissionV1(
                 space_id=space, admission_id=key, expected_parent_revision_id=head,
                 created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
-                source_classification="dungeonbuddy.source:session_recap", authority="primary",
+                source_classification=("dungeonbuddy.source:session_recap" if variant in {"shepherd-recap", "shepherd-span"}
+                                       else g.SOURCE_CLASSIFICATION), authority="primary",
                 visibility={"kind": "labels_any", "labels": [g.GM_LABEL]},
-                spans=[dict(client_ref=key, evidence_role="support", start_byte=0,
-                            end_byte=len(text.encode()), expected_slice_sha256=digest)],
+                spans=[dict(client_ref=key, evidence_role="support", start_byte=start,
+                            end_byte=start + len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())],
             ),
         )
         head = source.published_revision_id
@@ -369,8 +390,10 @@ def exercise(out, bundle, surface, variant):
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     principal = seed_graph(world, space, names)
-    if variant == "shepherd":
-        shepherds = seed_shepherds(space)
+    shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
+    if shepherd:
+        source = "Shepherd"
+        shepherds = seed_shepherds(space, variant=variant)
         names.extend((name, "person" if name == "Shepherd" else "object") for name, _ in SHEPHERDS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
@@ -429,7 +452,8 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, shepherd=variant == "shepherd", prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
+    spec = dict(entry=entry, cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
+                shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
@@ -483,14 +507,16 @@ def exercise(out, bundle, surface, variant):
         observed.pop(1)
     assert turns == [(t["saved"]["turn_id"], "completed", 1) for t in observed]
     assert all(
-        p["surface"] == ("plan" if surface in {"prep", "world"} else "build")
-        for p in result["posts"]
+        p["surface"] == ("plan" if (i == 1 and spec["cardEntry"]) or surface in {"prep", "world"} else "build")
+        for i, p in enumerate(result["posts"])
     )
     assert all(
+        (p.get("work") is None and p["state"] == ("none" if surface in {"prep", "saved"} else "new_unsaved"))
+        if variant in SHEPHERD_ANSWERS and i == 1 else
         p.get("work") == {"prep": pid, "saved": doc}.get(surface)
         and p["state"]
         == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
-        for p in result["posts"][: len(spec["prompts"]) + int(retry)]
+        for i, p in enumerate(result["posts"][: len(spec["prompts"]) + int(retry)])
     )
     assert (
         len({t["saved"]["conversation_id"] for t in observed[: len(spec["prompts"])]})
@@ -523,7 +549,9 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if variant == "shepherd":
+            if shepherd and index == 1:
+                assert variant == "shepherd-cancel" and turn["saved"]["assistant_text"] == "Cancelled. Nothing changed."
+            elif shepherd and index == 0:
                 assert_connect_owner([turn])
                 card = result["question"]
                 assert card["question_turn"] == turn["saved"]["turn_id"]
@@ -558,12 +586,20 @@ def exercise(out, bundle, surface, variant):
                 for a in turn["trace"]["attempts"]
                 for o in a["observations"]
             )
-    if variant == "shepherd" or variant in NAMESAKES or variant in PATRON_IDENTITIES:
+    if shepherd or variant in NAMESAKES or variant in PATRON_IDENTITIES:
         questions = observed if variant in {"patron-repeat", "patron-unresolved"} else observed[:1]
         for turn in questions:
             assert [o["tool"] for a in turn["trace"]["attempts"] for o in a["observations"]
                     if o["kind"] == "pi_action" and o["stage"] == "clarify"] == ["ask_user"]
-    check_workflow(observed, variant, write_index)
+    if variant in SHEPHERD_ANSWERS:
+        if variant == "shepherd-text":
+            assert_connect_owner(observed[:2], expected_change="select")
+        else:
+            assert not any(a.get("decision_actions") for a in observed[1]["trace"]["attempts"])
+            assert not any(o["kind"] == "provider_call" for a in observed[1]["trace"]["attempts"]
+                           for o in a["observations"]), "Reinterpreted an explicit choice"
+    else:
+        check_workflow(observed, variant, write_index)
     if variant == "cancel":
         assert observed[-1]["saved"]["assistant_text"] == "Cancelled. Nothing changed."
     if write_index is None:
@@ -580,6 +616,9 @@ def exercise(out, bundle, surface, variant):
     assert write["after"] == result["after"] == observed[-1]["after"]
     (edge,) = result["after"]["edges"]
     ids = {n["name"]: n["id"] for n in result["before"]["nodes"]}
+    if shepherd:
+        selected = SHEPHERDS[0 if variant == "shepherd-flock" else 1]
+        ids[source], = [key for key, record in shepherds.items() if record == selected]
     assert edge == dict(
         id=receipt["assertion_id"],
         source_id=ids[source],

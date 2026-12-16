@@ -1,3 +1,4 @@
+import {isConversationBaseline} from './conversationAdmission';
 import {pendingTurnSlotLock} from './pendingTurnSlot';
 import {createTestLocks} from '../combat/testLocks';
 import {act, renderHook} from '@testing-library/react';
@@ -612,4 +613,15 @@ it.each(['same','replacement','unmounted','moved'])('keeps one answer cleanup un
     expect(calls.mock.calls.filter(([name]) => name === slot)).toHaveLength(1);
     expect(postWorldQuestion).not.toHaveBeenCalled();
   } finally {release(); hook.unmount();}
+});
+
+it('recognizes only a complete typed Graph answer on recovery',()=>{
+  const baseline = request.conversation_baseline;
+  const select = {question_turn:id,action:'select',key:conversation};
+  expect(isConversationBaseline({...baseline,connect_answer:select})).toBe(true);
+  for (const answer of [{...select,key:'not an id'}, {...select,action:'text'},
+    {question_turn:id,action:['cancel']}, {question_turn:id,action:'select'}]) {
+    expect(isConversationBaseline({...baseline,connect_answer:answer})).toBe(false);
+  }
+  expect(isConversationBaseline({...baseline,observed_reply_id:null,connect_answer:select})).toBe(false);
 });

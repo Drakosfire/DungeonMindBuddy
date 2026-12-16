@@ -30,6 +30,7 @@ class ConnectRequest(GraphRequest):
     pending: PendingIdentity | None = None
     answer_to: UUID | None = None
     continuation: Continuation | None = None
+    choice_key: str | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -459,7 +460,7 @@ async def classify_continuation(action, pending, turn_id, message):
         del choices["role"]
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
-        "Which reply matches the user? Naming or contrasting people chooses one. "
+        "Which reply matches the user? A name, contrast or distinguishing description can choose one record. "
         "A named person with a replacement role selects role. A reversal explicitly swaps endpoints "
         "while preserving the relationship. A different pair or topic starts a new request.")
     if key == "new":
@@ -491,7 +492,9 @@ async def answer_identity(command, action):
     names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
     current = next((node for node in graph["nodes"] if node["id"] == item.object_id), None)
     # A once-unique textual discriminator may now identify another record too.
-    conflict = any(
+    if command.choice_key is not None and (change != "select" or command.choice_key != pending.choice_key(item)):
+        raise ValueError("The submitted choice does not identify this record")
+    conflict = command.choice_key is None and any(
         node["id"] != item.object_id
         and any(alias.casefold() == item.name.casefold() for alias in names[node["id"]])
         and (not item.kind or node.get("kind", "object") == item.kind)

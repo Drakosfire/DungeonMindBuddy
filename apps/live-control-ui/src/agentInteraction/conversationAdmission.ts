@@ -24,7 +24,13 @@ export function isConversationBaseline(value: unknown): value is WorldConversati
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   const id = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-  return Object.keys(row).every(k => ["expected_active_conversation_id", "expected_pointer_revision", "observed_reply_id"].includes(k))
+  if ("connect_answer" in row) {
+    const answer = row.connect_answer as Record<string, unknown>
+    if (!answer || !id(row.observed_reply_id) || !id(answer.question_turn)
+        || (answer.action === "select" ? !id(answer.key) || Object.keys(answer).length !== 3
+          : (answer.action !== "cancel" && answer.action !== "text") || Object.keys(answer).length !== 2)) return false
+  }
+  return Object.keys(row).every(k => ["expected_active_conversation_id", "expected_pointer_revision", "observed_reply_id", "connect_answer"].includes(k))
     && (row.expected_active_conversation_id === null || id(row.expected_active_conversation_id))
     && Number.isSafeInteger(row.expected_pointer_revision) && Number(row.expected_pointer_revision) >= 0
     && (row.observed_reply_id === null || (row.expected_active_conversation_id !== null && id(row.observed_reply_id)));
