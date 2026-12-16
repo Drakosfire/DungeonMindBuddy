@@ -1063,6 +1063,10 @@ _WORLD_CONTRACTS = _world_contracts(CAPABILITIES)
 _WORLD_DIGESTS = frozenset(menu for menu, _, _ in _WORLD_CONTRACTS.values())
 
 
+def menu_offered(digest, key):
+    return any(menu == digest and key in keys for keys, (menu, _, _) in _WORLD_CONTRACTS.items())
+
+
 def build_menu(keys):
     if not keys:
         return SCOPED_BUILD_MENU_DIGEST, SCOPED_BUILD_RESOLVER_DIGEST

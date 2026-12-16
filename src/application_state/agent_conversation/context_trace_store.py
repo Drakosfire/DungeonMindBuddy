@@ -593,7 +593,7 @@ class TurnContextTraceStore:
                 turn = conn.execute(
                     "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution), "
                     "conversation_id, graph_context_receipt, "
-                    "(SELECT opening FROM agent.turn_graph_write g WHERE g.turn_id=agent.turn.turn_id) "
+                    "(SELECT opening FROM agent.capability_claim g WHERE g.turn_id=agent.turn.turn_id) "
                     "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
                     (world_id, turn_id),
                 ).fetchone()

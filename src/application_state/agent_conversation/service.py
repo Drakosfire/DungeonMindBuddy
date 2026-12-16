@@ -987,8 +987,7 @@ class AgentConversationService:
                            baseline: ConversationBaseline, *, accepted=None, message=None,
                            requires_reservation=False) -> ConversationAdmission:
         """Bind the submitted pointer once. accept_turn rechecks it under the World lock."""
-        from .connect_objective import visible_question
-        from .surface_action_catalog import CONNECT
+        from .conversation_objective import visible_question
 
         world_id = _world_id(world_id)
         target, revision = baseline.expected_active_conversation_id, baseline.expected_pointer_revision
@@ -1015,11 +1014,11 @@ class AgentConversationService:
                 active = repo.get_conversation(conn, world_id, target)
                 if active is None:
                     raise ConversationBaselineConflict("The accepted conversation is unavailable")
-            question = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
+            question, question_capability = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
                                         before_sequence=accepted.sequence if accepted else None)
             answer = baseline.connect_answer
             if answer:
-                from .connect_objective import current_question
+                from .conversation_objective import current_question
                 pending, _ = current_question(conn, world_id, target, actor)
                 if not pending or pending.question_turn != question or answer.question_turn != question:
                     raise ConversationBaselineConflict("That Graph question is no longer active")
@@ -1034,7 +1033,7 @@ class AgentConversationService:
                 elif answer.action == "cancel" and message != "Cancel request":
                     raise ConversationBaselineConflict("That answer does not match the cancellation")
             return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
-                                         baseline.observed_reply_id, question, CONNECT.key if question else None)
+                                         baseline.observed_reply_id, question, question_capability)
 
     def get_active_conversation(self, world_id: str) -> Conversation | None:
         world_id = _world_id(world_id)
@@ -1737,10 +1736,10 @@ class AgentConversationService:
             return conn.execute(
                 """SELECT 1 FROM agent.turn t
                    JOIN agent.turn_graph_write w ON w.turn_id=t.turn_id
-                   JOIN agent.turn_graph_write root ON root.turn_id=w.root_turn_id
+                   JOIN agent.capability_claim root ON root.turn_id=w.root_turn_id
                    JOIN agent.turn origin ON origin.turn_id=root.turn_id
                    WHERE t.world_id=%s AND t.turn_id=%s AND origin.world_id=t.world_id
-                     AND origin.conversation_id=t.conversation_id AND root.opening IS NOT NULL""",
+                     AND origin.conversation_id=t.conversation_id AND root.capability='graph_connect'""",
                 (_world_id(world_id), turn_id),
             ).fetchone() is not None
 
@@ -2429,8 +2428,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
 
-    def pending_connect(self, turn, actor_key):
-        from .connect_objective import current_question
+    def pending_objective(self, turn, actor_key):
+        from .conversation_objective import current_question
         with self._transaction(_ready_dsn(), read_only=True) as conn:
             return current_question(conn, turn.world_id, turn.conversation_id, actor_key)
 
@@ -2440,53 +2439,56 @@ class AgentConversationService:
             raise ApplicationStateValidationError("Expected a terminal Graph outcome without links")
         return self._complete_turn(result, prepared_recovery=False, journal_outcome=outcome)
 
-    def complete_connect_turn(self, result: TurnResult, transition) -> Turn:
-        return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
+    def complete_objective_turn(self, result: TurnResult, transition) -> Turn:
+        return self._complete_turn(result, prepared_recovery=False, objective_transition=transition)
 
-    def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor, admission, continuation=None):
-        """Transfer an unopened source request to the Graph owner under the same live claim."""
+    def claim_capability(self, world_id, conversation_id, turn_id, *,
+                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None):
+        """Transfer an unopened request to the admitted owner under the same live claim."""
         from .retry import require_leaf
-        from .surface_action_catalog import require_connect_selection
-        from .connect_objective import Transition, append_transition, claim_question
+        from .surface_action_catalog import CAPABILITIES, require_selection
+        from .conversation_objective import Transition, append_transition, claim_question
 
         with self._transaction(_ready_dsn()) as conn:
             pointer = _lock_pointer(conn, world_id)
             if (not isinstance(admission, ConversationAdmission) or admission.actor != actor
                     or admission.world_id != world_id or admission.conversation.conversation_id != conversation_id
                     or pointer.active_conversation_id != conversation_id or pointer.revision != admission.pointer_revision):
-                raise ApplicationStateConflictError("Wrong conversation admission for Graph transfer")
+                raise ApplicationStateConflictError("Wrong conversation admission for capability transfer")
             repo.lock_conversation(conn, world_id, conversation_id)
             turn = _ordinary_mutation_turn(repo.lock_turn(conn, _world_id(world_id), turn_id), conversation_id)
             if (turn is None or turn.conversation_id != conversation_id or turn.status != "running"
                     or turn.revision != expected_revision or turn.attempt != expected_attempt):
-                raise ApplicationStateConflictError("The Graph request lost its claim")
+                raise ApplicationStateConflictError("The request lost its claim")
             require_leaf(conn, turn)
             if world_turn_key(world_id, admission.client_turn_id) != turn.idempotency_key:
                 raise ApplicationStateConflictError("The admission belongs to another turn")
+            capability = CAPABILITIES.get(capability_key)
+            if not capability:
+                raise ApplicationStateConflictError("The requested capability is unavailable")
             pending, seen = claim_question(conn, turn, actor, admission.question_turn, continuation=continuation)
             if continuation is None:
-                require_connect_selection(turn, observation_id)
+                require_selection(turn, observation_id, capability)
             else:
-                from .connect_objective import Continuation
-                if type(continuation) is not Continuation or observation_id is not None:
-                    raise ApplicationStateConflictError("Conflicting Connect authority")
+                if (type(continuation) is not capability.reply_type or observation_id is not None
+                        or admission.question_capability != capability.key or type(pending) is not capability.pending_type):
+                    raise ApplicationStateConflictError("Conflicting capability authority")
                 try:
                     continuation.validate_for(pending, turn.turn_id)
                 except ValueError as exc:
-                    raise ApplicationStateConflictError("Invalid Connect continuation") from exc
-            claimed = repo.claim_opening_connect(conn, turn, seen, continuation=continuation)
+                    raise ApplicationStateConflictError("Invalid objective continuation") from exc
+            claimed = repo.claim_capability(conn, turn, capability, actor, pending, seen, continuation=continuation)
             if continuation is not None and continuation.change == "cancel":
                 # A no-write decision must never expose a resumable Graph command.
                 from .rules_authority_store import close_unused_locked
                 close_unused_locked(conn, claimed)
                 append_transition(conn, claimed, Transition(
-                    actor_key=actor, previous_question=seen, outcome="cancelled"))
+                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="cancelled"))
                 completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                     expected_revision=claimed.revision, expected_attempt=claimed.attempt,
                     assistant_text="Cancelled. Nothing changed.", completion=None)
                 if completed is None:
-                    raise ApplicationStateConflictError("The Connect cancellation lost its claim")
+                    raise ApplicationStateConflictError("Cancellation lost its claim")
                 return completed, True, None
             return claimed, True, (pending, seen)
 
@@ -6445,7 +6447,7 @@ class AgentConversationService:
 
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
-                       pending_current_access=None, revision_authority=None, connect_transition=None,
+                       pending_current_access=None, revision_authority=None, objective_transition=None,
                        journal_outcome=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
@@ -6471,7 +6473,7 @@ class AgentConversationService:
                     )
                     if reference != result.completion:
                         raise ApplicationStateConflictError("The current lore review changed")
-                if (journal_outcome is not None or connect_transition is not None or result.graph_write_receipt is not None
+                if (journal_outcome is not None or objective_transition is not None or result.graph_write_receipt is not None
                         or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage)):
                     repo.lock_conversation(conn, world_id, result.conversation_id)
                 action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
@@ -6602,15 +6604,15 @@ class AgentConversationService:
                 or result.completion is not None or execution is not None
             ):
                 raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
-            if connect_transition is None and graph_outcome is not None:
-                from .connect_objective import recovered_transition
-                connect_transition = recovered_transition(conn, turn, outcome=graph_outcome)
-            if connect_transition is not None:
-                from .connect_objective import append_transition
+            if objective_transition is None and graph_outcome is not None:
+                from .conversation_objective import recovered_transition
+                objective_transition = recovered_transition(conn, turn, outcome=graph_outcome)
+            if objective_transition is not None:
+                from .conversation_objective import append_transition
                 if (turn.provenance.graph_write_root_turn_id is None or result.completion is not None
-                        or (connect_transition.outcome == "committed") != (graph_outcome == "committed")):
+                        or (objective_transition.outcome == "committed") != (graph_outcome == "committed")):
                     raise ApplicationStateValidationError("Connect transition does not match the Graph outcome")
-                append_transition(conn, turn, connect_transition)
+                append_transition(conn, turn, objective_transition)
             updated = completion_update(
                 conn,
                 world_id=world_id,

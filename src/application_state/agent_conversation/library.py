@@ -333,9 +333,9 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
-        (SELECT q.pending FROM agent.connect_transition q
+        (SELECT q.pending FROM agent.objective_transition q
            WHERE t.turn_id=q.turn_id AND q.outcome='question'
-             AND NOT EXISTS (SELECT 1 FROM agent.connect_transition n WHERE n.previous_question=q.turn_id)
+             AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
         ) AS pending_identity,
         CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
             THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,

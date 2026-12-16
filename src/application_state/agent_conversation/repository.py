@@ -2276,27 +2276,38 @@ def lock_turn_claim_owner(
 def graph_opening_excerpt(conn, turn):
     from .types import WorkingText
 
+    if turn.turn_id != turn.provenance.graph_write_root_turn_id:
+        return None
     row = conn.execute(
         """SELECT opening #> '{execution,policy,action,intent,working_text}'
-             FROM agent.turn_graph_write
-            WHERE turn_id = %s AND root_turn_id = %s""",
-        (turn.turn_id, turn.provenance.graph_write_root_turn_id),
+             FROM agent.capability_claim
+            WHERE turn_id = %s""",
+        (turn.turn_id,),
     ).fetchone()
     return WorkingText.model_validate(row[0]) if row and row[0] is not None else None
 
 
-def claim_opening_connect(conn, turn, answer_to, *, continuation=None):
+def claim_capability(conn, turn, capability, actor, pending, answer_to, *, continuation=None):
     """Close the unused read path. Keep the submitted fingerprint, attempt, trace and turn key."""
     finish_retrieval_checkpoint(conn, turn)
+    origin = pending.origin_turn if continuation else turn.turn_id
+    if continuation and not conn.execute(
+        """SELECT 1 FROM agent.capability_claim
+           WHERE turn_id=%s AND origin_turn=%s AND actor_key=%s AND capability=%s
+             AND grant_basis='instruction'""", (answer_to, origin, actor, capability.key)
+    ).fetchone():
+        raise ApplicationStateConflictError("This answer has no matching instruction")
     conn.execute(
-        """INSERT INTO agent.turn_graph_write (turn_id, root_turn_id, answer_to, opening)
-           SELECT turn_id, turn_id, %s, jsonb_build_object(
+        """INSERT INTO agent.capability_claim
+               (turn_id, capability, actor_key, origin_turn, grant_basis, answer_to, opening)
+           SELECT turn_id, %s, %s, %s, 'instruction', %s, jsonb_build_object(
                'attempt', attempt, 'receipt', graph_context_receipt, 'execution', graph_context_execution)
                || %s::jsonb
            FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
-        (answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
+        (capability.key, actor, origin, answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
          turn.world_id, turn.turn_id),
     )
+    capability.begin(conn, turn)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

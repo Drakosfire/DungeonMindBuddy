@@ -71,7 +71,7 @@ def read_objectives(conn):
         turn: dict(previous=previous, continuation=decision, outcome=outcome, pending=pending)
         for turn, previous, decision, outcome, pending in conn.execute(
             """SELECT g.turn_id::text, g.answer_to::text, g.opening->'continuation', c.outcome, c.pending
-               FROM agent.turn_graph_write g LEFT JOIN agent.connect_transition c USING (turn_id)"""
+               FROM agent.capability_claim g LEFT JOIN agent.objective_transition c USING (turn_id)"""
         )
     }
 

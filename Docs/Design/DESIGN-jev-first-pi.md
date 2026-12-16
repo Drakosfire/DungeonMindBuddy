@@ -77,6 +77,12 @@ Both J01.5 witnesses require durable Undo. A single click authorizes one inverse
 
 Extend existing conversation state and the Pi worker. Keep exactly one authority for each decision and transition. Reference existing durable facts instead of copying them into a second journal. Keep typed payload validation at the domain boundary. A registration must not contain its own conversation loop, approval flow, retry parser or independent scheduler.
 
+### Conversation claim and history
+
+The conversation owner locks the pointer, conversation and current turn in that order. It checks actor, submitted turn key, current leaf and the question visible at Send. A new grant requires the retained opening event and its actual offered subset. An answer inherits only the matching origin, capability and actor from the question revision. A separate new instruction has its own origin even if it supersedes an earlier question.
+
+[Conversation objectives](../../src/application_state/agent_conversation/conversation_objective.py) read the immutable opening from `agent.capability_claim`. Each question turn is its own revision. `agent.objective_transition` records the preceding question and the result in the same transaction as the reply. The domain validates the typed payload and permitted changes. Graph retains its own root key and receipt. Migration 0249 moves the original opening once and preserves pending questions. Historical records without an attributable actor cannot authorize new work.
+
 ### One route for both capabilities
 
 ~~~mermaid
