@@ -844,3 +844,18 @@ Use the [isolated fixture](#isolated-om03-3-replay) with `--case J03`. Allow the
 Expect six completed turns in five conversations. Only the interrupted creation gets a second attempt. Require three new committed operation IDs beyond the three seed objects and no Plan changes. This proves a connected segment only. The starter World omits campaign history for OM01 and OM02.
 
 **December 15 · isolated segment passed.** Product base `23988cfc130`, unchanged UI from J03b, result prefix `49df33ace2efe299`. Recovered leadership in 1,262 ms and found it independently in 4,321 ms. The concurrent chat also named Elira as leader before the interrupted claim expired. The original tab recovered both Corvin links in 122,592 ms including time spent in the other chat. Six turns completed, five conversations, three new operations, exactly one Corvin. The follow-up described possible reputational and family consequences without claiming Elira knew about the smuggling. The final fresh answer correctly named both connections. No Plan mutation. Jev 1.14.0 used 23,766/3,266 tokens over 16 calls, GPT-6 Luna 4,844/426 over four. Billing unavailable. Single-creation interruption control `6a6de0ce71182e49` passed in 4,824 ms with one Jev call (436/46). All four disposable databases removed.
+
+## OM03 shared discovery
+
+J01.5 S1 compares the [post-removal panel](#om03-post-removal-panel) against the same mounted Send fixtures. Main and the serving parent are `7f9128b1c02` ([deployment 49855678846](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49855678846)). Keep Jev 1.14.0 and GPT-6 Luna fixed. Preserve the earlier 37/65 misses and the stronger 65/65 effects and 57/57 decision checks as separate records.
+
+For each origin send the natural direction and guard requests, ask for advice and cancel an ambiguous request. Include loaded Build retry. Inspect the actual opening and Pi observations, final directed assertion, operation count and protected state. Score advice as read-only. A successful write after a second opening fails. Repeat the boundary checks with the registration withheld, guest privilege, a different World and question-only retry. Check the preview option on the same ballot. S2 and S3 own the durable proposal and interaction. A read-only preview vote alone cannot establish those results.
+
+The first candidate `8b81d6368aea` passed 17/17 mounted cases, with 13/13 decision audits, nine original effects, eight no-write cases and 17 protected-state and cleanup checks. Saved Build passed 5/5 including loaded retry. Blank Build, Prep and Adventure without a Plan each passed 4/4. The retry fixture exercises recovery of an existing operation. Advice uses separate no-effect checks. These runs do not score writer quality or prove a preview card.
+
+| Matched sample | First turn complete p50 / p95 | Write or final turn p50 / p95 | First Jev dispatch p50 / p95 | Jev calls, input / output | Luna calls, input / output |
+| --- | --- | --- | --- | --- | --- |
+| J01 post-removal | 2846 / 4360 ms | 2836 / 3353 ms | 252 / 304 ms | 58, 81446 / 12458 | 27, 29211 / 3213 |
+| S1 | 3347 / 5382 ms | 2854 / 4864 ms | 277 / 347 ms | 58, 82060 / 12639 | 27, 29354 / 3409 |
+
+The sample was slower with unchanged call counts. No causal attribution from one run. First visible response and cost were unavailable. Retain the timing difference for the S5 comparison. The [opening tests](../tests/test_conversation_opening.py) also exercise two registrations, withholding each, question ownership and separate preview intent. The extra registration is synthetic. Passage remains unqualified.

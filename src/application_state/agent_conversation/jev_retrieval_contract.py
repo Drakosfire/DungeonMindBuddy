@@ -107,7 +107,15 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation; shared relevance wording appears once."""
-    offer_connect: Literal[True, "scoped"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    capabilities: tuple[str, ...] = Field(default=(), exclude_if=lambda keys: not keys)
+    recorded_menu: Literal[True, "scoped"] | None = Field(default=None, alias="offer_connect", exclude_if=lambda value: value is None)
+
+    @property
+    def opening_menu(self):
+        if self.recorded_menu and self.capabilities:
+            raise ValueError("Conflicting opening menus")
+        return self.recorded_menu or self.capabilities
+
     revision_objective: RevisionObjective | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_native_retrieval_decision_input_v2"] = Field(
         default="dmb_native_retrieval_decision_input_v2", alias="schema")
@@ -276,7 +284,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         decision = prepare_play_opening(NativePlayOpeningInputV1(
             question=request.question, dialogue=request.dialogue))
         return with_revision_questions(decision, request.revision_objective)
-    if getattr(request, "offer_connect", None):
+    if getattr(request, "opening_menu", None):
         from .revision_objective import with_revision_questions
         from .surface_action_catalog import prepare_opening_intent
 
@@ -286,7 +294,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         state = {"surface": "world", "user_utterance": request.question}
         if request.dialogue:
             state["prior_dialogue"] = [row.model_dump() for row in request.dialogue]
-        decision = prepare_opening_intent("world", state, offer_connect=request.offer_connect)
+        decision = prepare_opening_intent("world", state, capabilities=request.opening_menu)
         return with_revision_questions(decision, request.revision_objective)
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
@@ -512,7 +520,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             operation="discover_more" if work == "read_source" else "finish_retrieval",
             selected_handles=(),
         )
-    world_opening = type(request) is NativeRetrievalDecisionInputV2 and request.offer_connect
+    world_opening = type(request) is NativeRetrievalDecisionInputV2 and request.opening_menu
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if _planned_input(request):
         expected.add('post_read_plan')
@@ -528,7 +536,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         from .surface_action_catalog import GRAPH_LOOKUP, opening_action_menu
 
         work = choices["requested_work"]
-        if work not in opening_action_menu("world", offer_connect=request.offer_connect):
+        if work not in opening_action_menu("world", capabilities=request.opening_menu):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
             operation="discover_more" if work in ("read_source", GRAPH_LOOKUP) else "finish_retrieval",
@@ -538,12 +546,12 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 
 
 def selected_world_action(request, result):
-    from .surface_action_catalog import CANCEL_CONNECT, CONNECT_ACTIONS, conversation_work
-    if type(request) is NativeRetrievalDecisionInputV2 and request.offer_connect:
+    from .surface_action_catalog import CANCEL_CONNECT, CAPABILITIES, conversation_work
+    if type(request) is NativeRetrievalDecisionInputV2 and request.opening_menu:
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
-        recorded_cancel = request.offer_connect is True and choice == CANCEL_CONNECT
-        if not recorded_cancel and choice not in CONNECT_ACTIONS:
+        recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
+        if not recorded_cancel and choice not in CAPABILITIES:
             return None
         if request.revision_objective is not None:
             from .native_retrieval import revision_response
@@ -679,7 +687,7 @@ def validate_wire_body(request: RetrievalDecisionInput, raw: bytes, *, controlle
     """Recheck semantic-only request bytes at the owning durable append."""
     expected = prepare_decision(request, controller_accounting=controller_accounting)
     validate_choice_wire(expected, raw, descriptions=(type(request) is NativePlayIntentDecisionInputV1
-                                                      or bool(getattr(request, "offer_connect", None))))
+                                                      or bool(getattr(request, "opening_menu", None))))
 
 
 def validate_choice_wire(expected, raw, *, descriptions=False):

@@ -137,7 +137,14 @@ class NativePlanIntentInputV1(Strict):
 
     source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
-    offer_connect: Literal[True, "scoped"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    capabilities: tuple[str, ...] = Field(default=(), exclude_if=lambda keys: not keys)
+    recorded_menu: Literal[True, "scoped"] | None = Field(default=None, alias="offer_connect", exclude_if=lambda value: value is None)
+
+    @property
+    def opening_menu(self):
+        if self.recorded_menu and self.capabilities:
+            raise ValueError("Conflicting opening menus")
+        return self.recorded_menu or self.capabilities
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
@@ -152,7 +159,7 @@ class NativePlanIntentInputV1(Strict):
         if self.requested_operation is not None:
             state["explicit_editor_operation"] = self.requested_operation
         request = prepare_opening_intent(
-            "plan", state, plan_operation=self.requested_operation, offer_connect=self.offer_connect, retained_plan_menu=self.source_use_version not in {"v5", "v6"},
+            "plan", state, plan_operation=self.requested_operation, capabilities=self.opening_menu, retained_plan_menu=self.source_use_version not in {"v5", "v6"},
         )
         if self.source_use_version is None:
             return request
@@ -214,6 +221,7 @@ class NativePlanAuthorScopeInputV1(Strict):
 
 class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -417,7 +425,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
         return t.canonical_sha256(self.model_dump(mode='json', by_alias=True))
 
 
-def plan_intent_input(action, dialogue, *, source_use_version=None, offer_connect=None):
+def plan_intent_input(action, dialogue, *, source_use_version=None, capabilities=()):
     capture = action.authoring_capture
     selected = (getattr(capture, "selection_witness_text", None)
                 or (getattr(capture, "selected_text", None) if author_editor_focus(action) == "text_selection" else None))
@@ -425,7 +433,7 @@ def plan_intent_input(action, dialogue, *, source_use_version=None, offer_connec
         question=action.intent.message, page_title=getattr(action, "document_title", None),
         selected_text=selected or None, dialogue=tuple(dialogue),
         requested_operation=getattr(action.intent, "plan_requested_operation", None),
-        source_use_version=source_use_version, offer_connect=offer_connect,
+        source_use_version=source_use_version, capabilities=capabilities,
     )
 
 
@@ -677,8 +685,8 @@ def validate_author_scope_parent(context, execution, parent, authorization):
     if is_intent_opening and (
         parent.intent_opening != plan_intent_input(
             execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version,
-            offer_connect=parent.intent_opening.offer_connect
-        )
+            capabilities=parent.intent_opening.capabilities
+        ).model_copy(update={"recorded_menu": parent.intent_opening.recorded_menu})
         or parent.prior_scope_event_id is not None or parent.scope_review is not None
     ):
         raise ValueError("Plan intent must be bound to the exact editor state")
@@ -709,7 +717,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance
+        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance, preview_capability
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
@@ -718,7 +726,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             questions.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
         answers = validated_choice_answers(result, questions)
         choice = answers["requested_work"]
-        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, offer_connect=intent_input.offer_connect):
+        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, capabilities=intent_input.opening_menu):
             raise ValueError("Plan did not offer this requested work")
         choice = conversation_work(choice, result.answers["requested_work"].probabilities)
         source_use = answers.get("source_use")
@@ -735,6 +743,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
+            preview_capability=preview_capability(answers["requested_work"], reply),
             graph_guidance=graph_guidance(answers["requested_work"], reply),
             selection_only=True if limited and choice == "write_current_page" else None,
             relation="unresolved", selected_alias="none",

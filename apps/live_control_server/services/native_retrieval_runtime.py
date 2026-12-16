@@ -254,7 +254,7 @@ class RetrievalRounds:
 
         from .conversation_opening import Opening
         opening = (Opening(adapter, calls, self.current.claim_opening)
-                   if getattr(self.current.parent, "offer_connect", False) else None)
+                   if getattr(self.current.parent, "capabilities", ()) else None)
         self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
             transport=transport, api_key=api_key, trace=trace)
 

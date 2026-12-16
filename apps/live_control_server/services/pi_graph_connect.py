@@ -9,7 +9,7 @@ from uuid import UUID
 from application_state.agent_conversation.connect_objective import Continuation, Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
-from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
+from application_state.agent_conversation.surface_action_catalog import CONNECT, validate_opening_action_wire
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest,
     NativeGraphExplorerCreateAndConnectRequest, NativeGraphExplorerOperationRequest,
@@ -24,7 +24,7 @@ class GraphRequest:
 
 
 class ConnectOperation:
-    tool = "graph_connect"
+    tool = CONNECT.key
     kind = "connect"
     step = "connect:1"
 
@@ -329,7 +329,7 @@ class GraphAction:
 
 
 class GraphConnect(GraphAction):
-    name = "graph_connect"
+    name = CONNECT.key
     declined = "Which relationship should I save, and in which direction? Nothing changed."
     command: ConnectRequest
     query: str | None = None
@@ -346,7 +346,7 @@ class GraphConnect(GraphAction):
             return dict(name="ask_user", description="Ask which existing record fills the open identity.",
                         choices=fields)
         if self.binding:
-            return dict(name=self.name, description="Save this directed fact.",
+            return dict(name=self.name, description=CONNECT.tool_description,
                         choices=dict(source=["a"], target=["b"], predicate=[self.binding.predicate]))
         if self.query:
             return dict(name="search_graph", description="Find the missing World evidence.", choices={"scope": ["gap"]})
@@ -832,14 +832,14 @@ def following(identity, principal, reply, renew, trace, calls, transport, observ
     return action
 
 
-def record_action(observe, identity, stage, reply=None, *, tool="graph_connect"):
+def record_action(observe, identity, stage, reply=None, *, tool=CONNECT.key):
     if observe:
         receipt = getattr(reply, "receipt", None)
         if stage in {"committed", "recovered"} and receipt is None:
             stage = "committed_hidden"
         observe(dict(kind="pi_action", tool=tool, operation_id=identity.operation_id,
                      stage=stage, assertion_id=receipt.assertion_id if receipt else None,
-                     **({"node_id": receipt.node_id} if receipt and tool != "graph_connect" else {})))
+                     **({"node_id": receipt.node_id} if receipt and tool != CONNECT.key else {})))
 
 
 class RejectedWrite(str):
@@ -857,7 +857,7 @@ def finish(result, identity, principal, renew, observe, tool):
     if status == "committed":
         return status, committed_reply(result, tool)
     if status == "already_exists":
-        if tool != "graph_connect":
+        if tool != CONNECT.key:
             return status, "That object already exists. I left it unchanged."
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":

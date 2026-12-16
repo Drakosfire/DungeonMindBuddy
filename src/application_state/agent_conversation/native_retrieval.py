@@ -59,6 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     world_action: Literal["graph_connect", "cancel_connection"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -519,8 +520,10 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
     from .jev_retrieval_contract import selected_world_action
-    from .surface_action_catalog import graph_guidance
+    from .surface_action_catalog import graph_guidance, preview_capability
     work = result.answers.get("requested_work")
+    if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
+        raise ValueError("Preview differs from the World opening")
     if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
     if event.world_action != selected_world_action(parent, result):

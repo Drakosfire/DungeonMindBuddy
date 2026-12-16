@@ -9,6 +9,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
 
+from .conversation_opening import Binding
 from . import native_graph_explorer as explorer, pi_graph_connect
 
 command_for_turn = pi_graph_connect.discover
@@ -69,12 +70,9 @@ async def resolve_question(adapter, calls, transport):
     return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
 
 
-def connect_from_opening(adapter, observed, dialogue, calls, transport):
-    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+def _start_connect(adapter, observed, dialogue, calls, transport):
+    from .agent_turn_service import _require_fresh_execution_append
 
-    if not can_connect(adapter.request, adapter.native_principal):
-        raise AgentTurnServiceError("Connect requires the signed-in World owner.",
-                                    code="conversation_graph_write_denied", status_code=403)
     fence = adapter.fence
     decision = observed if isinstance(observed, Continuation) else None
     transfer = fence.commit("claim_opening_connect", observation_id=None if decision else observed.event_id,
@@ -100,6 +98,9 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
         return adapter.turn
     finally:
         adapter.fence = None
+
+
+CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, Continuation, resolve_question, _start_connect)
 
 
 def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):

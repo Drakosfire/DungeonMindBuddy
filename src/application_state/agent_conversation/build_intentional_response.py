@@ -265,7 +265,7 @@ def source_need_question(*, contextual=False):
 
 def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
-    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, WORLD_MENU):
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU):
         question["instructions"] = (
             "Choose anchored for discussion of a supplied premise, hypothetical, correction, draft or prior dialogue. "
             "A correction supplies information. Honor any request to avoid new searches. "
@@ -545,7 +545,7 @@ def opening_discussion_scope(execution, request, response, requested_work):
 
 def _relationship_scope(choice, request, response, *, saved_page_scope=False):
     """Validate the source vote without letting it redirect a World relationship decision."""
-    if choice not in (GRAPH_ADVICE, GRAPH_LOOKUP, GRAPH_CONNECT, CANCEL_CONNECT):
+    if choice not in capability_choices(True) and choice not in capability_choices(tuple(CAPABILITIES)):
         return None
     source_need(request, response, tie_fallback="anchored")
     if choice == GRAPH_LOOKUP:
@@ -1021,35 +1021,60 @@ _SCOPED_BUILD_GUIDANCE = _PRIOR_SCOPED_GUIDANCE + (
 )
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
-from .surface_action_catalog import CANCEL_CONNECT, GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, WORLD_RELATIONSHIPS, _RECORDED_RELATIONSHIPS, conversation_work
+from .surface_action_catalog import CAPABILITIES, GRAPH_LOOKUP, capability_choices, conversation_work
 
-_WORLD_WORK = MappingProxyType({
-    **{key: Work("create", description, key) if key == GRAPH_CONNECT else Work("discuss", description)
-       for key, description in WORLD_RELATIONSHIPS.items()},
-    **_SCOPED_BUILD_WORK,
-})
+
+def _world_work(keys):
+    return MappingProxyType({
+        **{key: Work("create", description, key) if key in CAPABILITIES else Work("discuss", description)
+           for key, description in capability_choices(keys).items()},
+        **_SCOPED_BUILD_WORK,
+    })
+
+
 _WORLD_PREFIX = (
     "Choose the destination the user requested. The active page and its available editor "
     "operations do not constrain World actions.\n"
 )
 _PRIOR_WORLD_GUIDANCE = _WORLD_PREFIX + _PRIOR_SCOPED_GUIDANCE
-_PRIOR_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_WORLD_WORK))
 _WORLD_GUIDANCE = _WORLD_PREFIX + _SCOPED_BUILD_GUIDANCE
-WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_WORLD_WORK))
-WORLD_RESOLVER = _resolver_digest(_WORLD_WORK)
 
-# Saved Build turns verify their original policy digest when read. This record
-# is evidence for history and cannot authorize a new Connect handoff.
-_SAVED_WORLD_WORK = MappingProxyType({
-    **{key: Work("create", description, key) if key == GRAPH_CONNECT else Work("discuss", description)
-       for key, description in _RECORDED_RELATIONSHIPS.items()},
-    **_SCOPED_BUILD_WORK,
-})
+# History verifies the menu and resolver that were actually sent.
+_PRIOR_WORK = _world_work("scoped")
+_PRIOR_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_PRIOR_WORK))
+_EXECUTE_WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_PRIOR_WORK))
+_SAVED_WORLD_WORK = _world_work(True)
 _SAVED_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_SAVED_WORLD_WORK))
 
+
+def _world_contract(keys):
+    work = _world_work(keys)
+    return (digest(question(guidance=_WORLD_GUIDANCE, work_options=work)), work, _resolver_digest(work))
+
+
+def _world_contracts(keys):
+    # Freeze full and independently available offers for replay, including
+    # when one registration is withheld. Never enumerate a power set.
+    offers = dict.fromkeys((tuple(keys), *((key,) for key in keys)))
+    return MappingProxyType({offer: _world_contract(offer) for offer in offers if offer})
+
+
+_WORLD_CONTRACTS = _world_contracts(CAPABILITIES)
+_WORLD_DIGESTS = frozenset(menu for menu, _, _ in _WORLD_CONTRACTS.values())
+
+
+def build_menu(keys):
+    if not keys:
+        return SCOPED_BUILD_MENU_DIGEST, SCOPED_BUILD_RESOLVER_DIGEST
+    menu, _, resolver = _WORLD_CONTRACTS[keys]
+    return menu, resolver
+
+
+WORLD_MENU, WORLD_RESOLVER = build_menu(tuple(CAPABILITIES))
 _MENU_CONTRACTS = MappingProxyType({
-    WORLD_MENU: (_WORLD_GUIDANCE, _WORLD_WORK, WORLD_RESOLVER),
-    _PRIOR_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _WORLD_WORK, WORLD_RESOLVER),
+    **{menu: (_WORLD_GUIDANCE, work, resolver) for menu, work, resolver in _WORLD_CONTRACTS.values()},
+    _EXECUTE_WORLD_MENU: (_WORLD_GUIDANCE, _PRIOR_WORK, _resolver_digest(_PRIOR_WORK)),
+    _PRIOR_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _PRIOR_WORK, _resolver_digest(_PRIOR_WORK)),
     _SAVED_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _SAVED_WORLD_WORK, _resolver_digest(_SAVED_WORLD_WORK)),
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     _RESEARCH_MENU_DIGEST: (_RESEARCH_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
@@ -1636,7 +1661,7 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
         if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _PRIOR_SCOPED_MENU, _RESEARCH_MENU_DIGEST,
-                               WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
+                               *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
             raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None

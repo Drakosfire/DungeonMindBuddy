@@ -7153,13 +7153,13 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
     assert denied.value.code == "conversation_graph_write_denied"
 
 
-@pytest.mark.parametrize("message", [
-    "Create a person named Witness and connect it to Tower as located in.",
-    "Elira Vale leads the Northern Watch. Save that relationship.",
+@pytest.mark.parametrize("message,transferred", [
+    ("Create a person named Witness and connect it to Tower as located in.", False),
+    ("Elira Vale leads the Northern Watch. Save that relationship.", True),
 ])
 @pytest.mark.parametrize("graph_origin", [True, False])
 @pytest.mark.parametrize("question_only", [False, True])
-def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path, graph_origin, message, question_only):
+def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path, graph_origin, message, transferred, question_only):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7179,6 +7179,8 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
                          "content_sha256": "0" * 64, "visibility": "internal", "draft_markdown": "",
                          "draft_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                          "editor_sha256": "0" * 64, "draft_generation": 0}},
+        conversation_baseline={"expected_active_conversation_id": conversation_id,
+                               "expected_pointer_revision": 0, "observed_reply_id": None},
         retry_of={"turn_id": str(previous_id), "revision": 2,
                   **({"question_only": True, "answer_in_conversation": True} if question_only else {})},
     )
@@ -7194,6 +7196,9 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     )
     durable = SimpleNamespace(
         reconcile_turn=lambda *_args, **_kwargs: None,
+        has_connect_opening=lambda world, turn: transferred,
+        admit_conversation=lambda *args, **kwargs: SimpleNamespace(
+            conversation=SimpleNamespace(conversation_id=conversation_id), pointer_revision=0),
         inspect_turn=lambda **kwargs: previous,
         claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=current),
         complete_turn=lambda result: "completed",
@@ -7215,7 +7220,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     monkeypatch.setattr(conversation_graph_write, "execute", write)
     monkeypatch.setattr("apps.live_control_server.services.agent_context_trace_collector.ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
     if not graph_origin or question_only:
-        principal = SimpleNamespace(role="gm", auth_method="hosted_owner")
+        principal = SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner")
         assert conversation_graph_write.can_connect(request, principal) is (not question_only)
 
         class ReachedBuild(Exception):
@@ -7233,7 +7238,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
                 owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
                 work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
                 graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
-                conversation_service=durable,
+                conversation_service=durable, operator_subject='owner',
                 native_principal=principal,
             )
         return
@@ -7242,6 +7247,6 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
         work_resolver=lambda *_: service.AgentTurnResolvedWork("build", "test-doc", 1, False, "world", "test-world"),
         graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
-        conversation_service=durable,
-        native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner"),
+        conversation_service=durable, operator_subject='owner',
+        native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner"),
     ) == "completed"

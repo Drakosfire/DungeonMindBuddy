@@ -987,12 +987,20 @@ def test_bound_written_answers_require_one_kind(reply):
 def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussion():
     prior = "90b277b8ea0f0883a321eeee48a6f86fec21cf995a00d7412bf7b0d7401eac85"
     assert prior != c.WORLD_MENU
-    assert c.known_semantics(prior, c.WORLD_RESOLVER)
+    before_preview = "687925164c6f726018e7134677d5bb77b441f48ab5e9a5ddaf132e066766dd8f"
+    old_resolver = "3a2f298ca463636b17107c3b8222db1266410e292542b7768c870269f5253c26"
+    for menu in (prior, before_preview):
+        assert c.known_semantics(menu, old_resolver)
+        assert not c.known_semantics(menu, c.WORLD_RESOLVER)
     assert c.digest(c.opening_discussion_source_question(menu_digest=prior)) == (
         "35a67da089fe1ad1396bb54a62fe0b9cc278e279b88b73be81fd4fec167e4655")
     for contextual in (True, False):
         assert c.opening_work_question(prior, contextual=contextual)["criteria"] == (
-            c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"])
+            c.opening_work_question(before_preview, contextual=contextual)["criteria"])
+        assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
+            **c.opening_work_question(before_preview, contextual=contextual)["criteria"],
+            "preview_graph_connect": None,
+        }
     current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
     assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"
     assert current == c.opening_discussion_source_question(menu_digest=c.SCOPED_BUILD_MENU_DIGEST)

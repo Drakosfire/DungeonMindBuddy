@@ -1,5 +1,6 @@
 """Actions available to surface-specific opening intent decisions."""
 
+from dataclasses import dataclass
 from types import MappingProxyType
 
 
@@ -73,7 +74,6 @@ GRAPH_ADVICE = "how_to_connect"
 GRAPH_LOOKUP = "inspect_relationship"
 GRAPH_CONNECT = "graph_connect"
 CANCEL_CONNECT = "cancel_connection"
-CONNECT_ACTIONS = frozenset((GRAPH_CONNECT,))
 _RECORDED_RELATIONSHIPS = MappingProxyType({
     GRAPH_LOOKUP: "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
     GRAPH_ADVICE: "Explain how a person could make a connection. The user wants guidance without performing the change.",
@@ -86,9 +86,47 @@ _RECORDED_RELATIONSHIPS = MappingProxyType({
     ),
 })
 
-# Only the historical menu contains cancellation. New requests have no
-# pending command to cancel. An admitted reply has a separate scoped offer.
-WORLD_RELATIONSHIPS = MappingProxyType({k: v for k, v in _RECORDED_RELATIONSHIPS.items() if k != CANCEL_CONNECT})
+@dataclass(frozen=True)
+class Capability:
+    key: str
+    execute: str
+    preview: str
+    tool_description: str
+    alternatives: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def preview_key(self):
+        return f"preview_{self.key}"
+
+    def choices(self):
+        return {**dict(self.alternatives), self.key: self.execute, self.preview_key: self.preview}
+
+
+CONNECT = Capability(
+    GRAPH_CONNECT, _RECORDED_RELATIONSHIPS[GRAPH_CONNECT],
+    "Show the proposed relationship or its effect first. Do not save it.",
+    "Save this directed fact.",
+    tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
+)
+CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
+
+
+def capability_choices(keys):
+    """Reconstruct the exact authorized subset for a captured opening."""
+    if keys is True:
+        return _RECORDED_RELATIONSHIPS
+    if keys == "scoped":
+        return {k: v for k, v in _RECORDED_RELATIONSHIPS.items() if k != CANCEL_CONNECT}
+    if tuple(k for k in CAPABILITIES if k in keys) != keys:
+        raise ValueError("Invalid capability offer")
+    return {label: text for key in keys for label, text in CAPABILITIES[key].choices().items()}
+
+
+def preview_capability(choice, revision):
+    """Retain preview separately from the read-only discussion used to deliver it."""
+    if revision is not None and revision.relation != "new_topic":
+        return None
+    return next((c.key for c in CAPABILITIES.values() if choice == c.preview_key), None)
 
 
 def graph_guidance(choice, revision):
@@ -120,20 +158,20 @@ def conversation_work(choice, probabilities):
     local edits. Winning a plurality among them does not settle a write.
     Never infer another effect from the distribution or change the raw vote.
     """
-    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP):
+    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in (GRAPH_CONNECT, CANCEL_CONNECT):  # Preserve historical majority checks.
+    if choice in CAPABILITIES or choice == CANCEL_CONNECT:  # Preserve historical majority checks.
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
 
 
-def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
+def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
     """Project the offered intent labels and definitions from the owning contract."""
     if surface == "build":
-        from .build_intentional_response import SCOPED_BUILD_MENU_DIGEST, WORLD_MENU, _menu_work, question
+        from .build_intentional_response import build_menu, _menu_work, question
 
-        return question(work_options=_menu_work(WORLD_MENU if offer_connect else SCOPED_BUILD_MENU_DIGEST))["criteria"]
+        return question(work_options=_menu_work(build_menu(capabilities)[0]))["criteria"]
     if surface in ("plan", "world"):
         menu = ({
             "discuss": "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.",
@@ -141,20 +179,20 @@ def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
         } if surface == "world" else {
             name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)
         })
-        if offer_connect and plan_operation is None:
-            menu.update(_RECORDED_RELATIONSHIPS if offer_connect is True else WORLD_RELATIONSHIPS)
+        if capabilities and plan_operation is None:
+            menu.update(capability_choices(capabilities))
         return menu
     if surface == "play":
         return dict(_PLAY_DESCRIPTIONS)
     raise ValueError(f"No opening action catalog registered for {surface!r}")
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, offer_connect=False):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=()):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
-    menu = opening_action_menu(surface, plan_operation=plan_operation, offer_connect=offer_connect)
+    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities)
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
@@ -217,6 +255,6 @@ def require_connect_selection(turn, observation_id):
         valid = observed == decision
     else:
         valid = False
-    if not valid or choice not in CONNECT_ACTIONS:
+    if not valid or choice != GRAPH_CONNECT:
         raise ApplicationStateValidationError("The opening did not select Connect")
     return choice

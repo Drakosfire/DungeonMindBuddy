@@ -1,9 +1,68 @@
 """Offer a new objective only after resolving the admitted World question."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from .conversation_graph_write import can_connect, resolve_question
+from application_state.agent_conversation.surface_action_catalog import Capability
+
+
+@dataclass(frozen=True)
+class Binding:
+    capability: Capability
+    eligible: Callable
+    continuation: type
+    resolve: Callable
+    execute: Callable
+
+
+def bindings():
+    from .conversation_graph_write import CONNECT_BINDING
+
+    return (CONNECT_BINDING,)
+
+
+def available(adapter):
+    principal = getattr(adapter, "native_principal", None)
+    return tuple(binding.capability.key for binding in bindings()
+                 if binding.eligible(adapter.request, principal))
+
+
+def selected(event):
+    """Only a retained opening observation or an admitted continuation can dispatch."""
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+
+    if type(event) is NativePlanAuthorScopeObservedV1:
+        key = event.scope_observation.requested_work
+    elif type(event) is NativeRetrievalSelectedV1:
+        key = event.world_action
+    elif type(event) is BuildOpeningIntentSelectedV1:
+        key = event.requested_work
+    else:
+        return next((b for b in bindings() if type(event) is b.continuation), None)
+    return next((b for b in bindings() if b.capability.key == key), None)
+
+
+def dispatch(adapter, event, dialogue, calls, transport):
+    binding = selected(event)
+    if binding is None or binding.capability.key not in available(adapter):
+        from .agent_turn_service import AgentTurnServiceError
+        raise AgentTurnServiceError("This operation is unavailable.",
+                                    code="conversation_action_denied", status_code=403)
+    return binding.execute(adapter, event, dialogue, calls, transport)
+
+
+async def resolve_question(adapter, calls, transport):
+    from application_state.errors import ApplicationStateConflictError
+
+    key = adapter.request._admission.question_capability
+    owner = next((b for b in bindings() if b.capability.key == key), None)
+    if owner is None or not owner.eligible(adapter.request, adapter.native_principal):
+        raise ApplicationStateConflictError("The owner of this question is unavailable")
+    return await owner.resolve(adapter, calls, transport)
+
 
 
 @dataclass
@@ -16,7 +75,7 @@ class Opening:
         request = self.adapter.request
         admission = getattr(request, "_admission", None)
         return (admission is not None and admission.question_turn is not None and not request.retry_of
-                and can_connect(request, self.adapter.native_principal))
+                and admission.question_capability in available(self.adapter))
 
 
 class PendingOpening:
