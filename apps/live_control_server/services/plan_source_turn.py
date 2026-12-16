@@ -425,7 +425,8 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         opening_keys = set(questions) - {"revision_reply", "revision_source"}
         intent_opening = opening_keys == {"requested_work"} or (
             (pending or action.shared_saved_page_ballot) and opening_keys == {"requested_work", "source_need"}
-            and questions["source_need"] == opening_discussion_source_question(saved_page_scope=saved_page_scope)
+            and questions["source_need"] == opening_discussion_source_question(
+                saved_page_scope=saved_page_scope, menu_digest=action.requested_work_menu_sha256)
         )
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
             write_capability=request.build_write_capability, include_paragraph_catalog=not intent_opening,

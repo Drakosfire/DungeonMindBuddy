@@ -496,6 +496,25 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 saved Build source scope
+
+The [decision audit](#om03-decision-audit) found a missed World lookup. A second run with identical Jev input reopened 30 supports. The original case used a saved page without Connect authority. The mounted Graph controls offered Connect. Test both. Both now bind the same source question to their current work menu at construction, admission and verification. Earlier signed decisions verify against their recorded menus. Retrieval, citation selection and the number of questions on the opening request stay unchanged.
+
+**Matched decision check.** Keep a fresh saved Build state with and without Graph access. In each, use two factual history questions, a request to cite the saved page, a supplied correction with an offer to revise, brainstorming, an explicit no-search limit and two hypotheticals. Expect discussion on all eight, with lookup on the first three. Preserve the request unchanged across versions. Score any tie as unsettled and keep evaluator expectations out of the packet.
+
+| Saved Build Jev 1.14.0 decisions | Pass | Input / output tokens |
+| --- | ---: | ---: |
+| Prior ballots, including one tie | 13/16 | 22428 / 3099 |
+| First reconnected version, before adding hypothetical controls | 12/12 | 17964 / 2322 |
+| Explicit hypothetical scope | 15/16 | 22108 / 3099 |
+| Distinguish offering a revision from drafting | 16/16 | 22204 / 3096 |
+
+The prior version missed one factual lookup, tied on another and selected a draft for an offer. The intermediate 12-case comparison hid a new unnecessary lookup on a mounted hypothetical. Adding both hypothetical controls caught the cost of that ambiguity. These are development cases. The matched state and repeated inputs cannot establish performance on unseen requests.
+
+**Preserved failures.** The initial experimental menu mismatched the default question on all four mounted controls. Validation stopped before a write. The next attempt passed three of four, with an unneeded lookup and a separate Mira versus Weaver grouping miss. All databases were removed. Across those eight cases Jev recorded 21 calls and 34646 / 5109 tokens. Luna recorded eight calls and 9907 / 2186 tokens, including 2176 reported cached input tokens. The two earlier Q01 attempts recorded six unique Jev responses with 65186 / 16522 tokens, no live writer and 30 supports each. The first used the unchanged ballot. Retain the original zero-support observation too.
+
+**Candidate.** Q01 prepared in 3323 ms with two Jev responses (15249 / 3805), no live writer and five exact Graph assertion readbacks. Each included direct support for the requested finding. Fewer records alone cannot establish higher precision. Four mounted saved Build controls passed with protected state unchanged and both databases removed per fixture. The hypothetical and its follow-up used the supplied conversation. Loaded Retry retained the question. Natural Connect and the patron contrast saved and reopened the intended edges. This sample does not resolve the intermittent grouping failures. Across the four cases Jev recorded 19 calls (30951 / 4716) and GPT-6 Luna nine calls (11082 / 1689, 6110 reported cached input). Prices were unavailable.
+
 ### OM03 conversational baseline
 
 **December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.

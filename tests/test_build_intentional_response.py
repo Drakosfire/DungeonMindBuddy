@@ -902,7 +902,8 @@ def test_saved_page_discussion_proof_binds_scope_to_its_original_menu():
     assert c.opening_work_question(prior, contextual=True)["criteria"] == (
         c.opening_work_question(current, contextual=True)["criteria"])
     assert c.opening_discussion_source_question(menu_digest=current) == c.opening_discussion_source_question()
-    for menu, other in ((prior, current), (current, prior)):
+    for menu, other in ((prior, current), (current, prior), (c.WORLD_MENU, c._PRIOR_WORLD_MENU),
+                        (c._PRIOR_WORLD_MENU, c.WORLD_MENU), (c._PRIOR_SCOPED_MENU, current)):
         questions = dict(requested_work=c.opening_work_question(menu),
                          source_need=c.opening_discussion_source_question(menu_digest=menu))
         wire = dict(model="jev-1.14.0", state=dict(user_question="Cite the saved page.", interaction={}),
@@ -981,3 +982,24 @@ def test_search_keeps_each_clarification_bound_without_position_tokens(answers, 
 def test_bound_written_answers_require_one_kind(reply):
     with pytest.raises(ValueError):
         t.BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, **reply)
+
+
+def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussion():
+    prior = "90b277b8ea0f0883a321eeee48a6f86fec21cf995a00d7412bf7b0d7401eac85"
+    assert prior != c.WORLD_MENU
+    assert c.known_semantics(prior, c.WORLD_RESOLVER)
+    assert c.digest(c.opening_discussion_source_question(menu_digest=prior)) == (
+        "35a67da089fe1ad1396bb54a62fe0b9cc278e279b88b73be81fd4fec167e4655")
+    for contextual in (True, False):
+        assert c.opening_work_question(prior, contextual=contextual)["criteria"] == (
+            c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"])
+    current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
+    assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"
+    assert current == c.opening_discussion_source_question(menu_digest=c.SCOPED_BUILD_MENU_DIGEST)
+    assert "factual questions about what happened" in current["instructions"]
+    assert "hypothetical" in current["instructions"]
+    assert "correction supplies information" in current["instructions"]
+    assert "cite or verify a saved page" in current["instructions"]
+    assert current["criteria"] == c.source_need_question()["criteria"]
+    assert c.opening_discussion_source_question(saved_page_scope=True, menu_digest=prior) == (
+        c.opening_discussion_source_question(saved_page_scope=True, menu_digest=c.WORLD_MENU))
