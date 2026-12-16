@@ -1,4 +1,4 @@
-"""Authenticated World Trash boundaries against real file/Content/Play owners."""
+"""World Trash boundaries against Content and Play storage."""
 
 from pathlib import Path
 
@@ -92,10 +92,19 @@ def test_build_trash_restore_keeps_source_bytes_and_separately_owned_media(
 ):
     doc = source(tmp_path)
     foreign = source(tmp_path, world="other-world")
-    target = tmp_path / doc.target_relpath
-    target.parent.mkdir(parents=True, exist_ok=True)
-    exact = b"# Media acceptance\r\n\r\n![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229)\r\n"
-    target.write_bytes(exact)
+    from application_state.content import pages
+
+    _, saved = pages.commit_page(
+        doc.document_id, "# Media acceptance\r\n\r\n![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229)\r\n",
+        world_id=WORLD, expected_revision=doc.revision, expected_working_copy_revision=None,
+    )
+    doc = get_workspace_document(tmp_path, doc.document_id)
+
+    def saved_revision():
+        return pages.read_revision(
+            doc.document_id, world_id=WORLD, revision_n=saved.revision_n, expected_sha256=saved.content_sha256,
+        )
+
     asset = tmp_path / "out" / "media" / "shared-sentinel.png"
     asset.parent.mkdir(parents=True, exist_ok=True)
     asset.write_bytes(b"owned independently")
@@ -118,7 +127,7 @@ def test_build_trash_restore_keeps_source_bytes_and_separately_owned_media(
         item.document_id for item in list_workspace_documents(tmp_path)
     ]
     assert get_workspace_document(tmp_path, foreign.document_id) == foreign
-    assert target.read_bytes() == exact
+    assert saved_revision() == saved
     assert asset.read_bytes() == b"owned independently"
     restored = api.post(
         path + "/restore",
@@ -128,7 +137,7 @@ def test_build_trash_restore_keeps_source_bytes_and_separately_owned_media(
     )
     assert restored.status_code == 200, restored.text
     assert get_workspace_document(tmp_path, doc.document_id).status == "active"
-    assert target.read_bytes() == exact
+    assert saved_revision() == saved
     assert asset.read_bytes() == b"owned independently"
     assert (
         api.get(BASE + "/trash", params={"world_id": WORLD}, headers=HEADERS).json()[
@@ -328,3 +337,33 @@ def test_page_delete_queues_support_withdrawal(api, tmp_path):
         ).fetchone() == ("deleted", None)
         for table in ("work_object", "work_revision", "working_copy", "page_metadata"):
             assert not conn.execute(f"SELECT 1 FROM content.{table} WHERE work_object_id=%s", (ident,)).fetchone()
+
+
+def test_trash_reads_discarded_pages_only_from_selected_world(api, tmp_path, monkeypatch):
+    from application_state.content import pages
+
+    docs = [source(tmp_path, world=world) for world in (WORLD, "other-world")]
+    for doc in docs:
+        moved = api.post(
+            f"{BASE}/documents/{doc.document_id}/trash",
+            params={"world_id": doc.world_id},
+            json={"expected_revision": doc.revision},
+            headers=HEADERS,
+        )
+        assert moved.status_code == 200, moved.text
+
+    read = pages.page_inventory
+    loaded = []
+
+    def inventory(**filters):
+        rows = read(**filters)
+        loaded.extend(row.page.world_id for row in rows)
+        return rows
+
+    monkeypatch.setattr(pages, "page_inventory", inventory)
+    for doc in docs:
+        loaded.clear()
+        response = api.get(BASE + "/trash", params={"world_id": doc.world_id}, headers=HEADERS)
+        assert response.status_code == 200, response.text
+        assert [item["id"] for item in response.json()["items"]] == [doc.document_id]
+        assert loaded == [doc.world_id]
