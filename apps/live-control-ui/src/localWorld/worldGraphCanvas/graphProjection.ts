@@ -138,6 +138,29 @@ export interface GraphFallbackOptions {
   readonly savedPositions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>>;
 }
 
+/** Packing uses undirected adjacency, distinct relationship counts and saved coordinates.
+ * Keep only those inputs, so comparisons never retain an old snapshot or serialize edges.
+ */
+export type PackingInputs = Pick<LocalWorldGraphIndex, "neighbors" | "relationshipCounts"> & {
+  worldId: LocalWorldRecord["snapshot"]["worldId"];
+  pins: LocalWorldRecord["layout"]["positions"];
+};
+
+export function samePackingInputs(a: PackingInputs, b: PackingInputs): boolean {
+  if (a.worldId !== b.worldId || a.relationshipCounts.size !== b.relationshipCounts.size) return false;
+  for (const [id, count] of a.relationshipCounts) {
+    if (b.relationshipCounts.get(id) !== count) return false;
+    if (a.pins !== b.pins && (a.pins[id]?.x !== b.pins[id]?.x || a.pins[id]?.y !== b.pins[id]?.y)) return false;
+    const left = a.neighbors.get(id), right = b.neighbors.get(id);
+    if (left === right) continue;
+    if (!left || !right || left.length !== right.length) return false;
+    if (left.every((neighbor, i) => neighbor === right[i])) continue;
+    const sorted = lexicographicNeighbors(right);
+    if (!lexicographicNeighbors(left).every((neighbor, i) => neighbor === sorted[i])) return false;
+  }
+  return true;
+}
+
 /**
  * Deterministic, one-shot packing around real hubs. Pins are fixed obstacles;
  * unpinned objects adapt to topology/radius/pin changes, not previous animation

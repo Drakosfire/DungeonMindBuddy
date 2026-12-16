@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryLocalWorldRepository } from "../inMemoryLocalWorldRepository";
 import { createTestWorld, sequenceLocalIds } from "../localWorldContractFixtures";
 import type { LocalWorldRecord, LocalWorldRelationship } from "../localWorldRepository";
-import { createGraphFallbackPositions, graphBubbleRadius, indexLocalWorldGraph, projectLocalWorldGraph } from "./graphProjection";
+import { samePackingInputs, createGraphFallbackPositions, graphBubbleRadius, indexLocalWorldGraph, projectLocalWorldGraph } from "./graphProjection";
 
 function minimumCenterDistance(points: readonly { x: number; y: number }[]): number {
   let minimumSquared = Infinity;
@@ -55,6 +55,24 @@ async function graphRecord(): Promise<LocalWorldRecord> {
   if (result.status !== "committed") throw new Error("Unable to seed graph test fixture.");
   return result.record;
 }
+
+it("compares packing topology even when rewiring preserves every degree", async () => {
+  const { snapshot } = await graphRecord();
+  const [a, b, c, d] = snapshot.objects;
+  const pair = (to: typeof b, other: typeof d) => ({
+    ...indexLocalWorldGraph({ ...snapshot, relationships: [
+      { ...snapshot.relationships[0], fromObjectId: a.id, toObjectId: to.id },
+      { ...snapshot.relationships[1], fromObjectId: c.id, toObjectId: other.id },
+    ] }),
+    worldId: snapshot.worldId, pins: {},
+  });
+  const original = pair(b, d), rewired = pair(d, b);
+  expect(original.relationshipCounts).toEqual(rewired.relationshipCounts);
+  expect(samePackingInputs(original, rewired)).toBe(false);
+  expect(samePackingInputs(original, { ...original, worldId: "other" as typeof snapshot.worldId })).toBe(false);
+  expect(samePackingInputs(original, { ...original, pins: { [a.id]: { x: 0, y: 0 } } })).toBe(false);
+  expect(samePackingInputs(original, { ...original, pins: { absent: { x: 1, y: 2 } } })).toBe(true);
+});
 
 describe("projectLocalWorldGraph", () => {
   it("reserves a focused slot for a filtered sidebar preview", async () => {
