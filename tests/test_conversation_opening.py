@@ -9,6 +9,26 @@ from application_state.agent_conversation.connect_objective import Continuation
 from apps.live_control_server.services import conversation_opening as opening
 
 
+def _connect_binding():
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+    binding, = (b for b in opening.bindings() if b.capability is CONNECT)
+    return binding
+
+
+def test_production_registration_has_one_owner_per_choice_and_answer():
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+
+    bindings = opening.bindings()
+    assert tuple(b.capability.key for b in bindings) == tuple(CAPABILITIES)
+    for binding in bindings:
+        assert binding.capability is CAPABILITIES[binding.capability.key]
+    choices = [key for capability in CAPABILITIES.values() for key in capability.choices()]
+    assert len(choices) == len(set(choices))
+    for attr in ("reply_type", "pending_type", "proposal_type"):
+        types = [getattr(c, attr) for c in CAPABILITIES.values() if getattr(c, attr)]
+        assert len(types) == len(set(types))
+
+
 @pytest.mark.parametrize("claimed", (True, False))
 @pytest.mark.parametrize("outcome", ("resolve", "new", "error", "cancel"))
 def test_preparation_never_sends_a_redundant_opening(monkeypatch, claimed, outcome):
@@ -104,7 +124,7 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
     from apps.live_control_server.services.pi_graph_connect import GraphConnect
 
     adapter = _adapter(surface, access)
-    binding, = opening.bindings()
+    binding = _connect_binding()
     executed = []
     monkeypatch.setattr(opening, "_claim_and_dispatch", lambda *args: executed.append(args))
     monkeypatch.setattr(opening, "bindings", lambda: () if access == "withheld" else (binding,))
@@ -133,7 +153,7 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
 
 def test_preview_never_grants_an_effect_and_run_has_no_connect():
     from application_state.agent_conversation.surface_action_catalog import CONNECT, conversation_work
-    assert not opening.available(_adapter("play", "owner"))
+    assert CONNECT.key not in opening.available(_adapter("play", "owner"))
     assert conversation_work(CONNECT.preview_key, {CONNECT.preview_key: 1.0}) == "discuss"
 
 
@@ -155,7 +175,7 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
     from application_state.agent_conversation import surface_action_catalog as catalog
     from application_state.errors import ApplicationStateConflictError
 
-    first, = opening.bindings()
+    first = _connect_binding()
     spec = replace(first.capability, key="sample", alternatives=(), reply_type=object, pending_type=SimpleNamespace)
     registry = {first.capability.key: first.capability, spec.key: spec}
     monkeypatch.setattr(catalog, "CAPABILITIES", registry)
@@ -264,7 +284,7 @@ def test_unbound_acceptance_of_newer_offer_does_not_apply_older_preview(monkeypa
     async def interpret(*args):
         return "classified"
 
-    owner = replace(opening.bindings()[0], resolve=interpret)
+    owner = replace(_connect_binding(), resolve=interpret)
     monkeypatch.setattr(opening, "bindings", lambda: (owner,))
     assert asyncio.run(opening.resolve_question(adapter, [], None)) is None
     latest = admission.observed_reply_id
@@ -284,7 +304,7 @@ def test_recovery_uses_only_the_claimed_registration(monkeypatch, access):
 
     adapter = _adapter("build", access)
     adapter.native_principal.subject = "other" if access == "actor" else "owner"
-    original, = opening.bindings()
+    original = _connect_binding()
     invoked = []
 
     def recover(root):
@@ -370,7 +390,7 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
     from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
     from application_state.errors import ApplicationStateValidationError
 
-    first, = opening.bindings()
+    first = _connect_binding()
     spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",))
     second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm")
     monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
@@ -409,3 +429,54 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
         catalog.require_selection(turn, event.event_id, spec)
     monkeypatch.setattr(opening, "bindings", lambda: (first,))
     assert not opening.available(adapter) and opening.selected(event) is None
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_surface_harness_delegates_to_one_registered_dispatch(surface):
+    """The World and Prep origins share the Plan harness. Inspect executable calls only."""
+    import ast
+    from pathlib import Path
+
+    path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
+    tree = ast.parse(path.read_text())
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    dispatch = [name.asname or name.name for node in imports if node.module == "conversation_opening"
+                for name in node.names if name.name == "dispatch"]
+    assert len(dispatch) == 1
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    assert sum(isinstance(call.func, ast.Name) and call.func.id == dispatch[0] for call in calls) == 1
+    owners = {"pi_graph_connect", "conversation_graph_write", "connect_objective", "revision_commit"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            assert not owners.intersection((node.module or "").split("."))
+        if isinstance(node, (ast.ImportFrom, ast.Import)):
+            assert not any(owners.intersection(name.name.split(".")) for name in node.names)
+
+
+def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
+    import ast
+    import sys
+    from pathlib import Path
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+    from evals.buddy_benchmark import action_invariants
+
+    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
+    for path in (Path(opening.__file__).with_name("pi_world_loop.py"), Path(action_invariants.__file__)):
+        module = ast.parse(path.read_text())
+        for node in module.body:
+            # Account for the existing wrapper imports until S6 removes the cited-offer path.
+            wrapper = isinstance(node, ast.AsyncFunctionDef) and node.name == "run_conversation"
+            for item in ast.walk(node):
+                if isinstance(item, ast.ImportFrom):
+                    if wrapper and (item.module, tuple(n.name for n in item.names)) in {
+                        ("conversation_opening", ("selected",)),
+                        ("revision_selection", ("compare", "pending")),
+                        ("revision_selection", ("complete_replay",)),
+                        ("application_state.agent_conversation.revision_replay", ("recalled",)),
+                    }:
+                        continue
+                    assert item.level == 0 and item.module.split(".")[0] in sys.stdlib_module_names
+                if isinstance(item, ast.Import):
+                    assert all(alias.name.split(".")[0] in sys.stdlib_module_names for alias in item.names)
+                if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                    assert item.value not in keys
