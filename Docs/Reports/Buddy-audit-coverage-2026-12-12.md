@@ -2063,3 +2063,13 @@ Adventure recovery and recap reuse need the exact selected review revisions, inc
 10,070 paths, 2,765,820 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/playSurface/review/SessionEvidencePicker.tsx and sessionEvidenceApi.ts in full, SessionEvidencePicker.test.tsx 1–84 and new scope case, buildSurface/BuildRecapConfiguration.tsx and test in full, BuildIngestToolbar.tsx 30–34 and 126–139, modules/IngestionModule.tsx 303–304, 568 and 1583, ui/deferredComponent.tsx 29–end.
 
 Restore the exact saved selections immediately so closed sections still contribute their references. Load the ended-session index on first expansion for this World and recap target. Keep the result on reopen. The caller already remounts for each Ingest campaign/session change. A keyed picker also isolates Build target changes. Stale loads cannot reattach cleared selections. Two cases observed one closed-section index call before and zero after, then one on expansion. Reset the module cache for the failed lazy-load retry test, previously masked by another test loading the module first. Twelve focused cases and both TypeScript projects passed.
+
+### Recent session selection at ba2cfea61303
+
+10,070 paths, 2,766,010 text lines and 116 binary candidates. Reviewed src/application_state/play/session_evidence.py 74–end, session_review.py 33–103, migration 0039 in full, tests/application_state/test_session_evidence_consumers.py 1–27, 70–130, 239–274 and the new recent-selection case.
+
+Keep one selection rule for Adventure context and the Build recap list. Select the latest revision before excluding reopened sessions, then limit by checkpoint time with a stable run ID tie-breaker. Retain separate projections so the picker receives no note bodies. Release the checked transaction before constructing and hashing packets.
+
+Disposable PostgreSQL EXPLAIN ANALYZE with buffers, limit 3, 15 unreviewed runs plus 1 or 16 reviewed runs. A lateral lookup per active run cut shared hits from 162 to 68 at 40 revisions each but raised them from 2 to 17 with one review and 6 to 126 with 16 single revisions. Grouping keys then joining payloads cost 229 hits at 40 revisions each. Retain DISTINCT ON. Both readers matched the original results across 1, 16, 640 and 3,840 total revisions. No latency claim.
+
+Nine focused consumer cases passed. The separate completion persistence cases 1 and 3 failed identically with original and changed storage and tests. Follow up on the obsolete downgrade expectation now blocked by the Graph opening guard and the missing producing input for version 3 session citations. Preserve both guards.

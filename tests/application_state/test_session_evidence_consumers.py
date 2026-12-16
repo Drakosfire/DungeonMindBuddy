@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 from apps.live_control_server.services.source_artifact_registry import create_recap_source_artifact
 from types import SimpleNamespace
 from dataclasses import replace
@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 from application_state.agent_conversation.types import HistoricalReference
-from application_state.play.session_evidence import read_session_evidence,recent_session_evidence
+from application_state.play.session_evidence import read_session_evidence, recent_session_evidence, recent_session_evidence_index
 from application_state.play.session_review import commit_review
 from application_state.play.service import replace_world_play_run_progress
 from application_state.play.lifecycle import set_world_play_session_trash
@@ -23,6 +23,26 @@ def ended_session(note='The party crossed the broken boardwalk.',final_thoughts=
     replace_world_play_run_progress(world_id=WORLD,run_id=run_id,expected_run_revision=1,progress=progress)
     commit_review(world_id=WORLD,run_id=run_id,command_id=str(uuid4()),request=request(run_id,final_thoughts=final_thoughts))
     return run_id
+
+
+def test_recent_reviews_filter_latest_status_before_limiting_both_views(application_state_dsn):
+    older, newer, reopened, trashed = [ended_session() for _ in range(4)]
+    commit_review(world_id=WORLD, run_id=older, command_id=str(uuid4()),
+                  request=request(older, "save", 1, final_thoughts=""))
+    commit_review(world_id=WORLD, run_id=reopened, command_id=str(uuid4()),
+                  request=request(reopened, "reopen", 1))
+    set_world_play_session_trash(world_id=WORLD, run_id=UUID(trashed), expected_revision=2,
+                                 expected_content_revision=0, restore=False)
+
+    for limit in (1, 2, 20):
+        packets = recent_session_evidence(world_id=WORLD, limit=limit)
+        choices = recent_session_evidence_index(world_id=WORLD, limit=limit)["sessions"]
+        assert [(p["run_id"], p["review_revision"]) for p in packets] == [(newer, 1), (older, 2)][:limit]
+        assert [(c["citation_url"], c["source_count"]) for c in choices] == [
+            (p["citation_url"], len(p["sources"])) for p in packets
+        ]
+    assert recent_session_evidence(world_id="other") == []
+    assert recent_session_evidence_index(world_id="other")["sessions"] == []
 
 
 def test_batch_pinned_sessions_preserves_exact_order_and_fails_closed(application_state_dsn, monkeypatch):
