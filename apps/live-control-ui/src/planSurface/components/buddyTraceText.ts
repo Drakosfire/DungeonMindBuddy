@@ -31,7 +31,7 @@ export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_a
   const add = event.tool === 'graph_add'
   return {
     unbound: add ? 'Buddy could not verify a new object' : 'Buddy could not verify one exact connection',
-    selected: add ? 'Jev chose to add a Graph object' : 'Jev chose to connect two Graph objects',
+    selected: add ? 'Jev chose to add a Graph object' : 'Buddy resolved the directed connection',
     clarify: 'Jev asked for clarification',
     discuss: 'Jev chose discussion without a change',
     invoked: add ? 'Pi requested the object' : 'Pi requested the connection',

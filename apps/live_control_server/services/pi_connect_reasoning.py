@@ -21,6 +21,11 @@ Give the exact relationship as a lowercase snake_case predicate. Preserve inflec
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
 If a role is itself the name of an object, use named_role. Only this form can use the extra
 explicit object as part of the predicate. Never turn a competing participant into a role.
+For resolve choose the complete pair including its setting when offered. A setting is a
+location or heading outside the requested relationship. Quote the entire separate contextual phrase
+verbatim including its modifier, never just a name or part of the instruction. The assertion must include all mentions of
+both participants and the role without the setting. Otherwise identify. Never set aside a conflicting
+spelling or an alternative participant as context.
 For conflicting names in one position choose identify. Select the directed group with the competing
 names together and give the predicate. If no group is offered supply the competing aliases and common alias.
 An uncertain person does not make a known role or direction missing. Never choose one spelling over another. An ambiguous alias already
@@ -67,11 +72,17 @@ async def interpret(action, state):
     endpoint = choice(objects)
     grouped = state.get("competing_aliases", [])
     pairs = directed_options(objects, grouped)
+    contextual = {}
+    for setting in state.get("possible_settings", ()):
+        remaining = {key: objects[key] for key in grouped if key != setting}
+        for label, pair in directed_options(remaining, []).items():
+            contextual[f"{label} (setting: {objects[setting][:120]}, {setting})"] = dict(pair, setting=setting)
     role = dict(predicate=dict(type="string"))
     fields = {
         "connect": dict(pair=choice(pairs), **role),
         "named_role": dict(source=endpoint, target=endpoint, role_alias=endpoint, **role),
-        "resolve": dict(source=endpoint, target=endpoint, **role),
+        "resolve": (dict(pair=choice(contextual), context_phrase=dict(type="string"), **role) if contextual
+                    else dict(source=endpoint, target=endpoint, **role)),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),
         "identify": (dict(pair=choice(pairs), **role) if grouped else
@@ -188,7 +199,7 @@ async def interpret(action, state):
                     or len(set(items)) != len(items) or len(items) < 2):
                 raise ValueError("Invalid competing identities")
         if "pair" in data:
-            data.update(pairs[data.pop("pair")])
+            data.update((contextual if data["action"] == "resolve" else pairs)[data.pop("pair")])
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]

@@ -1,6 +1,7 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
+from unicodedata import category
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
@@ -33,6 +34,14 @@ class References:
     labels: dict[str, str]
     explicit: dict[str, set[str]]
     search_alias: str | None
+    fragments: tuple[str, ...]
+    positions: dict[str, list[tuple[int, int]]]
+
+    @property
+    def competing(self):
+        if len(self.explicit) == 2 and self.fragments:
+            return [*self.explicit, *self.fragments]
+        return list(self.explicit)
 
 
 def references(graph, message, *, context="", hits=None):
@@ -48,7 +57,7 @@ def references(graph, message, *, context="", hits=None):
                 display[key] = max(name, display.get(key, ""), key=len)
                 for word in name.casefold().split():
                     words.setdefault(word, set()).add(key)
-    found, explicit = {}, {}
+    found, explicit, spans = {}, {}, {}
 
     def collect(text, current):
         occupied = []
@@ -68,12 +77,16 @@ def references(graph, message, *, context="", hits=None):
                 found.setdefault(group, name)
                 if current:
                     explicit.setdefault(group, set()).add(name)
+                    spans.setdefault(group, []).append((left, right))
         for word, matches in words.items():
-            if len(matches) > 1 and any(
-                not any(a <= m.start() and m.end() <= b for a, b in occupied)
-                for m in name_matches(word, text)
-            ):
-                found.setdefault(frozenset(matches), word)
+            if len(matches) < 2:
+                continue
+            for m in name_matches(word, text):
+                if not any(a <= m.start() and m.end() <= b for a, b in occupied):
+                    group = frozenset(matches)
+                    found.setdefault(group, word)
+                    if current:
+                        spans.setdefault(group, []).append(m.span())
         return True
 
     if not collect(message.casefold(), True) or (len(explicit) < 2 and context and not collect(context.casefold(), False)):
@@ -94,15 +107,60 @@ def references(graph, message, *, context="", hits=None):
         found[nominated] = " / ".join(sorted(hits[k] for k in nominated)).casefold()
     groups, labels, required = {}, {}, {}
     search_alias = None
+    positions = {}
     for i, (keys, label) in enumerate(sorted(found.items(), key=lambda x: x[1])):
         alias = chr(97 + i) if i < 26 else f"item{i}"
         groups[alias] = tuple(Participant(object_id=k, name=names.get(label, {}).get(k, display[k])) for k in sorted(keys))
         labels[alias] = groups[alias][0].name if len(keys) == 1 else label
+        if keys in spans:
+            positions[alias] = spans[keys]
         if keys in explicit:
             required[alias] = explicit[keys]
         if keys == nominated:
             search_alias = alias
-    return References(groups, labels, required, search_alias)
+    # A fragment can be part of a longer reference ("the Orchard").
+    # Retain it for interpretation but do not require a separate endpoint.
+    exact = [span for alias in required for span in positions[alias]]
+    fragments = tuple(key for key in positions if key not in required and any(
+        not any(message.casefold()[right:left].isspace() for left, _ in exact)
+        for _, right in positions[key]))
+    return References(groups, labels, required, search_alias, fragments, positions)
+
+
+def separate_setting(message, refs, setting, decision):
+    """Check a separate quoted context and a contiguous witness for the relationship."""
+    phrase = decision.get("context_phrase", "").casefold().strip()
+    text = message.casefold()
+    if not phrase or text.count(phrase) != 1:
+        return False
+    first = text.index(phrase)
+    last = first + len(phrase)
+    spans = refs.positions[setting]
+    if not all(first <= left and right <= last for left, right in spans):
+        return False
+    # An isolated name cannot also serve as its own contextual evidence.
+    if not any(c.isalnum() for i, c in enumerate(phrase, first) if not any(a <= i < b for a, b in spans)):
+        return False
+    # A quoted heading or aside must stand apart from the assertion. This
+    # only verifies the boundary of supplied evidence, never selects a role.
+    def detached(side, edge):
+        adjacent = side.lstrip(" \t")
+        return not adjacent or adjacent[0] in "\r\n" or any(
+            category(c).startswith("P") for c in (edge, adjacent[0]))
+
+    if not (detached(text[:first][::-1], phrase[0]) and detached(text[last:], phrase[-1])):
+        return False
+    predicate = decision["predicate"]
+    participants = [span for alias in (decision["source"], decision["target"]) for span in refs.positions[alias]]
+    start = min(left for left, _ in participants)
+    end = max(right for _, right in participants)
+    for label in (predicate, predicate.removesuffix("_of")):
+        for form in (label, label.replace("_", " ")):
+            for match in name_matches(form, message.casefold()):
+                left, right = min(start, match.start()), max(end, match.end())
+                if last <= left or right <= first:
+                    return True
+    return False
 
 
 def directed(command, envelope, refs, decision):
@@ -128,11 +186,21 @@ def directed(command, envelope, refs, decision):
     # Never drop a third participant. A named object can also be the supplied role.
     if refs.search_alias and refs.search_alias not in used:
         return "Which search match did you mean? Nothing changed."
-    omitted = refs.explicit.keys() - used
+    omitted = set(refs.competing) - used
+    if "setting" in decision:
+        # An incidental name may narrow a question, never authorize a write.
+        context = decision["setting"]
+        if (decision["action"] != "resolve" or omitted != {context} or context not in refs.explicit
+                or not used <= refs.positions.keys()
+                or len(options) < 2 or len(fixed) != 1 or len(refs.fragments) != 1
+                or not separate_setting(command.message, refs, context, decision)
+                or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):
+            return "Which names belong in the relationship? Nothing changed."
+        omitted = set()
     if decision["action"] == "named_role" and omitted != {decision["role_alias"]}:
         return "Which object names refer to the role? Nothing changed."
     for alias in omitted:
-        if not any(any(name_matches(name, predicate.replace("_", " "))) for name in refs.explicit[alias]):
+        if not any(any(name_matches(name, predicate.replace("_", " "))) for name in refs.explicit.get(alias, ())):
             return "Which names belong in the relationship? Nothing changed."
     if len(fixed) == 1 and len(options) > 1:
         options = tuple(p for p in options if p.object_id != fixed[0].object_id)
@@ -185,9 +253,13 @@ async def resolve(action, command, hits=None):
         actions.append("connect")
     elif len(refs.groups) > 2:
         actions.append("identify")
-        if len(refs.explicit) > 2:
-            state["competing_aliases"] = list(refs.explicit)
-            actions.append("named_role")
+        if len(refs.competing) > 2:
+            state["competing_aliases"] = refs.competing
+            if len(refs.explicit) == 2 and len(refs.fragments) == 1:
+                state["possible_settings"] = list(refs.explicit)
+                actions.append("resolve")
+            if len(refs.explicit) > 2:
+                actions.append("named_role")
         else:
             # Optional fragments and contextual references need not participate.
             actions.append("resolve")
