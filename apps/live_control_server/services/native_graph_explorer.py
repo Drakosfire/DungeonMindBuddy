@@ -1974,3 +1974,91 @@ def operation(
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
             return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+
+
+def _connection_support_status(repo, space, source):
+    view = repo.open_native_source_view(space)
+    snapshot = view.get_provenance_snapshot(
+        artifact_ids=[source.source_artifact_id], revision_ids=[source.source_revision_id])
+    artifact = snapshot.get_artifact(source.source_artifact_id)
+    if artifact and artifact.current_revision_id == source.source_revision_id:
+        return artifact.status
+    return None
+
+
+def _exclusive_connection_support(graph, assertion_id, evidence_id):
+    # Withdrawing a source affects every row it supports. Never use this
+    # inverse for a compound publication or for evidence reused elsewhere.
+    supported = [
+        row for collection in ("entities", "aliases", "assertions")
+        for row in graph[collection]
+        if evidence_id in row.get("metadata", {}).get("evidence_ref_ids", ())
+    ]
+    if len(supported) == 1 and supported[0].get("assertion_id") == assertion_id:
+        return supported[0]
+    return None
+
+
+def withdraw_connection(identity, principal, *, source_id: str, assertion_id: str) -> int:
+    """Reverse the exact Connect contribution. Its native source tuple is the
+    durable inverse key and its withdrawal epoch is the idempotent receipt.
+    """
+    world = identity.managed_world_id
+    _require_gm(principal)
+    _require_access(principal, world)
+    bound = _resolve_binding(world)
+    space = bound["native_world_id"]
+    conflict = NativeGraphExplorerError(
+        "connection_changed", "Undo unavailable. Open Graph to check the current connection.", 409)
+    with _open_store(principal, world) as store, store.atomic():
+        record = store.get_operation(identity.operation_id)
+        if (not record or record["status"] != "committed"
+                or record["native_world_id"] != space or record["binding_version"] != bound["binding_version"]
+                or record["request"]["kind"] != "connect"
+                or record["request"]["operation_id"] != identity.operation_id
+                or record["request"]["source_id"] != source_id
+                or record["committed"]["assertion_id"] != assertion_id):
+            raise conflict
+        repo = native.repository()
+        prepared = _decode_prepared(record, bound)
+        state, aggregate = _publication_state(repo, bound, prepared)
+        if state != "committed":
+            raise NativeGraphExplorerError("receipt_unavailable", "Graph verification unavailable.", 503)
+        receipt = _verify_committed_record(record, bound, aggregate)
+        admission = _source_admission_id(identity.operation_id, principal.subject, bound)
+        source = repo.get_native_source_admission_receipt(space, admission)
+        digest = hashlib.sha256(_source_body(record["request"]).encode()).hexdigest()
+        if (not source or source.admission_id != admission or record["source_admission_id"] != admission
+                or _receipt_payload(source, digest) != record["source_receipt"]):
+            raise conflict
+        status = _connection_support_status(repo, space, source)
+        head = None
+        if status == "active":
+            _, access = native.access_context(repo, space)
+            _source_matches(repo, bound, record["request"], principal.subject, access, source)
+            current = _graph_envelope(bound, principal)
+            if not _existing_edge(record["request"], current, assertion_id=assertion_id):
+                raise conflict
+            head = current["graph"]["revision_id"]
+
+            def support(revision):
+                graph = repo.get_revision(space, revision).graph_payload
+                return _exclusive_connection_support(graph, assertion_id, source.bindings[0].evidence_ref_id)
+
+            original = support(receipt["child_revision_id"])
+            if not original or (head != receipt["child_revision_id"] and original != support(head)):
+                raise conflict
+        elif status != "retracted":
+            raise conflict
+        # A lost acknowledgement can leave the exact source retracted.
+        # The native owner returns the original epoch even in that case.
+        _assert_binding(bound, principal)
+        try:
+            epoch = native.withdraw_support(
+                source, expected_head=head, authorize=lambda: _assert_binding(bound, principal))
+        except native.ConnectionHeadChanged:
+            raise conflict from None
+        if _connection_support_status(repo, space, source) != "retracted":
+            raise NativeGraphExplorerError("withdrawal_unverified", "Check Undo again.", 503)
+        _assert_binding(bound, principal)
+        return epoch
