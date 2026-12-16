@@ -340,10 +340,27 @@ def inspect(
     _reuse_revision=False,
 ):
     selection = request.selection
+    if selection.kind == "chronology":
+        bound, pin, listing, admitted, _ = presentation_records(
+            request.scope, principal, reuse_graph_proof=True,
+        )
+        event_ids = {
+            row.subject_entity_id for row in admitted
+            if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
+            and row.value.term in {"dnd5e:event", "dungeonbuddy:event"}
+        }
+        # Core always supplies a temporal scope, including unknown and timeless.
+        # Preserve all admitted Event claims, including order without a timestamp.
+        assertions = [_wire_assertion(row) for row in admitted if row.subject_entity_id in event_ids]
+        return _response(
+            bound, pin, schema="dmb_native_graph_chronology_v1",
+            assertions=assertions,
+            completeness=jsonable_encoder(listing.completeness),
+        )
     # Reuse only exact revision work. Source visibility and admission stay request-scoped.
     bound, read, access, pin, _ = _pinned(
         request.scope, principal,
-        reuse_revision=_reuse_revision or selection.kind in {"entity", "chronology"},
+        reuse_revision=_reuse_revision or selection.kind == "entity",
     )
     if selection.kind == "neighborhood":
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
@@ -367,21 +384,6 @@ def inspect(
                            for edge in map_relationships(read, result, bounded)],
             nodes_truncated=bounded.nodes_truncated,
             relationships_truncated=bounded.relationships_truncated,
-        )
-    if selection.kind == "chronology":
-        listing, admitted = EntityReadService().list_entities_with_assertions(read)
-        event_ids = {
-            row.subject_entity_id for row in admitted
-            if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
-            and row.value.term in {"dnd5e:event", "dungeonbuddy:event"}
-        }
-        # Core always supplies a temporal scope, including unknown and timeless.
-        # Preserve all admitted Event claims, including order without a timestamp.
-        assertions = [_wire_assertion(row) for row in admitted if row.subject_entity_id in event_ids]
-        return _response(
-            bound, pin, schema="dmb_native_graph_chronology_v1",
-            assertions=assertions,
-            completeness=jsonable_encoder(listing.completeness),
         )
     if selection.kind == "entity":
         result = EntityReadService().get_complete_entity(read, selection.entity_id)

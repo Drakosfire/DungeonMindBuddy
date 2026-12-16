@@ -2223,7 +2223,10 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
     assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2
 
 
-def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch):
+@pytest.mark.parametrize("campaign", [False, True])
+def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch, campaign):
+    from unittest.mock import Mock
+
     x = inspection
     meta = replace(x.meta, temporal_scope=wk.TemporalScope(kind="unknown"))
     operations = [
@@ -2244,7 +2247,10 @@ def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch):
         wk.WorldChangeIntent(x.lane.bound["native_world_id"], "fixture", tuple(operations)),
     ), confirmed_by="local_operator")
     ids = {row.client_op_id: row.durable_assertion_id for row in result.assertion_results}
-    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    listing = Mock(wraps=service.EntityReadService().list_entities_with_assertions)
+    monkeypatch.setattr(service.EntityReadService, "list_entities_with_assertions", listing)
+    scope = {"scope_mode": "campaign", "campaign_id": x.lane.run.campaign_id} if campaign else {}
+    pin = catalog(x, view="objects", **scope)["scope"]
     converted = []
     contract = service.native.assertion_contract
 
@@ -2258,9 +2264,20 @@ def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch):
     rows = response.json()["assertions"]
     assert {row["assertion_id"] for row in rows} == {ids["class:start"], ids["class:end"], ids["order"]}
     assert converted == [row["assertion_id"] for row in rows]
+    assert listing.call_count == 1
+
+    x.lane.repo.withdraw_native_source(
+        space_id=pin["native_world_id"],
+        source_artifact_id=x.lane.receipt.source_artifact_id,
+        source_revision_id=x.lane.receipt.source_revision_id,
+    )
+    refreshed = read(x, pin, {"kind": "chronology"})
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["assertions"] == []
+    assert listing.call_count == 2
 
 
-def test_details_and_chronology_share_parse_but_recheck_sources(inspection, monkeypatch):
+def test_details_reuse_their_parse_across_chronology_but_recheck_sources(inspection, monkeypatch):
     x = inspection
     pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
     owners = []
