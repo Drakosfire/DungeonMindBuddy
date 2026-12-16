@@ -187,19 +187,22 @@ def supported_role_target(message, refs, predicate, targets):
     }
     if not contradictions:
         return True
-    # A literal label alone cannot overrule direction. A separate statement
-    # must independently name both participants and the literal relationship.
+    # A separate background reference to just one participant is not
+    # evidence about this pair. A label never resolves conflicting facts.
     literals = occurrences(predicate)
     if not literals or len(refs.explicit) != 2:
         return False
+    independent = False
     for statement in re.finditer(r"[^.!?\n]+", text):
         def contains(offset):
             return statement.start() <= offset < statement.end()
 
-        if (any(map(contains, literals)) and not any(map(contains, contradictions))
-                and all(any(contains(start) for start, _ in refs.positions[key]) for key in refs.explicit)):
-            return True
-    return False
+        if not all(any(contains(start) for start, _ in refs.positions[key]) for key in refs.explicit):
+            continue
+        if any(map(contains, contradictions)):
+            return False
+        independent |= any(map(contains, literals))
+    return independent
 
 
 def directed(command, envelope, refs, decision):
