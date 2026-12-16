@@ -187,11 +187,18 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
                 t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
         )) for segment in completion.answer_segments):
             raise ValueError("World discussion cannot contain work claims or authoring")
-    elif (completion.surface_id in {"plan", "play"} and not adventure_revision_discussion(execution)
-          and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)):
+    elif (completion.surface_id in {"plan", "play"} and any(
+            isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)
+          and not adventure_revision_discussion(execution)):
         digest = getattr(execution.policy.action, "prior_graph_save_sha256", None)
         from .native_plan_opening import anchored_discussion
-        if (not digest or not anchored_discussion(execution) or len(completion.answer_segments) != 1
+        if auth.plan_dialogue:
+            from .native_plan_opening import opening_dialogue_sha256
+            from .revision_offer import plan_dialogue_allowed
+            history = getattr(receipt.assembled_input, "dialogue_sha256", None)
+            if not plan_dialogue_allowed(execution, has_history=bool(history and history != opening_dialogue_sha256([]))):
+                raise ValueError("Plan dialogue lacks admitted history")
+        elif (not digest or not anchored_discussion(execution) or len(completion.answer_segments) != 1
                 or digest != t.canonical_sha256(completion.answer_segments[0].text)):
             raise ValueError("Adventure discussion needs its verified opening")
     # Evidence is freshly reconstructed by this module's entry point, never an
@@ -573,7 +580,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 segments.append(segment)
                 body_cites.extend(body)
             segments.append(offer)
-        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world" or adventure_revision_discussion(execution)):
+        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world"
+                or authorization.plan_dialogue or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':

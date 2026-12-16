@@ -50,6 +50,10 @@ CASES = {
         "Put that relationship in the Graph.",
     ],
     "hypothetical": ["What if Elira Vale led the Northern Watch?"],
+    "hypothetical-recall": [
+        "Hypothetically, what would change if Elira Vale were Nolan Vale’s tutor? Discuss only, in one sentence.",
+        "Which of those two did I suggest would do the teaching? Just recall my hypothetical. Give only the teacher’s full name.",
+    ],
     "advice": ["How can I connect Elira Vale to Northern Watch as leads in the Graph?"],
     "decline": ["Don't connect Elira Vale to Northern Watch as leads. Leave things as they are."],
     "quote": [
@@ -274,6 +278,7 @@ SHEPHERD_ANSWERS = {
 for key, (_, answer) in SHEPHERD_ANSWERS.items():
     CASES[key] = [*CASES["shepherd"], answer]
 NO_GRAPH_WRITE.add("shepherd-cancel")
+NO_GRAPH_WRITE.add("hypothetical-recall")
 SHEPHERD_ANSWERS["shepherd-hint"] = ("hint", "None of these")
 SHEPHERD_ANSWERS["shepherd-exact"] = SHEPHERD_ANSWERS["shepherd-hint"]
 SHEPHERD_ANSWERS["shepherd-spoken"] = ("hint", "None of those are the one I mean.")
@@ -580,6 +585,10 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
+            if variant == "hypothetical-recall" and index == 1:
+                answer = turn["saved"]["assistant_text"].strip().strip("*.").casefold()
+                assert answer == "elira vale" and answer in turn["visibleReply"].casefold(), turn["visibleReply"]
+                assert not any(a["kind"] == "citation" for a in turn["saved"]["attachments"])
             if hint and 0 < index < write_index:
                 assert turn["after"] == result["before"]
                 assert not turn["saved"].get("graph_write_receipt")
