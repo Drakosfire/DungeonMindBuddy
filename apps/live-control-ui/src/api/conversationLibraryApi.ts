@@ -69,8 +69,13 @@ export function ownerResultKeys(reply: Record<string, unknown>): string[] | null
 export function isConversationGraphWriteReceipt(value: unknown, provenance?: unknown): value is import('./types').ConversationGraphWriteReceipt {
   if (provenance && typeof provenance === "object" && Object.hasOwn(provenance, "capability_reply")) return false;
   const more = Object.hasOwn(value ?? {}, 'additional_assertion_id');
-  if (!exactObject(value, ['node_id', 'assertion_id', ...(more ? ['additional_assertion_id'] : [])])) return false;
+  const changed = Object.hasOwn(value ?? {}, 'change');
+  if (!exactObject(value, ['node_id', 'assertion_id', ...(more ? ['additional_assertion_id'] : []),
+      ...(changed ? ['change'] : [])])) return false;
   const receipt = value as Record<string, unknown>;
+  const change = receipt.change as Record<string, unknown>;
+  if (changed && (more || !receipt.assertion_id || !exactObject(change, ['before','after'])
+      || change.before !== null || typeof change.after !== 'string' || !change.after.trim())) return false;
   const second = receipt.additional_assertion_id;
   if (more && (typeof second !== 'string' || !second.length || !receipt.assertion_id || second === receipt.assertion_id)) return false;
   return typeof receipt.node_id === 'string' && receipt.node_id.length > 0

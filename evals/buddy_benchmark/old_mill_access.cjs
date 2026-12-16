@@ -232,6 +232,23 @@ module.exports = async function access({page, origin, world, result, graph, fres
     const link = name => page.getByRole("link", {name:"Open saved " + name, exact:true});
     const node = result.before.nodes.find(n => n.id === node_id);
     assert(node);
+    const change = saved.graph_write_receipt.change;
+    const edge = turns.at(-1).after.edges.find(e => e.id === assertion_id);
+    const nameOf = id => result.before.nodes.find(n => n.id === id).name;
+    assert.deepEqual(change, {before:null, after:[nameOf(edge.source_id), edge.predicate, nameOf(edge.target_id)].join(" → ")});
+    async function inspectChange() {
+      const toggle = page.getByText("View changes", {exact:true});
+      await toggle.waitFor();
+      const difference = page.getByText(change.after, {exact:true});
+      assert.equal(await difference.isVisible(), false);
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await difference.waitFor();
+      assert.equal(await difference.innerText(), change.after);
+      await difference.locator("..").screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".difference.png"});
+      await toggle.click();
+    }
+    await inspectChange();
     await link("node").click();
     const heading = page.getByRole("heading", {name:node.name, exact:true});
     await heading.waitFor();
@@ -241,6 +258,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
     assert.equal(params.get("world"), world);
     assert.equal(params.get("node"), node_id);
     await open();
+    await inspectChange();
     await link("relationship").click();
     const region = page.getByRole("region", {name:"Saved relationship"});
     await region.waitFor();

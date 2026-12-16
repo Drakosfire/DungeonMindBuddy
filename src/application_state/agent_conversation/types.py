@@ -7320,7 +7320,14 @@ def validate_turn_graph_fields(
             )
 
 
+class VerifiedChange(StrictModel):
+    """Display only. Neither side grants authority to repeat or reverse an operation."""
+    before: str | None
+    after: str = Field(min_length=1)
+
+
 class ConversationGraphWriteReceipt(StrictModel):
+    change: VerifiedChange | None = Field(default=None, exclude_if=lambda value: value is None)
     # A standalone Add has no assertion. Require the key to distinguish a
     # deliberate node-only receipt from a truncated relationship receipt.
     node_id: str = Field(min_length=1)
@@ -7329,6 +7336,8 @@ class ConversationGraphWriteReceipt(StrictModel):
 
     @model_validator(mode="after")
     def distinct_edges(self):
+        if self.change and (not self.assertion_id or self.additional_assertion_id or self.change.before is not None):
+            raise ValueError("A connection addition requires one new assertion")
         if self.additional_assertion_id and self.assertion_id in (None, self.additional_assertion_id):
             raise ValueError("A second edge requires a distinct first edge")
         return self

@@ -1,3 +1,4 @@
+import { SavedAction } from "../../agentInteraction/SavedAction";
 import { conversationSubmission, isConversationBaseline } from "../../agentInteraction/conversationAdmission";
 import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
 import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
@@ -7753,16 +7754,15 @@ export function WorldPlanAgentConversation({
       })}>Open saved passage in {passage.title || "untitled page"} ↗</a>
     </p>;
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
-    const graphWriteReply = graphWrite ? <>
-      <p>{turn.assistant_text}</p>
-      <p className="world-plan-agent-conversation__source-actions">
-        <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
-        {[graphWrite.assertion_id, graphWrite.additional_assertion_id].map((edge, i) => edge &&
-          <a key={edge} href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge})}>
-            Open saved relationship{graphWrite.additional_assertion_id ? " " + (i + 1) : ""}
-          </a>)}
-      </p>
-    </> : null;
+    const graphWriteReply = graphWrite ? <SavedAction
+      summary={turn.assistant_text} change={graphWrite.change}
+      destinations={[
+        {label: "Open saved node", href: "/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})},
+        ...[graphWrite.assertion_id, graphWrite.additional_assertion_id].flatMap((edge, i) => edge ? [{
+          label: "Open saved relationship" + (graphWrite.additional_assertion_id ? " " + (i + 1) : ""),
+          href: "/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge}),
+        }] : []),
+      ]}/> : null;
     const notice = deliveryNotice(turn.lifecycle_status);
     const hasLightweightReply = Boolean(notice || pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
     if (!history || fullTurns.get(turn.turn_id) !== turn || !("idempotency_key" in turn)) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>

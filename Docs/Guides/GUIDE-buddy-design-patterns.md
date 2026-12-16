@@ -205,6 +205,8 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 
 ## Conversation and evidence
 
+Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.tsx) in the assistant reply for a verified change. Put the factual summary first, then destination links and a collapsed **View changes** disclosure. Keep the controls in reading order on narrow screens. The owner supplies the verified difference. Preserve older links without inventing missing details.
+
 - Keep the same composer available on unsaved Build and Adventure pages.
   Show the scope in **Show context**. A World question needs no source picker
   or save prompt. For populated drafts, explain how to include an excerpt

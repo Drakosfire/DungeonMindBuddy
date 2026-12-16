@@ -157,7 +157,10 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     if operation != "connect":
         assert receipt["node_id"] == node["id"]
     assert receipt["operation_id"] == lost["observations"][-1]["operation_id"]
-    assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": assertion}
+    expected = {"node_id": node["id"], "assertion_id": assertion}
+    if operation == "connect":
+        expected["change"] = {"before": None, "after": "Elira Vale → allied_with → Northern Watch"}
+    assert saved["graph_write_receipt"] == response.json()["graph_write_receipt"] == expected
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT turn_id::text,status,attempt FROM agent.turn WHERE conversation_id=%s",
                             (identity["conversation_id"],)).fetchall() == [(identity["turn_id"], "completed", 2)]
