@@ -475,6 +475,7 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
     _new_conversation(chat.service, chat.world)
     stale = chat.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4())})
     assert stale.status_code == 409, stale.text[:300]
+    assert stale.json()["detail"]["code"] == "conversation_changed"
     assert _saved_history(chat.client, chat.world, saved["conversation_id"]) == [saved]
     assert len(runtime.invocations) == 1
 
