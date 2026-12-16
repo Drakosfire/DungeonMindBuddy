@@ -178,6 +178,10 @@ jobs:
             [[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ ]]
             parent_label=(--label "org.dungeonmindbuddy.serving-parent=$SERVING_PARENT")
           fi
+          # Public inputs must not inherit runner registry credentials.
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
           docker buildx build --platform linux/amd64 --target api --file Dockerfile.production \
             --build-arg VITE_HOSTED_GUEST_GRAPH="$GUEST_GRAPH" \
             --build-arg VITE_HOSTED_GUEST_BUILD="$GUEST_BUILD" \
