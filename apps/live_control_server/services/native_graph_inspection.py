@@ -45,7 +45,7 @@ def _pinned(
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
-    if reuse_graph_proof or isinstance(scope, ObjectIndexRequest):
+    if reuse_graph_proof:
         verification_cache = native.source_verification_caches.for_scope(
             space, scope.revision_id if isinstance(scope, InspectionPin) else None,
         )
@@ -155,6 +155,8 @@ def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None, conditional=None,
 ):
+    # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
+    reuse_graph_proof = reuse_graph_proof or isinstance(scope, ObjectIndexRequest)
     bound, read, _, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
