@@ -69,7 +69,7 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
       </article>);
   return <div className="native-node-dossier">
     <NodeOverview>{statements.length ? <SourceCitationEvidence inlineProse
-      identity={JSON.stringify([detail.scope, entityId, overview.map(item => item.records.map(record => record.assertion_id))])}
+      identity={JSON.stringify([detail.scope, entityId, excerptsUnavailable, overview.map(item => item.records.map(record => record.assertion_id))])}
       statements={statements} /> : undefined}</NodeOverview>
     <section aria-label="Connections">
       <h3>Connections</h3>

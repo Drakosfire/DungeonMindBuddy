@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NativeGraphNodeExplorer as GraphNodeExplorer } from "./GraphNodeExplorer";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -148,4 +148,25 @@ it("shares one supporting source index across dossier sections and respects sour
   expect(role).toHaveBeenCalledTimes(1);
   rerender(<GraphNodeExplorer {...props} entityOnly />);
   expect(screen.queryByText(/1 supporting source/)).toBeNull();
+});
+
+it.each(["pending", "ready"])("drops a %s overview passage when source access ends", async phase => {
+  let finish!: (value: unknown) => void;
+  inspect.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const source = { schema: "dmb_native_graph_source_v1", scope: detail.scope, source: { text: "Only while admitted" } };
+  const props = { detail, node: { id: "lysandra", name: "Lysandra", kind: "person" as const },
+    revision: "rev", labels: new Map([["stafl", "Stafl"]]), onFocus: vi.fn(), onClose: vi.fn(), onExplore: vi.fn() };
+  const { rerender } = render(<GraphNodeExplorer {...props} entityOnly sourceReads />);
+  const overview = within(screen.getByRole("region", { name: "Overview" }));
+  fireEvent.click(overview.getByRole("button", { name: "Read supporting source" }));
+  expect(screen.getByText("Opening passage…")).toBeInTheDocument();
+  if (phase === "ready") {
+    await act(async () => finish(source));
+    expect(screen.getByText(source.source.text)).toBeInTheDocument();
+  }
+  rerender(<GraphNodeExplorer {...props} entityOnly />);
+  if (phase === "pending") await act(async () => finish(source));
+  expect(screen.queryByText(source.source.text)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Opened source passage" })).not.toBeInTheDocument();
+  expect(overview.getByRole("button", { name: "Read exact graph record" })).toBeInTheDocument();
 });
