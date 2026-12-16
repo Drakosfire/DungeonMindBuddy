@@ -1273,6 +1273,24 @@ describe("full loaded SVG overview", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("keeps small circle labels inside the rim and exposes the full name", async () => {
+    const { record } = await graphRecord();
+    const object = { ...record.snapshot.objects[0], name: "Copper Lantern", kind: "location" };
+    render(<WorldGraphCanvas record={{ ...record, snapshot: { ...record.snapshot, objects: [object], relationships: [] } }}
+      nodeShape="circle" projectionOptions={{ fullCorpus: true, showUnconnected: true }} />);
+    const node = screen.getByRole("button", { name: "Copper Lantern, location" });
+    fireEvent.focus(node);
+    const circle = node.querySelector("circle")!;
+    const center = Number(circle.getAttribute("cy"));
+    const radius = Number(circle.getAttribute("r"));
+    const name = node.querySelector(".world-graph-canvas__node-name")!;
+    expect(Number(name.getAttribute("y")) - center).toBeLessThan(radius / 2);
+    expect(node.querySelector("title")).toHaveTextContent(object.name);
+    expect(Number(name.getAttribute("textLength"))).toBeGreaterThan(radius);
+    expect(Number(name.getAttribute("textLength"))).toBeLessThan(radius * 2);
+    expect(name.textContent).toBe("Copper…");
+  });
+
   it("keeps revealed kind labels at readable contrast on each bubble palette color", async () => {
     const { record } = await graphRecord();
     const kinds = ["npc", "pc", "item", "event", "person", "location", "faction", "item", "creature", "source", "entity", "constructor", "__proto__"];
