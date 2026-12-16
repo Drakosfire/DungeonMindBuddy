@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from pydantic_core import to_json
@@ -684,6 +684,38 @@ def _references_from_rows(rows):
     )
 
 
+def load_action_receipts(conn, rows):
+    """Project only committed local operations in this bounded history page."""
+    from . import surface_action_catalog as catalog
+
+    batches = {}
+    for row in rows:
+        key = row.get("capability_key")
+        if not key or row["status"] != "completed":
+            continue
+        registration = catalog.CAPABILITIES.get(key)
+        if registration and registration.atomic:
+            batches.setdefault((key, row["world_id"], row["conversation_id"]), {})[row["turn_id"]] = row
+    for (key, world, conversation), candidates in batches.items():
+        owner = catalog.CAPABILITIES[key].atomic
+        with conn.cursor(row_factory=tuple_row) as cur:
+            committed = cur.execute(
+                """SELECT turn_id FROM agent.objective_transition
+                   WHERE turn_id=ANY(%s) AND capability=%s AND outcome='committed'""",
+                (list(candidates), key),
+            ).fetchall()
+        if not committed:
+            continue
+        answers = {ident: candidates[ident]["assistant_text"] for ident, in committed}
+        for ident, receipt in owner.load(conn, world, conversation, answers).items():
+            row = candidates[ident]
+            if owner.history_field in row or any(row.get(field) is not None for field in (
+                "graph_write_receipt", "revision_receipt", "revision_replay", "pending_question",
+            )):
+                raise ApplicationStateIntegrityError("Multiple results on one saved turn")
+            row[owner.history_field] = receipt
+
+
 def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
     """Batch only IDs admitted by the bounded owning turn query, never caller IDs."""
     if not rows:
@@ -695,6 +727,7 @@ def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
     admitted = {row["turn_id"]: [] for row in rows}
     if len(admitted) != len(rows):
         raise ApplicationStateIntegrityError("turn page contains duplicate identities")
+    load_action_receipts(conn, rows)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT admitted.turn_id,r.*
@@ -741,6 +774,8 @@ def _turn_from_row(
         CompletedTurnEnvelopeV1,
         MixedCompletedTurnV1,
     )
+    if references is None:
+        load_action_receipts(conn, [row])
     provenance = turn_provenance(
         row,
         references
@@ -2158,7 +2193,7 @@ def insert_turn(
             )
             if row != expected:
                 raise ApplicationStateIntegrityError("Fresh native Turn differs from its admitted submission")
-            fields = {name: row[name] for name in Turn.model_fields if name != "provenance"}
+            fields = {name: row[name] for name in row.keys() & Turn.model_fields.keys()}
             fields.update(provenance=provenance, graph_context_receipt=graph_context_receipt,
                           graph_context_execution=graph_context_execution, play_context_receipt=play_context_receipt)
             turn = Turn.model_construct(**fields)

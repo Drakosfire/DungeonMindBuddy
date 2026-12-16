@@ -1863,7 +1863,7 @@ function isHistoryTurn(
   if (!isRecord(value)) return false;
   if (Object.hasOwn(value, 'saved_passage')) {
     const {saved_passage: passage, ...envelope} = value;
-    return value.lifecycle_status === 'completed' && isSavedPassage(passage)
+    return value.lifecycle_status === 'completed' && isSavedPassage(passage, value)
       && isHistoryTurn(envelope, schema, worldId);
   }
   if (Object.hasOwn(value, 'graph_write_receipt')) {

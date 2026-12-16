@@ -114,6 +114,19 @@ it('reads saved passage links as metadata on completed turns', async () => {
   };
   response(page);
   expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(receipt);
+  const saved_passage = { ...receipt, change: { before: 'Old', after: 'New' } };
+  const owner = { ...message, provenance: { ...message.provenance, capability_reply: true }, saved_passage };
+  response({ ...page, messages: [owner] });
+  expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(saved_passage);
+  for (const patch of [
+    { provenance: message.provenance },
+    { saved_passage: { ...saved_passage, turn_id: cid } },
+    { graph_write_receipt: {} }, { user_question: {} },
+    { provenance: { ...owner.provenance, graph_write_root_turn_id: tid } },
+  ]) {
+    response({ ...page, messages: [{ ...owner, ...patch }] });
+    await expect(readActiveConversationMessages('world')).rejects.toThrow('Saved passage');
+  }
   for (const change of [
     { status: 'running' },
     { saved_passage: { ...receipt, turn_id: 'invalid' } },

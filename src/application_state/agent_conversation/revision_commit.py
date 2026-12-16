@@ -7,6 +7,7 @@ from pydantic import Field
 
 from application_state.errors import ApplicationStateConflictError
 from .collaboration import Closed
+from .action_change import VerifiedChange
 from .revision_destination import CitedParagraph
 from .revision_objective import CompletedRevision, recorded_response, requires_destination, settled_destination
 
@@ -24,6 +25,17 @@ class SavedPassageLink(Closed):
     turn_id: UUID
     document_id: UUID
     title: str
+    change: VerifiedChange | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @classmethod
+    def historical(cls, receipt, replay, turn_id, answer):
+        if replay is not None:
+            if receipt is not None:
+                raise ValueError("Multiple passage results")
+            return cls.from_replay(CompletedRevision.model_validate(replay))
+        if receipt is not None:
+            return cls.from_receipt(RevisionCommitted.model_validate(receipt), turn_id, answer)
+        return None
 
     @classmethod
     def from_receipt(cls, saved: RevisionCommitted, turn_id: UUID, answer: str):

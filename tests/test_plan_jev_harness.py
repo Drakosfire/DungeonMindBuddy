@@ -1013,6 +1013,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             from application_state.agent_conversation import repository, surface_action_catalog as catalog
             from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
             from application_state.agent_conversation.types import TurnResult, VerifiedChange
+            from application_state.agent_conversation.revision_commit import SavedPassageLink
             from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
             from apps.live_control_server.services import conversation_opening as opening
 
@@ -1031,9 +1032,15 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 conn.execute("INSERT INTO sample_effect VALUES (%s,%s)", (turn.turn_id, command.value))
                 return VerifiedChange(before="old", after=answer)
 
-            def inspect(conn, turn):
-                value, = conn.execute("SELECT value FROM sample_effect WHERE turn_id=%s", (turn.turn_id,)).fetchone()
-                return VerifiedChange(before="old", after=value)
+            document = uuid4()
+
+            def inspect(conn, owner_world, owner_conversation, answers):
+                assert (owner_world, owner_conversation) == (world, conversation)
+                with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
+                    rows = cur.execute("SELECT turn_id, value FROM sample_effect WHERE turn_id=ANY(%s)",
+                                       (list(answers),)).fetchall()
+                return {key: SavedPassageLink(turn_id=key, document_id=document, title="Sample",
+                        change=VerifiedChange(before="old", after=value)) for key, value in rows}
 
             def finish(adapter, claimed, *_):
                 current, error = adapter.fence.stop()
@@ -1080,12 +1087,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 with pytest.raises(ApplicationStateConflictError, match="original saved action"):
                     complete(Change(dispatch, "different command"))
                 with psycopg.connect(application_state_dsn) as conn:
-                    assert inspect(conn, completed).after == result.assistant_text
+                    assert inspect(conn, world, conversation, {current.turn_id: result.assistant_text})[current.turn_id] == completed.saved_passage
                 return completed
 
             first, = opening.bindings()
             spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",),
-                           atomic=catalog.AtomicEffect(Change, apply, inspect))
+                           atomic=catalog.AtomicEffect(Change, apply, inspect, SavedPassageLink, "saved_passage"),
+                           verified_change=lambda t: t.saved_passage.change if t.saved_passage else None)
             second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm", execute=finish)
             monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
             monkeypatch.setattr(opening, "bindings", lambda: (first, second))
@@ -1107,6 +1115,21 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             turn = service.list_turns(world, conversation)[-1]
             saved = check_delivery_reads({"conversation_id": conversation, "turn_id": turn.turn_id}, "completed")
             assert saved.provenance.capability_reply
+            assert saved.saved_passage.document_id == document
+            assert saved.saved_passage.change == turn.verified_change == VerifiedChange(before="old", after="Changed.")
+            from application_state.agent_conversation import library
+            assert library.read_active_messages(world)["messages"][-1]["saved_passage"] == saved.saved_passage.model_dump(mode="json")
+            from application_state.errors import ApplicationStateIntegrityError
+            foreign = saved.saved_passage.model_copy(update={"turn_id": uuid4()})
+            for invalid in ({}, {turn.turn_id: foreign}, {uuid4(): saved.saved_passage}):
+                with pytest.raises(ApplicationStateIntegrityError, match="admitted turns"):
+                    replace(spec.atomic, read_receipts=lambda *_: invalid).load(
+                        None, world, conversation, {turn.turn_id: "Changed."},
+                    )
+            with monkeypatch.context() as patch:
+                patch.setattr(catalog, "CAPABILITIES", {first.capability.key: first.capability})
+                historical = library.read_active_messages(world)["messages"][-1]
+                assert historical["assistant_text"] == "Changed." and "saved_passage" not in historical
             assert saved.play_source_context.delivery_replay
             assert saved.play_source_context.basis_sha256 == body["play_source_context"]["basis_sha256"]
             for mutation in (
