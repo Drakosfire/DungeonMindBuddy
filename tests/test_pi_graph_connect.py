@@ -290,7 +290,8 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         if len(calls) == 2:
             assert choice == "role" and "elira" not in options and "director" in options
             return "director"
-        assert not any("leads" in value for value in options.values())
+        assert options["reverse_0"] == "Explicit reversal to Northern Watch → leads → Elira Vale"
+        assert not any("leads" in value for key, value in options.items() if not key.startswith("reverse_"))
         return choice if choice in options else choice + "_0"
 
     monkeypatch.setattr(connect, "identity_decision", decide)
@@ -917,7 +918,7 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
         assert "related_page_0" in questions
 
 
-@pytest.mark.parametrize("loaded", [False, True])
+@pytest.mark.parametrize("loaded", [False, True, "new_after_question"])
 def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path, loaded):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_agent_build_governed_graph import execute
@@ -958,6 +959,17 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
     request = request.model_copy(update=dict(conversation_baseline=t.ConversationBaseline(
         expected_active_conversation_id=pointer.active_conversation_id,
         expected_pointer_revision=pointer.revision, observed_reply_id=None)))
+    resolutions = []
+    if loaded == "new_after_question":
+        from apps.live_control_server.services import conversation_opening
+
+        async def new_request(adapter, calls, transport):
+            assert adapter.fence is not None
+            resolutions.append(adapter.turn.turn_id)
+            return None
+
+        monkeypatch.setattr(conversation_opening.Opening, "pending", lambda self: True)
+        monkeypatch.setattr(conversation_opening, "resolve_question", new_request)
     wire = Wire()
     for _ in range(2):
         from apps.live_control_server.services.build_jev_harness import BuildJevHarness
@@ -967,6 +979,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 3
+        assert len(resolutions) == int(loaded == "new_after_question")
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",

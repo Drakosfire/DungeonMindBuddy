@@ -177,6 +177,8 @@ def test_split_cancellation_and_unclassified_replacement_cannot_pass():
     answer["decision_actions"].append(opening)
     evidence.update(selected="new", effective="new")
     check_workflow(turns, "replace-pair", 1)
+    with pytest.raises(AssertionError, match="reclassified"):
+        check_workflow(turns, "redirect", 1)
     answer["observations"].clear()
     with pytest.raises(AssertionError, match="Missing"):
         check_workflow(turns, "replace-pair", 1)

@@ -222,7 +222,7 @@ def check_workflow(observed, variant, write_index):
     }
     if variant in answers:
         expected = {
-            "replace-pair": "new", "redirect": "new",
+            "replace-pair": "new", "redirect": "reverse",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
             "patron-repeat": "unresolved", "patron-reverse": "reverse", "correct-role": "role",
             "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",

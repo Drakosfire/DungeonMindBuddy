@@ -593,18 +593,22 @@ async def begin_identity(command, action, ambiguity):
 async def classify_continuation(action, pending, turn_id, message):
     choices = {"unresolved": "Still deciding, unclear answer or only the fixed object was named.",
                "cancel": "The user cancels the outstanding request.",
-               "new": "A separate request or discussion, including asking about these objects without choosing one."}
+               "new": ("A different task, a fact dropping the fixed object, or discussion. "
+                       "Includes connecting two alternatives to each other instead of choosing one.")}
     selections = {}
     for number, item in enumerate(pending.alternatives):
-        for change, label in (("select", "Choose"), ("reverse", "Explicitly reverse direction and choose"),
-                              ("role", "Explicitly replace the relationship and choose")):
+        source, target = (item.name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, item.name)
+        for change, label in (("select", f"Choose {item.name}"),
+                              ("reverse", f"Explicit reversal to {target} → {pending.predicate.replace('_', ' ')} → {source}"),
+                              ("role", f"Choose {item.name} with a different relationship, same direction")):
             key = f"{change}_{number}"
-            choices[key] = f"{label} {item.name}"
+            choices[key] = label
             selections[key] = item, change
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
-        "Which identity does the reply choose? Contrasting names only resolves identity. "
-        "Reverse or replace a role only on explicit instruction.")
+        "How does the user reply to the pending relationship? A selection keeps the fixed object. "
+        "Contrasting names resolves identity. Reverse or change a role only when explicitly requested. "
+        "An instruction giving the opposite directed fact is a reversal. Choose new for a different pair or topic.")
     if key == "new":
         return None
     item, change = selections.get(key, (None, key))

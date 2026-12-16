@@ -794,10 +794,8 @@ class BuildJevHarness:
         from .conversation_opening import Opening
 
         def claim_opening(prepared):
-            from .build_jev_dispatch import prepared_driver_view
             preparation.close()
-            view = prepared_driver_view(prepared, plan, accounting=adapter._build_jev_accounting)
-            adapter.claim_build_opening(view, plan, prepared.attempt_id)
+            driver.claim_opening(prepared, plan)
 
         opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
         client = decision_client(
