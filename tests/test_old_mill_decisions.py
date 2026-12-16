@@ -270,10 +270,10 @@ def test_shared_result_oracle_rejects_inconsistent_evidence(mutation):
 
     from uuid import UUID, uuid5
 
-    turn = str(UUID(int=1))
+    root, turn = str(UUID(int=1)), str(UUID(int=2))
     change = dict(before="earlier", after="later")
-    inverse = dict(operation_id=str(uuid5(UUID(turn), "undo:sample")), receipt="version")
-    stored = dict(turn_id=turn, receipt=dict(change=dict(change, undo=inverse.copy())))
+    inverse = dict(operation_id=str(uuid5(UUID(root), "undo:sample")), receipt="version")
+    stored = dict(turn_id=turn, root=root, receipt=dict(change=dict(change, undo=inverse.copy())))
     replies = [dict(turn_id=turn, undo=inverse.copy()) for _ in range(2)]
     case = dict(capability="sample", turn_id=turn, receipt=dict(change=change.copy()), difference=change,
                 stored=stored, inverse=dict(replies=replies), owner_reversals=["version"])
@@ -291,7 +291,7 @@ def test_shared_result_oracle_rejects_inconsistent_evidence(mutation):
     elif mutation == "duplicate_effect":
         case["owner_reversals"].append("version")
     elif mutation == "wrong_key":
-        case["capability"] = "other"
+        stored["root"] = turn
     elif mutation == "wrong_receipt":
         case["owner_reversals"] = ["another"]
     elif mutation == "changed_reply":

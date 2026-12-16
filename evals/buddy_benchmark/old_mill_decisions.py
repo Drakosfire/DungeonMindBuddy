@@ -324,9 +324,10 @@ def exercise(out, bundle, surface, variant, changes):
             with psycopg.connect(os.environ[old_mill_access.APP_DSN]) as conn:
                 audit["objectives"] = invariants.read_objectives(conn)
                 audit["stored"] = [
-                    dict(turn_id=key, receipt=receipt) for key, receipt in conn.execute(
-                        "SELECT turn_id::text, receipt FROM agent.turn_graph_write WHERE receipt IS NOT NULL"
-                    ) if key in audit["objectives"]
+                    dict(turn_id=key, root=root, receipt=receipt) for key, root, receipt in conn.execute(
+                        """SELECT turn_id::text, root_turn_id::text, receipt FROM agent.turn_graph_write
+                           WHERE receipt IS NOT NULL"""
+                    ) if root in audit["objectives"]
                 ]
                 audit["journal"] = dict(conn.execute(
                     """SELECT operation_id::text, request_json::jsonb

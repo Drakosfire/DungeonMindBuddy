@@ -122,6 +122,6 @@ def check_result(turn_id, receipt, difference, stored, inverse, owner_reversals,
         assert undo is None and not owner_reversals, "Unexpected inverse"
         return
     assert undo and undo["receipt"] and undo["operation_id"], "Unverified inverse"
-    assert undo["operation_id"] == str(uuid5(UUID(turn_id), f"undo:{capability}")), "Wrong inverse identity"
+    assert undo["operation_id"] == str(uuid5(UUID(stored["root"]), f"undo:{capability}")), "Wrong inverse identity"
     assert owner_reversals == [undo["receipt"]], "Missing or duplicate inverse effect"
     assert inverse["replies"] == [dict(turn_id=turn_id, undo=undo)] * 2, "Wrong or unstable inverse"
