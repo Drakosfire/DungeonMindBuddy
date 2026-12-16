@@ -139,14 +139,19 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
             for key, label in original[0].items():
                 matched.setdefault(key, label)
             occupied.update({(l + offset, r + offset): key for (l, r), key in original[1].items()})
-    if len(matched) < 2:
+    if pending or len(matched) < 2:
         remaining = list(text)
         for start, end in occupied:
             remaining[start:end] = "|" * (end - start)
-        for word in re.findall(r"\w+", "".join(remaining)):
+        for token in re.finditer(r"\w+", "".join(remaining)):
+            word = token.group()
             alternatives = {n for n in names if word in n.split()}
             if len(set().union(*(names[n] for n in alternatives))) > 1:
-                return distinguish(word, alternatives)
+                if len(matched) < 2:
+                    return distinguish(word, alternatives)
+                # A partial reference in the old request remains a name after resolution.
+                if token.start() > len(message.casefold()):
+                    occupied[token.span()] = None
     for key, label in (evidence or {}).items():
         # Search hits nominate candidates only. Recheck the uncapped owner index.
         if names.get(label.casefold()) == {key}:

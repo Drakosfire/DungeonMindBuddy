@@ -154,8 +154,9 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
         assert calls[0]["usage"]["output_tokens"] == 30
 
 
-def test_pending_short_name_keeps_fixed_endpoint():
-    names = ["Elira", "Elira Vale", "Northern Watch"]
+@pytest.mark.parametrize("other", ["Elira", "Elira Reed"])
+def test_pending_short_name_keeps_fixed_endpoint(other):
+    names = [other, "Elira Vale", "Northern Watch"]
     graph = dict(
         completeness={},
         capabilities=dict(connect=True, allowed_predicates=["leads"], allows_custom_predicates=True),
