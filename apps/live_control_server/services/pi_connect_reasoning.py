@@ -21,13 +21,33 @@ Give the exact relationship as a lowercase snake_case predicate. Preserve inflec
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
 If a role is itself the name of an object, use named_role. Only this form can use the extra
 explicit object as part of the predicate. Never turn a competing participant into a role.
-For conflicting names in one position choose identify. Give every competing alias, the fixed alias,
-the missing position and predicate. Never choose one spelling over another. An ambiguous alias already
+For conflicting names in one position choose identify. Select the directed group with the competing
+names together and give the predicate. If no group is offered supply the competing aliases and common alias.
+An uncertain person does not make a known role or direction missing. Never choose one spelling over another. An ambiguous alias already
 stands for all its alternatives. Never pick one member. If a fact would discard a conflicting name, identify.
 Use earlier dialogue only for references. Search for missing evidence using a short targeted query.
 Return missing_relationship if the requested direction or role cannot be established, or references
 remain unresolved after search. For a role replacement supply only the selected person and new role. If the person is unclear
 return missing_relationship. Never report success."""
+
+
+def directed_options(objects, required):
+    """Offer only complete assignments of the mentioned names, up to one open identity."""
+    def label(key):
+        return objects[key][:160]
+
+    if len(objects) == 2:
+        a, b = objects
+        return {f"{label(left)} → {label(right)} ({left},{right})": dict(source=left, target=right)
+                for left, right in ((a, b), (b, a))}
+    choices = {}
+    for fixed in required:
+        alternatives = [key for key in required if key != fixed]
+        group = (" or ".join(label(key) for key in alternatives))[:300]
+        for missing, left, right in (("source", group, label(fixed)), ("target", label(fixed), group)):
+            choices[f"{left} → {right} (fixed {fixed}, choose {missing})"] = dict(
+                alternatives=alternatives, common=fixed, missing=missing)
+    return choices
 
 
 async def interpret(action, state):
@@ -43,13 +63,8 @@ async def interpret(action, state):
 
     objects = state.get("objects", {})
     endpoint = choice(objects)
-    # Two positions have exactly two possible directions. With additional
-    # references the proposal must describe how the other aliases participate.
-    pairs = {}
-    if "connect" in state["actions"]:
-        (a, left), (b, right) = objects.items()
-        pairs = {f"{left[:200]} → {right[:200]} ({a},{b})": (a, b),
-                 f"{right[:200]} → {left[:200]} ({b},{a})": (b, a)}
+    grouped = state.get("competing_aliases", [])
+    pairs = directed_options(objects, grouped)
     role = dict(predicate=dict(type="string"))
     fields = {
         "connect": dict(pair=choice(pairs), **role),
@@ -57,8 +72,9 @@ async def interpret(action, state):
         "resolve": dict(source=endpoint, target=endpoint, **role),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),
-        "identify": dict(alternatives=dict(type="array", items=endpoint), common=endpoint,
-                         **role, missing=choice(["source", "target"])),
+        "identify": (dict(pair=choice(pairs), **role) if grouped else
+                     dict(alternatives=dict(type="array", items=endpoint), common=endpoint,
+                          **role, missing=choice(["source", "target"]))),
         "missing_relationship": {},
     }
     variants = {key: dict(action=choice([key]), **fields[key]) for key in state["actions"]}
@@ -168,8 +184,8 @@ async def interpret(action, state):
             if (not isinstance(items, list) or any(not isinstance(x, str) or x not in state["objects"] for x in items)
                     or len(set(items)) != len(items) or len(items) < 2):
                 raise ValueError("Invalid competing identities")
-        if data["action"] == "connect":
-            data["source"], data["target"] = pairs[data.pop("pair")]
+        if "pair" in data:
+            data.update(pairs[data.pop("pair")])
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]

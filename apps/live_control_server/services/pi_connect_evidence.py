@@ -186,6 +186,7 @@ async def resolve(action, command, hits=None):
     elif len(refs.groups) > 2:
         actions.append("identify")
         if len(refs.explicit) > 2:
+            state["competing_aliases"] = list(refs.explicit)
             actions.append("named_role")
         else:
             # Optional fragments and contextual references need not participate.

@@ -1378,7 +1378,7 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
         dict(action="connect", pair="Raven → Taylor (b,a)", predicate="patron_of"),
         dict(action="missing_relationship"),
         dict(action="missing_relationship", question="Saved in Graph"),
-        dict(action="connect", pair=("R"*200)+" → Taylor (b,a)", predicate="reports_to"),
+        dict(action="connect", pair=("R"*160)+" → Taylor (b,a)", predicate="reports_to"),
     ],
 )
 def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
@@ -1390,14 +1390,14 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
     calls, renewals = [], []
     state = dict(request="Raven reports to Taylor" if decision.get("predicate") != "patron_of" else "Raven is Taylor’s patron", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
-    if len(decision.get("pair", "")) > 200:
+    if len(decision.get("pair", "")) > 160:
         state["objects"]["b"] = "R"*532
 
     def respond(request):
         body = json.loads(request.content)
         assert json.loads(body["input"][0]["content"]) == state
         options = body["text"]["format"]["schema"]["properties"]["decision"]["anyOf"]
-        name = state["objects"]["b"][:200]
+        name = state["objects"]["b"][:160]
         assert options[0]["properties"]["pair"]["enum"] == [f"Taylor → {name} (a,b)", f"{name} → Taylor (b,a)"]
         assert not body["tools"]
         return httpx.Response(
@@ -1501,3 +1501,15 @@ def test_three_explicit_references_require_accounting_for_the_third(monkeypatch)
     refs = facts.references(view, message)
     assert isinstance(facts.directed(command, envelope, refs, dict(action="named_role", source="a",
         target="c", role_alias="b", predicate="patron_of")), str)
+
+
+def test_whole_group_offer_never_loses_a_competing_name():
+    from apps.live_control_server.services.pi_connect_reasoning import directed_options
+    objects = {"a": "Tessa", "b": "Tisa", "c": "Warden"}
+    options = directed_options(objects, list(objects))
+    assert len(options) == 6
+    for key, fact in options.items():
+        assert {fact["common"], *fact["alternatives"]} == set(objects)
+        assert len(fact["alternatives"]) == 2
+    assert options["Tessa or Tisa → Warden (fixed c, choose source)"] == dict(
+        common="c", missing="source", alternatives=["a", "b"])

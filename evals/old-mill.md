@@ -255,6 +255,8 @@ At `015204cd38f`, 11/12 passed. An unchanged contradiction restored the question
 
 At `2392d07b03a`, 8/12 passed. All four namesake cases passed. All four spelling-conflict variants failed to get a durable question. The initial validation prevented silent omission but the next turn could start a new operation, including an incorrect `captain_of` label. The run used 61 Jev calls (85,954 input and 13,350 output) and 27 gpt-6-luna calls (23,324 input and 2,799 output). Limit the readable pair choice to two groups and require explicit accounting of additional names as alternatives or a supplied role. Long search groups must keep distinct aliases even when their displayed labels are truncated.
 
+At `ef62b219f9f`, 11/12 passed. Saved Build reported a missing relationship on the first conflicting instruction and asked about identity on its repeat. There was no effect, but the user should have seen the identity choice immediately. All four namesake cases passed. The run used 65 Jev calls (91,563 input and 14,233 output) and 26 gpt-6-luna calls (23,865 input and 3,400 output). Compare a directed choice between groups of competing names with the independent alternatives array.
+
 Protected state checks passed and both isolated databases were removed per case. Costs were unavailable. These are targeted controls, not a matched replacement for the frozen 65-case baseline. No active candidate is qualified by the table.
 
 #### OM03 conversation admission
