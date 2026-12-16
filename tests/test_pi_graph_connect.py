@@ -478,13 +478,25 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         pending = submit("search", "Westbridge")
         assert pending.card()["no_match"] and pending.fixed == original.fixed
         assert pending.predicate == original.predicate and pending.origin_turn == original.origin_turn
+        checks = []
+
         def unchanged(*args, **kwargs):
+            checks.append(kwargs["if_changed_from"])
             assert kwargs["if_changed_from"] == (pending.native_world_id, pending.binding_version, pending.revision_id)
             assert candidates(*args, **kwargs) is None
 
         with monkeypatch.context() as reuse:
             reuse.setattr(graph, "action_candidates", unchanged)
             repeated = submit("search", "WESTBRIDGE")
+        assert len(checks) == 1
+        with monkeypatch.context() as denied:
+            def revoked(*args, **kwargs):
+                assert kwargs["authorize_after_read"]
+                raise graph.NativeGraphExplorerError("denied", "Access revoked", 403)
+
+            denied.setattr(graph, "_assert_binding", revoked)
+            with pytest.raises(graph.NativeGraphExplorerError, match="Access revoked"):
+                candidates(session.world, principal, "WESTBRIDGE", if_changed_from=checks[0])
         assert repeated == pending.model_copy(update={"question_turn": repeated.question_turn})
         assert queries == ["Westbridge"] and len(offers) == 1
 
