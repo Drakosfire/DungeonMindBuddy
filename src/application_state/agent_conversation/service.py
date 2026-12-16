@@ -2423,8 +2423,12 @@ class AgentConversationService:
             raise ApplicationStateValidationError("Expected a terminal Graph outcome without links")
         return self._complete_turn(result, prepared_recovery=False, journal_outcome=outcome)
 
-    def complete_objective_turn(self, result: TurnResult, transition) -> Turn:
-        return self._complete_turn(result, prepared_recovery=False, objective_transition=transition)
+    def complete_objective_turn(self, result: TurnResult, transition, *, command=None, subject=None) -> Turn:
+        if command is not None and (transition is None or result.graph_write_receipt is not None
+                                    or result.completion is not None):
+            raise ApplicationStateValidationError("Only one owner may complete an objective")
+        return self._complete_turn(result, prepared_recovery=False, objective_transition=transition,
+                                   atomic_command=command, subject=subject)
 
     def claim_capability(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None):
@@ -6435,7 +6439,7 @@ class AgentConversationService:
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
                        pending_current_access=None, revision_authority=None, objective_transition=None,
-                       journal_outcome=None) -> Turn:
+                       journal_outcome=None, atomic_command=None, subject=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
@@ -6483,6 +6487,10 @@ class AgentConversationService:
                     _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
                 validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
                 if turn.status == "completed":
+                    if atomic_command is not None:
+                        # Retries read the completed turn at admission. Matching reply
+                        # text cannot establish equality of two domain commands.
+                        raise ApplicationStateConflictError("Read the original saved action")
                     stored_binding = None
                     if turn.graph_context_execution is not None:
                         stored_binding = next(
@@ -6595,11 +6603,14 @@ class AgentConversationService:
                 from .conversation_objective import recovered_transition
                 objective_transition = recovered_transition(conn, turn, outcome=graph_outcome)
             if objective_transition is not None:
-                from .conversation_objective import append_transition
+                from .conversation_objective import append_transition, commit_atomic
+                committed = graph_outcome == "committed" or atomic_command is not None
                 if (not turn.provenance.owner_reply or result.completion is not None
-                        or (objective_transition.outcome == "committed") != (graph_outcome == "committed")):
+                        or (objective_transition.outcome == "committed") != committed):
                     raise ApplicationStateValidationError("Objective transition does not match the verified outcome")
                 append_transition(conn, turn, objective_transition)
+                if atomic_command is not None:
+                    commit_atomic(conn, turn, objective_transition, atomic_command, subject, result.assistant_text)
             updated = completion_update(
                 conn,
                 world_id=world_id,

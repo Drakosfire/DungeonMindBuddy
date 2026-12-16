@@ -90,6 +90,14 @@ _RECORDED_RELATIONSHIPS = MappingProxyType({
 })
 
 @dataclass(frozen=True)
+class AtomicEffect:
+    """A domain write and its durable readback share the locked turn transaction."""
+    command_type: type
+    commit: Callable
+    read_change: Callable
+
+
+@dataclass(frozen=True)
 class Capability:
     key: str
     execute: str
@@ -103,6 +111,7 @@ class Capability:
 
     proposal_type: type | None = None
     trace_links: frozenset[str] = frozenset()
+    atomic: AtomicEffect | None = None
 
     def owns(self, payload):
         return type(payload) in (self.pending_type, self.proposal_type)
