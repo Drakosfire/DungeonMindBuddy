@@ -337,13 +337,16 @@ def read_context(
     return read, access, domain, profile
 
 
+def encode_native_record(record):
+    """Encode immutable Core dataclasses without asdict's recursive deep copy."""
+    return to_jsonable_python(
+        record, fallback=lambda value: jsonable_encoder(value, sqlalchemy_safe=False)
+    )
+
+
 def assertion_contract(parsed):
     """Project an admitted immutable record into Core's public wire contract."""
-    # Use the native serializer for parsed dataclasses. Core's immutable
-    # JSON mappings still need FastAPI's generic mapping conversion.
-    payload = to_jsonable_python(
-        parsed, fallback=lambda value: jsonable_encoder(value, sqlalchemy_safe=False)
-    )
+    payload = encode_native_record(parsed)
     # Parsed literal records cache their canonical text; it is not a wire field.
     payload["value"].pop("canonical_json_text", None)
     metadata = payload["metadata"]
