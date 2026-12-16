@@ -1325,6 +1325,13 @@ def _ordinary_native_case(
         execution = turn.graph_context_execution
         intent = anchored_discussion(execution)
         assert intent is not None
+        from application_state.agent_conversation.revision_offer import offer_version
+        prior = {"dialogue_reference": [{"role": "user", "content": "Suppose we visited."}]}
+        assert offer_version({}, execution) == 12
+        assert offer_version(prior, execution) == 13
+        action = execution.policy.action.model_copy(update={"prior_graph_save_sha256": "a" * 64})
+        with_save = execution.model_copy(update={"policy": execution.policy.model_copy(update={"action": action})})
+        assert offer_version(prior, with_save) == 12
         assert not any(isinstance(event, t.PlanRequestedWorkSelectedV1) for event in execution.events)
         authorization, entry, outcome, _ = execution.events[:4]
         wrong_scope = intent.scope_observation.model_copy(update={'source_use': 'saved_page_only'})
@@ -1333,6 +1340,7 @@ def _ordinary_native_case(
             [authorization, entry, outcome.model_copy(update={'outcome': 'outcome_unknown'}), intent],
         ):
             assert anchored_discussion(execution.model_copy(update={'events': prefix})) is None
+            assert offer_version(prior, execution.model_copy(update={"events": prefix})) == 12
         monkeypatch.setattr(plan_jev_harness, 'default_plan_jev_runtime',
                             lambda: pytest.fail('Replay must skip runtime construction'))
         replay = client.post('/api/live/agent/turn', json=wire_request)

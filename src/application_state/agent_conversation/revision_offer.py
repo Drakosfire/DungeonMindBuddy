@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from .collaboration import Closed
 
 FORMAT = "surface_native_evidence_selectors_v12"
+DIALOGUE_FORMAT = "surface_native_evidence_selectors_v13"
 Quote = Annotated[str, Field(strict=True, min_length=1, max_length=500)]
 
 
@@ -51,6 +52,20 @@ def run_discussion(execution):
     opening = next((e for e in execution.events if type(e) is NativePlayIntentSelectedV1), None)
     return (execution.policy.action.intent.authored_references is None and opening is not None
             and opening.requested_work in {"discuss", "read_source"})
+
+
+def plan_dialogue_allowed(execution, *, has_history):
+    """Keep exact Graph receipts and evidence requests on their existing contracts."""
+    from .native_plan_opening import anchored_discussion
+
+    return (has_history and execution is not None
+            and execution.policy.action.surface_id == "plan"
+            and not getattr(execution.policy.action, "prior_graph_save_sha256", None)
+            and anchored_discussion(execution) is not None)
+
+
+def offer_version(work, execution):
+    return 13 if plan_dialogue_allowed(execution, has_history=bool(work.get("dialogue_reference"))) else 12
 
 
 def enabled(work, rules, evidence, execution=None, *, history=False):

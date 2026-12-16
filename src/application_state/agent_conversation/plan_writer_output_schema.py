@@ -264,7 +264,7 @@ def _answer_schema(variants, policy, rules, prose, *, proposal_labels=("invented
 
 def native_output_format(frame, rules, work_frame, *, build_local=False, format_version=2, execution=None):
     from .native_writer import SCHEMA, LEGACY_SCHEMA
-    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}:
+    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}:
         raise ValueError('Unknown native writer output format version')
     if (frame.get('schema') not in {SCHEMA, LEGACY_SCHEMA} or frame.get('answer_policy') != ASSERTION_POLICY
             or not isinstance(rules, (PlanRulesEvidenceFrameV1, ModelRulesFrame))):
@@ -303,8 +303,12 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     else:
         raise ValueError('Shared output requires its actual supported work frame')
-    if format_version == 12:
-        from .revision_offer import RevisionOffer, enabled
+    if format_version in (12, 13):
+        from .revision_offer import RevisionOffer, enabled, offer_version
+        if format_version == 13:
+            if offer_version(work_frame, execution) != 13:
+                raise ValueError("Plan dialogue requires a verified conversation-only opening and history")
+            variants.append(_object({"kind": _literal("discussion"), "text": prose}))
         if not enabled(work_frame, rules, frame, execution, history=build_local):
             raise ValueError("Revision offers require ordinary discussion")
         variants.append(RevisionOffer.model_json_schema())
@@ -323,7 +327,7 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
     if format_version == 7 or revision_discussion:
         discussion = _object({"kind": _literal("discussion"), "text": prose})
         schema["properties"]["answer_segments"]["items"] = (
-            {"anyOf": [discussion, RevisionOffer.model_json_schema()]} if format_version == 12 else discussion
+            {"anyOf": [discussion, RevisionOffer.model_json_schema()]} if format_version in (12, 13) else discussion
         )
     if work_frame.get('schema')==BUILD_WORK_SCHEMA:
         from .build_intentional_response import native_review_enabled, native_review_schema

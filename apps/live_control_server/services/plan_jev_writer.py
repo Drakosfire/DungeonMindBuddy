@@ -523,7 +523,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_play_work import SCHEMA as PLAY_WORK_SCHEMA
             variant_format = False
             format_version = 2
-            from application_state.agent_conversation.revision_offer import enabled as offers_enabled
+            from application_state.agent_conversation.revision_offer import enabled as offers_enabled, offer_version
             if receipt.work_context.surface_id == "world":
                 if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
                     format_version = 12
@@ -537,7 +537,7 @@ class PlanJevWriter:
                 self.provider_work=play_work_view(self.work_frame)
             elif self.work_frame.get('schema') == PLAN_WORK_SCHEMA:
                 if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
-                    format_version = 12
+                    format_version = offer_version(self.work_frame, turn.graph_context_execution)
                 from application_state.agent_conversation.native_plan_work_view import semantic_frame as plan_work_view
                 self.provider_work=plan_work_view(self.work_frame,turn.graph_context_execution)
             else:
@@ -653,7 +653,7 @@ class PlanJevWriter:
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
-                plan_discussion=ordered_plan_discussion, revision_offers=format_version == 12,
+                plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
                 related_page_instructions=RELATED_PAGE_RESPONSE
