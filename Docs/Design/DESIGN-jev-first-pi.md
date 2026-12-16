@@ -1,6 +1,6 @@
 # Jev-first action selection in Pi
 
-**Canonical action contract · J01 implementation unqualified · December 15, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
+**Canonical action contract · J01 Graph Connect closed · December 16, 2026** · [Delivery roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) · [Current execution audit](../Reports/REPORT-pi-operation-access.md) · [GM action matrix](../Reports/REPORT-agent-actions.md)
 
 ## Decision
 
@@ -12,7 +12,7 @@ The [runtime decision](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-
 
 The GM can ask to connect two existing World objects from saved Build, blank Build, unrelated Adventure Prep or Adventure without a Plan. The postcondition is one verified directed relationship between the intended objects. No endpoint creation, page edits, Plan changes or routine confirmation. Discussion, advice, lookup, hypothetical statements and cancellation cause no write. The same authority yields the same options at each origin.
 
-Only J01 is in scope. The [inventory](../Reports/REPORT-buddy-operation-inventory.md) and later examples describe possible reuse. J02–J32 remain deferred. This contract neither grants new permissions nor qualifies a release.
+J01 closes on a verified Connect operation. Fresh answer accuracy for competing relationships is tracked separately in [#7420](https://github.com/Drakosfire/DungeonMindBuddy/issues/7420). The [inventory](../Reports/REPORT-buddy-operation-inventory.md) and later examples describe possible reuse. J02–J32 remain deferred. This contract neither grants new permissions nor qualifies a release.
 
 ### Conversation admission precedes semantic decisions
 
