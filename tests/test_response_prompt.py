@@ -72,3 +72,36 @@ def test_build_source_status_is_explicit_and_does_not_change_other_profiles():
     assert 'Report supported completed events as completed' in build.instructions.replace('\n', ' ')
     with pytest.raises(ValueError):
         compose_response_prompt(task='clarify', build_source_status=True)
+
+
+def test_graph_guidance_preserves_topic_without_action_or_revision_authority():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.surface_action_catalog import (
+        GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, conversation_work, graph_guidance, has_graph_guidance,
+    )
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanAuthorScopeObservationV1, NativePlanAuthorScopeObservedV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+
+    assert conversation_work(GRAPH_ADVICE, {GRAPH_ADVICE: 1}) == "discuss"
+    assert graph_guidance(GRAPH_ADVICE, None) is True
+    assert graph_guidance(GRAPH_ADVICE, SimpleNamespace(relation="new_topic")) is True
+    assert graph_guidance(GRAPH_ADVICE, SimpleNamespace(relation="repeat")) is None
+    for choice in (GRAPH_LOOKUP, GRAPH_CONNECT, "discuss", None):
+        assert graph_guidance(choice, None) is None
+    unrelated = SimpleNamespace(graph_guidance=True)
+    assert not has_graph_guidance(SimpleNamespace(events=[unrelated]))
+    for enabled in (True, None):
+        plan = NativePlanAuthorScopeObservationV1.model_construct(graph_guidance=enabled)
+        for event in (
+            NativePlanAuthorScopeObservedV1.model_construct(scope_observation=plan),
+            NativeRetrievalSelectedV1.model_construct(graph_guidance=enabled),
+            BuildOpeningIntentSelectedV1.model_construct(graph_guidance=enabled),
+        ):
+            active = has_graph_guidance(SimpleNamespace(events=[event, unrelated]))
+            assert active is bool(enabled)
+            prompt = compose_response_prompt(graph_guidance=active)
+            assert ("Save connection" in prompt.instructions) is active
+            assert ("graph_guidance" in [c.name for c in prompt.components]) is active

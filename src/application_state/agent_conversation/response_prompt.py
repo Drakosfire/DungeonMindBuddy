@@ -160,7 +160,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False,
+                            single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
@@ -224,6 +224,13 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
         if (not world_discussion and not plan_discussion and not run_discussion and task != "build_discussion") or rules_instructions or (current_draft and current_draft.get("requested_change")):
             raise ValueError("Revision offers require ordinary discussion")
         components += (ResponsePromptComponent("revision_offer", "1", GUIDANCE),)
+    if graph_guidance:
+        components += (ResponsePromptComponent("graph_guidance", "1",
+            "Explain how to connect existing objects in Buddy. Use the user's names and relationship "
+            "as examples, without claiming they exist or changing anything. In Graph choose Connect, "
+            "set From to the source and To to the destination, choose the Relationship (or enter a "
+            "custom label if available), then choose Save connection. Give practical instructions, "
+            "not fictional lore. These product instructions need no World citation."),)
     if graph_save_readback:
         components += (ResponsePromptComponent("prior_graph_save", "1",
             "When asked what was just saved, select prior_graph_save as the only segment. "

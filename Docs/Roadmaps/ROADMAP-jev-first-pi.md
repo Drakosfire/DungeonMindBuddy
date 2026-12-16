@@ -130,6 +130,10 @@ A publication during a successful hint lookup previously retired the whole quest
 
 [Seven patron relationships](../../evals/old-mill.md#om03-competing-relationships) reproduced the hosted lookup miss. Replace the writer's need to join distant aliases with name handles beside each directed fact when the evidence supports them. Preserve qualification, source authorization and the retrieval pipeline. The first four-origin comparison went from 0/4 to 4/4 and regressed to 3/4 on repeat. A contiguous relationship with scoped writer effort passed 8/8 across two independent fixtures per origin. Verify the hosted case and keep reply quality distinct from effect success.
 
+### J01d Graph guidance
+
+Keep the distinction between permission and topic. The opening records Jev’s guidance choice as discussion with no write authority. The shared writer consumes the recorded topic without another vote, inference from user wording or diagnostic lookup. [Graph guidance](../../evals/old-mill.md#om03-graph-guidance) improved from 0/4 to 4/4 usable instructions locally, with four hypothetical controls. Verify live and retain the independent recovery gate.
+
 ### J01 decision checks
 
 Extend the [Old Mill OM03 runner](../../evals/buddy_benchmark/old_mill_access.py) and [interruption control](../../evals/buddy_benchmark/old_mill_connect.py). Define allowed changes and forbidden calls per turn in the offline scorer. Keep gold and host metadata out of model inputs. Join actual provider dispatches, Pi tools and owner receipts by attempt. Count each dispatch once. Record each decision’s purpose, offered choices, objective revision before and after, settled fields, invalidation evidence and remaining gap. Fail on missing evidence, a redundant offer or vote, unexpected field changes or a duplicate read without a new gap. Include negative tests where a second vote agrees with the first and the edge is correct, and where an invalidation is fabricated or stale.

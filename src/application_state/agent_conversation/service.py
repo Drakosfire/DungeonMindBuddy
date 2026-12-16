@@ -4747,6 +4747,9 @@ class AgentConversationService:
                     history = verify_focus_locked(conn, turn, objective)
                 if build_response(objective, wire, response) != decision.revision_response:
                     raise ValueError("Build revision differs from the actual vote")
+                from .surface_action_catalog import graph_guidance
+                if decision.graph_guidance != graph_guidance(response["answers"]["requested_work"]["selected"], decision.revision_response):
+                    raise ValueError("Graph guidance differs from the Build opening")
                 if (work, scope) != (decision.requested_work, decision.discussion_scope):
                     raise ValueError('Build opening intent differs from the actual vote')
                 row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',

@@ -91,6 +91,28 @@ _RECORDED_RELATIONSHIPS = MappingProxyType({
 WORLD_RELATIONSHIPS = MappingProxyType({k: v for k, v in _RECORDED_RELATIONSHIPS.items() if k != CANCEL_CONNECT})
 
 
+def graph_guidance(choice, revision):
+    """Retain the admitted discussion topic separately from effect authority."""
+    if choice == GRAPH_ADVICE and (revision is None or revision.relation == "new_topic"):
+        return True
+    return None
+
+
+def has_graph_guidance(execution):
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .types import BuildOpeningIntentSelectedV1
+
+    for event in execution.events:
+        if type(event) is NativePlanAuthorScopeObservedV1:
+            event = event.scope_observation
+        elif type(event) not in (BuildOpeningIntentSelectedV1, NativeRetrievalSelectedV1):
+            continue
+        if event.graph_guidance:
+            return True
+    return False
+
+
 def conversation_work(choice, probabilities):
     """Only the selected effect can advance. A split vote stays in conversation.
 
