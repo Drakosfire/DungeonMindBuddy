@@ -2,6 +2,7 @@
 
 import json
 import os
+from contextlib import contextmanager, nullcontext
 from unittest.mock import patch
 
 import psycopg
@@ -74,6 +75,10 @@ CASES = {
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
+CASES["loaded-retry"] = [
+    "What might a baker sell at a fair? Just discuss it.",
+    *CASES["patron"],
+]
 IDENTITY_CASES = {
     "correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous",
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
@@ -82,7 +87,46 @@ IDENTITY_CASES = {
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
+@contextmanager
+def observe_retry():
+    """Fail the initial controller before any choice. Leave Retry and its menu intact."""
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import _ObservedJevTransport, httpx2
+
+    catalogs = {}
+    calls = {}
+    current = None
+    configure = BuildJevHarness.configured_budget
+
+    def observe_catalog(harness, request, **kwargs):
+        nonlocal current
+        budget = configure(harness, request, **kwargs)
+        pages = budget["buildJevActions"].get("related_page_catalog", [])
+        current = str(request.turn_id)
+        catalogs[current] = [page["document_id"] for page in pages]
+        return budget
+
+    dispatch = _ObservedJevTransport.handle_async_request
+
+    async def observe(transport, request):
+        body = json.loads(request.content)
+        menu = body["questions"].get("requested_work", {}).get("criteria", {})
+        calls.setdefault(current, []).append(dict(work=list(menu), questions=list(body["questions"])))
+        if len(calls) == 2 and len(calls[current]) == 1:
+            return httpx2.Response(503, request=request, json={"error": "Test interruption"})
+        return await dispatch(transport, request)
+
+    with (
+        patch.object(_ObservedJevTransport, "handle_async_request", observe),
+        patch.object(BuildJevHarness, "configured_budget", observe_catalog),
+    ):
+        yield {"menus": calls, "catalogs": catalogs}
+
+
 def exercise(out, bundle, surface, variant):
+    retry = variant == "loaded-retry"
+    if retry and surface != "saved":
+        raise ValueError("Loaded catalog retry requires saved Build")
     sock, origin, token, world, space = setup_world(out)
     from application_state.content import pages
     from application_state.content.service import (
@@ -107,7 +151,7 @@ def exercise(out, bundle, surface, variant):
         source, target = target, source
         label = "led_by" if variant == "reverse" else "reports_to"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
-    if variant == "patron":
+    if variant in {"patron", "loaded-retry"}:
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
@@ -138,22 +182,28 @@ def exercise(out, bundle, surface, variant):
         expected_revision=plan.object_revision,
         expected_world_id=world,
     )
-    page = pages.create_page(
-        world_id=world,
-        title="[TEST] The Bakery",
-        campaign_id=world,
-        metadata=pages.PageMetadata(document_class="lore"),
-    )
-    doc = str(page.page.work_object_id)
-    pages.commit_page(
-        doc,
-        "The bakers deliver three loaves before dawn.",
-        world_id=world,
-        expected_revision=page.page.object_revision,
-        expected_working_copy_revision=pages.snapshot_page(
-            doc, world_id=world
-        ).working_copy_revision,
-    )
+    def saved_page(title, text):
+        page = pages.create_page(
+            world_id=world,
+            title=title,
+            campaign_id=world,
+            metadata=pages.PageMetadata(document_class="lore"),
+        )
+        doc = str(page.page.work_object_id)
+        pages.commit_page(
+            doc,
+            text,
+            world_id=world,
+            expected_revision=page.page.object_revision,
+            expected_working_copy_revision=pages.snapshot_page(
+                doc, world_id=world
+            ).working_copy_revision,
+        )
+        return doc
+
+    doc = saved_page("[TEST] The Bakery", "The bakers deliver three loaves before dawn.")
+    if retry:
+        related = saved_page("[TEST] The Orchard", "The orchard grows apples.")
     entry = {
         "prep": f"/plan?world={world}&documentId={pid}",
         "world": f"/plan?world={world}",
@@ -167,6 +217,7 @@ def exercise(out, bundle, surface, variant):
             snapshot_plan(pid),
             pages.list_pages(world_id=world, status=None),
             pages.snapshot_page(doc, world_id=world),
+            pages.snapshot_page(related, world_id=world) if retry else None,
         )
 
     def operations(conn):
@@ -180,11 +231,12 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup)
+    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
         patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
+        observe_retry() if retry else nullcontext() as witness,
         mount(bundle, sock, world, principal),
         drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
     ):
@@ -197,6 +249,7 @@ def exercise(out, bundle, surface, variant):
     report = dict(
         surface=surface,
         variant=variant,
+        retry_witness=witness,
         protected=initial == protected(),
         turns=turns,
         operations={k: v for k, v in after.items() if k not in before},
@@ -206,6 +259,28 @@ def exercise(out, bundle, surface, variant):
     result = json.loads((out / "result.json").read_text())
     observed = result["turns"]
     assert len(observed) == len(result["posts"]) == len(turns)
+    if retry:
+        failed, resumed = observed[1:3]
+        assert failed["saved"]["status"] in {"interrupted", "failed"}
+        assert not failed["saved"].get("graph_write_receipt")
+        assert failed["after"] == result["before"]
+        assert failed["saved"]["conversation_id"] == resumed["saved"]["conversation_id"]
+        assert result["posts"][2]["retry"] == failed["saved"]["turn_id"]
+        menus = witness["menus"]
+        original, retry_id = [post["id"] for post in result["posts"][1:3]]
+        required = {"graph_connect", "inspect_relationship", "how_to_connect", "write_current_page"}
+        for opening in (menus[original][0], menus[retry_id][0]):
+            assert required <= set(opening["work"]), opening
+            assert not any(q.startswith("related_page_") for q in opening["questions"]), opening
+        assert len(menus[original]) == 1
+        assert sum("requested_work" in call["questions"] for call in menus[retry_id]) == 1
+        assert result["replayed"] == resumed["saved"]["turn_id"]
+        catalogs = witness["catalogs"]
+        assert catalogs[original] == []
+        assert catalogs[retry_id] == [related], catalogs
+        assert turns[1] == (failed["saved"]["turn_id"], failed["saved"]["status"], 1)
+        turns.pop(1)
+        observed.pop(1)
     assert turns == [(t["saved"]["turn_id"], "completed", 1) for t in observed]
     assert all(
         p["surface"] == ("plan" if surface in {"prep", "world"} else "build")
@@ -215,7 +290,7 @@ def exercise(out, bundle, surface, variant):
         p.get("work") == {"prep": pid, "saved": doc}.get(surface)
         and p["state"]
         == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
-        for p in result["posts"][: len(spec["prompts"])]
+        for p in result["posts"][: len(spec["prompts"]) + int(retry)]
     )
     assert (
         len({t["saved"]["conversation_id"] for t in observed[: len(spec["prompts"])]})
