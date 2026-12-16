@@ -419,6 +419,17 @@ RELATED_PAGE_RESPONSE = (
     'exact nonblank quotes from that same saved page. Do not ask for a supplied page again.')
 
 
+def _competing_directions(frame):
+    """One participant occupies both roles for the same predicate."""
+    sources, targets = set(), set()
+    for row in (frame.get("native_assertions") or {}).get("assertions", ()):
+        claim = row["assertion"]
+        if claim["value"]["kind"] == "entity_ref":
+            sources.add((claim["predicate"], claim["subject"]))
+            targets.add((claim["predicate"], claim["value"]["entity"]))
+    return not sources.isdisjoint(targets)
+
+
 def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring):
     """Give admitted Build discussions more room to satisfy user constraints."""
     if default != "low" or not shared or rules_active or authoring or not isinstance(provider_work, dict):
@@ -645,6 +656,9 @@ class PlanJevWriter:
             rules_active=bool(rule_frame.lookups),
             authoring=getattr(rules, 'authoring', None) is not None,
         )
+        if (self.shared and self.reasoning_effort == "low" and task in {"answer", "build_discussion", "scoped_discussion"}
+                and not rule_frame.lookups and _competing_directions(self.provider_frame)):
+            self.reasoning_effort = "medium"
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance

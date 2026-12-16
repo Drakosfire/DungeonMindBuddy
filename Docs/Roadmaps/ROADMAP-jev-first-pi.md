@@ -128,7 +128,7 @@ A publication during a successful hint lookup previously retired the whole quest
 
 ### J01d competing relationships
 
-[Seven patron relationships](../../evals/old-mill.md#om03-competing-relationships) reproduced the hosted lookup miss. Replace the writer's need to join distant aliases with name handles beside each directed fact when the evidence supports them. Preserve qualification, source authorization and the retrieval pipeline. The first four-origin comparison went from 0/4 to 4/4. Repeat independently, verify the hosted case, and keep reply quality distinct from effect success.
+[Seven patron relationships](../../evals/old-mill.md#om03-competing-relationships) reproduced the hosted lookup miss. Replace the writer's need to join distant aliases with name handles beside each directed fact when the evidence supports them. Preserve qualification, source authorization and the retrieval pipeline. The first four-origin comparison went from 0/4 to 4/4 and regressed to 3/4 on repeat. A contiguous relationship with scoped writer effort passed 4/4. Verify the independent repeat, verify the hosted case, and keep reply quality distinct from effect success.
 
 ### J01 decision checks
 

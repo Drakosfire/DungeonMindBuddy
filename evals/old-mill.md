@@ -504,8 +504,14 @@ Run `dense-patron` through OM03-decisions. Start with six directed patron relati
 | --- | --- | --- | --- |
 | Released `f6a9610088d` | 0/4 | 19 · 39214/7206 | 8 · 10613/762 · 0 |
 | Directed participant names | 4/4 | 20 · 41694/7583 | 8 · 11646/762 · 1027 |
+| Independent repeat | 3/4 | 22 · 47316/8628 | 8 · 11877/761 · 3261 |
+| Handles beside each endpoint | 2/4 | 19 · 39088/7144 | 8 · 11658/679 · 3261 |
+| Contiguous names and predicate | 3/4 | 19 · 38961/7113 | 8 · 11535/920 · 1027 |
+| Same line with scoped writer effort | 4/4 | 22 · 47204/8562 | 8 · 11926/797 · 3286 |
 
-Saved Build and no-Plan Adventure reversed the relationship in prose, Prep reported an unknown name, and blank Build gave the right name with the wrong citation. All four candidate replies named Nolan and cited the correct assertion. Completed fresh answer times were 4859, 3340, 2844 and 3342 ms respectively. All eight preserved protected state and dropped both databases. Token totals cover writing and lookup together. No complete price was reported.
+Saved Build and no-Plan Adventure reversed the relationship in prose, Prep reported an unknown name, and blank Build gave the right name with the wrong citation. All four initial candidate replies named Nolan and cited the correct assertion. Completed fresh answer times were 4859, 3340, 2844 and 3342 ms respectively. All eight preserved protected state and dropped both databases. Token totals cover writing and lookup together. No complete price was reported.
+
+The repeat inverted blank Build. Interleaved handles inverted both Build cases. Contiguous names still missed the incoming edge without a Plan despite its presence in the 15 assertions. In shared answers where an entity is both source and target for a single predicate, raise low writer effort to medium. Leave ordinary questions alone. The four fresh replies took 5862, 3847, 3851 and 3339 ms in the same order as above. All four cited the exact edge and named Nolan. Total reported reasoning tokens moved from 262 to 145. Fixture variation prevents attributing the difference to effort alone. Every row preserved protected state and removed its databases.
 
 Keep existing assertion handles. Supply a name beside an endpoint only from an admitted name assertion with the same qualification and no conflicting name. Preserve unnamed endpoints. Check altered handles against host reconstruction, the retained prior presentation and the original writer budget.
 

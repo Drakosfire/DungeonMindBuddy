@@ -182,16 +182,18 @@ def test_relationship_names_follow_the_directed_aliases_and_admitted_support():
     frame = semantic_frame(host)
     assert expected_semantic_frame(host, frame) == frame
     incoming, outgoing = frame["native_assertions"]["assertions"][:2]
-    dara = dict(name="Dara", assertion_handle="assertion2")
-    assert incoming["assertion"]["participants"] == dict(source=dict(name="Jory", assertion_handle="assertion3"), target=dara)
-    assert outgoing["assertion"]["participants"] == dict(source=dara)
+    assert incoming["assertion"]["directed_relationship"] == (
+        '[assertion0] "Jory" → mentors → "Dara" (names: assertion3, assertion2)')
+    assert outgoing["assertion"]["directed_relationship"] == '[assertion1] "Dara" → mentors → entity2 (names: assertion2)'
     assert "private" not in json.dumps(frame)
-    incoming["assertion"]["participants"]["target"]["assertion_handle"] = "assertion3"
+    incoming["assertion"]["directed_relationship"] = "forged"
     assert expected_semantic_frame(host, frame) != frame
+    with pytest.raises(ValueError, match="Malformed"):
+        expected_semantic_frame(host, {"native_assertions": {"assertions": [{}]}})
     for item in (incoming, outgoing):
-        del item["assertion"]["participants"]
+        del item["assertion"]["directed_relationship"]
     assert expected_semantic_frame(host, frame) == frame
     rows.append(name("a", "Another name"))
     rows.pop(3)
     projected = semantic_frame(host)["native_assertions"]["assertions"]
-    assert all("participants" not in item["assertion"] for item in projected)
+    assert all("directed_relationship" not in item["assertion"] for item in projected)
