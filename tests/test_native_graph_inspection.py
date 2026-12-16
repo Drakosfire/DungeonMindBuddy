@@ -236,19 +236,48 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
 
     graph = inspect()
     assert all("evidence_groups" not in assertion["metadata"] for assertion in graph["entity"]["assertions"])
-    calls = []
+    from unittest.mock import MagicMock
+    from uuid import uuid4
+    from application_state.graph_depictions import visual_region_id
+
     entries = [{"document_id": "00000000-0000-4000-8000-000000000001", "title": "GM notes"}]
+    transaction = MagicMock()
+    conn = transaction.return_value.__enter__.return_value
+    monkeypatch.setattr(service, "unit_of_work", transaction)
+    rows = [
+        (entries[0]["document_id"], "GM notes", f"[Here](#dmb-ref:graph-node:{target})"),
+        ("ignored", "Code", f"`[Here](#dmb-ref:graph-node:{target})`"),
+    ]
+    conn.execute.return_value.fetchall.return_value = rows
+    check_link = tagged_document_context.has_graph_reference
 
-    def read_context(world_id, entity_id):
-        calls.append((world_id, entity_id))
-        return entries
+    def check_after_close(markdown, hrefs):
+        transaction.return_value.__exit__.assert_called_once()
+        return check_link(markdown, hrefs)
 
-    monkeypatch.setattr(tagged_document_context, "read_tagged_document_context", read_context)
+    monkeypatch.setattr(tagged_document_context, "has_graph_reference", check_after_close)
     selection["include_tagged_documents"] = True
     assert inspect() == {**graph, "tagged_documents": entries}
     for entity in [x.objects["other-campaign"], "ent:deleted"]:
         with pytest.raises(service.InspectionUnavailable, match="native_inspection_entity_unavailable"):
             inspect(entity_id=entity)
+    transaction.assert_called_once_with()
+    transaction.reset_mock()
+    asset = uuid4()
+    region = {"label": "Bridge"}
+    region_id = visual_region_id(asset, "a" * 64, 30, 30, region)
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [dict(
+        asset_id=asset, content_sha256="a" * 64, media_type="image/png", width=30, height=30,
+        visual_width=30, visual_height=30, visual_regions=[region],
+    )]
+    conn.execute.return_value.fetchall.side_effect = [rows, [("visible", region_id), ("other", "unrelated")]]
+    combined = inspect(include_depictions=True)
+    transaction.assert_called_once_with()
+    assert combined["tagged_documents"] == entries
+    assert combined["map_evidence_regions"] == {"visible": region_id}
+    assert combined["depictions"][0]["visual_regions"][0]["region_id"] == region_id
+    transaction.reset_mock()
     runtime = transport.runtime(x.lane.repo, x.lane.domain, x.lane.profile,
                                 now=datetime.now(UTC), operation_id="advance-tagged-context-head")
     runtime.commit_prepared_change(
@@ -258,7 +287,7 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
         confirmed_by="local_operator",
     )
     assert inspect() == graph
-    assert calls == [("managed", target)]
+    transaction.assert_not_called()
 
 
 @pytest.mark.parametrize("field", ["space_id", "revision_id", "entity_id", "record"])
@@ -276,7 +305,7 @@ def test_entity_inspection_rejects_mismatched_identity_before_context(inspection
         return replace(result, identity=replace(result.identity, **{field: "other"}))
 
     monkeypatch.setattr(reader, "get_complete_entity", mismatched)
-    monkeypatch.setattr(tagged_document_context, "read_tagged_document_context",
+    monkeypatch.setattr(tagged_document_context, "tagged_document_candidates",
                         lambda *_: pytest.fail("read documents for a mismatched entity"))
     response = read(inspection, pin, {
         "kind": "entity", "entity_id": inspection.objects["object:0"], "include_tagged_documents": True,

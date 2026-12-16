@@ -1,11 +1,12 @@
 """Current private map-source authority and durable publication packets."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 from uuid import UUID
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from application_state.graph_depictions import GraphDepictionTarget, visual_region_id
@@ -140,8 +141,9 @@ def preserve_map_depiction(work: MapRegionWork):
         yield
 
 
-def map_evidence_links(target: GraphDepictionTarget) -> dict[str, str]:
-    with unit_of_work() as conn:
+def map_evidence_links(target: GraphDepictionTarget, *, connection: Connection | None = None) -> dict[str, str]:
+    scope = unit_of_work() if connection is None else nullcontext(connection)
+    with scope as conn:
         return dict(conn.execute(
             """
             SELECT p.packet ->> 'evidence_ref_id', p.region_id

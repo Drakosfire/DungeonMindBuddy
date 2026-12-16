@@ -15,6 +15,7 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from application_state.unit_of_work import unit_of_work
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import _repository
 from fastapi.encoders import jsonable_encoder
 from apps.live_control_server.services.native_pdf_evidence import pdf_region_text_evidence_id, render_admitted_pdf_evidence
@@ -307,6 +308,33 @@ def read_assertion(pin: InspectionPin, principal, assertion_id: str):
     return _response(bound, checked_pin, assertion=_wire_assertion(result.assertion))
 
 
+def _current_entity_context(pin, selection, principal):
+    from apps.live_control_server.services.tagged_document_context import tagged_document_candidates
+
+    related_context = {}
+    documents = None
+    with unit_of_work() as conn:
+        if selection.include_tagged_documents:
+            documents = tagged_document_candidates(conn, pin.managed_world_id, selection.entity_id)
+        if selection.include_depictions:
+            from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
+            from application_state.map_publication import map_evidence_links
+            from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
+
+            target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
+            owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
+            depictions = list_graph_depictions(target, media_owner=owner, connection=conn)
+            related_context["depictions"] = jsonable_encoder(depictions)
+            if depictions:
+                regions = {region["region_id"] for depiction in depictions for region in depiction.visual_regions or []}
+                related_context["map_evidence_regions"] = {
+                    evidence: region for evidence, region in map_evidence_links(target, connection=conn).items() if region in regions
+                } if regions else {}
+    if documents is not None:
+        related_context["tagged_documents"] = list(documents)
+    return related_context
+
+
 def inspect(
     request, principal, *, include_source_span=False, source_classification=None,
     _reuse_revision=False,
@@ -372,26 +400,7 @@ def inspect(
             # only belong on the current Graph, where this object is admitted.
             head = native.read_repository().get_head(pin.native_world_id)
             if head is not None and head.head_revision_id == pin.revision_id:
-                if selection.include_tagged_documents:
-                    from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
-
-                    related_context["tagged_documents"] = read_tagged_document_context(
-                        pin.managed_world_id, selection.entity_id,
-                    )
-                if selection.include_depictions:
-                    from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
-                    from application_state.map_publication import map_evidence_links
-                    from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
-
-                    target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
-                    owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
-                    depictions = list_graph_depictions(target, media_owner=owner)
-                    related_context["depictions"] = jsonable_encoder(depictions)
-                    if depictions:
-                        regions = {region["region_id"] for depiction in depictions for region in depiction.visual_regions or []}
-                        related_context["map_evidence_regions"] = {
-                            evidence: region for evidence, region in map_evidence_links(target).items() if region in regions
-                        }
+                related_context = _current_entity_context(pin, selection, principal)
         entity = native.encode_native_record(result)
         for assertion in entity["assertions"]:
             assertion["metadata"].pop("evidence_groups", None)
