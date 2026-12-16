@@ -39,7 +39,7 @@ def discover(request):
             visibility=r.visibility_state,
         ).model_dump(mode="json")
         for r in sorted(
-            list_workspace_documents(root(), kind="worldbuilding_source"),
+            list_workspace_documents(root(), world_id=world_id, kind="worldbuilding_source"),
             key=lambda r: r.document_id,
         )
         if r.world_id == world_id
