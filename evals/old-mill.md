@@ -496,6 +496,26 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 competing relationships
+
+Run `dense-patron` through OM03-decisions. Start with six directed patron relationships. Record Nolan Vale as Elira Vale’s patron, then ask a fresh conversation who her patron is. Elira is also Rowan’s patron. Require the exact incoming relationship citation, correct answer, six unchanged old edges, one new journal operation and unchanged nodes. Inspect answer meaning separately. Prior fixture setup rejected all four nonempty starting Graphs before Send. The new fixture pins the six starting tuples and keeps the empty check for ordinary cases.
+
+| Four origins | Answer and citation | Jev calls · input/output | Luna calls · input/output · reported cached |
+| --- | --- | --- | --- |
+| Released `f6a9610088d` | 0/4 | 19 · 39214/7206 | 8 · 10613/762 · 0 |
+| Directed participant names | 4/4 | 20 · 41694/7583 | 8 · 11646/762 · 1027 |
+| Independent repeat | 3/4 | 22 · 47316/8628 | 8 · 11877/761 · 3261 |
+| Handles beside each endpoint | 2/4 | 19 · 39088/7144 | 8 · 11658/679 · 3261 |
+| Contiguous names and predicate | 3/4 | 19 · 38961/7113 | 8 · 11535/920 · 1027 |
+| Same line with scoped writer effort | 4/4 | 22 · 47204/8562 | 8 · 11926/797 · 3286 |
+| Scoped effort repeat | 4/4 | 21 · 44569/8154 | 8 · 11839/867 · 3280 |
+
+Saved Build and no-Plan Adventure reversed the relationship in prose, Prep reported an unknown name, and blank Build gave the right name with the wrong citation. All four initial candidate replies named Nolan and cited the correct assertion. Completed fresh answer times were 4859, 3340, 2844 and 3342 ms respectively. All eight preserved protected state and dropped both databases. Token totals cover writing and lookup together. No complete price was reported.
+
+The repeat inverted blank Build. Interleaved handles inverted both Build cases. Contiguous names still missed the incoming edge without a Plan despite its presence in the 15 assertions. In shared answers where an entity is both source and target for a single predicate, raise low writer effort to medium. Leave ordinary questions alone. The four fresh replies took 5862, 3847, 3851 and 3339 ms in the same order as above. All four cited the exact edge and named Nolan. Total reported reasoning tokens moved from 262 to 145. Fixture variation prevents attributing the difference to effort alone. The independent repeat also passed, with 227 reasoning tokens. Across the eight fresh answers median completion was 3852 ms and nearest-rank p95 was 5862 ms. Review then extended the same effort rule to contextual Prep discussion and excluded authoring. Focused tests cover these branches. Every row preserved protected state and removed its databases.
+
+Keep existing assertion handles. Supply a name beside an endpoint only from an admitted name assertion with the same qualification and no conflicting name. Preserve unnamed endpoints. Check altered handles against host reconstruction, the retained prior presentation and the original writer budget.
+
 ### OM03 retry accounting
 
 Loaded Build Retry deliberately injects a local HTTP 503 before the real Jev transport. The first full decision audit counted the synthetic response as a provider dispatch without a menu. The independent effect check passed. Keep the original audit failure. Capture the exact intercepted attempt at injection and require the original failed turn, retry lineage, no receipt, and only the local failure sequence before excluding it. Reject a marker pointing to the retry or any reused attempt.

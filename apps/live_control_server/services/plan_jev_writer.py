@@ -419,10 +419,24 @@ RELATED_PAGE_RESPONSE = (
     'exact nonblank quotes from that same saved page. Do not ask for a supplied page again.')
 
 
-def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring):
-    """Give admitted Build discussions more room to satisfy user constraints."""
+def _competing_directions(frame):
+    """One participant occupies both roles for the same predicate."""
+    sources, targets = set(), set()
+    for row in (frame.get("native_assertions") or {}).get("assertions", ()):
+        claim = row["assertion"]
+        if claim["value"]["kind"] == "entity_ref":
+            sources.add((claim["predicate"], claim["subject"]))
+            targets.add((claim["predicate"], claim["value"]["entity"]))
+    return not sources.isdisjoint(targets)
+
+
+def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active, authoring, task=None, evidence=None):
+    """Give complex answers more room without changing authoring or Rules."""
     if default != "low" or not shared or rules_active or authoring or not isinstance(provider_work, dict):
         return default
+    if (task in {"answer", "build_discussion", "scoped_discussion", "plan_contextual_discussion"}
+            and _competing_directions(evidence)):
+        return "medium"
     build = provider_work.get("build_work")
     work = build.get("requested_work") if isinstance(build, dict) else None
     if (isinstance(work, dict) and work.get("requested_work") == "discuss"
@@ -644,6 +658,7 @@ class PlanJevWriter:
             provider_work=self.provider_work if self.shared else None,
             rules_active=bool(rule_frame.lookups),
             authoring=getattr(rules, 'authoring', None) is not None,
+            task=task, evidence=self.provider_frame if self.shared else None,
         )
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt

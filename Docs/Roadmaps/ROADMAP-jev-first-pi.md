@@ -124,7 +124,11 @@ A publication during a successful hint lookup previously retired the whole quest
 
 [#7405](https://github.com/Drakosfire/DungeonMindBuddy/pull/7405) merged at `038df07d9ed`. The mounted observer now captures visible sections of one message. DISCUSS-1/2 both passed delivery, action choice and absence of page proposals. Both still lack complete effect and fulfillment proof. CLARIFY-1/2 passed choice and count. PLAN-CARDS-1 lacks selected-source proof. PAGE-EDIT-3 passed both variants. All seven ran, and the seed and reader were removed.
 
-[Loaded retry accounting](../../evals/old-mill.md#om03-retry-accounting) separates the injected failure from actual dispatches. The full comparison passed 65/65 effects and 56/57 Connect audits. The focused repeat passed with the witnessed interruption. Advice quality, crowded Graph lookup and device recovery remain open.
+[#7406](https://github.com/Drakosfire/DungeonMindBuddy/pull/7406) merged at `26a65be7630`. [Loaded retry accounting](../../evals/old-mill.md#om03-retry-accounting) separates the injected failure from actual dispatches. The full comparison passed 65/65 effects and 56/57 Connect audits. The focused repeat passed with the witnessed interruption. Advice quality, crowded Graph lookup and device recovery remain open.
+
+### J01d competing relationships
+
+[Seven patron relationships](../../evals/old-mill.md#om03-competing-relationships) reproduced the hosted lookup miss. Replace the writer's need to join distant aliases with name handles beside each directed fact when the evidence supports them. Preserve qualification, source authorization and the retrieval pipeline. The first four-origin comparison went from 0/4 to 4/4 and regressed to 3/4 on repeat. A contiguous relationship with scoped writer effort passed 8/8 across two independent fixtures per origin. Verify the hosted case and keep reply quality distinct from effect success.
 
 ### J01 decision checks
 

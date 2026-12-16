@@ -157,3 +157,43 @@ def test_semantic_evidence_reads_both_graph_qualification_schemas(schema_fields)
     assert qualification == expected
     assert expected_semantic_frame(host, frame) == frame
     assert host == original
+
+
+def test_relationship_names_follow_the_directed_aliases_and_admitted_support():
+    from application_state.agent_conversation.native_evidence_view import expected_semantic_frame, semantic_frame
+
+    def row(subject, predicate, value, standing="established"):
+        return {"assertion": dict(subject_entity_id=subject, predicate=predicate, value=value,
+            metadata=dict(scope=[], visibility={}, claim_mode="fact", epistemic_basis="asserted",
+                          evidence_ref_ids=["private"], temporal_scope={}, domain_metadata=[], standing=standing))}
+
+    def name(subject, label, **kwargs):
+        return row(subject, "dnd5e:name", dict(kind="literal", value=label), **kwargs)
+
+    def edge(source, target):
+        return row(source, "custom:mentors", dict(kind="entity_ref", entity_id=target))
+
+    rows = [edge("b", "a"), edge("a", "c"), name("a", "Dara"), name("b", "Jory"),
+            name("c", "Unconfirmed", standing="provisional")]
+    host = dict(schema="dmb_surface_native_writer_evidence_v2", input_status="ready", user_question="Who mentors Dara?",
+                native_body_evidence=dict(source_authority_status="ready", excerpts=[]),
+                native_statements=dict(status="complete", statements=[]),
+                native_assertions=dict(status="complete", assertions=rows))
+    frame = semantic_frame(host)
+    assert expected_semantic_frame(host, frame) == frame
+    incoming, outgoing = frame["native_assertions"]["assertions"][:2]
+    assert incoming["assertion"]["directed_relationship"] == (
+        '[assertion0] "Jory" → mentors → "Dara" (names: assertion3, assertion2)')
+    assert outgoing["assertion"]["directed_relationship"] == '[assertion1] "Dara" → mentors → entity2 (names: assertion2)'
+    assert "private" not in json.dumps(frame)
+    incoming["assertion"]["directed_relationship"] = "forged"
+    assert expected_semantic_frame(host, frame) != frame
+    with pytest.raises(ValueError, match="Malformed"):
+        expected_semantic_frame(host, {"native_assertions": {"assertions": [{}]}})
+    for item in (incoming, outgoing):
+        del item["assertion"]["directed_relationship"]
+    assert expected_semantic_frame(host, frame) == frame
+    rows.append(name("a", "Another name"))
+    rows.pop(3)
+    projected = semantic_frame(host)["native_assertions"]["assertions"]
+    assert all("directed_relationship" not in item["assertion"] for item in projected)

@@ -569,7 +569,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
-    from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, semantic_frame
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, plan_frame_for_prose
     body = strict_json(raw)
     from .retained_conversation import validate_dialogue_request
     from .revision_output import FORMAT, verify_messages
@@ -600,7 +600,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                  and message['content'].startswith(PLAN_EVIDENCE_HEADING)]
         if prose:
             prose_host, body_supports = _model_frame_and_body_supports(receipt, prefix, passages_only=True)
-            prose_frame = semantic_frame(prose_host)
+            prose_frame = plan_frame_for_prose(prose_host, prose[0])
             from .native_plan_work_view import compact_editor_prose, semantic_frame as plan_work_view
             prose_work = plan_work_view(expected_work, prefix)
             if authorization.compact_plan_editor_prose:

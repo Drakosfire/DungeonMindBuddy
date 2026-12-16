@@ -562,3 +562,46 @@ def test_play_retrieval_has_one_dialogue_location_and_rejects_divergent_host_cop
     for changed in [[],[dict(role='user',content='Substituted previous request.')]]:
         with pytest.raises(ValueError,match='actual retrieval parent'):
             NativePlayRetrievalDecisionInputV1(**(args|{'play_work':host|{'dialogue':changed}}))
+
+
+def test_plan_prose_preserves_retained_frame_and_renders_directed_names(published_lane):
+    import json
+    from dataclasses import replace
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
+    from tests.test_source_statements import transport, wk, NOW, GM
+    from tests.test_surface_native_writer import execution
+    from application_state.agent_conversation.native_evidence_view import semantic_frame, render_plan_evidence
+    from application_state.agent_conversation.native_execution import NativePlanActionV2
+    from application_state.agent_conversation.native_plan_work_view import semantic_frame as plan_work
+
+    lane = published_lane
+    runtime = transport.runtime(lane.repo, dungeonbuddy_world_domain_contract(),
+        dungeonbuddy_dnd5e_custom_predicate_profile(), now=NOW, operation_id="plan-relationship")
+    link = wk.CreateRelationship("tie", wk.DurableObjectRef(lane.ids["B"]), "dungeonbuddy.custom:knows",
+        wk.DurableObjectRef(lane.ids["A"]), replace(lane.meta, domain_metadata=()))
+    runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(
+        lane.world.world_id, "fixture", (link,))), confirmed_by=GM.subject)
+    context, record = published_case("plan", lane)
+    action = record.policy.action.model_dump(mode="python", by_alias=True)
+    action.pop("action_version", None)
+    policy = record.policy.model_copy(update={"action": NativePlanActionV2(**action, related_page_catalog=())})
+    root = execution(context.context_receipt_sha256, policy)
+    events = [e.model_copy(update={"execution_policy_sha256": root.execution_policy_sha256})
+              if hasattr(e, "execution_policy_sha256") else e for e in record.events]
+    record = execution(context.context_receipt_sha256, policy, events)
+    current = semantic_frame(model_frame(context, record, passages_only=True))
+    prior = deepcopy(current)
+    for row in prior["native_assertions"]["assertions"]:
+        row["assertion"].pop("directed_relationship", None)
+    assert prior != current
+    work = work_submission(context, record)
+    view = plan_work(model_work_frame(context, record, **work), record)
+    for frame in (prior, current):
+        prose = render_plan_evidence(frame, view)
+        if frame is current:
+            assert '"B" → knows → "A" (names: assertion' in prose
+        request = json.loads(asyncio.run(actual_sdk_request(frame)))
+        request["input"] = [{"role": "user", "content": prose}]
+        raw = json.dumps(request)
+        stored, auth = authorize(context, record, raw, frame)
+        assert verify_input_records(context, stored, auth, raw, **work).native_assertions

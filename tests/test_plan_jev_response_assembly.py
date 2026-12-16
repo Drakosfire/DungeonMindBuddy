@@ -550,3 +550,28 @@ def test_anchored_actual_native_read_can_bind_only_its_offered_citation(native_l
     stored, auth, proof = completion.producing_case(context, record, completion.answer([bad]))
     with pytest.raises(ValueError, match='excerpt selections'):
         normalize_output(context, stored, auth, **proof)
+
+
+def test_competing_directions_require_same_entity_and_predicate():
+    from apps.live_control_server.services.plan_jev_writer import _competing_directions
+
+    def edge(left, right, predicate="mentors"):
+        return dict(assertion=dict(subject=left, predicate=predicate, value=dict(kind="entity_ref", entity=right)))
+
+    def competing(*rows):
+        return _competing_directions(dict(native_assertions=dict(assertions=rows)))
+
+    assert not _competing_directions(dict(native_assertions=None))
+    assert not competing(edge("a", "b"), edge("a", "c"), edge("b", "a", "knows"))
+    assert competing(edge("a", "b"), edge("b", "c"))
+
+    from apps.live_control_server.services.plan_jev_writer import _discussion_reasoning_effort
+
+    def effort(task="plan_contextual_discussion", *, rules=False, authoring=False):
+        return _discussion_reasoning_effort("low", shared=True, provider_work={"requested_work": "discuss"},
+            task=task, rules_active=rules, authoring=authoring,
+            evidence=dict(native_assertions=dict(assertions=[edge("a", "b"), edge("b", "c")])))
+
+    assert effort() == "medium"
+    assert effort("answer") == "medium"
+    assert effort(rules=True) == effort(authoring=True) == effort("clarify") == "low"

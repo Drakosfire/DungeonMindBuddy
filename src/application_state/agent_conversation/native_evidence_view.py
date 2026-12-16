@@ -93,6 +93,41 @@ def _domain_meaning(entries):
     return result
 
 
+def _label_relationships(rows):
+    """Join only unambiguous, equally qualified names already in this evidence."""
+    names = {}
+    for row in rows:
+        claim = row["assertion"]
+        value = claim["value"]
+        if claim["predicate"] != "dnd5e:name" or value["kind"] != "literal":
+            continue
+        name = value["value"]
+        if isinstance(name, str) and name.strip():
+            names.setdefault(claim["subject"], {}).setdefault(name, {})[claim["qualification"]] = row["assertion_handle"]
+
+    def endpoint(alias, qualification):
+        options = names.get(alias, {})
+        if len(options) == 1:
+            (name, proofs), = options.items()
+            if handle := proofs.get(qualification):
+                return json.dumps(name, ensure_ascii=False), handle
+        return alias, None
+
+    for row in rows:
+        claim = row["assertion"]
+        if claim["value"]["kind"] != "entity_ref":
+            continue
+        subject, obj = claim["subject"], claim["value"]["entity"]
+        source, left = endpoint(subject, claim["qualification"])
+        target, right = endpoint(obj, claim["qualification"])
+        if left or right:
+            predicate = claim["predicate"].split(":")[-1].replace("_", " ")
+            proof = ", ".join(h for h in (left, right) if h)
+            claim["directed_relationship"] = (
+                f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
+            )
+
+
 def semantic_frame(host, *, project_managed_images=False):
     """Explicit projection of an owner-reconstructed current native host frame.
 
@@ -179,6 +214,7 @@ def semantic_frame(host, *, project_managed_images=False):
             qualification_aliases[key] = alias
             qualifications[alias] = metadata
         presented['qualification'] = qualification_aliases[key]
+    _label_relationships(assertions)
     statements = []
     for i, row in enumerate(statement_rows):
         payload = row["payload"]
@@ -386,6 +422,11 @@ def world_context_representation(frame):
     return next(iter(forms), "current")
 
 
+def _remove_relationship_labels(frame):
+    for row in (frame["native_assertions"] or {}).get("assertions", ()):
+        row["assertion"].pop("directed_relationship", None)
+
+
 def expected_semantic_frame(host, actual, *, project_managed_images=False):
     """Reconstruct retained producing bytes by their closed actual slot shape.
 
@@ -393,10 +434,16 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
     or emit alternate prompts; original request and frame bindings remain exact.
     """
     expected = semantic_frame(host, project_managed_images=project_managed_images)
+    representation = world_context_representation(actual)
     actual_collection = actual.get('native_assertions')
+    # Retained requests predating the name join have no directed relationship labels.
+    # Reconstruct the whole presentation, never trust a supplied label or handle.
+    if actual_collection is not None and expected["native_assertions"] is not None and not any(
+            "directed_relationship" in row["assertion"] for row in actual_collection["assertions"]):
+        _remove_relationship_labels(expected)
     if actual_collection is not None and 'qualifications' not in actual_collection:
         expected = _inline_qualifications(expected)
-    if world_context_representation(actual) == "historical":
+    if representation == "historical":
         expected = _inline_qualifications(expected)
         collection = expected["native_assertions"]
         for row in collection["assertions"] if collection is not None else []:
@@ -408,6 +455,17 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
 
 
 PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
+
+
+_DIRECTED = "Relationships show source → predicate → target with supporting names."
+
+
+def plan_frame_for_prose(host, prose):
+    """Retained Plan prose has no JSON frame. Its fixed header identifies the projection."""
+    frame = semantic_frame(host)
+    if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
+        _remove_relationship_labels(frame)
+    return frame
 
 
 def _recap_prose_key(row):
@@ -439,6 +497,8 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         return str(value)
 
     parts = [PLAN_EVIDENCE_HEADING.rstrip()]
+    if any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
+        parts.append(_DIRECTED)
     if frame["input_status"] == "partial":
         parts.append("Some evidence was unavailable.")
     bodies = frame["native_body_evidence"]
@@ -497,7 +557,8 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
                 content = value.get("entity") if value["kind"] == "entity_ref" else words({
                     key: item for key, item in value.items() if key != "kind"
                 })
-                parts.append(f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}")
+                parts.append(claim.get("directed_relationship",
+                    f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}"))
     def blocks(rows):
         for row in rows:
             handle = row.get("selection_id")

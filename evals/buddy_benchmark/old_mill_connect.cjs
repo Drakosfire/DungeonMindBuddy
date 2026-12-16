@@ -56,7 +56,8 @@ async function run() {
       });
     } else assert.equal(before.completeness.status, "complete");
     assert.equal(before.capabilities.allows_custom_predicates, true);
-    assert.deepEqual(before.edges, []);
+    const prior = env.DMB_ACCESS ? JSON.parse(env.DMB_ACCESS).priorEdges : [];
+    assert.deepEqual(before.edges.map(e => [e.source_id, e.predicate, e.target_id]).sort(), prior.sort());
     const names = before.nodes.map((x) => x.name).sort();
     if (!env.DMB_ACCESS) assert.deepEqual(names, ["Elira Vale", "Northern Watch", "Old Mill"]);
     async function fresh(title) {
