@@ -2171,3 +2171,11 @@ At 7f9128b1c026, live inspection exposed a missing hosted client permission. Rev
 10,088 paths, 2,772,742 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/NodeDossier.tsx 11–15 and 103, NativeGraphObjectPreview.tsx 24–66, NativeObjectStatblock.tsx 10–29, NativeGraphInspection.tsx 23–48 and 99–110, api/entryApi.ts 171–175 and liveTransport.ts 1721–1762.
 
 Remove compact previews’ eager exception. A closed disclosure now costs zero statblock reads instead of one, opening costs one. Keep the visible atlas result immediate. Release the reader on unmount, binding change or collapse. Hosted transport tests confirm the final subscriber cancels the fetch. A server query already running can still complete. 65 focused checks and TypeScript passed.
+
+### Full Graph canvas geometry at a14278dca7ac
+
+10,088 paths, 2,772,772 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/localWorld/worldGraphCanvas/WorldGraphCanvas.tsx 472–528, graphProjection.ts 68–313, WorldGraphCanvas.test.tsx 1557–1587, nativeGraphDemo/NativeGraphDemo.tsx 246–287 and 1465–1515.
+
+Skip the layout signature on initial full view and compare existing geometry inputs on refresh. Only compare sorted neighbor lists where order differs. Preserve World identity, edge multiplicity, distinct incident counts and pins. Rewiring with identical degrees invalidates positions. Names, ordering and edge direction do not control packing.
+
+Synthetic Node comparison of two equivalent indexes with 3,024 objects and 5,446 edges, no pins, four warmups then 31 samples. Old signature 655,988 characters and median 2.48 ms versus 0.44 ms for direct equality. Excludes layout solve, rendering and network. Compact overview already bypasses this check. Sixteen focused tests and TypeScript passed.

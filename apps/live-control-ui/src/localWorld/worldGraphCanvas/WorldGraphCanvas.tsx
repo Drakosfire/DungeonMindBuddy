@@ -7,7 +7,7 @@ import type {
   LocalWorldRecord,
   WriteLayoutResult,
 } from "../localWorldRepository";
-import { graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
+import { samePackingInputs, type PackingInputs, graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
 import type { NewLocalGraphObject, NewLocalGraphRelationship } from "./localWorldGraphAdapter";
 import { SurfaceContextAction, SurfaceContextPopover } from "../../surfaceInteraction/contextHost";
 import { DEFAULT_GRAPH_TYPE_STYLES, graphTypeColor, type GraphTypeStyleRegistry } from "./graphTypeStyles";
@@ -490,22 +490,17 @@ export function WorldGraphCanvas({
     ...(cameraFocusRequest?.nodeId ? [cameraFocusRequest.nodeId] : []),
     ...(revealObjectId ? [revealObjectId] : []),
   ])], [showUnconnected, useCompactLayout, selectedHiddenKey, projectionOptions?.revealObjectIds, cameraFocusRequest?.nodeId, revealObjectId]);
-  const fallbackRef = useRef<{ worldId: string; signature: string; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
+  const fallbackRef = useRef<{ inputs: PackingInputs; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
   const fallbackPositions = useMemo(() => {
     if (!fullCorpus || useCompactLayout) return undefined;
-    // Only geometry inputs settle the layout. Names, revisions and view state do not.
-    const signature = JSON.stringify([
-      [...index.objects.keys()].sort(),
-      index.validRelationships
-        .map((edge) => JSON.stringify([edge.id, edge.fromObjectId, edge.toObjectId]))
-        .sort((a, b) => a.localeCompare(b)),
-      Object.entries(record.layout.positions).filter(([id]) => index.objects.has(id as LocalObjectId))
-        .sort(([a], [b]) => a.localeCompare(b)).map(([id, point]) => [id, point.x, point.y]),
-    ]);
-    const previous = fallbackRef.current?.worldId === record.snapshot.worldId ? fallbackRef.current : undefined;
-    if (previous?.signature === signature) return previous.positions;
-    const positions = createGraphFallbackPositions(index, { savedPositions: record.layout.positions });
-    fallbackRef.current = { worldId: record.snapshot.worldId, signature, positions };
+    const inputs = {
+      worldId: record.snapshot.worldId, pins: record.layout.positions,
+      neighbors: index.neighbors, relationshipCounts: index.relationshipCounts,
+    };
+    const previous = fallbackRef.current;
+    const positions = previous && samePackingInputs(previous.inputs, inputs)
+      ? previous.positions : createGraphFallbackPositions(index, { savedPositions: inputs.pins });
+    fallbackRef.current = { inputs, positions };
     return positions;
   }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions]);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
