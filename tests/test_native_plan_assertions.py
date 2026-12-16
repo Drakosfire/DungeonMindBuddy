@@ -1221,6 +1221,8 @@ def _ordinary_native_case(
             return context,None
         monkeypatch.setattr(native_query,'prepare_query',missing_query)
     wire_request=request.model_dump(mode='json',by_alias=True)
+    wire_request["conversation_baseline"] = dict(expected_active_conversation_id=None,
+        expected_pointer_revision=0, observed_reply_id=None)
     if different_saved_source:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         from apps.live_control_server.services import build_related_pages
@@ -1260,6 +1262,10 @@ def _ordinary_native_case(
             'turn_id': str(uuid4()), 'message': prior_question,
         })
         assert first_response.status_code == 200, first_response.text + getattr(wire, 'failure', '')
+        pointer = AgentConversationService().get_world_pointer(world)
+        wire_request["conversation_baseline"] = dict(
+            expected_active_conversation_id=str(pointer.active_conversation_id),
+            expected_pointer_revision=pointer.revision, observed_reply_id=str(wire.adapter.turn.turn_id))
         assert set(page_reads) == {first['title']}
         page_reads.clear()
         decision_requests.clear()
@@ -1409,7 +1415,7 @@ def _ordinary_native_case(
             opening, = (e for e in events if type(e) is NativePlanAuthorScopeAuthorizedV1)
             assert opening.intent_opening
             assert not any(type(e) in (NativePlanAuthorScopeObservedV1, NativeWriterAuthorizedV1) for e in events)
-            replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+            replay = client.post('/api/live/agent/turn', json=wire_request)
             assert replay.status_code == 409
             assert len(decision_requests) == 1 and not wire.calls
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
@@ -1425,7 +1431,7 @@ def _ordinary_native_case(
             assert lane.repo.get_head(world)==original_head
             return dict(turn=failed, response=response, client=client, request=wire_request, world=world)
         before_replay_reads=len(opened_with_grant)
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==409,replay.text+getattr(wire,'failure','')
         assert replay.json()['detail']['code']=='turn_already_authorized'
         assert len(wire.calls)==1 and len(opened_with_grant)==before_replay_reads
@@ -1498,7 +1504,7 @@ def _ordinary_native_case(
         assert snapshot_content(work.object_id)==original_plan
         assert get_committed_page_snapshot(tmp_path,str(saved.page.work_object_id))==before_source
         before_calls=len(wire.calls)
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==200 and len(wire.calls)==before_calls
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
         return dict(reply=data,origin=origin.json(),request=request_page,prepared=prepared,confirmed=confirmed)
@@ -1648,7 +1654,7 @@ def _ordinary_native_case(
         assert opened.status_code==200,opened.text
         assert opened.json()['markdown']==related_body
         before_calls=len(wire.calls)
-        reopened=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        reopened=client.post('/api/live/agent/turn',json=wire_request)
         assert reopened.status_code==200,reopened.text
         assert len(wire.calls)==before_calls
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
@@ -1708,7 +1714,7 @@ def _ordinary_native_case(
         if authored_source == 'full_document':
             expected_excerpt = human_text[sections[1].char_start:sections[1].char_end]
         assert opened.json()['content'] == expected_excerpt
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==200 and len(wire.calls)==1
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
         return
@@ -1786,7 +1792,7 @@ def _ordinary_native_case(
         assert opened.json()['citation']==completion['native_assertion_citations'][0]
         denied=client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0?assertion=foreign')
         assert denied.status_code==422
-    replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+    replay=client.post('/api/live/agent/turn',json=wire_request)
     assert replay.status_code==200,replay.text
     assert replay.json()['graph'] == expected_graph
     if authoring:
@@ -1850,10 +1856,10 @@ def _ordinary_native_case(
             with pytest.raises(ApplicationStateMigrationError):
                 cli.assert_at_head(dsn=dsn)
     if plan_operation is not None:
-        changed=request.model_dump(mode='json',by_alias=True) | {'plan_requested_operation':'discuss' if plan_operation=='write_current_page' else 'write_current_page'}
+        changed=wire_request | {'plan_requested_operation':'discuss' if plan_operation=='write_current_page' else 'write_current_page'}
         assert client.post('/api/live/agent/turn',json=changed).status_code==409
     # Source choice is idempotency-bound, not a mutable retry preference.
-    changed=request.model_dump(mode='json',by_alias=True)|{'plan_context_policy':{'policy':'auto_plan_world'}}
+    changed=wire_request|{'plan_context_policy':{'policy':'auto_plan_world'}}
     assert client.post('/api/live/agent/turn',json=changed).status_code==(422 if authored or plan_operation is not None else 409)
     return turn
 

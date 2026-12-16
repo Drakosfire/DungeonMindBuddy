@@ -9161,7 +9161,12 @@ def execute_agent_turn(
             history = []
             previous_turns = []
             retained_navigation = ()
-            if policy_conversation_id is not None or durable_turn is not None:
+            # Admission can reserve a conversation before its first message.
+            # Recovery must use the accepted sequence, even if later turns exist.
+            has_history = (durable_turn.sequence > 1 if durable_turn is not None else
+                           policy_conversation_id is not None and (
+                               request._admission is None or request._admission.conversation.next_turn_sequence > 1))
+            if has_history:
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
                 with trace.measure_app_storage("turn_opening_conversation_history"):
