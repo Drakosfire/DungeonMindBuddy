@@ -1075,19 +1075,7 @@ async function run() {
     }
     const long_chat_page = loreSpec
       ? await captureLongChatPage(page, loreWorld, loreSpec, loreBefore) : undefined;
-    let discussion;
-    if (discussionMode) {
-      const reply = page.locator("article[data-turn-id] .world-plan-agent-conversation__message--assistant .world-plan-agent-answer:visible");
-      await reply.waitFor({timeout: 5000}).catch(error => {
-        if (error.name !== "TimeoutError") throw error;
-      });
-      if (await reply.count() === 1) {
-        discussion = {
-          turn_id: await reply.evaluate(node => node.closest("article").dataset.turnId),
-          text: await reply.innerText(),
-        };
-      }
-    }
+    const discussion = discussionMode ? await captureDiscussion(page) : undefined;
     let clarification;
     if (clarificationMode) {
       const card = page.getByRole("region", {name: "Clarifying questions", exact: true});
@@ -1112,7 +1100,26 @@ async function run() {
   }
 }
 
-run().catch(error => {
+async function captureDiscussion(page) {
+  const sections = page.locator("article[data-turn-id] .world-plan-agent-conversation__message--assistant .world-plan-agent-answer:visible");
+  try {
+    await sections.first().waitFor({timeout: 5000});
+  } catch (error) {
+    if (error.name === "TimeoutError") return;
+    throw error;
+  }
+  // Read one DOM snapshot. Never join answers from distinct messages or turns.
+  return sections.evaluateAll(nodes => {
+    const message = nodes[0]?.closest(".world-plan-agent-conversation__message--assistant");
+    const turn = message?.closest("article[data-turn-id]");
+    if (!turn || nodes.some(node => node.closest(".world-plan-agent-conversation__message--assistant") !== message
+        || node.closest("article[data-turn-id]") !== turn)) return;
+    return {turn_id: turn.dataset.turnId, text: nodes.map(node => node.innerText).join("\n")};
+  });
+}
+
+module.exports = {captureDiscussion};
+if (require.main === module) run().catch(error => {
   console.error(error.stack ?? error.message);
   process.exitCode = 1;
 });

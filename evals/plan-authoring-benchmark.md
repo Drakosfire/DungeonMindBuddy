@@ -784,6 +784,8 @@ interventions remain unknown until observed separately.
 
 ### Mounted Build discussion
 
+Capture every visible answer section in DOM order within one assistant message and one turn. Multiple owners leave delivery unobserved. Require the existing saved turn and word comparison. Keep semantic fulfillment and side effects separate.
+
 [DISCUSS-1 and DISCUSS-2](buddy_benchmark/fixtures/discussion.json) use the
 same fresh Build starter and isolated database as the clarification cases.
 Use `browser_capture.discussion` with no selection. The first case requests
