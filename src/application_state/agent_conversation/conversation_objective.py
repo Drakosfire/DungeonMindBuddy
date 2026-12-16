@@ -131,7 +131,7 @@ def append_transition(conn, turn, change: Transition):
         raise ApplicationStateConflictError("Wrong question payload")
     root = turn.provenance.graph_write_root_turn_id or turn.turn_id
     claim = conn.execute(
-        """SELECT origin_turn FROM agent.capability_claim
+        """SELECT origin_turn, opening #>> '{continuation,change}' FROM agent.capability_claim
            WHERE turn_id=%s AND actor_key=%s AND capability=%s AND answer_to IS NOT DISTINCT FROM %s""",
         (root, change.actor_key, change.capability, change.previous_question),
     ).fetchone()
@@ -141,12 +141,9 @@ def append_transition(conn, turn, change: Transition):
                     (turn.turn_id, previous.origin_turn if previous else turn.turn_id)):
         raise ApplicationStateConflictError("Wrong pending question owner")
     if pending and previous and pending.origin_turn == previous.origin_turn:
-        # Only a recorded rejection or search may change the offered set.
-        row = conn.execute(
-            "SELECT opening #>> '{continuation,change}' FROM agent.capability_claim WHERE turn_id=%s AND answer_to=%s",
-            (turn.turn_id, previous.question_turn),
-        ).fetchone()
-        previous.validate_successor(turn, row[0] if row else None, pending)
+        expected = previous.successor(turn, claim[1], pending)
+        if pending != expected:
+            raise ApplicationStateConflictError("A repeated question cannot change a settled fact")
     conn.execute(
         """INSERT INTO agent.objective_transition
            (turn_id, capability, actor_key, previous_question, outcome, pending)

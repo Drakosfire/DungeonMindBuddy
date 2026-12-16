@@ -1,11 +1,10 @@
 """Host-only identity gap in a directed Graph Connect request."""
-from hashlib import sha256
 from typing import Literal
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from application_state.errors import ApplicationStateConflictError
+from .objective_evidence import ObjectiveGap
 
 
 class Participant(BaseModel):
@@ -20,22 +19,16 @@ class Participant(BaseModel):
         return " · ".join(filter(None, (self.name, self.kind, self.detail)))
 
 
-class PendingIdentity(BaseModel):
+class PendingIdentity(ObjectiveGap):
     """The question turn identifies this revision. Only one endpoint remains open."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    origin_turn: UUID
-    question_turn: UUID
     native_world_id: str
     binding_version: int
-    revision_id: str
     missing: Literal["source", "target"]
     fixed: Participant
     predicate: str = Field(min_length=1, max_length=64)
     alternatives: tuple[Participant, ...]
     rejected: tuple[str, ...] = ()
-    searches: tuple[str, ...] = ()
     no_match: bool = False
 
     @model_validator(mode="after")
@@ -55,29 +48,19 @@ class PendingIdentity(BaseModel):
         return self.model_copy(update=dict(question_turn=turn_id, alternatives=(), no_match=False,
             rejected=(*self.rejected, *(p.object_id for p in self.alternatives))))
 
-    def search_key(self, hint):
-        return sha256(" ".join(hint.casefold().split()).encode()).hexdigest()
-
     def searched(self, turn_id, hint, choices, revision):
-        key = self.search_key(hint)
-        searches = self.searches if self.revision_id == revision else ()
-        if self.alternatives or not self.rejected or not revision or not 0 < len(hint.strip()) <= 256:
+        if self.alternatives or not self.rejected:
             raise ValueError("A new hint is required")
-        if key in searches:
-            if choices:
-                raise ValueError("An unchanged hint cannot add new choices")
-            return self.model_copy(update=dict(question_turn=turn_id, no_match=True))
-        return PendingIdentity.model_validate({**self.model_dump(), "question_turn": turn_id, "revision_id": revision,
-            "alternatives": choices, "no_match": not choices, "searches": (*searches, key)})
+        observation = self.observe(turn_id, hint, revision, found=bool(choices))
+        return PendingIdentity.model_validate({**self.model_dump(), **observation,
+            "alternatives": choices, "no_match": not choices})
 
-    def validate_successor(self, turn, change, pending):
-        expected = self.model_copy(update={"question_turn": turn.turn_id})
+    def successor(self, turn, change, pending):
         if change == "reject":
-            expected = self.reject(turn.turn_id)
-        elif change == "search":
-            expected = self.searched(turn.turn_id, turn.user_text, pending.alternatives, pending.revision_id)
-        if pending != expected:
-            raise ApplicationStateConflictError("A repeated question cannot change a settled fact")
+            return self.reject(turn.turn_id)
+        if change == "search":
+            return self.searched(turn.turn_id, turn.user_text, pending.alternatives, pending.revision_id)
+        return super().successor(turn, change, pending)
 
     def display(self, person):
         if person.detail or sum(p.name.casefold() == person.name.casefold() for p in self.alternatives) > 1:

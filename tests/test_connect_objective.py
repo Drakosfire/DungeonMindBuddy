@@ -338,3 +338,24 @@ def test_rejected_set_stays_retired_and_search_cannot_resolve_identity(monkeypat
         found.resolve(question_turn=original.question_turn, object_id=new.object_id)
     with pytest.raises(ValueError):
         hint.model_copy(update=dict(participant=new.object_id)).validate_for(empty, hint.turn_id)
+
+
+def test_evidence_reuse_is_scoped_to_one_gap_and_revision():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.objective_evidence import ObjectiveGap
+
+    class PassageGap(ObjectiveGap):
+        document: str
+
+    gap = PassageGap(origin_turn=uuid4(), question_turn=uuid4(), revision_id="one", document="page")
+    first = gap.model_copy(update=gap.observe(uuid4(), "North Gate", "one", found=False))
+    later = first.model_copy(update=first.observe(uuid4(), "Mill", "one", found=False))
+    restored = PassageGap.model_validate_json(later.model_dump_json())
+    assert restored.searched_before("  north  GATE ") and not gap.searched_before("north gate")
+    with pytest.raises(ValueError, match="unchanged"):
+        restored.observe(uuid4(), "NORTH gate", "one", found=True)
+    refreshed = restored.model_copy(update=restored.observe(uuid4(), "Mill", "two", found=True))
+    assert refreshed.searched_before("Mill") and not refreshed.searched_before("North Gate")
+    forged = refreshed.model_copy(update={"document": "other"})
+    expected = restored.successor(SimpleNamespace(turn_id=forged.question_turn), "unresolved", forged)
+    assert expected.document == "page" and expected.revision_id == "one" and expected.searches == restored.searches
