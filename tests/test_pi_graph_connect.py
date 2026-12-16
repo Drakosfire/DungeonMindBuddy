@@ -181,7 +181,7 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
     assert all(event["assertion_id"] is None for event in actions)
 
 
-@pytest.mark.parametrize("fact", ["b_patron_of", "none", "missing"])
+@pytest.mark.parametrize("fact", ["b_patron_of", "inverted", "none", "missing"])
 def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     """Exercise the effect boundary directly. Discovery is a separate browser gate."""
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
@@ -195,6 +195,8 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     async def interpret(action, state):
         interpretations.append(state)
         assert state["objects"] == {"a": "Harbor", "b": "Zara"}
+        if fact == "inverted":
+            return dict(action="connect", source="a", target="b", predicate="patron_of")
         if fact == "b_patron_of":
             return dict(action="connect", source="b", target="a", predicate="patron_of")
         return dict(action="missing_relationship")
@@ -210,6 +212,9 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     if fact == "missing":
         assert reply == connect.GraphConnect.declined and before == after
         assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
+    elif fact == "inverted":
+        assert "Nothing changed" in reply and before == after
+        assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["unbound"]
     elif fact == "none":
         assert reply == connect.GraphConnect.declined and before == after
         assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
@@ -1754,6 +1759,9 @@ def test_conflicting_references_cannot_drop_an_identity():
         assert isinstance(dropped, str) and "Nothing changed" in dropped
     question = facts.directed(request, envelope, refs, dict(action="identify", alternatives=["a","b"],
                               common="c", predicate="patron_of", missing="source"))
+    inverted = facts.directed(request, envelope, refs, dict(action="identify", alternatives=["a", "b"],
+                              common="c", predicate="patron_of", missing="target"))
+    assert "Nothing changed" in inverted
     assert question.pending.question_turn == request.turn_id
     assert question.pending.fixed.name == "Weaver" and question.pending.predicate == "patron_of"
     assert [p.name for p in question.pending.alternatives] == ["Mira", "Myra"]
@@ -2094,3 +2102,17 @@ def test_identity_interpretation_retains_each_mention_without_choosing_a_winner(
     result = asyncio.run(facts.resolve(action, connect.ConnectRequest(message, turn_id=uuid4())))
     assert result.pending.fixed.name == "Mill"
     assert {p.name for p in result.pending.alternatives} == {"Dara", "Dera"}
+
+
+@pytest.mark.parametrize("suffix", ["’s", "'s", "’", "'"])
+def test_derived_role_cannot_reverse_its_evidence(suffix):
+    view = dict(nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                       for n in ("Ash", "Blue Hills")], completeness={})
+    text = f"Ash and Blue Hills. Blue Hills{suffix} chief surveyor is Ash."
+    refs = facts.references(view, text)
+    aliases = {v: k for k, v in refs.labels.items()}
+    for target in aliases:
+        assert facts.supported_role_target(text, refs, "chief_surveyor_of",
+                                           {aliases[target]}) == (target == "Blue Hills")
+    assert facts.supported_role_target(text, refs, "surveyor_of", {aliases["Ash"]})
+    assert facts.supported_role_target(text, refs, "chief_surveyor", {aliases["Ash"]})

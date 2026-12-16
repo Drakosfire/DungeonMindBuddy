@@ -972,3 +972,9 @@ On production `4f5e7f12196`, saved Build committed one directed relationship (14
 #### OM03 registered selection and trace
 
 Withhold a synthetic registration and reject both its stored selection and trace. Restore it and accept only its declared links. A verified Connect still requires the assertion. Render a non-Graph recovery without inventing a connection. These checks cover shared validation and presentation. Actual second-owner execution remains unobserved until S6.
+
+#### OM03 direction evidence
+
+Keep the saved Build lost-acknowledgement failure on `29e4e60064e1`. The same aliases as `2d06d0526bb9` produced the opposite structured proposal before checkpointing. The Graph persisted it once, recovery displayed that same record and Undo withdrew it. That is a failed write. The independent direction check at [the owner oracle](buddy_benchmark/old_mill_access.py) must still fail it. World Shepherd passed. Two earlier probes failed before inference because Node could not read a linked worker. Both pairs of disposable databases were removed. The admitted runs used a byte-identical local worker.
+
+Inject an inverse proposal for a bound possessive role and require zero changes. Reject an inverted pending identity group before it can freeze the wrong direction. Test typographic and straight apostrophes, plural names, multiword roles and names, and a nonmatching role. Preserve the existing wording, model settings, correction and explicit reversal checks. This is a contradiction check on evidence for a derived predicate. It supplies no independent proof for a verb or a role without such a span.
