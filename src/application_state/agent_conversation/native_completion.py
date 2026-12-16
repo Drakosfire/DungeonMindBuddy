@@ -551,6 +551,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     pending_identity = None
     offer = None
     for row in rows:
+        if isinstance(row, dict) and row.get("kind") == "relationship_fact":
+            from .native_evidence_view import selected_relationship
+            row = selected_relationship(evidence.frame, row)
         if row == {"kind": "prior_graph_save"}:
             from .native_plan_opening import graph_save_readback
             text = graph_save_readback(execution, evidence.output_work_frame)

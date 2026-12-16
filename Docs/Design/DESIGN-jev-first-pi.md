@@ -107,6 +107,12 @@ Offer registered relationships as whole directed facts. For open wording the rea
 
 Pi binds the current offer and observation to its next turn. Inspection may yield a clarification, a targeted search, or a singleton write offer. A search result nominates candidates. Recheck identity against the authorized index at the same revision before offering a write. Partial coverage, changed bindings and repeated gaps confer no write authority. Keep tool observations separate from the original dialogue.
 
+### Reading a directed fact in a fresh conversation
+
+A fresh question has its own evidence. Keep the original operation receipt for recovery. Do not use it to answer an independent lookup. When the same named participant occupies both positions for a predicate under the same qualifications, the shared answer schema offers `relationship_fact`. The writer selects one admitted edge per fact in its existing response. Python derives the displayed triple and all three citations from that selection. An unknown handle, supplied prose or extra citation fails validation.
+
+Offer only facts whose endpoint names are unambiguous and supported under the same qualifications. Describe the two possible questions for each fact independently of the user's wording. The question hints grant no authority and cannot initiate retrieval or a write. Keep ordinary source synthesis and limitations available. Check both that the selected relationship answers the question and that the displayed direction and citations match the selection. [OM03 readback](../../evals/old-mill.md#om03-directed-fact-readback) scores these separately.
+
 ### Asking the user in Pi
 
 **Design decision · J01.** Register `ask_user` as an ordinary Pi `AgentTool`. Use it when the user must choose between plausible interpretations. If another authorized read can settle a factual gap, do that first. A complete request goes straight to its existing operation. No routine confirmation.

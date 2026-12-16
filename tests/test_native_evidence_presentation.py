@@ -186,6 +186,7 @@ def test_relationship_names_follow_the_directed_aliases_and_admitted_support():
         '[assertion0] "Jory" → mentors → "Dara" (names: assertion3, assertion2)')
     assert outgoing["assertion"]["directed_relationship"] == '[assertion1] "Dara" → mentors → entity2 (names: assertion2)'
     assert "private" not in json.dumps(frame)
+    assert "relationship_facts" not in frame["native_assertions"]
     incoming["assertion"]["directed_relationship"] = "forged"
     assert expected_semantic_frame(host, frame) != frame
     with pytest.raises(ValueError, match="Malformed"):
@@ -197,3 +198,47 @@ def test_relationship_names_follow_the_directed_aliases_and_admitted_support():
     rows.pop(3)
     projected = semantic_frame(host)["native_assertions"]["assertions"]
     assert all("directed_relationship" not in item["assertion"] for item in projected)
+
+
+def test_relationship_selection_binds_claim_and_both_names():
+    from application_state.agent_conversation.native_evidence_view import (
+        expected_semantic_frame, semantic_frame, selected_relationship,
+    )
+
+    def row(subject, predicate, **value):
+        return {"assertion": dict(subject_entity_id=subject, predicate=predicate, value=value,
+            metadata=dict(scope=[], visibility={}, claim_mode="fact", epistemic_basis="asserted",
+                          evidence_ref_ids=[], temporal_scope={}, domain_metadata=[], standing="established"))}
+
+    rows = [row("a", "custom:leads", kind="entity_ref", entity_id="b"),
+            row("b", "custom:leads", kind="entity_ref", entity_id="c")]
+    rows.extend(row(subject, "dnd5e:name", kind="literal", value=name)
+                for subject, name in zip("abc", ["Anya", "Basil", "Cleo"]))
+    host = dict(schema="dmb_surface_native_writer_evidence_v2", input_status="ready", user_question="Who leads Basil?",
+                native_body_evidence=dict(source_authority_status="ready", excerpts=[]),
+                native_statements=dict(status="complete", statements=[]),
+                native_assertions=dict(status="complete", assertions=rows))
+    frame = semantic_frame(host)
+    assert expected_semantic_frame(host, frame) == frame
+    choice = dict(kind="relationship_fact", edge="assertion0")
+    assert frame["native_assertions"]["relationship_facts"]["assertion0"]["lookups"] == [
+        '? → leads → "Basil"', '"Anya" → leads → ?']
+    roles = deepcopy(host)
+    for entry in roles["native_assertions"]["assertions"][:2]:
+        entry["assertion"]["predicate"] = "custom:guardian_of"
+    offers = semantic_frame(roles)["native_assertions"]["relationship_facts"]
+    assert offers["assertion0"]["lookups"] == ['"Basil"’s guardian is who?', 'Whose guardian is "Anya"?']
+    assert offers == semantic_frame(roles | {"user_question": "A different question"})["native_assertions"]["relationship_facts"]
+    assert selected_relationship(frame, choice) == dict(kind="native_assertion_claim",
+        text='"Anya" → leads → "Basil"', assertion_handles=["assertion0", "assertion2", "assertion3"])
+    for change in (dict(edge="assertion2"), dict(edge=[]), dict(text="forged"), dict(assertion_handles=[])):
+        with pytest.raises(ValueError, match="offered relationship"):
+            selected_relationship(frame, choice | change)
+    frame["native_assertions"]["relationship_facts"]["assertion0"]["target"] = "Cleo"
+    assert expected_semantic_frame(host, frame) != frame
+    del frame["native_assertions"]["relationship_facts"]
+    assert expected_semantic_frame(host, frame) == frame
+    with pytest.raises(ValueError, match="offered relationship"):
+        selected_relationship(frame, choice)
+    rows[0]["assertion"]["metadata"]["standing"] = "provisional"
+    assert "relationship_facts" not in semantic_frame(host)["native_assertions"]

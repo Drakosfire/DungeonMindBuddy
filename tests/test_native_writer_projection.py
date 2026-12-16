@@ -579,8 +579,10 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
         dungeonbuddy_dnd5e_custom_predicate_profile(), now=NOW, operation_id="plan-relationship")
     link = wk.CreateRelationship("tie", wk.DurableObjectRef(lane.ids["B"]), "dungeonbuddy.custom:knows",
         wk.DurableObjectRef(lane.ids["A"]), replace(lane.meta, domain_metadata=()))
+    other = wk.CreateRelationship("other", wk.DurableObjectRef(lane.ids["A"]), "dungeonbuddy.custom:knows",
+        wk.DurableObjectRef(lane.ids["B"]), replace(lane.meta, domain_metadata=()))
     runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(
-        lane.world.world_id, "fixture", (link,))), confirmed_by=GM.subject)
+        lane.world.world_id, "fixture", (link, other))), confirmed_by=GM.subject)
     context, record = published_case("plan", lane)
     action = record.policy.action.model_dump(mode="python", by_alias=True)
     action.pop("action_version", None)
@@ -590,18 +592,40 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
               if hasattr(e, "execution_policy_sha256") else e for e in record.events]
     record = execution(context.context_receipt_sha256, policy, events)
     current = semantic_frame(model_frame(context, record, passages_only=True))
-    prior = deepcopy(current)
+    labeled = deepcopy(current)
+    assert labeled["native_assertions"].pop("relationship_facts")
+    prior = deepcopy(labeled)
     for row in prior["native_assertions"]["assertions"]:
         row["assertion"].pop("directed_relationship", None)
     assert prior != current
     work = work_submission(context, record)
     view = plan_work(model_work_frame(context, record, **work), record)
-    for frame in (prior, current):
+    for frame in (prior, labeled, current):
         prose = render_plan_evidence(frame, view)
-        if frame is current:
+        assert ("Select a relationship" in prose) == (frame is current)
+        if frame is not prior:
             assert '"B" → knows → "A" (names: assertion' in prose
         request = json.loads(asyncio.run(actual_sdk_request(frame)))
         request["input"] = [{"role": "user", "content": prose}]
         raw = json.dumps(request)
         stored, auth = authorize(context, record, raw, frame)
         assert verify_input_records(context, stored, auth, raw, **work).native_assertions
+
+    from application_state.agent_conversation.native_completion import normalize_candidate
+    from application_state.agent_conversation.plan_writer_output_schema import native_output_format
+    from tests.test_surface_native_completion import answer
+    from tests.test_plan_writer_output_schema import rules
+    from jsonschema import Draft202012Validator
+
+    verified = verify_input_records(context, stored, auth, raw, **work)
+    schema = native_output_format(verified.frame, rules(), verified.output_work_frame)["schema"]
+    facts = verified.frame["native_assertions"]["relationship_facts"]
+    edge = next(h for h, fact in facts.items() if fact["source"] == '"B"')
+    candidate = answer([dict(kind="relationship_fact", edge=edge)])
+    Draft202012Validator(schema).validate(candidate)
+    completion = normalize_candidate(candidate, context, stored, auth, verified)
+    claim = completion.answer_segments[0]
+    assert claim.text.endswith('"B" → knows → "A"')
+    expected = {edge, *facts[edge]["names"]}
+    assert set(claim.assertion_ids) == {read.assertion.assertion_id for handle, _, read
+                                        in verified.native_assertions if handle in expected}

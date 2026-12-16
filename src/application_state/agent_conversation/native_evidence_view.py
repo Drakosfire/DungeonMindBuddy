@@ -113,6 +113,7 @@ def _label_relationships(rows):
                 return json.dumps(name, ensure_ascii=False), handle
         return alias, None
 
+    facts, sources, targets = {}, set(), set()
     for row in rows:
         claim = row["assertion"]
         if claim["value"]["kind"] != "entity_ref":
@@ -126,6 +127,36 @@ def _label_relationships(rows):
             claim["directed_relationship"] = (
                 f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
             )
+        if left and right:
+            key = claim["predicate"], claim["qualification"]
+            sources.add((subject, key))
+            targets.add((obj, key))
+            facts[row["assertion_handle"]] = dict(source=source, relationship=predicate, target=target,
+                                                   names=list(dict.fromkeys((left, right))))
+
+    if sources.isdisjoint(targets):
+        return {}
+    for fact in facts.values():
+        # Describe the two blanks in an admitted relation. No request text
+        # participates in constructing, filtering or resolving these offers.
+        source, predicate, target = fact["source"], fact["relationship"], fact["target"]
+        role = predicate.removesuffix(" of")
+        if role != predicate and role.strip():
+            fact["lookups"] = [f"{target}’s {role} is who?", f"Whose {role} is {source}?"]
+        else:
+            fact["lookups"] = [f"? → {predicate} → {target}", f"{source} → {predicate} → ?"]
+    return facts
+
+
+def selected_relationship(frame, row):
+    """A verified selector binds both words and citation to the same directed edge."""
+    facts = (frame.get("native_assertions") or {}).get("relationship_facts", {})
+    handle = row.get("edge")
+    if set(row) != {"kind", "edge"} or not isinstance(handle, str) or handle not in facts:
+        raise ValueError("Expected one offered relationship")
+    fact = facts[handle]
+    return dict(kind="native_assertion_claim", assertion_handles=[handle, *fact["names"]],
+                text=f"{fact['source']} → {fact['relationship']} → {fact['target']}")
 
 
 def semantic_frame(host, *, project_managed_images=False):
@@ -214,7 +245,7 @@ def semantic_frame(host, *, project_managed_images=False):
             qualification_aliases[key] = alias
             qualifications[alias] = metadata
         presented['qualification'] = qualification_aliases[key]
-    _label_relationships(assertions)
+    facts = _label_relationships(assertions)
     statements = []
     for i, row in enumerate(statement_rows):
         payload = row["payload"]
@@ -324,6 +355,7 @@ def semantic_frame(host, *, project_managed_images=False):
         else dict(
             status=host["native_assertions"]["status"],
             assertions=assertions,
+            **({"relationship_facts": facts} if facts else {}),
             qualifications=qualifications,
             universal_absence_claimed=False,
         ),
@@ -436,6 +468,8 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
     expected = semantic_frame(host, project_managed_images=project_managed_images)
     representation = world_context_representation(actual)
     actual_collection = actual.get('native_assertions')
+    if "relationship_facts" not in (actual_collection or {}) and expected["native_assertions"]:
+        expected["native_assertions"].pop("relationship_facts", None)
     # Retained requests predating the name join have no directed relationship labels.
     # Reconstruct the whole presentation, never trust a supplied label or handle.
     if actual_collection is not None and expected["native_assertions"] is not None and not any(
@@ -458,13 +492,17 @@ PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
 
 
 _DIRECTED = "Relationships show source → predicate → target with supporting names."
+_FACTS = "Select a relationship by its bracketed handle to quote the complete directed fact."
 
 
 def plan_frame_for_prose(host, prose):
     """Retained Plan prose has no JSON frame. Its fixed header identifies the projection."""
     frame = semantic_frame(host)
-    if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
-        _remove_relationship_labels(frame)
+    if not prose.startswith(PLAN_EVIDENCE_HEADING + _FACTS + "\n\n"):
+        if frame["native_assertions"]:
+            frame["native_assertions"].pop("relationship_facts", None)
+        if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
+            _remove_relationship_labels(frame)
     return frame
 
 
@@ -497,7 +535,10 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         return str(value)
 
     parts = [PLAN_EVIDENCE_HEADING.rstrip()]
-    if any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
+    facts = (frame["native_assertions"] or {}).get("relationship_facts")
+    if facts:
+        parts.append(_FACTS)
+    elif any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
         parts.append(_DIRECTED)
     if frame["input_status"] == "partial":
         parts.append("Some evidence was unavailable.")
@@ -559,6 +600,8 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
                 })
                 parts.append(claim.get("directed_relationship",
                     f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}"))
+                if facts and (fact := facts.get(row["assertion_handle"])):
+                    parts.append("Lookups: " + " / ".join(fact["lookups"]))
     def blocks(rows):
         for row in rows:
             handle = row.get("selection_id")

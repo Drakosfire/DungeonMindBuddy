@@ -666,6 +666,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_plan_opening import graph_save_readback
             from application_state.agent_conversation.surface_action_catalog import has_graph_guidance
             prompt = compose_response_prompt(
+                relationship_facts=bool(self.shared and (self.provider_frame.get("native_assertions") or {}).get("relationship_facts")),
                 graph_guidance=(self.shared and not rule_frame.lookups
                     and task in {"answer", "plan_contextual_discussion", "build_discussion", "scoped_discussion"}
                     and has_graph_guidance(turn.graph_context_execution)),

@@ -142,6 +142,10 @@ Keep the distinction between permission and topic. The opening records Jev’s g
 
 [#7409](https://github.com/Drakosfire/DungeonMindBuddy/pull/7409) merged the reciprocal regression at `b0e64f14aa6` without changing production. Replace ambiguous two-name arrow choices with explicitly labelled roles in the existing single interpretation. Name the chosen alternative in reversal choices. [Separate receipt and lookup checks](../../evals/old-mill.md#om03-whole-pair-selection) must both pass before closure.
 
+### J01d directed fact readback
+
+[#7410](https://github.com/Drakosfire/DungeonMindBuddy/pull/7410) deployed at `06f7f6dbcfc`. The single pair selection now identifies the role holder. Role-only replacement no longer requests direction. All eight paired corrections passed. Signed-in Adventure saved the mentor relationship, opened both links after reload and recovered the corrected guide relationship after refresh. [Two readback trials](../../evals/old-mill.md#om03-directed-fact-readback) still inverted one dense answer each. Keep J01 open. Require the writer to select the intended fact, verify its actual citation in fresh chat and retain the reversal, recovery and cleanup gates.
+
 ### J01 decision checks
 
 Extend the [Old Mill OM03 runner](../../evals/buddy_benchmark/old_mill_access.py) and [interruption control](../../evals/buddy_benchmark/old_mill_connect.py). Define allowed changes and forbidden calls per turn in the offline scorer. Keep gold and host metadata out of model inputs. Join actual provider dispatches, Pi tools and owner receipts by attempt. Count each dispatch once. Record each decision’s purpose, offered choices, objective revision before and after, settled fields, invalidation evidence and remaining gap. Fail on missing evidence, a redundant offer or vote, unexpected field changes or a duplicate read without a new gap. Include negative tests where a second vote agrees with the first and the edge is correct, and where an invalidation is fabricated or stale.
