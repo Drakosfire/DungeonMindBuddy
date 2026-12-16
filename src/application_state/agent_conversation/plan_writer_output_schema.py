@@ -284,7 +284,9 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         assertion_rows=frame['native_assertions']['assertions'] if frame['native_assertions'] is not None else ())
     facts = (frame["native_assertions"] or {}).get("relationship_facts")
     if facts:
-        variants.insert(0, _object({"kind": _literal("relationship_fact"), "edge": _enum(facts)}))
+        from .native_evidence_view import relationship_choices
+        variants.insert(0, _object({"kind": _literal("relationship_fact"),
+                                    "lookup": _enum(relationship_choices(facts))}))
     from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
     from .build_primary_context import NATIVE_WORK_SCHEMA as BUILD_WORK_SCHEMA
     if work_frame.get('schema') == PLAN_WORK_SCHEMA:

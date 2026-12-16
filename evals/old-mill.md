@@ -516,6 +516,12 @@ The failed capture included the exact Nolan → Elira assertion, names and a sen
 
 **Additional language controls.** Keep the network and exact edge oracle fixed. Change only the fresh lookup to “Which person acts as patron to Elira Vale?” or “Elira Vale acts as a patron. Who benefits from her patronage?” The same evidence must support the same answer even when the question differs from both labels. Preserve the rendered claim and reopen its cited source. No effect or answer credit for a different edge.
 
+**Question hints with handle-only selection.** At `c506958dabc`, all four additional language controls passed. The standard panel passed 8/12. Two dense lookups, incoming in empty Adventure and outgoing in saved Build selected the opposite edge. Median/p95 fresh completion was 3,845/4,357 ms on passes and 4,352/4,360 ms on misses. Jev made 58 calls (154546/32132) for the standard panel and 20 (61107/13318) for the additional controls. Luna made 24 (56845/2313) and eight (21713/724), zero reported cached input. No promotion.
+
+**Stronger gate.** Require the exact saved and rendered triple and reopen every citation from the first answer segment at the observed revision. Compare the three IDs to the independently inspected edge and both name assertions. Reject a correct name beside an inverse explanation and any missing or extra citation. Require unambiguous names in both directions and an actual competing role under matching qualifications before offering a lookup.
+
+The first direct lookup schema included JSON quotation marks. Three local fresh replies and one diagnostic replay failed with HTTP 400 after the correct save. Stopped before the fourth scheduled case. All four fixtures removed both databases. Jev made 23 calls (71635/15552). Luna had four metered interpretations (3080/414) and four rejected requests with no reported usage. Restrict the schema label to readable letters, numbers and safe punctuation. Bind the complete option including its local suffix. Render names and predicates from admitted evidence only.
+
 ### OM03 whole pair selection
 
 The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.

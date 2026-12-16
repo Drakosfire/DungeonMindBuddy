@@ -482,6 +482,13 @@ def seed_patron_network(world, space, principal, facts):
     return seeded, edges
 
 
+def check_relationship_answer(reply, rendered, citations, edge, names, source, target):
+    triple = f'"{source}" → {edge["predicate"].replace("_", " ")} → "{target}"'
+    assert reply.partition("): ")[2] == triple and triple in rendered, "Wrong directed answer"
+    expected = [edge["id"], names[edge["source_id"]], names[edge["target_id"]]]
+    assert sorted(citations) == sorted(expected), "Expected the edge and both exact names"
+
+
 def exercise(out, bundle, surface, variant):
     ack = variant == "frozen-ack"
     frozen = ack or variant == "frozen-retry"
@@ -882,6 +889,20 @@ def exercise(out, bundle, surface, variant):
     else:
         answer = target if variant == "network-outgoing" else source
         assert answer in result["readback"] and answer in reply
+    if variant in PRIOR_FACTS:
+        from apps.live_control_server.models.native_graph_inspection import InspectionScope
+        from apps.live_control_server.services.native_graph_inspection import _pinned
+
+        _, read, _, pin, _ = _pinned(InspectionScope(managed_world_id=world), principal)
+        assert pin.revision_id == result["after"]["revision_id"]
+        index = read.parsed
+        name_ids = {}
+        for key in index.lookup_predicate_assertions("dnd5e:name"):
+            fact = index.get_assertion(key)
+            if fact.subject_entity_id in (ids[source], ids[target]):
+                assert fact.subject_entity_id not in name_ids
+                name_ids[fact.subject_entity_id] = key
+        check_relationship_answer(reply, result["readback"], result["citedAssertions"], edge, name_ids, source, target)
     assert not observed[-1]["saved"].get("graph_write_receipt")
     assert edge["id"] in result["citedAssertions"], "Fresh reply must cite the saved assertion"
     assert any(

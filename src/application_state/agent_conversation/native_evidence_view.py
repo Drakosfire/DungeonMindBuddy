@@ -95,7 +95,7 @@ def _domain_meaning(entries):
 
 def _label_relationships(rows):
     """Join only unambiguous, equally qualified names already in this evidence."""
-    names = {}
+    names, owners = {}, {}
     for row in rows:
         claim = row["assertion"]
         value = claim["value"]
@@ -103,6 +103,7 @@ def _label_relationships(rows):
             continue
         name = value["value"]
         if isinstance(name, str) and name.strip():
+            owners.setdefault(" ".join(name.casefold().split()), set()).add(claim["subject"])
             names.setdefault(claim["subject"], {}).setdefault(name, {})[claim["qualification"]] = row["assertion_handle"]
 
     def endpoint(alias, qualification):
@@ -113,7 +114,8 @@ def _label_relationships(rows):
                 return json.dumps(name, ensure_ascii=False), handle
         return alias, None
 
-    facts, sources, targets = {}, set(), set()
+    ambiguous = {alias for group in owners.values() if len(group) > 1 for alias in group}
+    candidates, sources, targets = [], set(), set()
     for row in rows:
         claim = row["assertion"]
         if claim["value"]["kind"] != "entity_ref":
@@ -127,16 +129,19 @@ def _label_relationships(rows):
             claim["directed_relationship"] = (
                 f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
             )
-        if left and right:
+        if left and right and subject != obj and not ambiguous.intersection((subject, obj)):
             key = claim["predicate"], claim["qualification"]
             sources.add((subject, key))
             targets.add((obj, key))
-            facts[row["assertion_handle"]] = dict(source=source, relationship=predicate, target=target,
-                                                   names=list(dict.fromkeys((left, right))))
+            candidates.append((row["assertion_handle"], (subject, key), (obj, key),
+                               dict(source=source, relationship=predicate, target=target, names=[left, right])))
 
-    if sources.isdisjoint(targets):
-        return {}
-    for fact in facts.values():
+    competing = sources & targets
+    facts = {}
+    for handle, start, end, fact in candidates:
+        if start not in competing and end not in competing:
+            continue
+        facts[handle] = fact
         # Describe the two blanks in an admitted relation. No request text
         # participates in constructing, filtering or resolving these offers.
         source, predicate, target = fact["source"], fact["relationship"], fact["target"]
@@ -148,12 +153,27 @@ def _label_relationships(rows):
     return facts
 
 
+def relationship_choices(facts):
+    """Bind the selected question directly, even for several answers with the same wording."""
+    # Strict schema literals cannot carry JSON quotes or escapes. Keep the
+    # exact data in the admitted frame and always resolve by the full option.
+    choices = {}
+    for handle, fact in facts.items():
+        for position, question in enumerate(fact["lookups"]):
+            label = "".join(c if c.isalnum() or c in "?’→" else " " for c in question)
+            label = " ".join(label.split())
+            choices[f"{label} [{handle}.{position}]"] = handle
+    return choices
+
+
 def selected_relationship(frame, row):
     """A verified selector binds both words and citation to the same directed edge."""
     facts = (frame.get("native_assertions") or {}).get("relationship_facts", {})
-    handle = row.get("edge")
-    if set(row) != {"kind", "edge"} or not isinstance(handle, str) or handle not in facts:
+    lookup = row.get("lookup")
+    choices = relationship_choices(facts)
+    if set(row) != {"kind", "lookup"} or not isinstance(lookup, str) or lookup not in choices:
         raise ValueError("Expected one offered relationship")
+    handle = choices[lookup]
     fact = facts[handle]
     return dict(kind="native_assertion_claim", assertion_handles=[handle, *fact["names"]],
                 text=f"{fact['source']} → {fact['relationship']} → {fact['target']}")
@@ -492,7 +512,7 @@ PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
 
 
 _DIRECTED = "Relationships show source → predicate → target with supporting names."
-_FACTS = "Select a relationship by its bracketed handle to quote the complete directed fact."
+_FACTS = "Select a lookup to quote its complete directed fact."
 
 
 def plan_frame_for_prose(host, prose):

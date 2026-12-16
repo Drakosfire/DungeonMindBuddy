@@ -602,7 +602,7 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
     view = plan_work(model_work_frame(context, record, **work), record)
     for frame in (prior, labeled, current):
         prose = render_plan_evidence(frame, view)
-        assert ("Select a relationship" in prose) == (frame is current)
+        assert ("Select a lookup" in prose) == (frame is current)
         if frame is not prior:
             assert '"B" → knows → "A" (names: assertion' in prose
         request = json.loads(asyncio.run(actual_sdk_request(frame)))
@@ -621,7 +621,9 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
     schema = native_output_format(verified.frame, rules(), verified.output_work_frame)["schema"]
     facts = verified.frame["native_assertions"]["relationship_facts"]
     edge = next(h for h, fact in facts.items() if fact["source"] == '"B"')
-    candidate = answer([dict(kind="relationship_fact", edge=edge)])
+    from application_state.agent_conversation.native_evidence_view import relationship_choices
+    lookup = next(option for option, handle in relationship_choices(facts).items() if handle == edge)
+    candidate = answer([dict(kind="relationship_fact", lookup=lookup)])
     Draft202012Validator(schema).validate(candidate)
     completion = normalize_candidate(candidate, context, stored, auth, verified)
     claim = completion.answer_segments[0]

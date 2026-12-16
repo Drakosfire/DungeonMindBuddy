@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry, frozen, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
+  const {entry, priorEdges, prompts, lookup, retry, frozen, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -247,7 +247,10 @@ module.exports = async function access({page, origin, world, result, graph, fres
       assert.equal(source.turn_id, turn_id);
       assert.equal(source.citation_index, citation_index);
       result.citedAssertions.push(source.citation.assertion_id);
-      if (source.citation.assertion_id === assertion_id) break;
+      if (priorEdges.length) {
+        assert.equal(source.citation.segment_index, 0);
+        assert.equal(source.citation.read_revision_id, result.turns.at(-1).after.revision_id);
+      } else if (source.citation.assertion_id === assertion_id) break;
     }
   }
   result.after = await graph();

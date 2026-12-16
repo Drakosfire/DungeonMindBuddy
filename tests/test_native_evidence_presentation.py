@@ -220,7 +220,7 @@ def test_relationship_selection_binds_claim_and_both_names():
                 native_assertions=dict(status="complete", assertions=rows))
     frame = semantic_frame(host)
     assert expected_semantic_frame(host, frame) == frame
-    choice = dict(kind="relationship_fact", edge="assertion0")
+    choice = dict(kind="relationship_fact", lookup="? → leads → Basil [assertion0.0]")
     assert frame["native_assertions"]["relationship_facts"]["assertion0"]["lookups"] == [
         '? → leads → "Basil"', '"Anya" → leads → ?']
     roles = deepcopy(host)
@@ -231,9 +231,14 @@ def test_relationship_selection_binds_claim_and_both_names():
     assert offers == semantic_frame(roles | {"user_question": "A different question"})["native_assertions"]["relationship_facts"]
     assert selected_relationship(frame, choice) == dict(kind="native_assertion_claim",
         text='"Anya" → leads → "Basil"', assertion_handles=["assertion0", "assertion2", "assertion3"])
-    for change in (dict(edge="assertion2"), dict(edge=[]), dict(text="forged"), dict(assertion_handles=[])):
+    for change in (dict(lookup="? → leads → Basil [assertion1.0]"), dict(lookup=[]), dict(text="forged"), dict(assertion_handles=[])):
         with pytest.raises(ValueError, match="offered relationship"):
             selected_relationship(frame, choice | change)
+    unrelated = deepcopy(host)
+    unrelated["native_assertions"]["assertions"].append(row("a", "custom:follows", kind="entity_ref", entity_id="c"))
+    assert set(semantic_frame(unrelated)["native_assertions"]["relationship_facts"]) == {"assertion0", "assertion1"}
+    unrelated["native_assertions"]["assertions"].append(row("d", "dnd5e:name", kind="literal", value="  bASIL  "))
+    assert "relationship_facts" not in semantic_frame(unrelated)["native_assertions"]
     frame["native_assertions"]["relationship_facts"]["assertion0"]["target"] = "Cleo"
     assert expected_semantic_frame(host, frame) != frame
     del frame["native_assertions"]["relationship_facts"]
@@ -242,3 +247,14 @@ def test_relationship_selection_binds_claim_and_both_names():
         selected_relationship(frame, choice)
     rows[0]["assertion"]["metadata"]["standing"] = "provisional"
     assert "relationship_facts" not in semantic_frame(host)["native_assertions"]
+
+
+def test_relationship_labels_keep_quotes_out_of_schema_and_preserve_citation_identity():
+    from application_state.agent_conversation.native_evidence_view import relationship_choices
+
+    question = 'Whose guardian is "A\\nΩ"?'
+    facts = {h: {"lookups": [question, question]} for h in ("assertion0", "assertion1")}
+    choices = relationship_choices(facts)
+    assert len(choices) == 4
+    assert all('"' not in key and "\\" not in key and "Ω" in key for key in choices)
+    assert set(choices.values()) == set(facts)

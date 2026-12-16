@@ -233,7 +233,7 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "not fictional lore. These product instructions need no World citation."),)
     if relationship_facts:
         components += (ResponsePromptComponent("relationship_facts", "1",
-            "For direct relationship questions use relationship_fact with the exact edge handle. "
+            "For direct relationship questions use relationship_fact. Select the equivalent lookup. "
             "Match the user’s question to a lookup on the same edge, preserving who is given "
             "and who is being sought. The selected edge supplies the complete fact and both names."),)
     if graph_save_readback:
