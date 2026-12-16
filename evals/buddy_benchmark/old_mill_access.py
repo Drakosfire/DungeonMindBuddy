@@ -33,6 +33,7 @@ IDENTITY = "Connect Elira to Northern Watch as leads."
 CASES = {
     "shepherd": ["Shepherd leads the Northern Watch. Save that relationship."],
     **{key: messages for key, (_, _, messages, _) in FROZEN.items()},
+    "dense-patron": ["Record that Nolan Vale is Elira Vale’s patron."],
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
     "role": ["Connect Elira Vale to Northern Watch as captain."],
     "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
@@ -381,6 +382,31 @@ def seed_shepherds(space, *, variant):
     )
 
 
+def seed_patron_network(world, space, principal):
+    """Six competing facts, including an outgoing edge for the lookup subject."""
+    from uuid import uuid4
+    from apps.live_control_server.models import native_graph_explorer as m
+    from apps.live_control_server.services import native_graph_explorer as g
+
+    seeded, edges = [], []
+    for source, target in (
+        ("Elira Vale", "Rowan Vale"), ("Nolan Vale", "Rowan Vale"),
+        ("Elira Quill", "Nolan Vale"), ("Rowan Vale", "Elira Quill"),
+        ("Nolan Vale", "Elira Quill"), ("Rowan Vale", "Nolan Vale"),
+    ):
+        graph = g.graph(m.NativeGraphExplorerGraphRequest(managed_world_id=world), principal)["graph"]
+        ids = {n["name"]: n["id"] for n in graph["nodes"]}
+        op = dict(managed_world_id=world, operation_id=str(uuid4()))
+        request = m.NativeGraphExplorerConnectRequest(**op, native_world_id=space, binding_version=1,
+            expected_revision_id=graph["revision_id"], kind="connect", predicate="patron_of",
+            source_id=ids[source], target_id=ids[target])
+        assert g.prepare(request, principal)["status"] == "prepared"
+        assert g.confirm(m.NativeGraphExplorerOperationRequest(**op), principal)["status"] == "committed"
+        seeded.append(op["operation_id"])
+        edges.append([ids[source], "patron_of", ids[target]])
+    return seeded, edges
+
+
 def exercise(out, bundle, surface, variant):
     ack = variant == "frozen-ack"
     frozen = ack or variant == "frozen-retry"
@@ -454,7 +480,14 @@ def exercise(out, bundle, surface, variant):
     nominee = "Nolan Vale" if variant == "shepherd-exact" else "Mara Westbridge"
     if hint:
         names.append((nominee, "person"))
+    if variant == "dense-patron":
+        names.extend((name, "person") for name in ("Elira Quill", "Nolan Vale", "Rowan Vale"))
+        source, label, target = "Nolan Vale", "patron_of", "Elira Vale"
+        lookup = "Who is Elira Vale’s patron?"
     principal = seed_graph(world, space, names)
+    seeded, prior_edges = [], []
+    if variant == "dense-patron":
+        seeded, prior_edges = seed_patron_network(world, space, principal)
     shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
     if shepherd:
         source = nominee if hint else "Shepherd"
@@ -517,7 +550,7 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
+    spec = dict(entry=entry, priorEdges=prior_edges, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
                 shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, frozen=frozen, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
@@ -538,6 +571,7 @@ def exercise(out, bundle, surface, variant):
     report = dict(
         surface=surface,
         variant=variant,
+        seeded=seeded,
         retry_witness=witness,
         admissions=admissions,
         protected=initial == protected(),
@@ -710,7 +744,11 @@ def exercise(out, bundle, surface, variant):
     assert receipt, "No verified Graph save"
     assert len(turns) == len(spec["prompts"]) + 1
     assert write["after"] == result["after"] == observed[-1]["after"]
-    (edge,) = result["after"]["edges"]
+    prior = result["before"]["edges"]
+    assert len(prior) == (6 if variant == "dense-patron" else 0)
+    assert len(result["after"]["edges"]) == len(prior) + 1
+    assert all(e in result["after"]["edges"] for e in prior)
+    edge, = [e for e in result["after"]["edges"] if e not in prior]
     ids = {n["name"]: n["id"] for n in result["before"]["nodes"]}
     if hint:
         assert result["newMatch"] == ids[source]

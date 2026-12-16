@@ -93,6 +93,29 @@ def _domain_meaning(entries):
     return result
 
 
+def _label_relationships(rows):
+    """Join only unambiguous, equally qualified names already in this evidence."""
+    names = {}
+    for row in rows:
+        claim = row["assertion"]
+        value = claim["value"]
+        if claim["predicate"] != "dnd5e:name" or value["kind"] != "literal":
+            continue
+        name = value["value"]
+        if isinstance(name, str) and name.strip():
+            names.setdefault(claim["subject"], {}).setdefault(name, {})[claim["qualification"]] = row["assertion_handle"]
+    for row in rows:
+        claim = row["assertion"]
+        if claim["value"]["kind"] != "entity_ref":
+            continue
+        for role, alias in (("source", claim["subject"]), ("target", claim["value"]["entity"])):
+            options = names.get(alias, {})
+            if len(options) == 1:
+                (name, proofs), = options.items()
+                if handle := proofs.get(claim["qualification"]):
+                    claim.setdefault("participants", {})[role] = dict(name=name, assertion_handle=handle)
+
+
 def semantic_frame(host, *, project_managed_images=False):
     """Explicit projection of an owner-reconstructed current native host frame.
 
@@ -179,6 +202,7 @@ def semantic_frame(host, *, project_managed_images=False):
             qualification_aliases[key] = alias
             qualifications[alias] = metadata
         presented['qualification'] = qualification_aliases[key]
+    _label_relationships(assertions)
     statements = []
     for i, row in enumerate(statement_rows):
         payload = row["payload"]
@@ -394,6 +418,12 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
     """
     expected = semantic_frame(host, project_managed_images=project_managed_images)
     actual_collection = actual.get('native_assertions')
+    # Retained requests predating the name join have no participant fields.
+    # Reconstruct the whole presentation, never trust a supplied label or handle.
+    if actual_collection is not None and expected["native_assertions"] is not None and not any(
+            "participants" in row["assertion"] for row in actual_collection["assertions"]):
+        for row in expected["native_assertions"]["assertions"]:
+            row["assertion"].pop("participants", None)
     if actual_collection is not None and 'qualifications' not in actual_collection:
         expected = _inline_qualifications(expected)
     if world_context_representation(actual) == "historical":

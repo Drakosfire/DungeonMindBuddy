@@ -355,7 +355,8 @@ def check_run(result, state, audit, changes):
         expected = None
         if turn["saved"].get("graph_write_receipt"):
             # The original fixture has already checked this edge against its independent gold.
-            edge, = result["after"]["edges"]
+            edge, = [edge for edge in result["after"]["edges"]
+                     if edge["id"] == turn["saved"]["graph_write_receipt"]["assertion_id"]]
             fields = ("source_id", "predicate", "target_id")
             expected = [edge[k] for k in fields]
             op, = audit["journal"]
@@ -385,6 +386,10 @@ def exercise(out, bundle, surface, variant, changes):
                        FROM application_state.native_graph_explorer_operations
                        WHERE request_json::jsonb->>'kind' = 'connect'"""
                 ))
+            if variant == "dense-patron":
+                state = json.loads((out / "state.json").read_text())
+                assert len(state["seeded"]) == 6
+                audit["seeded"] = {key: audit["journal"].pop(key) for key in state["seeded"]}
             (out / "decisions.json").write_text(json.dumps(audit))
     result = json.loads((out / "result.json").read_text())
     state = json.loads((out / "state.json").read_text())
@@ -409,7 +414,7 @@ def check_patron_question(result, audit, *, namesakes):
 # These expectations describe only Connect turns. Incidental chat and the fresh
 # readback are checked by the existing fixture and never receive this mapping.
 CASES = {
-    **dict.fromkeys(("command", "role", "long-role", "reverse", "reports", "natural", "patron",
+    **dict.fromkeys(("command", "dense-patron", "role", "long-role", "reverse", "reports", "natural", "patron",
                      "guard", "ownership", "context", "loaded-retry", "frozen-ack", "frozen-retry",
                      "ambiguous", "shepherd"), ("open",)),
     **dict.fromkeys(("resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
