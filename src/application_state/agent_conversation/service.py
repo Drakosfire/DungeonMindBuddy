@@ -2490,7 +2490,8 @@ class AgentConversationService:
                 if completed is None:
                     raise ApplicationStateConflictError("Cancellation lost its claim")
                 return completed, True, None
-            return claimed, True, (pending, seen)
+            # Supersession closes the old question but does not import its facts.
+            return claimed, True, (pending if continuation is not None else None, seen)
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):

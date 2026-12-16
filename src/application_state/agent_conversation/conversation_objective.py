@@ -107,8 +107,8 @@ def claim_question(conn, turn, actor, question_turn, *, continuation=None):
 def recovered_transition(conn, turn, *, outcome):
     """Only the exact question transferred to the recovered root may be closed."""
     row = conn.execute(
-        """SELECT c.turn_id, c.actor_key, c.capability FROM agent.capability_claim g
-           JOIN agent.objective_transition c ON c.turn_id=g.answer_to
+        """SELECT c.turn_id, g.actor_key, g.capability FROM agent.capability_claim g
+           JOIN agent.objective_transition c ON c.turn_id=g.answer_to AND c.actor_key=g.actor_key
            JOIN agent.turn q ON q.turn_id=c.turn_id
            WHERE g.turn_id=%s AND q.world_id=%s AND q.conversation_id=%s""",
         (turn.provenance.graph_write_root_turn_id, turn.world_id, turn.conversation_id),

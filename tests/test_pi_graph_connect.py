@@ -297,7 +297,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database):
     from hashlib import sha256
@@ -416,6 +416,41 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
             "observed_reply_id": str(service.pending_objective(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
+
+    if scenario == "supersede":
+        from dataclasses import replace
+        from application_state.agent_conversation import conversation_objective as objectives
+        from application_state.agent_conversation.surface_action_catalog import CONNECT
+
+        # Stand in for another owner. Its old payload must never reach Graph.
+        next_message(SAVE)
+        other = replace(CONNECT, key="other")
+        monkeypatch.setattr(objectives, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+        with service._transaction() as conn:
+            for table in ("capability_claim", "objective_transition"):
+                conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
+                             (other.key, pending.question_turn))
+        seen = []
+
+        def execute(command, **kwargs):
+            assert command.pending is command.continuation is None
+            assert command.answer_to == pending.question_turn
+            seen.append(command.turn_id)
+            root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
+                                   provenance=SimpleNamespace(graph_write_root_turn_id=command.turn_id))
+            with service._transaction() as conn:
+                change = objectives.recovered_transition(conn, root, outcome="rejected")
+                assert change.capability == CONNECT.key and change.previous_question == pending.question_turn
+                assert conn.execute(
+                    "SELECT origin_turn FROM agent.capability_claim WHERE turn_id=%s",
+                    (command.turn_id,)).fetchone() == (command.turn_id,)
+            return "No change."
+
+        monkeypatch.setattr(chat, "execute", execute)
+        response = session.client.post(TURN_URL, json=payload)
+        assert response.status_code == 200, response.text[:400]
+        assert len(seen) == 1 and service.pending_objective(scope, actor)[0] is None
+        return
 
     if scenario in {"hint", "rebind_hint"}:
         queries = []

@@ -128,13 +128,13 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             return fence.service.complete_unlinked_connect(result, outcome="committed")
         if isinstance(reply, pi_graph_connect.RejectedWrite):
             return fence.service.complete_unlinked_connect(result, outcome="rejected")
-    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.pending):
+    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.answer_to):
         outcome = ("question" if reply.pending else "cancelled") if clarification else (
             "committed" if result.graph_write_receipt else "rejected"
         )
         return fence.service.complete_objective_turn(result, Transition(
             capability=command.tool, actor_key=actor_key(principal.subject),
-            previous_question=command.pending.question_turn if command.pending else None,
+            previous_question=command.answer_to,
             outcome=outcome, pending=reply.pending if clarification else None,
         ))
     return fence.service.complete_turn(result)
