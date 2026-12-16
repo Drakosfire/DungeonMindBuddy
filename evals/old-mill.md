@@ -496,6 +496,32 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 directed fact readback
+
+**Write baseline.** [#7410](https://github.com/Drakosfire/DungeonMindBuddy/pull/7410) merged at `06f7f6dbcfc`. Possessive and bare role corrections passed 8/8 across the four origins. Jev 1.14.0 made 50 calls (73,728 input and 11,669 output tokens). GPT-6 Luna made 24 (21,764 and 4,245 including 2,319 reported cached input). Two runners timed out before activation. [Production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49822978410) verified the pinned revision on the third attempt.
+
+In signed-in Adventure without a Plan, “Record that Elira Vale is Rowan Vale’s mentor.” saved Elira Vale → mentor_of → Rowan Vale. Both links opened the intended records and survived Graph reload. The browser recorded 8,281 ms to first usable and saved reply. An ambiguous Elira → patron_of → Corvin Vale request offered Quill, North and Vale. After “Elira Vale, as Corvin Vale’s guide instead.” and refresh, recovery returned Elira Vale → guide_of → Corvin Vale in the same three-turn chat without another Send. Timing relative to commit was unobserved. Keep the worker-loss and acknowledgement controls separate.
+
+**Rejected readback experiments.** Both ran the eight reciprocal network cases and four dense controls. Both saved all 12 correct relationships, preserved protected state and removed both databases per fixture. Each inverted one dense answer and failed end-to-end at 11/12.
+
+| Evidence presentation | Miss | Jev calls · input/output | Luna calls · input/output · reported cached |
+| --- | --- | --- | --- |
+| Group opposite endpoints by participant | Blank Build | 67 · 191249/40071 | 24 · 50307/3077 · 7155 |
+| Repeat complete sentences in each group | Saved Build | 62 · 171384/35916 | 24 · 50664/2814 · 11802 |
+| Same sentences with writer input capture, two dense cases | Saved Build, 1/2 passed | 10 · 21674/4031 | 4 · 7561/400 · 2360 |
+
+The failed capture included the exact Nolan → Elira assertion, names and a sentence identifying Nolan as Elira’s patron. The writer still claimed Rowan. Remove the duplicate groups. Test a finite `relationship_fact` selection in the existing writer response. Bind displayed direction and citations to the selected assertion and both admitted names. Independently check the question’s direction, since choosing the wrong genuine edge must still fail. No complete dollar cost was available.
+
+**Selection without question perspectives.** All twelve saved correctly. Four dense lookups passed. In the reciprocal network three outgoing replies and one incoming reply selected the opposite genuine assertion. The eight successful cases took 3,599/4,858 ms median/p95 to complete fresh lookup. The four failures took 4,347/4,356 ms. Jev made 59 calls (159235/33262), Luna 24 (52433/2538, zero reported cached). All protected state and cleanup checks passed.
+
+**Additional language controls.** Keep the network and exact edge oracle fixed. Change only the fresh lookup to “Which person acts as patron to Elira Vale?” or “Elira Vale acts as a patron. Who benefits from her patronage?” The same evidence must support the same answer even when the question differs from both labels. Preserve the rendered claim and reopen its cited source. No effect or answer credit for a different edge.
+
+**Question hints with handle-only selection.** At `c506958dabc`, all four additional language controls passed. The standard panel passed 8/12. Two dense lookups, incoming in empty Adventure and outgoing in saved Build selected the opposite edge. Median/p95 fresh completion was 3,845/4,357 ms on passes and 4,352/4,360 ms on misses. Jev made 58 calls (154546/32132) for the standard panel and 20 (61107/13318) for the additional controls. Luna made 24 (56845/2313) and eight (21713/724), zero reported cached input. No promotion.
+
+**Stronger gate.** Require the exact saved and rendered triple and reopen every citation from the first answer segment at the observed revision. Compare the three IDs to the independently inspected edge and both name assertions. Reject a correct name beside an inverse explanation and any missing or extra citation. Require unambiguous names in both directions and an actual competing role under matching qualifications before offering a lookup.
+
+The first direct lookup schema included JSON quotation marks. Three local fresh replies and one diagnostic replay failed with HTTP 400 after the correct save. Stopped before the fourth scheduled case. All four fixtures removed both databases. Jev made 23 calls (71635/15552). Luna had four metered interpretations (3080/414) and four rejected requests with no reported usage. Restrict the schema label to readable letters, numbers and safe punctuation. Bind the complete option including its local suffix. Render names and predicates from admitted evidence only.
+
 ### OM03 whole pair selection
 
 The [network regression](#om03-relationship-perspective) distinguishes a wrong write from a wrong explanation. Score the first saved receipt and the independent edge before interpreting the fresh answer. Require Nolan Vale → patron_of → Elira Vale for incoming and Elira Vale → patron_of → Rowan Vale for outgoing. Never credit a directionally wrong save just because its receipt is valid. A correct edge with a wrong answer still fails the end-to-end case.

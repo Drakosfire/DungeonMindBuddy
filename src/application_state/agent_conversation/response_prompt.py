@@ -160,7 +160,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
+                            single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, relationship_facts=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
@@ -231,6 +231,11 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "set From to the source and To to the destination, choose the Relationship (or enter a "
             "custom label if available), then choose Save connection. Give practical instructions, "
             "not fictional lore. These product instructions need no World citation."),)
+    if relationship_facts:
+        components += (ResponsePromptComponent("relationship_facts", "1",
+            "For direct relationship questions use relationship_fact. Select the equivalent lookup. "
+            "Match the user’s question to a lookup on the same edge, preserving who is given "
+            "and who is being sought. The selected edge supplies the complete fact and both names."),)
     if graph_save_readback:
         components += (ResponsePromptComponent("prior_graph_save", "1",
             "When asked what was just saved, select prior_graph_save as the only segment. "
