@@ -1523,6 +1523,37 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     assert _snapshot(repo) == before
 
 
+def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer, monkeypatch):
+    from apps.live_control_server.models.native_graph_inspection import ObjectIndexRequest
+
+    _seed_objects(explorer)
+    repo = explorer.lane.repo
+    space = explorer.bound["native_world_id"]
+    revision = repo.get_head(space).head_revision_id
+    stored = repo.get_revision(space, revision)
+    inspection = service.native_graph_inspection
+    monkeypatch.setattr(inspection, "_shared_overview_cache", inspection.NativeGraphOverviewCache())
+    combined = Mock(return_value=(stored, None))
+    monkeypatch.setattr(repo, "get_head_revision_for_native_read", combined, raising=False)
+    monkeypatch.setattr(repo, "get_head", lambda *_: pytest.fail("read head separately"))
+    monkeypatch.setattr(repo, "get_revision", lambda *_: pytest.fail("read revision separately"))
+    parsed = []
+    original = service.native.read_context
+
+    def capture(*args, **kwargs):
+        result = original(*args, **kwargs)
+        parsed.append(result[0].parsed)
+        return result
+
+    monkeypatch.setattr(service.native, "read_context", capture)
+    assert _read(explorer).status_code == 200
+    for view in ("objects", "named-classes"):
+        index = inspection.catalog(ObjectIndexRequest(managed_world_id="managed", view=view), explorer.principal)
+        assert index["scope"]["revision_id"] == revision
+    assert combined.call_count == len(parsed) == 3
+    assert parsed[0] is parsed[1] is parsed[2]
+
+
 def test_graph_uses_combined_head_revision_read_when_available(explorer, monkeypatch):
     _seed_objects(explorer)
     repo = explorer.lane.repo

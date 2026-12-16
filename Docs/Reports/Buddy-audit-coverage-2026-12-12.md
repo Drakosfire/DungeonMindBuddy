@@ -2113,3 +2113,11 @@ Move pending object reads from a World-only picker map to the existing access-sc
 10,086 paths, 2,771,888 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/nativeGraphDemo/NativeGraphDemo.tsx 400–451, graphLens/NativeGraphInspection.tsx 48–105, worldGraph/graphObjectSearch.ts and its tests. Search one immutable snapshot at a time. The shared matcher normalizes names only on first use, retains that work through clearing and reopening, and groups matches in display order. Sort picker labels once per catalog. Keep visualizer type and ID matching, picker ID selection and inspector alias priority. Each query still scans the loaded index for substrings. No cross-revision result reuse.
 
 102 focused tests and TypeScript passed, including search and focus across 1,404 objects, exact aliases beyond the visible limit and revision changes. The index test projects five objects five times total across typing, clearing and retyping. No wall-clock speedup inferred.
+
+### Shared Graph overview at ff50738c52ca
+
+10,088 paths, 2,771,829 text lines and 116 binary candidates. Reviewed apps/live_control_server/services/native_graph_inspection.py 41–178 and 636–657, native_graph_explorer.py 495–519 and 626, integrations/dungeonmind/native_registry_source.py 255–306 and tests/test_native_graph_explorer.py 1491–1585. Object and named-class lists need the same admitted facts as the visualizer. Use Core's verified overview for all three. Preserve the full lookup indexes for selected details and the full catalog. Do not share admission decisions or source visibility.
+
+The new regression caught a separate head fetch before the change. All three queries now use one parsed overview with three fresh combined reads when supported. 11 focused tests passed including World and campaign comparisons against the full catalog, unavailable revisions and source withdrawal at an unchanged revision.
+
+Independent review caught a changed missing-head error. On failure alone, distinguish an absent head from an unreadable revision. Both inspection and explorer files passed (187 tests) after building the local Pi worker required by the existing simulated conversation-write recovery test.
