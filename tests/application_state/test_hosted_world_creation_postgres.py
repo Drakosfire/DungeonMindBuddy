@@ -248,7 +248,8 @@ def test_dynamic_authorization_reads_only_requested_nonstatic_worlds(application
 
     monkeypatch.setattr(hosted_creation, "owner_admission", track)
     access = {third: frozenset({"alice"})}
-    authorize_world_access("alice", frozenset({first, second, third}), access=access)
+    owned = authorize_world_access("alice", frozenset({first, second, third}), access=access)
+    assert owned == frozenset({first, second})
     assert reads == [({first, second}, {first, second})]
     with pytest.raises(HTTPException) as denied:
         authorize_world_access("alice", frozenset({first, "unknown", third}), access=access)
@@ -292,3 +293,38 @@ def test_owner_candidates_include_only_current_dynamic_owner_and_static_grants(a
         conn.execute("UPDATE workspace.managed_world SET owner_subject='bob' WHERE world_id=%s", (world_id,))
     assert _owner_world_candidates("alice") == frozenset({"existing"})
     assert _owner_world_candidates("bob") == frozenset()
+
+
+def test_dynamic_owner_check_uses_one_fresh_statement(application_state_dsn, monkeypatch):
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.services.hosted_native_graph_access import _require_world_owner
+
+    _enable(application_state_dsn)
+    monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
+    monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", "{}")
+    world = create_owned_world(subject="alice", name="Lantern", request_key="request_key_0001").record.world_id
+    with observe_storage() as counters:
+        _require_world_owner("alice", world)
+    assert counters["connection"].count == counters["sql_select"].count == 1
+    assert "commit" not in counters
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("INSERT INTO application_state.schema_migrations(version_num) VALUES ('wrong_head')")
+        try:
+            with pytest.raises(HTTPException) as mismatch:
+                _require_world_owner("alice", world)
+            assert mismatch.value.status_code == 503
+        finally:
+            conn.execute("DELETE FROM application_state.schema_migrations WHERE version_num='wrong_head'")
+        conn.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id=%s", (world,))
+        with pytest.raises(HTTPException) as revoked:
+            _require_world_owner("alice", world)
+        assert revoked.value.status_code == 403
+
+        # Static access still requires a fresh owner lookup, even for a former creator.
+        monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", '{"' + world + '":["alice"]}')
+        _require_world_owner("alice", world)
+        conn.execute("UPDATE workspace.managed_world SET owner_subject='bob' WHERE world_id=%s", (world,))
+        with pytest.raises(HTTPException) as transferred:
+            _require_world_owner("alice", world)
+        assert transferred.value.status_code == 403
