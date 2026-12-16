@@ -29,6 +29,7 @@ class ConnectRequest(GraphRequest):
     dialogue: tuple[dict, ...] = ()
     turn_id: UUID | None = None
     pending: PendingIdentity | None = None
+    answer_to: UUID | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -531,22 +532,28 @@ async def begin_identity(command, action, ambiguity):
     graph = action.envelope["graph"]
     names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
     word = command.message.casefold()[slice(*ambiguity.span)]
-    others = [node for node in graph["nodes"] if node["id"] not in ambiguity.candidates]
+    # Preserve longer, independently named endpoints that share the ambiguous word.
+    others = [dict(id=node["id"], presentation=dict(recorded_names=[
+        name for name in node["presentation"]["recorded_names"] if name.casefold() != word
+    ])) for node in graph["nodes"]]
+    identities = binding_or_question(command.message, dict(graph, nodes=others), identities_only=True)
+    if not isinstance(identities, tuple) or len(identities[0]) != 1:
+        return ambiguity.question
+    mentions, occupied = identities
+    fixed_id, = mentions
+    candidates = ambiguity.candidates - {fixed_id}
+    if len(candidates) < 2:
+        return ambiguity.question
     # A name shared by multiple people occupies a single semantic position.
     # Never offer a real participant as a stand-in for the unresolved name.
     remaining = name_matches(word, command.message.casefold())
     text = list(command.message.casefold())
     for match in remaining:
         text[match.start():match.end()] = "|" * len(word)
-    identities = binding_or_question("".join(text), dict(graph, nodes=others), identities_only=True)
-    if not isinstance(identities, tuple) or len(identities[0]) != 1:
-        return ambiguity.question
-    mentions, occupied = identities
-    fixed_id, = mentions
     for start, end in occupied:
         text[start:end] = "|" * (end - start)
     fixed = Participant(object_id=fixed_id, name=next(n for n in names[fixed_id] if n.casefold() == mentions[fixed_id]))
-    alternatives = tuple(Participant(object_id=i, name=max(names[i], key=len)) for i in sorted(ambiguity.candidates))
+    alternatives = tuple(Participant(object_id=i, name=max(names[i], key=len)) for i in sorted(candidates))
     if len({item.name.casefold() for item in alternatives}) != len(alternatives):
         return ambiguity.question
     choices = {}
@@ -576,12 +583,6 @@ async def answer_identity(command, action):
     pending = command.pending
     graph = action.envelope["graph"]
     names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
-    if (explorer.incomplete_identity_lookup(graph)
-            or action.envelope["native_world_id"] != pending.native_world_id
-            or action.envelope["binding_version"] != pending.binding_version
-            or any(item.name not in names.get(item.object_id, ()) for item in (*pending.alternatives, pending.fixed))
-            or not permitted(graph["capabilities"], pending.predicate)):
-        return "The Graph changed and I couldn't verify the original choices. Nothing changed."
     choices = {"unresolved": "No clear choice, or only the fixed object was named.",
                "cancel": "The user cancels the outstanding request.",
                "new": "A separate instruction replaces the pending request."}
@@ -603,7 +604,13 @@ async def answer_identity(command, action):
     if key == "unresolved":
         return ask_identity(pending.model_copy(update={"question_turn": command.turn_id}))
     item, change = selections[key]
-    source, predicate, target = pending.resolve(question_turn=pending.question_turn, object_id=item.object_id)
+    if (explorer.incomplete_identity_lookup(graph)
+            or action.envelope["native_world_id"] != pending.native_world_id
+            or action.envelope["binding_version"] != pending.binding_version
+            or any(person.name not in names.get(person.object_id, ()) for person in (item, pending.fixed))
+            or not permitted(graph["capabilities"], pending.predicate)):
+        return "The Graph changed and I couldn't verify the original choices. Nothing changed."
+    source, predicate, target = pending.resolve(question_turn=command.answer_to, object_id=item.object_id)
     if change == "reverse":
         source, target = target, source
     if change == "role":

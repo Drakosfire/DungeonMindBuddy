@@ -416,6 +416,7 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
     || !hasExactKeys(value.request, ["schema", "client_thread_id", "turn_id", "surface", "owner_scope",
       "primary_work", "client_work_state", "graph_request", "graph_selection", "message",
       ...(isRecord(value.request) && isRecord(value.request.surface) && value.request.surface.surface_id === "play" ? ["play_target"] : []),
+      ...(isRecord(value.request) && commandUuid(value.request.observed_reply_id) ? ["observed_reply_id"] : []),
       ...(isRecord(value.request) && "build_write_capability" in value.request ? ["build_write_capability"] : []),
       ...(isRecord(value.request) && "build_draft_context" in value.request ? ["build_draft_context"] : []),
       ...(isRecord(value.request) && "build_image_move_capture" in value.request ? ["build_image_move_capture"] : []),
@@ -746,6 +747,7 @@ function parsePendingAsk(
       || typeof request.client_thread_id !== "string"
       || typeof request.turn_id !== "string"
       || !isRecord(request.surface) || request.surface.surface_id !== "plan"
+      || ("observed_reply_id" in request && !commandUuid(request.observed_reply_id))
       || !isRecord(request.owner_scope) || request.owner_scope.kind !== "world"
       || request.owner_scope.world_id !== worldId
       || !isRecord(primary) || primary.kind !== "plan"
@@ -2930,6 +2932,12 @@ export function WorldPlanAgentConversation({
     return { displayHistory, savedMessages, fullTurns };
   }, [history, messageHistory, messagePage]);
 
+  // Freeze what was visible at Send. A later history refresh cannot retarget an answer.
+  const observedReply = displayHistory?.turns.reduce<WorldAgentConversationHistoryTurn | undefined>(
+    (latest, turn) => turn.lifecycle_status === "completed" && (!latest || latest.sequence < turn.sequence) ? turn : latest, undefined);
+  const replyBasis = observedReply && commandUuid(observedReply.turn_id)
+    ? {observed_reply_id: observedReply.turn_id} : {};
+
   const setHistory = sharedConversation?.worldId === worldId ? sharedConversation.setHistory : setLocalHistory;
   const askSlot = useAskPluginSlotOptional();
   const verifiedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
@@ -5036,6 +5044,7 @@ export function WorldPlanAgentConversation({
         authoringReady?.();
       }
       const request: WorldPlanAgentTurnRequestV1 = {
+        ...replyBasis,
         conversation_baseline: {
           expected_active_conversation_id: pointerSnapshot.active_conversation_id,
           expected_pointer_revision: pointerSnapshot.pointer_revision,
@@ -5756,6 +5765,7 @@ export function WorldPlanAgentConversation({
       if(referenceInput&&!useWorldGraphForAsk){setError('Enable World context to read the selected references. Nothing was sent.');return;}
       const referenceDraftAtSubmit=composerReferenceState.draft;
       const request: WorldBuildAgentTurnRequestV1 = {
+        ...replyBasis,
         ...(referenceInput?{build_authored_references:referenceInput}:{}),
         ...(clarificationChoice ? {clarification_choice: clarificationChoice} : {}),
         ...(explicitRequest?.reviewedStep?{reviewed_step:explicitRequest.reviewedStep}:{}),
@@ -6036,6 +6046,7 @@ export function WorldPlanAgentConversation({
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
+        ...replyBasis,
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.

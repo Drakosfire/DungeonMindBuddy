@@ -83,7 +83,7 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
     return PendingIdentity.model_validate(row[0]) if row and row[0] is not None else None
 
 
-def claim_question(conn, turn, actor):
+def claim_question(conn, turn, actor, observed_reply_id):
     """Caller holds the conversation lock through the transfer to Graph ownership."""
     if conn.execute(
         """SELECT 1 FROM agent.turn t JOIN agent.turn_graph_write g USING (turn_id)
@@ -92,7 +92,40 @@ def claim_question(conn, turn, actor):
         (turn.world_id, turn.conversation_id),
     ).fetchone():
         raise ApplicationStateConflictError("A Graph request is already being handled in this conversation")
-    return current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
+    pending = current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
+    if pending is None:
+        return None, None
+    # Resolve the submitted view independently of the latest conversation state.
+    seen = conn.execute(
+        """SELECT c.turn_id FROM agent.turn visible
+           JOIN agent.turn prior ON prior.world_id=visible.world_id
+             AND prior.conversation_id=visible.conversation_id AND prior.sequence<=visible.sequence
+           JOIN agent.connect_transition c ON c.turn_id=prior.turn_id
+           WHERE visible.world_id=%s AND visible.conversation_id=%s AND visible.turn_id=%s
+             AND visible.status='completed' AND visible.sequence<%s AND c.actor_key=%s
+           ORDER BY prior.sequence DESC LIMIT 1""",
+        (turn.world_id, turn.conversation_id, observed_reply_id, turn.sequence, actor),
+    ).fetchone()
+    if not seen or seen[0] != pending.question_turn:
+        raise ApplicationStateConflictError("This reply does not belong to the current Connect question")
+    return pending, seen[0]
+
+
+def recovered_transition(conn, turn):
+    """Only the exact question transferred to the recovered root may be closed."""
+    row = conn.execute(
+        """SELECT c.turn_id, c.actor_key FROM agent.turn_graph_write g
+           JOIN agent.connect_transition c ON c.turn_id=g.answer_to
+           JOIN agent.turn q ON q.turn_id=c.turn_id
+           WHERE g.turn_id=%s AND q.world_id=%s AND q.conversation_id=%s""",
+        (turn.provenance.graph_write_root_turn_id, turn.world_id, turn.conversation_id),
+    ).fetchone()
+    if not row:
+        return None
+    current = current_question(conn, turn.world_id, turn.conversation_id, row[1])
+    if current is not None and current.question_turn == row[0]:
+        return Transition(actor_key=row[1], previous_question=row[0], outcome="committed")
+    return None
 
 
 def append_transition(conn, turn, change: Transition):

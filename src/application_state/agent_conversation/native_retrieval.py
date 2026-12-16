@@ -59,7 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
-    world_action: Literal["graph_connect"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_action: Literal["graph_connect", "cancel_connection"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"

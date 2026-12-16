@@ -273,6 +273,7 @@ class AgentTurnRequest(BaseModel):
     schema_: Literal["dmb_agent_turn_request_v1"] = Field(alias="schema")
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
+    observed_reply_id: UUID | None = Field(default=None, exclude=True)
     conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
     continuation: TurnContinuationReference | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface

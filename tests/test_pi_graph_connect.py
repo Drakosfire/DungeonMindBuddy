@@ -29,7 +29,8 @@ class Wire(httpx2.AsyncBaseTransport):
         self.calls += 1
         body = json.loads(request.content)
         if "action" not in body["questions"]:
-            choices = {"operation": "graph_connect", "requested_work": "graph_connect",
+            work = "cancel_connection" if self.selected == "cancel_connection" else "graph_connect"
+            choices = {"operation": work, "requested_work": work,
                        "source_use": "conversation_only", "source_need": "anchored"}
             assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             return httpx2.Response(200, request=request, json={"model": body["model"],
@@ -277,7 +278,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
               (("person", "Elira Vale"), ("other", "Elira Reed"), ("watch", "Northern Watch"))]
     pending = PendingIdentity(origin_turn=uuid4(), question_turn=uuid4(), missing="source", fixed=people[-1],
         predicate="leads", alternatives=tuple(people[:2]), native_world_id="world", binding_version=1, revision_id="rev")
-    command = connect.ConnectRequest(answer, turn_id=uuid4(), pending=pending)
+    command = connect.ConnectRequest(answer, turn_id=uuid4(), pending=pending, answer_to=pending.question_turn)
     view = dict(nodes=[dict(id=item.object_id, presentation=dict(recorded_names=[item.name])) for item in people],
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     action = SimpleNamespace(envelope=dict(graph=view, native_world_id="world", binding_version=1))
@@ -302,7 +303,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart"])
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -386,7 +387,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
     def next_message(message):
         current = service.get_world_pointer(session.world)
-        payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
+        payload.update(turn_id=str(uuid4()), observed_reply_id=str(service.pending_connect(scope, actor).question_turn),
+                       message=message, conversation_baseline={
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
     if scenario == "restart":
@@ -397,6 +399,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                 "turn_id": payload["turn_id"], "message": payload["message"],
                 "conversation_baseline": payload["conversation_baseline"]})
             assert result.status_code == 200, result.text[:500]
+            intervening = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]["turn_id"]
         assert service.pending_connect(scope, actor) == pending
     if scenario == "repeat":
         next_message("I'm still deciding.")
@@ -405,12 +408,32 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         newer = service.pending_connect(scope, actor)
         assert newer.question_turn != pending.question_turn
         assert newer == pending.model_copy(update={"question_turn": newer.question_turn})
-        from application_state.agent_conversation.connect_objective import append_transition, Transition
+        from application_state.agent_conversation.connect_objective import append_transition, claim_question, Transition
         from application_state.errors import ApplicationStateConflictError
         with service._transaction() as conn, pytest.raises(ApplicationStateConflictError, match="question has changed"):
             append_transition(conn, scope, Transition(actor_key=actor, previous_question=pending.question_turn,
                                                        outcome="cancelled"))
+        from datetime import datetime, timezone
+        late = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
+                               sequence=3, accepted_at=datetime.now(timezone.utc))
+        with service._transaction() as conn:
+            for stale in (pending.question_turn, None, uuid4()):
+                with pytest.raises(ApplicationStateConflictError, match="does not belong"):
+                    claim_question(conn, late, actor, stale)
+            assert claim_question(conn, late, actor, newer.question_turn) == (newer, newer.question_turn)
+    if scenario == "receipt":
+        # Only the owner receipt and durable root survive a lost response.
+        def receipt_only(result, transition):
+            assert result.graph_write_receipt
+            return service.complete_turn(result)
+
+        monkeypatch.setattr(service, "complete_connect_turn", receipt_only)
+    if scenario == "cancel":
+        session.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire("cancel_connection"))
+        monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if scenario == "cancel" else "Elira Vale, not Elira Reed.")
+    if scenario == "restart":
+        payload["observed_reply_id"] = intervening
     for _ in range(2):
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
@@ -420,7 +443,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         assert service.pending_connect(scope, actor) is None
-        assert len(offers) == 2 + (scenario == "repeat") - (scenario == "restart")
+        assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "cancel"})
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):

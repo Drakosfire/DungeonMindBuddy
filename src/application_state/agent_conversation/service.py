@@ -2353,7 +2353,7 @@ class AgentConversationService:
         return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
 
     def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor):
+                              expected_revision, expected_attempt, observation_id, actor, observed_reply_id):
         """Transfer an unopened source request to the Graph owner under the same live claim."""
         from .retry import require_leaf
         from .surface_action_catalog import require_connect_selection
@@ -2367,9 +2367,9 @@ class AgentConversationService:
                     or turn.revision != expected_revision or turn.attempt != expected_attempt):
                 raise ApplicationStateConflictError("The Graph request lost its claim")
             require_leaf(conn, turn)
-            require_connect_selection(turn, observation_id)
-            pending = claim_question(conn, turn, actor)
-            return repo.claim_opening_connect(conn, turn), True, pending
+            choice = require_connect_selection(turn, observation_id)
+            pending, seen = claim_question(conn, turn, actor, observed_reply_id)
+            return repo.claim_opening_connect(conn, turn, seen), True, (pending, seen, choice)
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):
@@ -6345,7 +6345,8 @@ class AgentConversationService:
                     )
                     if reference != result.completion:
                         raise ApplicationStateConflictError("The current lore review changed")
-                if connect_transition is not None or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage):
+                if (connect_transition is not None or result.graph_write_receipt is not None
+                        or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage)):
                     repo.lock_conversation(conn, world_id, result.conversation_id)
                 action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
                     conversation_id=result.conversation_id,turn_id=result.turn_id) if authoring_proposal is not None else None)
@@ -6474,6 +6475,9 @@ class AgentConversationService:
                 or result.completion is not None or execution is not None
             ):
                 raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
+            if connect_transition is None and result.graph_write_receipt is not None:
+                from .connect_objective import recovered_transition
+                connect_transition = recovered_transition(conn, turn)
             if connect_transition is not None:
                 from .connect_objective import append_transition
                 if (turn.provenance.graph_write_root_turn_id is None or result.completion is not None

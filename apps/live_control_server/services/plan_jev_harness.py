@@ -163,8 +163,8 @@ class PlanJevHarness(GovernedConversationRuntime):
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
-                    from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
-                    if intent.scope_observation.requested_work == GRAPH_CONNECT:
+                    from application_state.agent_conversation.surface_action_catalog import CONNECT_ACTIONS
+                    if intent.scope_observation.requested_work in CONNECT_ACTIONS:
                         from .conversation_graph_write import connect_from_opening
                         return connect_from_opening(adapter, intent, dialogue, author_scope_calls, self.decision_transport)
                     if prepare_retrieval_start(adapter) is not None:

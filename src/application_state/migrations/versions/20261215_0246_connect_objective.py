@@ -19,6 +19,8 @@ def upgrade():
             CHECK (pending IS NULL OR (jsonb_typeof(pending) = 'object'
                 AND pending ? 'question_turn' AND pending->>'question_turn' = turn_id::text))
         );
+        ALTER TABLE agent.turn_graph_write ADD COLUMN answer_to uuid
+            REFERENCES agent.connect_transition ON DELETE SET NULL;
         DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime') THEN
             GRANT SELECT, INSERT ON agent.connect_transition TO dmb_app_runtime;

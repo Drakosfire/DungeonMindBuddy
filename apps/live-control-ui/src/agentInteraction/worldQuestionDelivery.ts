@@ -89,6 +89,7 @@ function worldQuestionSlot(account: string, world: string) {
 
 function isQuestion(value: unknown, world: string): value is WorldQuestionRequest {
   if (!exact(value, ['schema','client_thread_id','turn_id','conversation_baseline','surface','owner_scope',
+      ...(record(value) && uuid(value.observed_reply_id) ? ['observed_reply_id'] : []),
       'primary_work','client_work_state','graph_request','graph_selection','message'])) return false;
   const baseline = value.conversation_baseline;
   const graph = value.graph_request;
