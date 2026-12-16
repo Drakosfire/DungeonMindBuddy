@@ -1096,10 +1096,14 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const mechanicsInventory = "/api/live/world-mechanics/associations?";
   if (path.startsWith(mechanicsInventory)) {
-    const worldId = new URLSearchParams(path.slice(mechanicsInventory.length)).get("world_id");
+    const query = new URLSearchParams(path.slice(mechanicsInventory.length));
+    const worldId = query.get("world_id");
+    const nodeId = query.get("node_id");
     const inventory = mechanicsInventory + "world_id=" + encodeURIComponent(worldId ?? "");
     return method === "GET" && init?.body == null && !!worldId
-      && (path === inventory || path === inventory + "&view=picker");
+      && (path === inventory || path === inventory + "&view=picker"
+        || (!!nodeId?.trim() && !nodeId.includes("\0")
+          && path === mechanicsInventory + new URLSearchParams({ world_id: worldId, node_id: nodeId })));
   }
   const creation = /^\/api\/live\/world-play-runs\/v2\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/creation(?::cancel)?)?\?/.exec(path);
   if (creation) {

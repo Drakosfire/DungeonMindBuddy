@@ -494,6 +494,22 @@ it("reads effective hosted run content with the session cookie and one World sel
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("reads one Graph node statblock through the hosted session", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
+  await api.listWorldMechanicsAssociations("managed", "ent:one & two");
+  const path = "/api/live/world-mechanics/associations?world_id=managed&node_id=ent%3Aone+%26+two";
+  expect(fetch.mock.calls[0][0]).toBe(path);
+  expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "same-origin", cache: "no-store" });
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  for (const extra of ["&node_id=other", "&world_id=foreign", "&view=picker"]) {
+    await expect(api.authenticatedApiFetch(path + extra)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("lists hosted World mechanics from the exact picker route using session cookies", async () => {
   const api = await setup();
   hostedOrigin();
