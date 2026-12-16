@@ -2105,10 +2105,11 @@ def test_identity_interpretation_retains_each_mention_without_choosing_a_winner(
 
 
 @pytest.mark.parametrize("suffix", ["’s", "'s", "’", "'"])
-def test_derived_role_cannot_reverse_its_evidence(suffix):
+@pytest.mark.parametrize("role", ["chief surveyor", "chief_surveyor"])
+def test_derived_role_cannot_reverse_its_evidence(suffix, role):
     view = dict(nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
                        for n in ("Ash", "Blue Hills")], completeness={})
-    text = f"Ash and Blue Hills. Blue Hills{suffix} chief surveyor is Ash."
+    text = f"Ash and Blue Hills. Blue Hills{suffix} {role} is Ash."
     refs = facts.references(view, text)
     aliases = {v: k for k, v in refs.labels.items()}
     for target in aliases:
@@ -2116,3 +2117,12 @@ def test_derived_role_cannot_reverse_its_evidence(suffix):
                                            {aliases[target]}) == (target == "Blue Hills")
     assert facts.supported_role_target(text, refs, "surveyor_of", {aliases["Ash"]})
     assert facts.supported_role_target(text, refs, "chief_surveyor", {aliases["Ash"]})
+
+
+@pytest.mark.parametrize("label", ["mentor of", "mentor_of"])
+def test_literal_label_is_independent_of_an_earlier_possessive(label):
+    text = f"Ash’s mentor retired. Connect Ash to Briar as {label}."
+    view = dict(nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                       for n in ("Ash", "Briar")], completeness={})
+    refs = facts.references(view, text)
+    assert facts.supported_role_target(text, refs, "mentor_of", {"b"})
