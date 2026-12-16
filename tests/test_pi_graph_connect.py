@@ -268,6 +268,8 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
 
     async def decide(action, state, options, instruction):
         calls.append(options)
+        assert options["select_0"] == "Choose Elira Vale only. Keep the role and direction unchanged."
+        assert "replace the existing relationship" in options["role"]
         assert options["reverse_0"] == "Explicit reversal to Northern Watch → leads → Elira Vale"
         assert not any("leads" in value for key, value in options.items() if not key.startswith("reverse_"))
         return choice if choice in options else choice + "_0"
@@ -331,7 +333,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             return "cancel"
         if scenario == "repeat" and len(offers) == 2:
             return "unresolved"
-        return next(k for k, value in options.items() if value == "Choose Elira Vale")
+        return next(k for k, value in options.items() if value == "Choose Elira Vale only. Keep the role and direction unchanged.")
 
     monkeypatch.setattr(connect, "identity_decision", decide)
     monkeypatch.setattr(facts, "identity_decision", decide)
@@ -1780,7 +1782,7 @@ def test_whole_group_offer_never_loses_a_competing_name():
     for key, fact in options.items():
         assert {fact["common"], *fact["alternatives"]} == set(objects)
         assert len(fact["alternatives"]) == 2
-    assert options["Tessa or Tisa → Warden (fixed c, choose source)"] == dict(
+    assert options["(Tessa or Tisa) → Warden (fixed c, choose source)"] == dict(
         common="c", missing="source", alternatives=["a", "b"])
 
 
@@ -1852,3 +1854,27 @@ def test_shared_prefix_before_a_full_reference_is_not_a_required_third_party():
     fact = facts.directed(command, dict(graph=view), refs,
                           dict(action="resolve", source="a", target="b", predicate="caretaker"))
     assert fact.source.name == "Dara" and fact.target.name == "Orchard"
+
+
+@pytest.mark.parametrize(("message", "mentions"), [
+    ("Between Dara and the Mill, Dera protects the Mill.", ["a", "c", "b", "c"]),
+    ("Connect the Mill and Dera because Dara protects the Mill.", ["c", "b", "a", "c"]),
+])
+def test_identity_interpretation_retains_each_mention_without_choosing_a_winner(monkeypatch, message, mentions):
+    from types import SimpleNamespace
+
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Mill", "Dera", "Dara")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    action = SimpleNamespace(envelope=dict(graph=view, native_world_id="world", binding_version=1),
+                             previous_user_messages=())
+
+    async def interpret(action, state):
+        assert state["mentions"] == mentions
+        assert set(state["competing_aliases"]) == {"a", "b", "c"}
+        return dict(action="identify", alternatives=["a", "b"], common="c", missing="source", predicate="protects")
+
+    monkeypatch.setattr(facts, "interpret", interpret)
+    result = asyncio.run(facts.resolve(action, connect.ConnectRequest(message, turn_id=uuid4())))
+    assert result.pending.fixed.name == "Mill"
+    assert {p.name for p in result.pending.alternatives} == {"Dara", "Dera"}

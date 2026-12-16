@@ -496,6 +496,14 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 directed corrections
+
+Repeat the conflicting-spelling opener followed by either an explicit captain replacement or reversal in all four origins. The prior panel passed 4/8 here. Three role changes split the vote and one reversal started with the wrong pair of alternatives. Each stopped without a write.
+
+Preserve every mention of competing aliases in order, including repeated references to the same participant. The reasoning model groups the alternatives. Jev sees distinct choices for selecting one person with the existing role, replacing the role and reversing direction. The majority threshold and authority checks stay fixed.
+
+The focused repeat passed 8/8 with decision checks, independent effect readback, protected state and cleanup. Require Myra → captain → Weaver or Weaver → patron_of → Myra respectively. Traces counted 49 Jev and 20 Luna calls including fresh lookups. Reported input/output was 70646/11029 and 22629/4093 respectively, with 2241 reported cached Luna input tokens. Partial provider usage precludes a complete cost. Keep this repeat separate from the 65-case comparison.
+
 ### OM03 saved Build source scope
 
 The [decision audit](#om03-decision-audit) found a missed World lookup. A second run with identical Jev input reopened 30 supports. The original case used a saved page without Connect authority. The mounted Graph controls offered Connect. Test both. Both now bind the same source question to their current work menu at construction, admission and verification. Earlier signed decisions verify against their recorded menus. Retrieval, citation selection and the number of questions on the opening request stay unchanged.

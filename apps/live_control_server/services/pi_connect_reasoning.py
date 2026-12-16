@@ -26,8 +26,11 @@ location or heading outside the requested relationship. Quote the entire separat
 verbatim including its modifier, never just a name or part of the instruction. The assertion must include all mentions of
 both participants and the role without the setting. Otherwise identify. Never set aside a conflicting
 spelling or an alternative participant as context.
-For conflicting names in one position choose identify. Select the directed group with the competing
-names together and give the predicate. If no group is offered supply the competing aliases and common alias.
+For conflicting names in one position choose identify. The mentions list gives the aliases in reading order.
+Compare the participant list with the relationship clause. Keep the participant shared by both clauses
+fixed. Group the competing names for the other participant together, even when the spelling differs.
+Use the relationship clause for the direction and predicate. If no group is offered supply the competing
+aliases and common alias.
 An uncertain person does not make a known role or direction missing. Never choose one spelling over another. An ambiguous alias already
 stands for all its alternatives. Never pick one member. If a fact would discard a conflicting name, identify.
 Use earlier dialogue only for references. Search for missing evidence using a short targeted query.
@@ -48,7 +51,7 @@ def directed_options(objects, required):
     choices = {}
     for fixed in required:
         alternatives = [key for key in required if key != fixed]
-        group = (" or ".join(label(key) for key in alternatives))[:300]
+        group = "(" + " or ".join(label(key) for key in alternatives)[:300] + ")"
         for missing, left, right in (("source", group, label(fixed)), ("target", label(fixed), group)):
             choices[f"{left} → {right} (fixed {fixed}, choose {missing})"] = dict(
                 alternatives=alternatives, common=fixed, missing=missing)

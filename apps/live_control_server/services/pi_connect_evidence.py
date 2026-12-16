@@ -259,6 +259,11 @@ async def resolve(action, command, hits=None):
         actions.append("identify")
         if len(refs.competing) > 2:
             state["competing_aliases"] = refs.competing
+            # The labels alone lose repeated references across clauses. Preserve
+            # their order without exposing offsets or deciding which name wins.
+            state["mentions"] = [alias for _, alias in sorted(
+                (span, alias) for alias in refs.competing for span in refs.positions[alias]
+            )]
             if len(refs.explicit) == 2 and len(refs.fragments) == 1:
                 state["possible_settings"] = list(refs.explicit)
                 actions.append("resolve")
