@@ -496,6 +496,9 @@ class BuildJevHarness:
             return adapter.complete_build_writer(result)
         except Exception as exc:
             primary_error = True
+            if getattr(exc, "code", None) == "conversation_graph_write_unverified":
+                # The Graph owner already closed the claim and recorded the failure.
+                raise
             if adapter.request.build_authored_references is not None and adapter.failure is not None:
                 # The SDK's gate error must not hide the parent's precise refused read.
                 self._capture_failure(adapter, adapter.failure)

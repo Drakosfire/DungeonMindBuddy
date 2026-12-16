@@ -295,7 +295,8 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint"])
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint",
+                                      "rejected_before", "rejected_during"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -534,7 +535,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         # The ordinary opening cannot authorize this cancellation.
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
-    clicked = scenario in {"click", "cancel_click"}
+    clicked = scenario in {"click", "cancel_click", "rejected_before", "rejected_during"}
     if clicked:
         choice = next(c for c in pending.card()["choices"] if c["node_id"] == ids["alice"])
         answer = {"question_turn": str(pending.question_turn), "action": "select", "key": choice["key"]}
@@ -550,6 +551,36 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             del answer["key"]
         assert session.client.post(TURN_URL, json={**payload, "message": "A different choice"}).status_code == 409
         monkeypatch.setattr(connect, "classify_continuation", lambda *a: pytest.fail("Reopened choice"))
+    rejected = scenario in {"rejected_before", "rejected_during"}
+    if rejected:
+        from tests.test_saved_turn_recovery import _status
+        from application_state.agent_conversation import connect_objective
+
+        def reject(identity, principal):
+            with graph._open_store(principal, session.world) as store, store.atomic():
+                store.mark_rejected(str(identity.operation_id), code="stale", error="Stale", updated_at=graph._now())
+            return graph.operation(identity, principal)
+
+        def interrupt(identity, principal):
+            if scenario == "rejected_before":
+                reject(identity, principal)
+            raise graph.NativeGraphExplorerError("lost", "Lost acknowledgement", 503)
+
+        monkeypatch.setattr(graph, "confirm", interrupt)
+        response = session.client.post(TURN_URL, json=payload)
+        assert response.status_code == 503, response.text[:400]
+        status = _status(session.client, session.world, payload["turn_id"]).json()
+        payload["continuation"] = {k: status[k] for k in ("conversation_id", "turn_id", "revision")}
+        assert service.pending_connect(scope, actor)[0] == pending
+        with service._transaction() as conn, monkeypatch.context() as patch:
+            root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
+                                   provenance=SimpleNamespace(graph_write_root_turn_id=status["turn_id"]))
+            assert connect_objective.recovered_transition(conn, root, outcome="rejected")
+            newer = pending.model_copy(update={"question_turn": uuid4()})
+            patch.setattr(connect_objective, "current_question", lambda *a: (newer, None))
+            assert connect_objective.recovered_transition(conn, root, outcome="rejected") is None
+        monkeypatch.setattr(graph, "confirm", reject if scenario == "rejected_during"
+                            else lambda *a: pytest.fail("Reconfirmed a rejection"))
     if scenario == "lost_cancel":
         import os
         import signal
@@ -574,7 +605,11 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
-        if cancelling:
+        if rejected:
+            assert not saved.get("graph_write_receipt") and "rejected" in saved["assistant_text"]
+            request = graph.NativeGraphExplorerGraphRequest(managed_world_id=session.world)
+            assert not graph.graph(request, principal)["graph"]["edges"]
+        elif cancelling:
             assert not saved.get("graph_write_receipt") and "Cancelled" in saved["assistant_text"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
@@ -584,6 +619,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert opening_wire.calls == 1 - (scenario == "restart")
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"}) - clicked
     if clicked:
+        payload.pop("continuation", None)
         payload["conversation_baseline"]["connect_answer"] = {
             "action": "select", "key": str(uuid4()), "question_turn": str(pending.question_turn)}
         assert session.client.post(TURN_URL, json=payload).status_code == 409
@@ -898,6 +934,64 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
     answer = chat.execute(connect.ConnectRequest(message), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           renew=lambda: pytest.fail("unexpected claim renewal"), trace=None, calls=[], transport=wire)
     assert "several" in answer and not wire.calls
+
+
+@pytest.mark.parametrize("boundary", ["absent", "checkpoint", "uncertain", "committed"])
+def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, boundary, application_state_dsn):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStore
+    monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
+
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    identity = chat._identity("managed", turn["turn_id"], step=connect.ConnectRequest.step)
+    context = dict(trace=None, transport=Wire(), calls=[], renew=lambda: None)
+    if boundary != "absent":
+        with monkeypatch.context() as patch:
+            class LostWorker(BaseException):
+                pass
+
+            if boundary == "checkpoint":
+                checkpoint = NativeGraphExplorerStore.checkpoint
+
+                def stop(store):
+                    checkpoint(store)
+                    raise LostWorker()
+
+                patch.setattr(NativeGraphExplorerStore, "checkpoint", stop)
+            else:
+                confirm = graph.confirm
+
+                def lose_ack(*args):
+                    assert confirm(*args)["status"] == "committed"
+                    raise LostWorker()
+
+                patch.setattr(graph, "confirm", lose_ack)
+            with pytest.raises(LostWorker):
+                chat.execute(connect.ConnectRequest(SAVE), **turn, **context)
+        assert len(context["calls"]) == 1
+    if boundary != "checkpoint":
+        monkeypatch.setattr(graph, "prepare", lambda *_: pytest.fail("prepared again"))
+        monkeypatch.setattr(graph, "confirm", lambda *_: pytest.fail("confirmed again"))
+    monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rediscovered candidates"))
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", lambda **_: pytest.fail("redispatched Pi"))
+    recovery = connect.ConnectRecovery()
+    if boundary == "absent":
+        with pytest.raises(chat.GraphWriteUnverified, match="No frozen"):
+            chat.execute(recovery, **turn, **context)
+        assert not context["calls"] and not _read(explorer).json()["graph"]["edges"]
+        return
+    if boundary == "uncertain":
+        with monkeypatch.context() as patch:
+            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            with pytest.raises(chat.GraphWriteUnverified):
+                chat.execute(recovery, **turn, **context)
+    reply = chat.execute(recovery, **turn, **context)
+    assert chat.execute(recovery, **turn, **context) == reply
+    assert graph.operation(identity, explorer.principal, receipt_only=True)["assertion_id"] == reply.receipt.assertion_id
+    edge, = _read(explorer).json()["graph"]["edges"]
+    assert (edge["source_id"], edge["predicate"], edge["target_id"]) == (ids["alice"], "allied_with", ids["tower"])
+    assert len(context["calls"]) == 1
 
 
 @pytest.mark.parametrize("operation", ["connect", "add", "atomic"])

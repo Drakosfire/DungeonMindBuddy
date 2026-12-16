@@ -80,6 +80,8 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
 
     with parent, worker:
         kill_worker_at(send, commit)
+    if operation == "connect":
+        monkeypatch.setattr(commands, "command_for_turn", lambda *_: pytest.fail("reparsed Connect"))
     monkeypatch.setattr(commands, "execute", lambda *_a, **_kw: pytest.fail("redispatched"))
     monkeypatch.setattr(graph, "confirm", lambda *_a, **_kw: pytest.fail("reconfirmed"))
     monkeypatch.setattr(graph, "prepare", lambda *_a, **_kw: pytest.fail("prepared again"))

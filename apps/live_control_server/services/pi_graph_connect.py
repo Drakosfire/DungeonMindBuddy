@@ -23,17 +23,24 @@ class GraphRequest:
     message: str
 
 
+class ConnectOperation:
+    tool = "graph_connect"
+    kind = "connect"
+    step = "connect:1"
+
+
 @dataclass(frozen=True)
-class ConnectRequest(GraphRequest):
+class ConnectRequest(GraphRequest, ConnectOperation):
     dialogue: tuple[dict, ...] = ()
     turn_id: UUID | None = None
     pending: PendingIdentity | None = None
     answer_to: UUID | None = None
     continuation: Continuation | None = None
     choice_key: str | None = None
-    tool = "graph_connect"
-    kind = "connect"
-    step = "connect:1"
+
+
+class ConnectRecovery(ConnectOperation):
+    """A journal lookup with no dialogue, tool arguments or inference authority."""
 
 
 @dataclass(frozen=True)
@@ -820,6 +827,10 @@ def record_action(observe, identity, stage, reply=None, *, tool="graph_connect")
                      **({"node_id": receipt.node_id} if receipt and tool != "graph_connect" else {})))
 
 
+class RejectedWrite(str):
+    """Terminal journal rejection, distinct from a commit with hidden links."""
+
+
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
@@ -835,7 +846,7 @@ def finish(result, identity, principal, renew, observe, tool):
             return status, "That object already exists. I left it unchanged."
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
-        return status, "The Graph rejected that change. Nothing was saved."
+        return status, RejectedWrite("The Graph rejected that change. Nothing was saved.")
     record_action(observe, identity, "unknown", tool=tool)
     raise GraphWriteUnverified("The Graph hasn't confirmed this change yet.")
 
@@ -858,7 +869,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     from .conversation_graph_write import GraphWriteUnverified
     context = principal, renew, trace, calls, transport, observe
     if verified is None:
-        recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe)
+        checks = {"expected_kind": command.kind} if isinstance(command, ConnectRecovery) else {}
+        recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe, **checks)
         if recovered is not None:
             _, verified = recovered
     if verified is not None:
@@ -878,6 +890,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         prior = tuple(row["content"] for row in command.dialogue if row["role"] == "user")
         action = GraphConnect({}, None, identity, *context, previous_user_messages=prior)
         action.command = command
+    elif isinstance(command, ConnectRecovery):
+        raise GraphWriteUnverified("No frozen relationship was found for this request. Nothing was resubmitted.")
     else:
         envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
         if isinstance(command, ConnectedRequest):

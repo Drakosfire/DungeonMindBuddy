@@ -1729,6 +1729,19 @@ class AgentConversationService:
             confirmation=confirmation, verify_source=verify_source,
         )
 
+    def has_connect_opening(self, world_id, turn_id):
+        """Follow the immutable transfer, including when retrying a retry."""
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            return conn.execute(
+                """SELECT 1 FROM agent.turn t
+                   JOIN agent.turn_graph_write w ON w.turn_id=t.turn_id
+                   JOIN agent.turn_graph_write root ON root.turn_id=w.root_turn_id
+                   JOIN agent.turn origin ON origin.turn_id=root.turn_id
+                   WHERE t.world_id=%s AND t.turn_id=%s AND origin.world_id=t.world_id
+                     AND origin.conversation_id=t.conversation_id AND root.opening IS NOT NULL""",
+                (_world_id(world_id), turn_id),
+            ).fetchone() is not None
+
     def inspect_turn(self, *, world_id: str, turn_id: UUID) -> TurnReadModel:
         """Load one historical turn in its verified World; no pointer/head lookup."""
         world_id = _world_id(world_id)
@@ -2418,6 +2431,9 @@ class AgentConversationService:
         from .connect_objective import current_question
         with self._transaction(_ready_dsn(), read_only=True) as conn:
             return current_question(conn, turn.world_id, turn.conversation_id, actor_key)
+
+    def complete_rejected_connect(self, result: TurnResult) -> Turn:
+        return self._complete_turn(result, prepared_recovery=False, recovered_rejection=True)
 
     def complete_connect_turn(self, result: TurnResult, transition) -> Turn:
         return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
@@ -6418,7 +6434,8 @@ class AgentConversationService:
 
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
-                       pending_current_access=None, revision_authority=None, connect_transition=None) -> Turn:
+                       pending_current_access=None, revision_authority=None, connect_transition=None,
+                       recovered_rejection=False) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
@@ -6443,7 +6460,7 @@ class AgentConversationService:
                     )
                     if reference != result.completion:
                         raise ApplicationStateConflictError("The current lore review changed")
-                if (connect_transition is not None or result.graph_write_receipt is not None
+                if (recovered_rejection or connect_transition is not None or result.graph_write_receipt is not None
                         or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage)):
                     repo.lock_conversation(conn, world_id, result.conversation_id)
                 action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
@@ -6573,9 +6590,10 @@ class AgentConversationService:
                 or result.completion is not None or execution is not None
             ):
                 raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
-            if connect_transition is None and result.graph_write_receipt is not None:
+            if connect_transition is None and (recovered_rejection or result.graph_write_receipt is not None):
                 from .connect_objective import recovered_transition
-                connect_transition = recovered_transition(conn, turn)
+                connect_transition = recovered_transition(
+                    conn, turn, outcome="rejected" if recovered_rejection else "committed")
             if connect_transition is not None:
                 from .connect_objective import append_transition
                 if (turn.provenance.graph_write_root_turn_id is None or result.completion is not None

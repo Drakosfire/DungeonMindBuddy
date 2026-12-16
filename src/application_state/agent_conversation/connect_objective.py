@@ -215,7 +215,7 @@ def claim_question(conn, turn, actor, question_turn, *, continuation=None):
     return pending, question_turn
 
 
-def recovered_transition(conn, turn):
+def recovered_transition(conn, turn, *, outcome):
     """Only the exact question transferred to the recovered root may be closed."""
     row = conn.execute(
         """SELECT c.turn_id, c.actor_key FROM agent.turn_graph_write g
@@ -228,7 +228,7 @@ def recovered_transition(conn, turn):
         return None
     current, _ = current_question(conn, turn.world_id, turn.conversation_id, row[1])
     if current is not None and current.question_turn == row[0]:
-        return Transition(actor_key=row[1], previous_question=row[0], outcome="committed")
+        return Transition(actor_key=row[1], previous_question=row[0], outcome=outcome)
     return None
 
 

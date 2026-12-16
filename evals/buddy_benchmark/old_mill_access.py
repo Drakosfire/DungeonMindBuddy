@@ -106,12 +106,41 @@ CASES["loaded-retry"] = [
     "What might a baker sell at a fair? Just discuss it.",
     *CASES["patron"],
 ]
+CASES["frozen-ack"] = CASES["frozen-retry"] = CASES["loaded-retry"]
 IDENTITY_CASES = {
     "correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous",
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
     "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
 }
 NO_GRAPH_WRITE = {"shepherd", "patron-repeat", "patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+
+
+@contextmanager
+def interrupt_frozen_connect(ack):
+    """Lose the worker after the journal checkpoint or lose the first commit reply."""
+    from apps.live_control_server.services import native_graph_explorer as graph
+
+    owner = graph.NativeGraphExplorerStore
+    checkpoint = owner.checkpoint
+    witness = []
+
+    def stop(store):
+        checkpoint(store)
+        if not witness:
+            witness.append("checkpoint")
+            raise graph.NativeGraphExplorerError("interrupted", "Test interruption", 503)
+
+    confirm = graph.confirm
+
+    def drop_reply(*args, **kwargs):
+        assert not witness, "Repeated confirmation after commit"
+        saved = confirm(*args, **kwargs)
+        assert saved["status"] == "committed"
+        witness.append(saved["assertion_id"])
+        raise graph.NativeGraphExplorerError("interrupted", "Test interruption", 503)
+
+    with (patch.object(graph, "confirm", drop_reply) if ack else patch.object(owner, "checkpoint", stop)):
+        yield witness
 
 
 @contextmanager
@@ -351,7 +380,9 @@ def seed_shepherds(space, *, variant):
 
 
 def exercise(out, bundle, surface, variant):
-    retry = variant == "loaded-retry"
+    ack = variant == "frozen-ack"
+    frozen = ack or variant == "frozen-retry"
+    retry = frozen or variant == "loaded-retry"
     if retry and surface != "saved":
         raise ValueError("Loaded catalog retry requires saved Build")
     sock, origin, token, world, space = setup_world(out)
@@ -378,7 +409,7 @@ def exercise(out, bundle, surface, variant):
         source, target = target, source
         label = "led_by" if variant == "reverse" else "reports_to"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
-    if variant in {"patron", "loaded-retry"}:
+    if variant == "patron" or retry:
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
@@ -485,12 +516,12 @@ def exercise(out, bundle, surface, variant):
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
     spec = dict(entry=entry, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
-                shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant in NAMESAKES)
+                shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, frozen=frozen, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
         patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
-        observe_retry() if retry else nullcontext() as witness,
+        interrupt_frozen_connect(ack) if frozen else observe_retry() if retry else nullcontext() as witness,
         observe_admissions() as admissions,
         patch.object(pi_connect_evidence, "search", wraps=pi_connect_evidence.search) if hint else nullcontext() as searches,
         mount(bundle, sock, world, principal),
@@ -514,19 +545,34 @@ def exercise(out, bundle, surface, variant):
     (out / "state.json").write_text(json.dumps(report))
     assert report["protected"] and code == 0
     result = json.loads((out / "result.json").read_text())
+    if frozen:
+        assert len(admissions) == len(result["posts"]) + 1 and admissions[2] == admissions[1]
+        admissions.pop(2)
     check_admissions(result, admissions, world, principal.subject, spec["firstSend"])
     if hint:
         expected = spec["prompts"][2:3] if variant == "shepherd-exact" else spec["prompts"][2:4]
         assert [c.args[3] for c in searches.call_args_list] == expected
     observed = result["turns"]
     assert len(observed) == len(result["posts"]) == len(turns)
-    if retry:
+    if frozen:
+        resumed = observed[1]
+        assert witness == ([resumed["saved"]["graph_write_receipt"]["assertion_id"]] if ack else ["checkpoint"])
+        assert result["continuation"]["turn_id"] == resumed["saved"]["turn_id"]
+        assert result["continuation"]["conversation_id"] == resumed["saved"]["conversation_id"]
+        first, recovered = sorted(resumed["trace"]["attempts"], key=lambda a: a["attempt"])
+        assert_connect_owner([resumed])
+        assert not recovered.get("decision_actions")
+        assert not any(o["kind"] in {"provider_call", "prompt_reference"}
+                       for o in recovered["observations"]), "Redispatched inference"
+        assert turns[1] == (resumed["saved"]["turn_id"], "completed", 2)
+    elif retry:
         failed, resumed = observed[1:3]
         assert failed["saved"]["status"] in {"interrupted", "failed"}
         assert not failed["saved"].get("graph_write_receipt")
         assert failed["after"] == result["before"]
         assert failed["saved"]["conversation_id"] == resumed["saved"]["conversation_id"]
         assert result["posts"][2]["retry"] == failed["saved"]["turn_id"]
+        assert result["replayed"] == resumed["saved"]["turn_id"]
         menus = witness
         original, retry_id = [post["id"] for post in result["posts"][1:3]]
         required = {"graph_connect", "inspect_relationship", "how_to_connect", "write_current_page"}
@@ -535,13 +581,12 @@ def exercise(out, bundle, surface, variant):
             assert not any(q.startswith("related_page_") for q in opening["questions"]), opening
         assert len(menus[original]) == 1
         assert sum("requested_work" in call["questions"] for call in menus[retry_id]) == 1
-        assert result["replayed"] == resumed["saved"]["turn_id"]
         assert menus[original][0]["catalog"] == []
         assert menus[retry_id][0]["catalog"] == [related], menus
         assert turns[1] == (failed["saved"]["turn_id"], failed["saved"]["status"], 1)
         turns.pop(1)
         observed.pop(1)
-    assert turns == [(t["saved"]["turn_id"], "completed", 1) for t in observed]
+    assert turns == [(t["saved"]["turn_id"], "completed", 2 if frozen and i == 1 else 1) for i, t in enumerate(observed)]
     assert all(
         p["surface"] == ("plan" if (i == 1 and spec["cardEntry"]) or surface in {"prep", "world"} else "build")
         for i, p in enumerate(result["posts"])
@@ -552,7 +597,7 @@ def exercise(out, bundle, surface, variant):
         p.get("work") == {"prep": pid, "saved": doc}.get(surface)
         and p["state"]
         == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
-        for i, p in enumerate(result["posts"][: len(spec["prompts"]) + int(retry)])
+        for i, p in enumerate(result["posts"][: len(spec["prompts"]) + int(retry and not frozen)])
     )
     assert (
         len({t["saved"]["conversation_id"] for t in observed[: len(spec["prompts"])]})
@@ -647,7 +692,7 @@ def exercise(out, bundle, surface, variant):
             assert not any(a.get("decision_actions") for a in attempts)
             assert not any(o["kind"] == "provider_call" for a in attempts
                            for o in a["observations"]), "Reinterpreted an explicit choice"
-    else:
+    elif not frozen:
         check_workflow(observed, variant, write_index)
     if variant == "cancel":
         assert observed[-1]["saved"]["assistant_text"] == "Cancelled. Nothing changed."
@@ -686,7 +731,11 @@ def exercise(out, bundle, surface, variant):
         for o in a["observations"]
         if o["kind"] == "pi_action"
     ]
-    assert [o["stage"] for o in actions] == ["selected", "invoked", "committed"]
+    if frozen:
+        actions = [o for a in (first, recovered) for o in a["observations"] if o["kind"] == "pi_action"]
+        assert [o["stage"] for o in actions] == ["selected", "invoked", "unknown", "recovered" if ack else "committed"]
+    else:
+        assert [o["stage"] for o in actions] == ["selected", "invoked", "committed"]
     operation = actions[0]["operation_id"]
     assert all(
         o["tool"] == "graph_connect" and o["operation_id"] == operation for o in actions

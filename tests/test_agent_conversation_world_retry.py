@@ -97,21 +97,32 @@ def _submission(
     )
 
 
-def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application_state_dsn: str) -> None:
+def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application_state_dsn: str, application_state_database) -> None:
     from application_state.authority import _fingerprint_table
 
     service = AgentConversationService()
     world = "world-chat-graph-migration"
     conversation = _new_conversation(service, world)
     service.accept_turn(_submission(world, conversation.conversation_id, uuid4()))
-    config = alembic_config()
-    command.downgrade(config, "20261210_0229")
+    from tests.application_state.database_fixture import empty_app_state
+
+    # Seed the predecessor directly. Later Connect records forbid downgrade.
     with psycopg.connect(application_state_dsn) as conn:
-        before = _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
-    assert before.row_count == 1
-    command.upgrade(config, "head")
-    with psycopg.connect(application_state_dsn) as conn:
-        assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
+        snapshot = {
+            table: conn.execute(f"SELECT jsonb_agg(r)::text FROM agent.{table} r WHERE world_id=%s", (world,)).fetchone()[0]
+            for table in ("conversation", "world_state", "turn")
+        }
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, "20261210_0229")
+        with psycopg.connect(dsn) as conn:
+            for table, rows in snapshot.items():
+                conn.execute(f"INSERT INTO agent.{table} SELECT * FROM jsonb_populate_recordset(NULL::agent.{table}, %s)", (rows,))
+            before = _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
+        assert before.row_count == 1
+        command.upgrade(config, "head")
+        with psycopg.connect(dsn) as conn:
+            assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
 
 
 def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_state_dsn, monkeypatch):
