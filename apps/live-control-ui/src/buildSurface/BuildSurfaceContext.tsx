@@ -57,6 +57,7 @@ export type BuildSurfaceContextProps = Pick<
   | "refreshDocuments"
   | "hasMoreDocuments"
   | "loadMoreDocuments"
+  | "loadDestinationOptions"
   | "destinationOptions"
   | "suggestedDestinationValue"
   | "suggestedCreateCampaignId"
@@ -82,6 +83,7 @@ export function BuildSurfaceContext({
   refreshDocuments,
   hasMoreDocuments,
   loadMoreDocuments,
+  loadDestinationOptions,
   destinationOptions,
   suggestedDestinationValue,
   suggestedCreateCampaignId,
@@ -191,6 +193,7 @@ export function BuildSurfaceContext({
               }}
               onSelect={selectDocument}
             />}
+            loadDestinationOptions={loadDestinationOptions}
             destinationOptions={destinationOptions}
             suggestedDestinationValue={suggestedDestinationValue}
             creating={creating}
@@ -305,6 +308,7 @@ export function BuildSurfaceContext({
       createError,
       creating,
       destinationOptions,
+      loadDestinationOptions,
       displayTitle,
       documentHeaderHost,
       draftActionsRef,

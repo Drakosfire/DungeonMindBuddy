@@ -48,6 +48,7 @@ export interface BuildDocumentImportSubmitPayload extends BuildDocumentCreateSub
 
 export interface BuildDocumentCreateControlProps {
   openDocumentControl?: ReactNode;
+  loadDestinationOptions?: () => void;
   destinationOptions: readonly BuildSourceDestinationOption[];
   suggestedDestinationValue: string | null;
   creating?: boolean;
@@ -104,6 +105,7 @@ function parseExistingDestination(
 
 export function BuildDocumentCreateControl({
   openDocumentControl,
+  loadDestinationOptions,
   destinationOptions,
   suggestedDestinationValue,
   creating = false,
@@ -152,6 +154,9 @@ export function BuildDocumentCreateControl({
     return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
   }, [disabled, creating, onSubmit]);
   const [importOpen, setImportOpen] = useState(false);
+  useEffect(() => {
+    if (createOpen || importOpen) loadDestinationOptions?.();
+  }, [createOpen, importOpen, loadDestinationOptions]);
   const importDialog = useRef<HTMLDialogElement>(null);
   const importOpener = useRef<HTMLElement | null>(null);
   function openImport() {

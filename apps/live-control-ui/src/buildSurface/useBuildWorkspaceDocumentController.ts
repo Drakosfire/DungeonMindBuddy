@@ -269,6 +269,7 @@ export interface BuildWorkspaceDocumentController {
   hasMoreDocuments: boolean;
   loadMoreDocuments: () => void;
   /** Existing campaign + managed-world destinations for New Source / Import. */
+  loadDestinationOptions?: () => void;
   destinationOptions: BuildSourceDestinationOption[];
   suggestedDestinationValue: string | null;
   suggestedCreateCampaignId: string | null;
@@ -304,7 +305,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const [campaignTags, setCampaignTags] = useState<string[]>([]);
   const [documentCursor, setDocumentCursor] = useState<{ updatedAt: string; documentId: string } | null>(null);
   const [listStatus, setListStatus] = useState<BuildDocumentListStatus>("loading");
-  const [managedWorlds, setManagedWorlds] = useState<WorldContainerRecord[]>([]);
+  const [managedWorlds, setManagedWorlds] = useState<WorldContainerRecord[]>();
+  const catalogRequest = useRef<AbortController | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [activationError, setActivationError] = useState<string | null>(null);
@@ -331,15 +333,32 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const selectorListGenerationRef = useRef(0);
 
   const activeDocumentId = activeRecord?.document_id ?? null;
+  useEffect(() => {
+    setManagedWorlds(undefined);
+    return () => {
+      catalogRequest.current?.abort();
+      catalogRequest.current = null;
+    };
+  }, [authStatus, subject, selectedWorldId]);
+
   const refreshManagedWorlds = useCallback(async () => {
     if (guestBuildActive()) return;
+    catalogRequest.current?.abort();
+    const request = new AbortController();
+    catalogRequest.current = request;
     try {
-      const listed = await listWorldContainers();
-      setManagedWorlds(listed.records);
+      const listed = await listWorldContainers(request.signal);
+      if (!request.signal.aborted) setManagedWorlds(listed.records);
     } catch {
-      // Keep last-known managed worlds; source create still fails closed if root missing.
+      // Keep the verified World available. Reopening retries an initial failure.
+    } finally {
+      if (catalogRequest.current === request) catalogRequest.current = null;
     }
   }, []);
+
+  const loadDestinationOptions = useCallback(() => {
+    if (!catalogRequest.current) return refreshManagedWorlds();
+  }, [refreshManagedWorlds]);
 
   const refreshDocuments = useCallback(async (
     before?: { updatedAt: string; documentId: string },
@@ -531,7 +550,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         if (sequence !== historyOpen || listsStarted) return;
         listsStarted = true;
         void refreshDocuments();
-        void refreshManagedWorlds();
+        if (!selectedWorldId) void refreshManagedWorlds();
       };
       if (remembered || readDocumentIdFromSearch(search)) void open.then(refreshLists);
       else refreshLists();
@@ -546,7 +565,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
     };
-  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle]);
+  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {
@@ -744,12 +763,12 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         value,
       });
     }
-    if (guestBuildActive() && selectedWorld.kind === "managed") {
+    if (selectedWorld.kind === "managed") {
       options.push({ kind: "world", worldId: selectedWorld.worldId, label: selectedWorld.name,
         value: `world:${selectedWorld.worldId}` });
       seen.add(`world:${selectedWorld.worldId}`);
     }
-    for (const world of managedWorlds) {
+    for (const world of managedWorlds ?? []) {
       // Kind-qualified values stay distinct even when world_id collides with a
       // campaign id (e.g. managed world "Longmont C2" → world_id longmont-c2).
       const value = `world:${world.world_id}`;
@@ -1173,6 +1192,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     loadMoreDocuments: () => {
       if (documentCursor && listStatus === "ready") void refreshDocuments(documentCursor);
     },
+    loadDestinationOptions: selectedWorldId && !managedWorlds && !guestBuildActive() ? loadDestinationOptions : undefined,
     destinationOptions,
     suggestedDestinationValue,
     suggestedCreateCampaignId,
