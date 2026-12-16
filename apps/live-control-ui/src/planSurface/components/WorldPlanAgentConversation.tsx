@@ -335,8 +335,9 @@ function isDirectGraphCommand(message: string): boolean {
 
 // The durable server result identifies the operation, including no-effect
 // clarifications. A retrieval answer or a proposal cannot stand in for it.
-function ownerReplyKeys(reply: unknown): string[] | null {
-  if (!isRecord(reply) || reply.schema !== "dmb_agent_turn_response_v1"
+function ownerReplyKeys(reply: unknown, run = false): string[] | null {
+  if (!isRecord(reply) || reply.schema !== (run ? "dmb_agent_play_source_turn_response_v1" : "dmb_agent_turn_response_v1")
+    || (run && reply.capability_reply !== true)
     || !isRecord(reply.conversation)
     || !commandUuid(reply.conversation.conversation_id) || reply.conversation.pointer_status !== "reused"
     || reply.conversation.pointer_id !== null || Object.hasOwn(reply, "plan_proposal")) return null;
@@ -2376,6 +2377,12 @@ async function worldTurnIdempotencyKey(worldId: string, turnId: string, kind: "t
   }
 }
 
+// A claimed action releases retrieval, retaining the exact immutable Run basis.
+function ownerRunBasis(request: WorldPlayAgentTurnRequestV1): WorldPlayAgentTurnRequestV1 | null {
+  if (request.graph_request.mode !== "world" || !request.conversation_baseline || request.authored_references) return null;
+  return {...request, graph_request: {mode:"none"}};
+}
+
 async function confirmedReadOnlyTurn(
   page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn,
   correlations?: ReadonlyMap<string, string>,
@@ -2388,16 +2395,23 @@ async function confirmedReadOnlyTurn(
     ?? await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
   const matching = page.turns.filter(turn => {
     const basis = turn.provenance.primary_work;
-    return (turn.turn_id === request.turn_id || (key && "idempotency_key" in turn && turn.idempotency_key === key))
+    const runSource = request.primary_work.kind !== "run" ? null : turn.provenance.capability_reply
+      ? ownerRunBasis(request as WorldPlayAgentTurnRequestV1)
+      : request.graph_request.mode === "none" ? request as WorldPlayAgentTurnRequestV1 : null;
+    // The server assigns its own turn ID. Only the persisted World key
+    // correlates the saved reply with this submission.
+    return key && "idempotency_key" in turn && turn.idempotency_key === key
+      && turn.provenance.surface_instance_id === request.surface.instance_id
       && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status)
       && turn.user_text === request.message && turn.provenance.world_id === request.owner_scope.world_id
       && turn.provenance.surface_id === request.surface.surface_id && basis.kind === request.primary_work.kind
       && basis.object_id === request.primary_work.object_id && basis.revision === String(request.primary_work.expected_revision)
       && (request.primary_work.kind !== "build" || basis.content_sha256 === request.primary_work.expected_content_sha256)
-      && (request.primary_work.kind !== "run" || (request.graph_request.mode === "none"
-        ? "play_source_context" in turn && isPlaySourceContext(turn.play_source_context,request as WorldPlayAgentTurnRequestV1)
+      && (request.primary_work.kind !== "run" || (runSource
+        ? "play_source_context" in turn && isPlaySourceContext(turn.play_source_context,runSource)
           && isPlaySourceProvenanceBound(turn.play_source_context,turn.provenance,request.owner_scope.world_id)
         : (() => {
+        if (turn.provenance.capability_reply || request.graph_request.mode !== "world") return false;
         const context = graphContextForTurn(turn);
         const unclaimed = rulesContextForTurn(turn)?.unclaimed_context;
         const receipt = unclaimed?.receipt ?? context?.receipt;
@@ -5416,8 +5430,11 @@ export function WorldPlanAgentConversation({
 
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const mixed = response.schema === 'dmb_agent_rules_turn_response_v1' || response.schema === 'dmb_agent_play_rules_turn_response_v1';
-      const nativePlay = request.primary_work.kind === 'run' && request.graph_request.mode === 'world';
-      const sourcePlay = request.primary_work.kind === 'run' && request.graph_request.mode === 'none';
+      const run = request.primary_work.kind === "run";
+      const ownerKeys = ownerReplyKeys(response, run);
+      const ownerRun = run && ownerKeys ? ownerRunBasis(request as WorldPlayAgentTurnRequestV1) : null;
+      const nativePlay = run && !ownerRun && request.graph_request.mode === 'world';
+      const sourcePlay = ownerRun ?? (run && request.graph_request.mode === "none" ? request as WorldPlayAgentTurnRequestV1 : null);
       const expectedSchema = mixed ? sourcePlay ? 'dmb_agent_play_rules_turn_response_v1' : 'dmb_agent_rules_turn_response_v1'
         : nativePlay ? 'dmb_agent_play_graph_turn_response_v1' : sourcePlay ? 'dmb_agent_play_source_turn_response_v1' : 'dmb_agent_turn_response_v1';
       const loreReference = 'lore_save_review' in response ? response.lore_save_review : undefined;
@@ -5433,11 +5450,13 @@ export function WorldPlanAgentConversation({
       const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
-      const graphKeys = ownerReplyKeys(response);
-      const directGraphReply = graphKeys !== null && !pendingBuild && request.primary_work.kind === "build" && !guestBuildActive()
+      const ownerReply = ownerKeys !== null && !pendingBuild && (!run || !!ownerRun) && !guestBuildActive()
+        && (!originConversationId || response.conversation.conversation_id === originConversationId)
+        && response.answer.status === "ok" && response.answer.code === null && response.answer.message === null
+        && response.answer.graph_grounded === false
         && !("clarification_choice" in request && request.clarification_choice)
         && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });
-      const contextKeys = [...(directGraphReply ? graphKeys : []), ...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),
+      const contextKeys = [...(ownerReply ? ownerKeys : []), ...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !ownerReply ? ['knowledge_context'] : []),
         ...(sourcePlay ? ['play_source_context'] : [])];
       if (!hasExactKeys(response, ['schema', 'client_thread_id', 'turn_id', 'surface', 'owner_scope', 'primary_work',
         'client_work_state_reported', 'graph', 'conversation', 'answer', ...contextKeys]) || response.schema !== expectedSchema) {
@@ -5465,10 +5484,10 @@ export function WorldPlanAgentConversation({
         || response.primary_work.expected_revision !== request.primary_work.expected_revision
         || response.primary_work.revision_used !== request.primary_work.expected_revision
         || response.client_work_state_reported !== request.client_work_state
-        || !(nativePlay || localLore || pendingBuild || directGraphReply || matchesPlayGraphResponse(response.graph, request))) {
+        || !(nativePlay || localLore || pendingBuild || ownerReply || matchesPlayGraphResponse(response.graph, request))) {
         throw new Error("The reply did not match the saved request. Check World history before continuing.");
       }
-      if (request.primary_work.kind === "build" && request.graph_request.mode === "world" && !localLore && !directGraphReply) {
+      if (request.primary_work.kind === "build" && request.graph_request.mode === "world" && !localLore && !ownerReply) {
         const context = mixed ? response.rules_context.base_context : "knowledge_context" in response ? response.knowledge_context : undefined;
         const unclaimed = mixed ? response.rules_context.unclaimed_context : null;
         if(unclaimed) {
@@ -5490,12 +5509,12 @@ export function WorldPlanAgentConversation({
       }
 
       if (sourcePlay && (!('play_source_context' in response)
-        || !isPlaySourceContext(response.play_source_context,request as WorldPlayAgentTurnRequestV1)
+        || !isPlaySourceContext(response.play_source_context,sourcePlay)
         || !await playSourceContextDigestBound(response.play_source_context)
         || response.answer.graph_grounded || (mixed && response.rules_context.accepted_binding.base_disposition !== 'absent'))) {
         throw new Error('The reply did not match the saved Run edition and scene. Its recovery record was retained.');
       }
-      if (request.primary_work.kind === "run" && request.graph_request.mode === "world") {
+      if (nativePlay) {
         const candidate = mixed ? response.rules_context.base_context : "play_context" in response ? response.play_context : undefined;
         const context = isWorldPlayContextProjection(candidate, isWorldPlanGraphExecution, request as WorldPlayAgentTurnRequestV1) ? candidate : null;
         const unclaimed = mixed ? response.rules_context.unclaimed_context : null;
@@ -5551,7 +5570,8 @@ export function WorldPlanAgentConversation({
       if (!keepBuildPreviewUntilHistory && await clearSavedPlayTurn(stored,true)) {
         sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
       }
-      sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
+      if (sharedConversation) sharedConversation.setHistoryRefreshNonce(current => current + 1);
+      else if (ownerReply) refreshWorldHistory();
     } catch (reason) {
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const terminalMatches = sharedConversation?.history && await confirmedReadOnlyTurn(sharedConversation.history, stored);

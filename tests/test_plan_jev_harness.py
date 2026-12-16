@@ -706,6 +706,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         history_page = agent._project_conversation_history(
             service, world, pointer, conversation, turns, 50, True, delivery)
         assert history_page.turns[-1].lifecycle_status == expected
+        return history_page.turns[-1]
 
     if evidence.startswith("kill_"):
         from tests.turn_worker_loss import qualify_loss
@@ -1034,19 +1035,25 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
             monkeypatch.setattr(opening, "bindings", lambda: (first, second))
             before_calls = len(decisions.calls), len(wire.calls)
-            for _ in range(2):
+            for replayed in (False, True):
                 answer = asyncio.run(post())
                 assert answer.status_code == 200, answer.text[:500]
                 body = answer.json()
                 assert body["capability_reply"] is True
                 assert body["schema"] == "dmb_agent_play_source_turn_response_v1"
                 assert body["play_source_context"]["basis"]["run_id"] == run_id
+                assert body["play_source_context"]["delivery_replay"] is replayed
+                assert body["conversation"]["pointer_status"] == "reused"
                 assert body["conversation"]["conversation_id"] == str(conversation)
                 assert body["answer"]["text"] == "No change needed."
                 assert body["graph"]["status"] == "not_requested"
             assert (len(decisions.calls), len(wire.calls)) == (before_calls[0]+1, before_calls[1])
             assert read_context_snapshot(run_id=run_id, world_id=world) == run_before
             turn = service.list_turns(world, conversation)[-1]
+            saved = check_delivery_reads({"conversation_id": conversation, "turn_id": turn.turn_id}, "completed")
+            assert saved.provenance.capability_reply
+            assert saved.play_source_context.delivery_replay
+            assert saved.play_source_context.basis_sha256 == body["play_source_context"]["basis_sha256"]
             for mutation in (
                 "assistant_text=NULL",
                 "submitted_intent_fingerprint_v1=repeat('a',64)",

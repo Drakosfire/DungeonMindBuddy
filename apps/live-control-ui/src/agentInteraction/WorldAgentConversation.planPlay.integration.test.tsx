@@ -22,6 +22,7 @@ import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
 vi.mock('../api/conversationLibraryApi',async original=>({
  isConversationGraphWriteReceipt:(await original<typeof import('../api/conversationLibraryApi')>()).isConversationGraphWriteReceipt,
+ ownerResultKeys:(await original<typeof import('../api/conversationLibraryApi')>()).ownerResultKeys,
  changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
@@ -1120,13 +1121,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
       surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
       primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
       graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'Original failed request',
+      conversation_baseline:{expected_active_conversation_id:cid,expected_pointer_revision:1,observed_reply_id:null},
       build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
     const key=mode==='legacy'?legacyPendingKey(WORLD):canonicalPendingKey(WORLD,clientTurn);
     const kept=`${legacyPendingKey(WORLD)}:retained:${clientTurn}`;
     const bytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});localStorage.setItem(key,bytes);
     const base=turn('plan',1,''),correlation=await expectedHistoryCorrelationKey(WORLD,clientTurn);
     const terminal={...base,turn_id:failedId,idempotency_key:correlation,lifecycle_status:status,user_text:request.message,assistant_text:null,
-      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
+      provenance:{...base.provenance,surface_id:'build',surface_instance_id:'build-instance',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
       retry_context:{world_id:WORLD,conversation_id:cid,turn_id:failedId,revision:4,root_id:failedId,predecessor_id:null,successor_id:null,ordinal:0,eligible:mode==='eligible',reason:mode==='eligible'?'ready' as const:'send_again' as const}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'} as WorldAgentConversationHistoryResponse);
     const originalSet=Storage.prototype.setItem;
@@ -1580,11 +1582,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
       surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
       primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
       graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'Old World request',
+      conversation_baseline:{expected_active_conversation_id:cid,expected_pointer_revision:1,observed_reply_id:null},
       build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
     const key=`dmb:world-play-pending-turn:v1:${WORLD}`,raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});localStorage.setItem(key,raw);
     const base=turn('plan',1,''),correlation=await expectedHistoryCorrelationKey(WORLD,clientTurn);
     const terminal={...base,turn_id:failedId,idempotency_key:correlation,lifecycle_status:'interrupted' as const,user_text:request.message,
-      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
+      provenance:{...base.provenance,surface_id:'build',surface_instance_id:'build-instance',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
       retry_context:{world_id:WORLD,conversation_id:cid,turn_id:failedId,revision:4,root_id:failedId,predecessor_id:null,successor_id:null,ordinal:0,eligible:true,reason:'ready' as const}};
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async world=>world===WORLD
       ? {...history([terminal]),schema:'dmb_agent_conversation_history_v3'}

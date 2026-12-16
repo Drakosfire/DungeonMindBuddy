@@ -7200,7 +7200,10 @@ it('drops stale saved Graph links after full inspection when only the undo recei
   expect(screen.queryByRole('link',{name:'Open saved relationship'})).toBeNull();
 });
 
-it.each([true,false])('only answers an offered question from the current Run, eligible=%s', async eligible => {
+it.each(['unavailable','stale','saved','lost acknowledgement','foreign history','wrong key','wrong instance','wrong scene','foreign','missing owner'])('only answers an offered question from the current Run, %s', async outcome => {
+  const eligible = outcome !== 'unavailable';
+  const historyReply=['lost acknowledgement','foreign history','wrong key','wrong instance'].includes(outcome);
+  const {nativePlaySourceFixture} = await import('../test/nativePlayContextFixture');
   const {default:wire}=await import('../test/surface-native-play-http.json');
   const id='33333333-3333-4333-8333-333333333331';
   const page=history('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',4,[makeTurn(1,id,'Correct the record','Which page?')]);
@@ -7214,8 +7217,33 @@ it.each([true,false])('only answers an offered question from the current Run, el
   const playMode={admittedRun:{worldId,runId:wire.request.primary_work.object_id,runRevision:wire.request.primary_work.expected_revision,
     contentBasis:wire.request.primary_work.play_content_basis,surfaceInstanceId:wire.request.surface.instance_id,
     beatId:wire.request.play_target.beat_id,sceneId:wire.request.play_target.scene_id}};
-  const post=vi.spyOn(turnApi,'postWorldPlayAgentTurn').mockRejectedValueOnce(
-    new liveApi.LiveApiError('Changed',409,{code:'question_answer_stale'}));
+  const post=vi.spyOn(turnApi,'postWorldPlayAgentTurn').mockImplementationOnce(async request=>{
+    if (outcome==='stale') throw new liveApi.LiveApiError('Changed',409,{code:'question_answer_stale'});
+    const {context,provenance} = nativePlaySourceFixture(outcome==='wrong scene'||outcome==='foreign history'
+      ? {...request,play_target:{...request.play_target,scene_id:'scene:different'}} : request);
+    if (historyReply) {
+      if (outcome==='wrong instance') provenance.surface_instance_id='another-instance';
+      const saved={...page,schema:'dmb_agent_conversation_history_v4',turns:[...page.turns,{
+        schema:'dmb_agent_conversation_history_play_source_turn_v1',
+        turn_id:outcome==='wrong key'?request.turn_id:'33333333-3333-4333-8333-333333333332',
+        idempotency_key:outcome==='wrong key'?id:await expectedHistoryCorrelationKey(worldId,request.turn_id),
+        sequence:2,lifecycle_status:'completed',
+        user_text:request.message,assistant_text:'Recovered Run answer.',
+        provenance:{...provenance,capability_reply:true},play_source_context:{...context,delivery_replay:true},
+      }]} as WorldAgentConversationHistoryResponse;
+      api.setCurrent(saved);
+      api.getMessages.mockResolvedValue(api.messages(saved));
+      throw new TypeError('connection lost after commit');
+    }
+    const base=agentResponse(request as unknown as WorldPlanAgentTurnRequestV1,
+      outcome==='foreign'?id:page.conversation_id!, 'Saved.');
+    return {...base,schema:'dmb_agent_play_source_turn_response_v1',
+      surface:{...base.surface,surface_id:'play'},
+      primary_work:{...base.primary_work,kind:'run',object_id:request.primary_work.object_id,content_basis:null},
+      conversation:{...base.conversation,pointer_status:'reused'},
+      ...(outcome==='missing owner'?{}:{capability_reply:true}),play_source_context:context,
+    } as unknown as Awaited<ReturnType<typeof turnApi.postWorldPlayAgentTurn>>;
+  });
   render(conversationElement({playMode}));
   await waitForConversationReady(false);
   const input=screen.getByLabelText('Message DungeonBuddy');
@@ -7237,7 +7265,22 @@ it.each([true,false])('only answers an offered question from the current Run, el
   expect(request.primary_work).toEqual({kind:"run",object_id:playMode.admittedRun.runId,
     expected_revision:playMode.admittedRun.runRevision,play_content_basis:playMode.admittedRun.contentBasis});
   expect(request.authored_references).toBeUndefined();
+  const key=canonicalPendingKey(worldId,request.turn_id);
+  const retainedKey=`${legacyPendingKey(worldId)}:retained:${request.turn_id}`;
+  if (outcome==='lost acknowledgement') {
+    expect(await screen.findByText('Recovered Run answer.')).toBeVisible();
+    await waitFor(()=>expect(localStorage.getItem(retainedKey)).toBeNull());
+    expect(post).toHaveBeenCalledOnce();
+  } else if (outcome!=='stale' && outcome!=='saved') {
+    if (historyReply) expect(await screen.findByText('Recovered Run answer.')).toBeVisible();
+    await waitFor(()=>expect(localStorage.getItem(retainedKey)).not.toBeNull());
+    expect(JSON.parse(localStorage.getItem(retainedKey)!).request).toEqual(request);
+    expect(post).toHaveBeenCalledOnce();
+    return;
+  }
   await waitFor(()=>expect(screen.queryByRole('button',{name:/Journal.*Founding/})).toBeNull());
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(localStorage.getItem(retainedKey)).toBeNull();
   expect(input).toHaveValue('Separate unsent note');
   expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });

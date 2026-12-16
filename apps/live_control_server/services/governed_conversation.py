@@ -137,10 +137,9 @@ class GovernedConversationRuntime(ABC):
             payload["primary_work"]["content_basis"] = (
                 adapter.work.content_basis.model_dump(mode="json")
             )
-        if payload.get("plan_context") is not None:
-            payload["plan_context"]["delivery_replay"] = False
-        if payload.get("play_context") is not None:
-            payload["play_context"]["delivery_replay"] = False
+        for key in ("plan_context", "play_context", "play_source_context"):
+            if payload.get(key) is not None:
+                payload[key]["delivery_replay"] = False
         if payload.get("rules_context") is not None:
             for key in ("base_context", "unclaimed_context"):
                 if payload["rules_context"].get(key) is not None:
