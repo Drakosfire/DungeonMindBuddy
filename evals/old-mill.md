@@ -241,6 +241,10 @@ After removing the remaining initializers, all eight cases passed, including fou
 
 The matched panel used 45 Jev calls (57,841 input and 10,886 output tokens) and four writer calls (5,665 input and 397 output tokens). No cost was reported. The admission owner itself made zero model calls. These individual timings are diagnostic, not a speed claim.
 
+On the final admission candidate, four ordinary questions returned cited answers with zero operations. Send to trace took 6,880 ms in saved Build, 3,359 ms in blank Build, 4,359 ms in Prep and 4,852 ms without a Plan. The panel used 14 Jev calls (25,848 input and 4,193 output tokens) and four gpt-6-luna calls (5,772 input and 1,042 output tokens). Cost was unavailable. All eight disposable databases were removed.
+
+**Signed in on [d704c222e38](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49729737727).** Saved Build offered three Eliras in prose. After reload, the question remained open with no patron edge. Answering in blank Build saved Elira Quill → patron of → Nolan Vale. Both Graph links reopened correctly after reload. A fresh unrelated Prep chat cited Elira Quill from Graph. That lookup exceeded 18 seconds and showed repeated full-document reads. Investigate separately before claiming performance parity. Adventure without a Plan asked which Elira for Corvin Vale. Cancellation in saved Prep persisted in Build as “Cancelled. Nothing changed.” The mill page and orchard Plan stayed intact. Refreshed history confirmed both owned chats gone and the unrelated chat preserved. This verifies conversation continuity. The interactive Shepherd card and elimination of repeat votes remain open.
+
 #### OM03 durable identity sample
 
 The first J01a local browser sample used the frozen `patron-namesakes` prompts, real Jev decisions and one disposable World per origin. The baseline is `2c0a61941d50`. The interrupted #7378 candidate reversed the edge in Prep. This sample tests the replacement of the adjacent-turn reconstruction. It predates the concurrent-claim guard and final question wording.
