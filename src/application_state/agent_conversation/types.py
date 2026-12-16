@@ -28,7 +28,8 @@ from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
-from .revision_commit import RevisionCommitted
+from .action_change import InverseReceipt as InverseReceipt, VerifiedChange
+from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
 from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPageRead, RelatedPageClaim, RelatedPageInclusion
@@ -7320,18 +7321,6 @@ def validate_turn_graph_fields(
             )
 
 
-class InverseReceipt(StrictModel):
-    operation_id: UUID
-    receipt: str = Field(min_length=1)
-
-
-class VerifiedChange(StrictModel):
-    """Display only. Neither side grants authority to repeat or reverse an operation."""
-    before: str | None
-    after: str = Field(min_length=1)
-    undo: InverseReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
-
-
 class ConversationGraphWriteReceipt(StrictModel):
     change: VerifiedChange | None = Field(default=None, exclude_if=lambda value: value is None)
     # A standalone Add has no assertion. Require the key to distinguish a
@@ -7368,6 +7357,7 @@ class Turn(StrictModel):
     status: TurnStatus
     user_text: str
     assistant_text: str | None
+    saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
     provenance: TurnProvenance
@@ -7460,6 +7450,13 @@ class Turn(StrictModel):
     def validate_claim_expiry(self) -> "Turn":
         from .revision_commit import receipt as revision_receipt
         revision_receipt(self)
+        if self.saved_passage is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.saved_passage.turn_id != self.turn_id or self.saved_passage.change is None
+            or self.graph_write_receipt is not None
+            or self.graph_context_execution is not None or self.completion is not None
+        ):
+            raise ValueError("Saved change requires its completed owner turn")
         validate_turn_lifecycle_fields(
             world_id=self.world_id,
             provenance=self.provenance,

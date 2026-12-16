@@ -356,7 +356,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         t.answer_composition_kind, """ + reference_select + ", " + repo._rules_summary_select("t")) if metadata else ""
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
-            f"""SELECT turn_id,sequence,status,{repo.delivery_status_sql()} AS delivery_status,user_text,assistant_text,idempotency_key,
+            f"""SELECT turn_id,conversation_id,sequence,status,{repo.delivery_status_sql()} AS delivery_status,user_text,assistant_text,idempotency_key,
                 revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
@@ -417,17 +417,12 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 message["variant_approval_requested"] = True
             if row["saved_statblocks"]:
                 message["saved_statblocks"] = row["saved_statblocks"]
-            if row.get("revision_replay") is not None:
-                from .revision_commit import SavedPassageLink
-                from .revision_objective import CompletedRevision
-                replay = CompletedRevision.model_validate(row["revision_replay"])
-                message["saved_passage"] = SavedPassageLink.from_replay(replay).model_dump(mode="json")
-            elif row.get("revision_receipt") is not None:
-                from .revision_commit import RevisionCommitted, SavedPassageLink
-                saved = RevisionCommitted.model_validate(row["revision_receipt"])
-                message["saved_passage"] = SavedPassageLink.from_receipt(
-                    saved, row["turn_id"], row["assistant_text"]
-                ).model_dump(mode="json")
+            from .revision_commit import SavedPassageLink
+            link = row.get("saved_passage") or SavedPassageLink.historical(
+                row.get("revision_receipt"), row.get("revision_replay"), row["turn_id"], row["assistant_text"],
+            )
+            if link:
+                message["saved_passage"] = link.model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":
                 from .surface_action_catalog import CAPABILITIES
                 question = row["pending_question"]

@@ -94,7 +94,23 @@ class AtomicEffect:
     """A domain write and its durable readback share the locked turn transaction."""
     command_type: type
     commit: Callable
-    read_change: Callable
+    read_receipts: Callable
+    receipt_type: type
+    history_field: str
+
+    def load(self, conn, world, conversation, answers):
+        """One batch of authorized turn IDs. The domain verifies each historical binding."""
+        from application_state.errors import ApplicationStateIntegrityError
+        from .action_change import VerifiedChange
+
+        saved = self.read_receipts(conn, world, conversation, MappingProxyType(answers))
+        if not isinstance(saved, dict) or saved.keys() != answers.keys() or any(
+            type(item) is not self.receipt_type or item.turn_id != key or type(item.change) is not VerifiedChange
+            or self.receipt_type.model_validate(item.model_dump()) != item
+            for key, item in saved.items()
+        ):
+            raise ApplicationStateIntegrityError("Stored action receipts differ from the admitted turns")
+        return saved
 
 
 @dataclass(frozen=True)

@@ -42,11 +42,17 @@ export async function undoSavedAction(world: string, conversation: string, turn:
   return value.undo;
 }
 
-export function isSavedPassage(value: unknown): value is import('./types').SavedPassageLink {
+export function isSavedPassage(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedPassageLink {
   const changed = Object.hasOwn(value ?? {}, 'change');
   if (!exactObject(value, ['turn_id', 'document_id', 'title', ...(changed ? ['change'] : [])])) return false;
   const link = value as Record<string, unknown>;
-  if (changed && (!isChange(link.change) || link.change.before === null)) return false;
+  if (changed) {
+    const provenance = turn.provenance as Record<string, unknown> | undefined;
+    if (!isChange(link.change) || link.change.before === null || link.turn_id !== turn.turn_id
+      || provenance?.capability_reply !== true || provenance.direct_graph_write != null
+      || provenance.graph_write_root_turn_id != null || "graph_write_receipt" in turn
+      || "user_question" in turn) return false;
+  }
   return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
@@ -301,7 +307,7 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');
-    if ('saved_passage' in t && (t.status !== 'completed' || !isSavedPassage(t.saved_passage)))
+    if ('saved_passage' in t && (t.status !== 'completed' || !isSavedPassage(t.saved_passage, t)))
       throw new Error('Saved passage is invalid.');
     if ('user_question' in t && (t.status !== 'completed' || 'graph_write_receipt' in t
       || !validQuestion(t.user_question, t.turn_id))) throw new Error('Saved question is invalid.');
