@@ -9,7 +9,7 @@ from threading import Lock
 from time import monotonic
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from application_state.agent_conversation import library
 from application_state.errors import ApplicationStateError
 from application_state.agent_conversation.retry import AuthoringRetryRequiredError
@@ -51,6 +51,25 @@ def call(function, *args, **kwargs):
         raise HTTPException(exc.status_code, detail={"code":"build_authoring_retry_required","message":str(exc)}) from exc
     except ApplicationStateError as exc:
         raise HTTPException(exc.status_code, detail=str(exc)) from exc
+
+
+async def _no_inverse_arguments(request: Request):
+    if await request.body():
+        raise HTTPException(422, detail="Undo accepts only the saved turn")
+
+
+@router.post("/{conversation_id}/turns/{turn_id}/undo", dependencies=[Depends(_no_inverse_arguments)])
+def undo_saved_action(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+    from apps.live_control_server.services.conversation_opening import undo_action
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    world = _saved_turn_scope(request, world_id, set())
+    principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+    if principal.role != "gm" or principal.auth_method != "hosted_owner":
+        raise HTTPException(403, detail="Only the World owner can undo a saved action")
+    receipt = call(undo_action, world, conversation_id, turn_id, principal)
+    require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+    return {"turn_id": turn_id, "undo": receipt}
 
 
 @router.get("")

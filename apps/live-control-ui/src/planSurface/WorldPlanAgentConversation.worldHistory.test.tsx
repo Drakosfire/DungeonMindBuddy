@@ -6910,6 +6910,16 @@ it('renders both saved Graph links on reopening from lightweight messages', asyn
   expect(toggle.closest('details')).toHaveAttribute('open');
   expect(screen.getByText('Elira → leads → Northern Watch')).toBeVisible();
   expect(api.getHistory).not.toHaveBeenCalled();
+  const undo = vi.spyOn(conversationLibraryApi, 'undoSavedAction')
+    .mockRejectedValueOnce(new Error('Lost acknowledgement'))
+    .mockResolvedValueOnce({operation_id:turn.turn_id,receipt:'42'});
+  fireEvent.click(screen.getByRole('button', {name:'Undo'}));
+  fireEvent.click(await screen.findByRole('button', {name:'Check Undo'}));
+  expect(await screen.findByText('Undone')).toBeVisible();
+  expect(screen.queryByRole('link', {name:'Open saved relationship'})).toBeNull();
+  expect(undo).toHaveBeenCalledTimes(2);
+  expect(undo).toHaveBeenCalledWith(worldId,'conversation-a',turn.turn_id);
+  undo.mockRestore();
 });
 
 it('renders a saved statblock link from lightweight messages without treating it as history authority',async()=>{

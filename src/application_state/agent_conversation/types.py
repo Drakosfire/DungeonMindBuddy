@@ -7320,10 +7320,16 @@ def validate_turn_graph_fields(
             )
 
 
+class InverseReceipt(StrictModel):
+    operation_id: UUID
+    receipt: str = Field(min_length=1)
+
+
 class VerifiedChange(StrictModel):
     """Display only. Neither side grants authority to repeat or reverse an operation."""
     before: str | None
     after: str = Field(min_length=1)
+    undo: InverseReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ConversationGraphWriteReceipt(StrictModel):

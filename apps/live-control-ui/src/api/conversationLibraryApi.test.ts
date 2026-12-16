@@ -314,3 +314,18 @@ it('accepts only distinct choices attached to the saved question', async () => {
     await expect(readActiveConversationMessages('world')).rejects.toThrow()
   }
 })
+
+it('binds Undo to the saved Graph turn and rejects unverified replies', async () => {
+  const {undoSavedAction, isConversationGraphWriteReceipt} = await import('./conversationLibraryApi');
+  const undo = {operation_id: cid, receipt: '42'};
+  const change = {before:null, after:'A → mentors → B', undo};
+  const receipt = {node_id:'a', assertion_id:'relation', change};
+  expect(isConversationGraphWriteReceipt(receipt)).toBe(true);
+  expect(isConversationGraphWriteReceipt({...receipt,change:{...change,undo:{}}})).toBe(false);
+  response({turn_id:tid, undo});
+  await expect(undoSavedAction('world',cid,tid)).resolves.toEqual(undo);
+  expect(authenticatedApiFetch).toHaveBeenCalledWith(
+    '/api/live/agent/worlds/world/conversations/'+cid+'/turns/'+tid+'/undo', expect.objectContaining({method:'POST'}));
+  response({turn_id:cid, undo});
+  await expect(undoSavedAction('world',cid,tid)).rejects.toThrow('verify Undo');
+});

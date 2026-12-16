@@ -318,16 +318,15 @@ def mount(bundle, sock, world, principal):
     from apps.live_control_server.services import native_graph_explorer as g
 
     api = create_app()
-    from apps.live_control_server.routes import agent
     from apps.live_control_server.services import hosted_native_graph_access as access
 
-    local_turn = agent._chat_turn_principal
+    local_turn = access.conversation_graph_principal
     local_access = access.require_explorer_access
     actor = g.NativeGraphPrincipal("local_operator", "gm", "hosted_owner")
 
-    def test_actor(body, request):
-        p = local_turn(body, request)
-        assert p.role == "gm" and body.owner_scope.world_id == world
+    def test_actor(request, world_id, *, authorize_local):
+        p = local_turn(request, world_id, authorize_local=authorize_local)
+        assert p.role == "gm" and world_id == world
         return actor
 
     def test_access(p, w):
@@ -366,7 +365,7 @@ def mount(bundle, sock, world, principal):
     # Substitute only the test principal after authenticating the local request.
     # Never install this fixture in the shipped server or accept another World.
     with (
-        patch.object(agent, "_chat_turn_principal", test_actor),
+        patch.object(access, "conversation_graph_principal", test_actor),
         patch.object(access, "require_explorer_access", test_access),
     ):
         thread.start()

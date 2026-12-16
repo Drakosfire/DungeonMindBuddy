@@ -609,6 +609,7 @@ def hosted(monkeypatch, request):
                 for method in ("GET", "PUT")
                 for key in [(method, "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/name")]
             },
+            ("POST", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/undo"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/retry-attempts"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/discussion-retry-input"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/retry-context"): access.resolve_hosted_conversation_world,
@@ -8473,3 +8474,20 @@ def test_first_save_rejects_padded_world():
     with pytest.raises(HTTPException) as error:
         _first_save_document(None, body)
     assert error.value.status_code == 422
+
+
+def test_hosted_undo_requires_current_world_owner(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.services import conversation_opening
+
+    turn, conversation = uuid4(), uuid4()
+    path = f"/api/live/agent/worlds/managed/conversations/{conversation}/turns/{turn}/undo"
+    reverse = Mock(return_value={"operation_id": str(uuid4()), "receipt": "1"})
+    monkeypatch.setattr(conversation_opening, "undo_action", reverse)
+    assert hosted.client.request("POST", path, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path + "?world_id=foreign").status_code == 403
+    reverse.assert_not_called()
+    result = hosted.client.request("POST", path)
+    assert result.status_code == 200, result.text
+    assert reverse.call_args.args[:3] == ("managed", conversation, turn)
+    assert reverse.call_args.args[-1].auth_method == "hosted_owner"
