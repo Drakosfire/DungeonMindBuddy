@@ -512,7 +512,8 @@ async def identity_decision(action, state, options, instruction):
 async def classify_continuation(action, pending, turn_id, message):
     choices = {"unresolved": "Still deciding, unclear answer or only the fixed object was named.",
                "cancel": "The user cancels the outstanding request.",
-               "role": "Explicitly replace the relationship with a newly specified role, keeping direction.",
+               "role": ("Choose a person AND replace the existing relationship with a different role "
+                        "specified in this reply. Keep the same direction."),
                "new": ("A different task, a fact dropping the fixed object, or discussion. "
                        "Includes connecting two alternatives to each other instead of choosing one.")}
     answer = message.strip().casefold().rstrip(".!?")
@@ -527,7 +528,7 @@ async def classify_continuation(action, pending, turn_id, message):
             continue
         people[f"person_{number}"] = item
         source, target = (name, pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, name)
-        for change, label in (("select", f"Choose {name}"),
+        for change, label in (("select", f"Choose {name} only. Keep the role and direction unchanged."),
                               ("reverse", f"Explicit reversal to {target} → {pending.predicate.replace('_', ' ')} → {source}")):
             key = f"{change}_{number}"
             choices[key] = label
@@ -540,9 +541,9 @@ async def classify_continuation(action, pending, turn_id, message):
         choices["search"] = "The user provides a name or search hint for the missing identity."
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
-        "Which reply matches the user? A name, contrast or distinguishing description can choose one record. "
-        "A named person with a replacement role selects role. A reversal explicitly swaps endpoints "
-        "while preserving the relationship. A different pair or topic starts a new request.")
+        "Which complete change does the reply request? If it gives a different role for a named person, "
+        "choose role. Select a person alone only when no other change is requested. An explicit reversal "
+        "swaps endpoints. A different pair or topic starts a new request.")
     if key == "new":
         return None
     item, change = selections.get(key, (None, key))
