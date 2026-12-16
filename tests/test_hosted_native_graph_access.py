@@ -3213,13 +3213,18 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
         authorize(None)
         saved.append((target, media_owner, asset_id, previous_asset_id))
 
-    def links(target, *, media_owner):
+    from contextlib import nullcontext
+    conn = object()
+    monkeypatch.setattr(inspection_service, "unit_of_work", lambda: nullcontext(conn))
+
+    def links(target, *, media_owner, connection=None):
+        assert connection is None or connection is conn
         assert (target, media_owner) == saved[0][:2]
         return (graph_depictions.GraphDepiction(asset, "a" * 64, "image/png", 3, 3),)
 
     monkeypatch.setattr(graph_depictions, "save_graph_depiction", save)
     monkeypatch.setattr(graph_depictions, "list_graph_depictions", links)
-    monkeypatch.setattr(map_publication, "map_evidence_links", lambda _: {})
+    monkeypatch.setattr(map_publication, "map_evidence_links", lambda *a, **kw: pytest.fail("no visual regions"))
     assert hosted.client.request("POST", path, json=update, session="other-session").status_code == 403
     assert hosted.client.request("POST", path, json=update, origin=None).status_code == 403
     assert hosted.client.request("POST", path, json={**update, "expected_revision_id": "stale"}).status_code == 409
@@ -3233,6 +3238,7 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
     inspection = hosted.client.request("POST", INSPECTION, json=body)
     assert inspection.status_code == 200, inspection.text
     assert inspection.json()["depictions"] == result.json()["depictions"]
+    assert inspection.json()["map_evidence_regions"] == {}
 
 
 def test_hosted_image_import_is_private_and_idempotent(hosted, application_state_dsn):
