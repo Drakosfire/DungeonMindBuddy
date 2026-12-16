@@ -62,6 +62,22 @@ def test_dry_run_adoption_and_exact_replay_preserve_all_metadata_without_files(m
     assert service.get_world('absent') is None
 
 
+def test_owned_catalog_snapshot_preserves_scope_and_grant_order():
+    document = _catalog()
+    service.adopt_world_catalog(document, dry_run=False)
+    foreign = service.save_world(_world('foreign', owner='subject:other'), expected_revision=0)
+    active, unowned, _, provisioning, _ = document.records
+    allowed = [provisioning.world_id, foreign.record.world_id, unowned.world_id, active.world_id, 'missing']
+
+    with observe_storage() as counters:
+        rows = service.list_owned_worlds('subject:owner', allowed)
+    assert [row.record for row in rows] == [active, provisioning]
+    assert [row.revision for row in rows] == [1, 1]
+    # One schema check and one metadata statement, regardless of World count.
+    assert counters['sql_select'].count == 2
+    assert service.list_owned_worlds('subject:owner', []) == []
+
+
 def test_catalog_connection_reuse_keeps_fresh_snapshots_and_closes_on_error(monkeypatch):
     first = service.save_world(_catalog().records[0], expected_revision=0)
     connections = []
