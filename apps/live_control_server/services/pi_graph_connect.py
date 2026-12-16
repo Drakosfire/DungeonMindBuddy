@@ -392,10 +392,11 @@ class GraphAction:
             if self.question_turn:
                 selected = answers["action"]
                 probabilities = result.answers["action"].probabilities
-                evidence["connect_choice"] = dict(
-                    question_turn=self.question_turn, selected=selected, offered=list(request.questions[0].options))
                 if selected != "new" and (not probabilities or not 0.5 < probabilities.get(selected, 0) <= 1):
                     answers["action"] = "unresolved"
+                evidence["connect_choice"] = dict(
+                    question_turn=self.question_turn, selected=selected, effective=answers["action"],
+                    offered=list(request.questions[0].options))
             if self.observe:
                 self.observe(dict(kind="provider_call", **evidence, provider_attempt_id=admitted.attempt_id,
                                   provider=PROVIDER, model=observation.response_model or MODEL,

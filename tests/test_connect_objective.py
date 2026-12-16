@@ -112,7 +112,7 @@ def test_old_mill_rejects_wrong_process_even_with_correct_result(mutation):
     from evals.buddy_benchmark.old_mill_access import check_workflow
 
     opening = dict(action="opening_validated", choice="graph_connect")
-    evidence = dict(question_turn="q", selected="select_1", offered=["select_0", "select_1", "reverse_1"])
+    evidence = dict(question_turn="q", selected="select_1", effective="select_1", offered=["select_0", "select_1", "reverse_1"])
     call = dict(kind="provider_call", provider_attempt_id="a", outcome="response_received", connect_choice=evidence)
     answer = dict(observations=[call], decision_actions=[])
     turns = [
@@ -137,3 +137,46 @@ def test_old_mill_rejects_wrong_process_even_with_correct_result(mutation):
         answer["observations"].clear()
     with pytest.raises(AssertionError):
         check_workflow(turns, "patron-namesakes", 1)
+
+
+@pytest.mark.parametrize("share,expected", [(0.5, None), (0.9, "cancel_connection")])
+def test_old_cancellation_ballot_replays_without_offering_or_authorizing_it_today(share, expected):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativeRetrievalDecisionInputV2, selected_world_action,
+    )
+    from application_state.agent_conversation.surface_action_catalog import (
+        CANCEL_CONNECT, CONNECT_ACTIONS, conversation_work, opening_action_menu,
+    )
+
+    probabilities = {CANCEL_CONNECT: share, "discuss": 1 - share}
+    answer = SimpleNamespace(selected=CANCEL_CONNECT, probabilities=probabilities)
+    result = SimpleNamespace(answers={"requested_work": answer})
+    assert conversation_work(CANCEL_CONNECT, probabilities) == (expected or "discuss")
+    for menu, value in ((True, expected), ("scoped", None)):
+        request = NativeRetrievalDecisionInputV2.model_construct(offer_connect=menu, revision_objective=None)
+        assert selected_world_action(request, result) == value
+    for surface in ("plan", "world", "build"):
+        assert CANCEL_CONNECT not in opening_action_menu(surface, offer_connect="scoped")
+    assert CANCEL_CONNECT not in CONNECT_ACTIONS
+
+
+def test_split_cancellation_and_unclassified_replacement_cannot_pass():
+    from evals.buddy_benchmark.old_mill_access import check_workflow
+
+    opening = dict(action="scope_recorded", choice="graph_connect")
+    evidence = dict(question_turn="q", selected="cancel", effective="unresolved", offered=["cancel", "new", "unresolved"])
+    call = dict(kind="provider_call", provider_attempt_id="a", outcome="response_received", connect_choice=evidence)
+    answer = dict(observations=[call], decision_actions=[])
+    turns = [
+        dict(saved=dict(turn_id="q", conversation_id="c"), trace=dict(attempts=[dict(decision_actions=[opening])])),
+        dict(saved=dict(turn_id="a", conversation_id="c"), trace=dict(attempts=[answer])),
+    ]
+    with pytest.raises(AssertionError, match="split vote"):
+        check_workflow(turns, "cancel", None)
+    answer["decision_actions"].append(opening)
+    evidence.update(selected="new", effective="new")
+    check_workflow(turns, "replace-pair", 1)
+    answer["observations"].clear()
+    with pytest.raises(AssertionError, match="Missing"):
+        check_workflow(turns, "replace-pair", 1)

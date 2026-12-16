@@ -382,6 +382,7 @@ class TracePiAction(TraceEvent):
 
 
 class ConnectChoice(TraceModel):
+    effective: str = Field(min_length=1, max_length=80)
     question_turn: UUID
     selected: str = Field(min_length=1, max_length=80)
     offered: list[str] = Field(min_length=1)

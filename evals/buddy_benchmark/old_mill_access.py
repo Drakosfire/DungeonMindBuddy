@@ -195,7 +195,10 @@ def assert_connect_owner(turns, *, expected_change=None):
         return
     question, answer = turns
     assert openings(question) == ["graph_connect"], "Missing original Connect opening"
-    assert not openings(answer), "Continuation reclassified requested work"
+    if expected_change == "new":
+        assert openings(answer) == ["graph_connect"], "Replacement needs its own unique opening"
+    else:
+        assert not openings(answer), "Continuation reclassified requested work"
     assert question["saved"]["conversation_id"] == answer["saved"]["conversation_id"]
     calls = [o for attempt in answer["trace"]["attempts"] for o in attempt["observations"]
              if o["kind"] == "provider_call" and o.get("connect_choice")]
@@ -209,15 +212,17 @@ def assert_connect_owner(turns, *, expected_change=None):
     assert all(key in {"unresolved", "cancel", "new"} or
                (key.partition("_")[0] in {"select", "reverse", "role"} and key.partition("_")[2].isdigit())
                for key in offered), "Reopened a settled decision"
+    assert evidence["effective"] == selected, "A split vote did not settle the expected choice"
     assert selected.partition("_")[0] == expected_change, "Wrong transition for the user instruction"
 
 
 def check_workflow(observed, variant, write_index):
     answers = (IDENTITY_CASES | PATRON_IDENTITIES.keys() | {"patron-namesakes"}) - {
-        "redirect", "replace-pair", "ambiguous"
+        "ambiguous"
     }
     if variant in answers:
         expected = {
+            "replace-pair": "new", "redirect": "new",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
             "patron-repeat": "unresolved", "patron-reverse": "reverse", "correct-role": "role",
             "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",
@@ -467,6 +472,8 @@ def exercise(out, bundle, surface, variant):
                 for o in a["observations"]
             )
     check_workflow(observed, variant, write_index)
+    if variant == "cancel":
+        assert observed[-1]["saved"]["assistant_text"] == "Cancelled. Nothing changed."
     if write_index is None:
         assert len(observed) == len(spec["prompts"])
         assert before == after and result["before"] == result["after"]

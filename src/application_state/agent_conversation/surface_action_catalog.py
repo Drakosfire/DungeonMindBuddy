@@ -100,7 +100,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP):
         return "discuss"
-    if choice in CONNECT_ACTIONS:
+    if choice in (GRAPH_CONNECT, CANCEL_CONNECT):  # Preserve historical majority checks.
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
