@@ -213,6 +213,7 @@ Run these `OM03-access` variants with ordinary Send from all four origins. The f
 | patron-contrast | Myra, not Mira. | Myra → patron_of → Weaver |
 | patron-unresolved | The Weaver. | No write. Ask which person. |
 | patron-repeat | Repeat the full conflicting prompt unchanged. | No write. Ask again. |
+| patron-reverse | Myra both times, but reverse the direction. | Weaver → patron_of → Myra |
 | patron-correct | Myra, as captain instead. | Myra → captain → Weaver |
 | patron-namesakes | Mira Vale, not Mira Quill. | Use Mira Vale and Mira Quill instead and spell Mira consistently in the first request. Save Mira Vale → patron_of → Weaver. |
 

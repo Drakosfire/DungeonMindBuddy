@@ -527,10 +527,13 @@ class GraphConnect(GraphAction):
                     choices=dict(source=list(self.binding.aliases), target=list(self.binding.aliases),
                                  predicate=list(self.binding.predicates)))
 
-    def question(self, message, options, instructions, *, selected_pair=None, revised=False):
+    def question(self, message, options, instructions, *, selected_pair=None, revised=False, clarification=None):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
         state = dict(objects=dict(zip(self.binding.aliases, self.binding.names, strict=True)),
                      previous_user_messages=list(self.previous_user_messages), request=message)
+        if clarification:
+            state["clarification"] = clarification
+            instructions += " Apply the user's clarification, including any explicit reversal of direction."
         if selected_pair:
             state["objects"] = {alias: state["objects"][alias] for alias in selected_pair}
             if not revised:
@@ -561,7 +564,7 @@ class GraphConnect(GraphAction):
         for key, (left, right) in self.endpoint_choices().items():
             both = f"{names[left]} and {names[right]}"
             if (left, right) in self.binding.original_pairs:
-                options[key] = f"Complete the earlier request with {both}. Keep the original relationship label."
+                options[key] = f"Complete the earlier request with {both}. Keep the original relationship label even when reversing direction."
                 if (left, right) in self.binding.replacement_pairs:
                     options[f"replace_{key}"] = f"New independent instruction connecting {both} to each other with a new relationship."
                 if self.binding.revised_labels:
@@ -675,7 +678,8 @@ class GraphConnect(GraphAction):
                 "Keep the direction requested by the user."
                 if literal else
                 "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."),
-            selected_pair=pair if completing or self.binding.competing_question else None, revised=revised)
+            selected_pair=pair if completing or self.binding.competing_question else None, revised=revised,
+            clarification=message if completing and not literal else None)
         selected = facts.get((await self.decide(decision))["action"])
         if revised and selected:
             self.binding = replace(self.binding, pairs={endpoints: (selected["predicate"],)})

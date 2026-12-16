@@ -81,6 +81,7 @@ PATRON_IDENTITIES = {
     "patron-contrast": "Myra, not Mira.",
     "patron-unresolved": "The Weaver.",
     "patron-repeat": PATRON_CONFLICT,
+    "patron-reverse": "Myra both times, but reverse the direction.",
     "patron-correct": "Myra, as captain instead.",
 }
 for key, answer in PATRON_IDENTITIES.items():
@@ -176,6 +177,9 @@ def exercise(out, bundle, surface, variant):
         names += [("Myra", "person"), ("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Myra", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
+        if variant == "patron-reverse":
+            source, target = target, source
+            lookup = "Who is Myra’s patron?"
         if variant == "patron-correct":
             label = "captain"
             lookup = "Who is the Weaver’s captain?"
