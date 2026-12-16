@@ -146,7 +146,6 @@ class NativePlanIntentInputV1(Strict):
             raise ValueError("Conflicting opening menus")
         return self.recorded_menu or self.capabilities
 
-
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
 
@@ -222,6 +221,7 @@ class NativePlanAuthorScopeInputV1(Strict):
 
 class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -717,7 +717,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance
+        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance, preview_capability
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
@@ -743,6 +743,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
+            preview_capability=preview_capability(answers["requested_work"], reply),
             graph_guidance=graph_guidance(answers["requested_work"], reply),
             selection_only=True if limited and choice == "write_current_page" else None,
             relation="unresolved", selected_alias="none",

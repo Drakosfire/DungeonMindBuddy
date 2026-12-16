@@ -146,3 +146,45 @@ def test_recorded_menu_is_history_only():
     fresh = NativePlanIntentInputV1(question=old.question, capabilities=(CONNECT.key,), source_use_version="v5")
     assert "offer_connect" not in fresh.model_dump(by_alias=True)
     assert CONNECT.preview_key in fresh.prepare().questions[0].options
+
+
+def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import build_intentional_response as build
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.errors import ApplicationStateConflictError
+
+    first, = opening.bindings()
+    spec = catalog.Capability("sample", "Perform a sample", "Preview a sample", "Perform the sample")
+    registry = {first.capability.key: first.capability, spec.key: spec}
+    monkeypatch.setattr(catalog, "CAPABILITIES", registry)
+    monkeypatch.setattr(build, "CAPABILITIES", registry)
+    contracts = build._world_contracts(registry)
+    monkeypatch.setattr(build, "_WORLD_CONTRACTS", contracts)
+    monkeypatch.setattr(build, "_MENU_CONTRACTS", {
+        **build._MENU_CONTRACTS,
+        **{key: (build._WORLD_GUIDANCE, work, resolver) for key, work, resolver in contracts.values()},
+    })
+    adapter = _adapter("build", "owner")
+    adapter.request._admission = SimpleNamespace(question_turn=uuid4(), question_capability=spec.key)
+
+    async def resolve(*args):
+        return "sample answer"
+
+    second = replace(first, capability=spec, resolve=resolve, continuation=object)
+    for enabled in ((first, second), (first,), (second,)):
+        monkeypatch.setattr(opening, "bindings", lambda: enabled)
+        keys = opening.available(adapter)
+        for origin in ("build", "plan", "world"):
+            menu = catalog.opening_action_menu(origin, capabilities=keys)
+            assert set(menu).intersection(registry) == set(keys)
+            for item in registry.values():
+                assert (item.preview_key in menu) == (item.key in keys)
+                assert catalog.preview_capability(item.preview_key, None) == item.key
+                assert catalog.preview_capability(item.preview_key, SimpleNamespace(relation="accept")) is None
+        assert opening.Opening(adapter, []).pending() == (second in enabled)
+        if second in enabled:
+            assert asyncio.run(opening.resolve_question(adapter, [], None)) == "sample answer"
+        else:
+            with pytest.raises(ApplicationStateConflictError):
+                asyncio.run(opening.resolve_question(adapter, [], None))

@@ -271,6 +271,7 @@ class ConversationAdmission:
     pointer_revision: int
     observed_reply_id: UUID | None
     question_turn: UUID | None
+    question_capability: str | None
 
     @property
     def pointer(self) -> WorldPointer:
@@ -987,6 +988,7 @@ class AgentConversationService:
                            requires_reservation=False) -> ConversationAdmission:
         """Bind the submitted pointer once. accept_turn rechecks it under the World lock."""
         from .connect_objective import visible_question
+        from .surface_action_catalog import CONNECT
 
         world_id = _world_id(world_id)
         target, revision = baseline.expected_active_conversation_id, baseline.expected_pointer_revision
@@ -1032,7 +1034,7 @@ class AgentConversationService:
                 elif answer.action == "cancel" and message != "Cancel request":
                     raise ConversationBaselineConflict("That answer does not match the cancellation")
             return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
-                                         baseline.observed_reply_id, question)
+                                         baseline.observed_reply_id, question, CONNECT.key if question else None)
 
     def get_active_conversation(self, world_id: str) -> Conversation | None:
         world_id = _world_id(world_id)
@@ -4747,7 +4749,10 @@ class AgentConversationService:
                     history = verify_focus_locked(conn, turn, objective)
                 if build_response(objective, wire, response) != decision.revision_response:
                     raise ValueError("Build revision differs from the actual vote")
-                from .surface_action_catalog import graph_guidance
+                from .surface_action_catalog import graph_guidance, preview_capability
+                if decision.preview_capability != preview_capability(
+                        response["answers"]["requested_work"]["selected"], decision.revision_response):
+                    raise ValueError("Preview differs from the Build opening")
                 if decision.graph_guidance != graph_guidance(response["answers"]["requested_work"]["selected"], decision.revision_response):
                     raise ValueError("Graph guidance differs from the Build opening")
                 if (work, scope) != (decision.requested_work, decision.discussion_scope):

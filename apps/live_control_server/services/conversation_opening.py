@@ -1,9 +1,8 @@
 """Offer a new objective only after resolving the admitted World question."""
 
 import asyncio
-from dataclasses import dataclass
-
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from application_state.agent_conversation.surface_action_catalog import Capability
 
@@ -56,7 +55,12 @@ def dispatch(adapter, event, dialogue, calls, transport):
 
 
 async def resolve_question(adapter, calls, transport):
-    owner, = (b for b in bindings() if b.capability.key in available(adapter))
+    from application_state.errors import ApplicationStateConflictError
+
+    key = adapter.request._admission.question_capability
+    owner = next((b for b in bindings() if b.capability.key == key), None)
+    if owner is None or not owner.eligible(adapter.request, adapter.native_principal):
+        raise ApplicationStateConflictError("The owner of this question is unavailable")
     return await owner.resolve(adapter, calls, transport)
 
 
@@ -71,7 +75,7 @@ class Opening:
         request = self.adapter.request
         admission = getattr(request, "_admission", None)
         return (admission is not None and admission.question_turn is not None and not request.retry_of
-                and bool(available(self.adapter)))
+                and admission.question_capability in available(self.adapter))
 
 
 class PendingOpening:

@@ -712,8 +712,9 @@ class PlanJevDispatch:
                 selected_fields["revision_response"] = revision_response(self.parent, result)
                 from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
                 selected_fields["world_action"] = selected_world_action(self.parent, result)
-                from application_state.agent_conversation.surface_action_catalog import graph_guidance
+                from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
                 if work := result.answers.get("requested_work"):
+                    selected_fields["preview_capability"] = preview_capability(work.selected, selected_fields["revision_response"])
                     selected_fields["graph_guidance"] = graph_guidance(work.selected, selected_fields["revision_response"])
                 event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:

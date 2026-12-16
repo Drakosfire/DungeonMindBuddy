@@ -265,7 +265,7 @@ def source_need_question(*, contextual=False):
 
 def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
-    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, WORLD_MENU, _EXECUTE_WORLD_MENU):
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU):
         question["instructions"] = (
             "Choose anchored for discussion of a supplied premise, hypothetical, correction, draft or prior dialogue. "
             "A correction supplies information. Honor any request to avoid new searches. "
@@ -1052,7 +1052,15 @@ def _world_contract(keys):
     return (digest(question(guidance=_WORLD_GUIDANCE, work_options=work)), work, _resolver_digest(work))
 
 
-_WORLD_CONTRACTS = MappingProxyType({tuple(CAPABILITIES): _world_contract(tuple(CAPABILITIES))})
+def _world_contracts(keys):
+    # Freeze full and independently available offers for replay, including
+    # when one registration is withheld. Never enumerate a power set.
+    offers = dict.fromkeys((tuple(keys), *((key,) for key in keys)))
+    return MappingProxyType({offer: _world_contract(offer) for offer in offers if offer})
+
+
+_WORLD_CONTRACTS = _world_contracts(CAPABILITIES)
+_WORLD_DIGESTS = frozenset(menu for menu, _, _ in _WORLD_CONTRACTS.values())
 
 
 def build_menu(keys):
@@ -1653,7 +1661,7 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
         if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _PRIOR_SCOPED_MENU, _RESEARCH_MENU_DIGEST,
-                               WORLD_MENU, _EXECUTE_WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
+                               *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
             raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None

@@ -122,6 +122,13 @@ def capability_choices(keys):
     return {label: text for key in keys for label, text in CAPABILITIES[key].choices().items()}
 
 
+def preview_capability(choice, revision):
+    """Retain preview separately from the read-only discussion used to deliver it."""
+    if revision is not None and revision.relation != "new_topic":
+        return None
+    return next((c.key for c in CAPABILITIES.values() if choice == c.preview_key), None)
+
+
 def graph_guidance(choice, revision):
     """Retain the admitted discussion topic separately from effect authority."""
     if choice == GRAPH_ADVICE and (revision is None or revision.relation == "new_topic"):
@@ -151,7 +158,7 @@ def conversation_work(choice, probabilities):
     local edits. Winning a plurality among them does not settle a write.
     Never infer another effect from the distribution or change the raw vote.
     """
-    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or any(choice == c.preview_key for c in CAPABILITIES.values()):
+    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
     if choice in CAPABILITIES or choice == CANCEL_CONNECT:  # Preserve historical majority checks.
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:

@@ -1025,10 +1025,11 @@ class BuildJevHarness:
         choice = verify_build_intent_opening(wire, response,
             menu_digest=execution.policy.action.requested_work_menu_sha256)
         from application_state.agent_conversation.revision_objective import build_response
-        from application_state.agent_conversation.surface_action_catalog import graph_guidance
+        from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
         revision = build_response(getattr(adapter, "revision_objective", None), wire, response)
         event = BuildOpeningIntentSelectedV1(
             revision_response=revision,
+            preview_capability=preview_capability(result.answers["requested_work"].selected, revision),
             graph_guidance=graph_guidance(result.answers["requested_work"].selected, revision),
             kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=len(execution.events),
             controller_attempt_id=UUID(prepared.attempt_id), controller_envelope_sha256=prepared.body_sha256,
