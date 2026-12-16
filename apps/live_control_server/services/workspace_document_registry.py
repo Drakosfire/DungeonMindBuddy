@@ -520,17 +520,6 @@ def _validate_worldbuilding_metadata(
     }
 
 
-def _content_target_owner(target_relpath: str | None) -> str | None:
-    if target_relpath is None or target_relpath == "":
-        return None
-    from application_state.content.service import list_plans, list_runbooks
-
-    for obj in [*list_plans(status=None), *list_runbooks(status=None)]:
-        if obj.target_relpath == target_relpath:
-            return str(obj.work_object_id)
-    return None
-
-
 def create_workspace_document(
     root: Path,
     *,
@@ -631,12 +620,12 @@ def create_workspace_document(
                 )
             except TiptapMarkdownWriteError as exc:
                 raise WorkspaceDocumentRegistryError(str(exc), status_code=422) from exc
-    from application_state.content.service import create_plan, create_runbook
+    from application_state.content.service import campaign_target_owner, create_plan, create_runbook
     from application_state.errors import ApplicationStateError
 
     create_fn = create_plan if kind == "plan" else create_runbook
     try:
-        owner = _content_target_owner(resolved_target)
+        owner = campaign_target_owner(resolved_target)
         if owner is not None:
             raise WorkspaceDocumentRegistryError(
                 "target_relpath is already owned by another workspace document: "

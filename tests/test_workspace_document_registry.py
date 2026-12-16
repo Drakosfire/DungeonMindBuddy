@@ -578,6 +578,27 @@ def test_commit_receipt_matches_snapshot_fingerprint(root: Path) -> None:
     assert receipt.committed_record.document_id == snapshot.record.document_id
 
 
+def test_campaign_target_checks_both_kinds_without_listing_documents(root: Path, monkeypatch) -> None:
+    from application_state.content import repository, service
+
+    target = "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Prep/Session 28 Prep.md"
+    service.create_world_plan(world_id="separate", title="World Plan", target_relpath=target)
+
+    def reject_listing(*args, **kwargs):
+        pytest.fail("Checking a target path should not list campaign documents")
+
+    monkeypatch.setattr(repository, "list_work_objects", reject_listing)
+    owner = create_workspace_document(
+        root, title="First", campaign_id="first", kind="runbook", target_relpath=target,
+    )
+    with pytest.raises(WorkspaceDocumentRegistryError) as conflict:
+        create_workspace_document(
+            root, title="Second", campaign_id="second", kind="plan", target_relpath=target,
+        )
+    assert conflict.value.status_code == 409
+    assert owner.document_id in str(conflict.value)
+
+
 def test_create_rejects_duplicate_non_null_target_relpath(root: Path) -> None:
 
     target = "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Prep/Session 28 Prep.md"

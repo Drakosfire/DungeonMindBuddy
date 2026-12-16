@@ -252,6 +252,13 @@ def get_runbook_optional(document_id: str) -> WorkObject | None:
     return found
 
 
+def campaign_target_owner(target_relpath: str | None) -> UUID | None:
+    if not target_relpath:
+        return None
+    with checked_unit_of_work() as conn:
+        return repo.campaign_target_owner(conn, target_relpath)
+
+
 def list_world_plan_options(*, world_id: str) -> list[tuple[str, str, int]]:
     with checked_unit_of_work() as conn:
         repo.require_inventory_world(conn, world_id)
