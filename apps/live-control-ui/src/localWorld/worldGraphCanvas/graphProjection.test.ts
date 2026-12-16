@@ -303,6 +303,17 @@ describe("loaded corpus exploration", () => {
     }
   });
 
+  it("leaves caption space when the root has a pinned neighbor", async () => {
+    const { snapshot } = await graphRecord();
+    const objects = snapshot.objects.slice(0, 2);
+    const index = indexLocalWorldGraph({ ...snapshot, objects, relationships: snapshot.relationships.slice(0, 1) });
+    const pinned = objects.map(object => object.id).sort()[1];
+    const pin = { x: 700, y: 640 };
+    const positions = createGraphFallbackPositions(index, { savedPositions: { [pinned]: pin } });
+    expect(positions.get(pinned)).toEqual(pin);
+    expect(minimumBubbleGap(positionedNodes(index, positions))).toBeGreaterThanOrEqual(50);
+  });
+
   it("packs neighbors tightly around larger real hubs with radius-aware separation", async () => {
     const record = await graphRecord();
     const objects = Array.from({ length: 40 }, (_, i) => ({ ...record.snapshot.objects[0], id: `ring:${i}` as typeof record.snapshot.objects[number]["id"] }));

@@ -260,7 +260,8 @@ export function createGraphFallbackPositions(
     Math.max(origin.x, MAX_GRAPH_COORDINATE - origin.x),
     Math.max(origin.y, MAX_GRAPH_COORDINATE - origin.y),
   );
-  function placeRoot(r: number): Point {
+  function placeRoot(id: Id): Point {
+    const r = radius(id);
     for (let attempt = 0; attempt < 2048; attempt += 1) {
       const slot = rootCursor++;
       const distance = 70 * Math.sqrt(slot);
@@ -269,7 +270,7 @@ export function createGraphFallbackPositions(
       if (distance > maximumRootDistance + 1) break;
       const angle = slot * 2.399963229728653;
       const point = { x: origin.x + distance * Math.cos(angle), y: origin.y + distance * Math.sin(angle) };
-      if (available(point, r)) return point;
+      if (available(point, r, id)) return point;
     }
     return emergency();
   }
@@ -277,7 +278,7 @@ export function createGraphFallbackPositions(
   const sine = new Float64Array(48);
   for (const group of groups) {
     const rootId = group[0];
-    if (!result.has(rootId)) occupy(rootId, placeRoot(radius(rootId)));
+    if (!result.has(rootId)) occupy(rootId, placeRoot(rootId));
     const root = result.get(rootId)!;
     for (const id of group.slice(1)) {
       if (result.has(id)) continue;
@@ -309,7 +310,7 @@ export function createGraphFallbackPositions(
           if (score < best) { best = score; chosen = point; }
         }
       }
-      occupy(id, chosen ?? placeRoot(r));
+      occupy(id, chosen ?? placeRoot(id));
     }
   }
   // Bounded settling pulls each real component inward without moving pins or
