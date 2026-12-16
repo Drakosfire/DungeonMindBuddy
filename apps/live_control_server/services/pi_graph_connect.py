@@ -400,6 +400,18 @@ class GraphConnect(GraphAction):
             revision = current["graph"]["revision_id"]
             if revision == pending.revision_id and pending.search_key(command.message) in pending.searches:
                 return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
+            # Inspect already admitted every name matching the hint. A broad
+            # surname search can truncate even when the exact records are here.
+            hint = " ".join(command.message.casefold().split())
+            exact = {
+                node["id"]: name
+                for node in current["graph"]["nodes"]
+                if node["id"] != pending.fixed.object_id and node["id"] not in pending.rejected
+                for name in node["presentation"]["recorded_names"]
+                if " ".join(name.casefold().split()) == hint
+            }
+            if exact:
+                return self.stop(refresh_choices(command, current["graph"], exact))
             result = Search(command.message)
         else:
             result = await answer_identity(command, self) if decision else await resolve(self, command, hits)

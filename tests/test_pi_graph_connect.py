@@ -435,6 +435,19 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         refreshed = submit("search", "Westbridge")
         assert [p.object_id for p in refreshed.alternatives] == ["new"]
         assert refreshed.revision_id == "later" and queries == ["Westbridge", "Westbridge"]
+        submit("reject", "None of these")
+
+        def namesakes(*args):
+            result = updated(*args)
+            for key in ("one", "two"):
+                result["graph"]["nodes"].append(dict(id=key, presentation=dict(recorded_names=["Nolan Vale"])))
+            return result
+
+        monkeypatch.setattr(graph, "action_candidates", namesakes)
+        exact = submit("search", "nOLAN   VALE")
+        assert {p.object_id for p in exact.alternatives} == {"one", "two"}
+        assert exact.fixed == original.fixed and exact.predicate == original.predicate
+        assert queries == ["Westbridge", "Westbridge"] and len(offers) == 1
         assert submit("cancel", "Cancel request") is None
         return
     if scenario == "answer":
