@@ -437,6 +437,9 @@ def test_surface_harness_delegates_to_one_registered_dispatch(surface):
     import ast
     from pathlib import Path
 
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+
+    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
     path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
     tree = ast.parse(path.read_text())
     imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
@@ -447,6 +450,8 @@ def test_surface_harness_delegates_to_one_registered_dispatch(surface):
     assert sum(isinstance(call.func, ast.Name) and call.func.id == dispatch[0] for call in calls) == 1
     owners = {"pi_graph_connect", "conversation_graph_write", "connect_objective", "revision_commit"}
     for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            assert node.value not in keys
         if isinstance(node, ast.ImportFrom):
             assert not owners.intersection((node.module or "").split("."))
         if isinstance(node, (ast.ImportFrom, ast.Import)):
