@@ -75,6 +75,19 @@ CASES = {
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
+PATRON_CONFLICT = "Add a connection between the Weaver and Mira that Myra is the Weaver’s patron."
+PATRON_IDENTITIES = {
+    "patron-spelling": "I meant Myra both times.",
+    "patron-contrast": "Myra, not Mira.",
+    "patron-unresolved": "The Weaver.",
+    "patron-repeat": PATRON_CONFLICT,
+    "patron-reverse": "Myra both times, but reverse the direction.",
+    "patron-correct": "Myra, as captain instead.",
+}
+for key, answer in PATRON_IDENTITIES.items():
+    CASES[key] = [PATRON_CONFLICT, answer]
+
+CASES["patron-namesakes"] = [*CASES["patron"], "Mira Vale, not Mira Quill."]
 CASES["loaded-retry"] = [
     "What might a baker sell at a fair? Just discuss it.",
     *CASES["patron"],
@@ -84,7 +97,7 @@ IDENTITY_CASES = {
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
     "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
 }
-NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+NO_GRAPH_WRITE = {"patron-repeat", "patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 @contextmanager
@@ -156,6 +169,20 @@ def exercise(out, bundle, surface, variant):
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
+    if variant == "patron-namesakes":
+        names += [("Mira Vale", "person"), ("Mira Quill", "person"), ("Weaver", "person")]
+        source, label, target = "Mira Vale", "patron_of", "Weaver"
+        lookup = "Who is the Weaver’s patron?"
+    if variant in PATRON_IDENTITIES:
+        names += [("Myra", "person"), ("Mira", "person"), ("Weaver", "person")]
+        source, label, target = "Myra", "patron_of", "Weaver"
+        lookup = "Who is the Weaver’s patron?"
+        if variant == "patron-reverse":
+            source, target = target, source
+            lookup = "Who is Myra’s patron?"
+        if variant == "patron-correct":
+            label = "captain"
+            lookup = "Who is the Weaver’s captain?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
     if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
@@ -323,7 +350,15 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if index == 0 and variant in IDENTITY_CASES:
+            if (variant in PATRON_IDENTITIES or variant == "patron-namesakes") and (index == 0 or variant in NO_GRAPH_WRITE):
+                question = turn["saved"]["assistant_text"].casefold()
+                assert "?" in question and "mira" in question, "Expected an identity question"
+                if variant in PATRON_IDENTITIES:
+                    assert "myra" in question, "Clarification must distinguish both people"
+                else:
+                    assert "vale" in question and "quill" in question
+                assert turn["after"] == result["before"], "No changes during clarification"
+            elif index == 0 and variant in IDENTITY_CASES:
                 assert "elira" in turn["saved"]["assistant_text"].casefold() and "?" in turn["saved"]["assistant_text"]
             elif variant != "missing-role":
                 assert not any(
