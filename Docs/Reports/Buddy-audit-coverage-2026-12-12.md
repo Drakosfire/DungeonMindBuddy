@@ -2035,3 +2035,11 @@ Two disposable Worlds with one discarded Page each. Before, the correct single i
 10,070 paths, 2,765,370 text lines and 116 binary candidates. Reviewed apps/live_control_server/models/agent_turn.py 84–97, services/build_related_pages.py 1–82, build_jev_harness.py 148–154, native_retrieval_runtime.py 63–106, plan_source_turn.py 211–221, workspace_document_registry.py 404–452, src/application_state/content/pages.py 631–678 and tests/test_build_related_pages.py 499–607.
 
 Build and Adventure can request the saved Page catalog immediately or after a source decision. Both use the same World owner. Restrict the SQL inventory before decoding and sorting, retaining the response guard, deterministic document order and exact revision checks. The inventory spy received no World before the change. Afterward all eight focused cases passed, including an intentionally mixed response and seven materialization refusals. No change to action selection, model inputs or retrieval policy.
+
+### Connected Page lookup at 2b55c817214e
+
+10,070 paths, 2,765,383 text lines and 116 binary candidates. Reviewed apps/live_control_server/services/connected_page_authoring.py 88–131 and 301–428, workspace_document_registry.py 920–934, routes/workspace_documents.py 913–950, src/application_state/content/connected_pages.py in full, pages.py 863–878, migrations/versions/20261031_0101_authored_pages.py 19–35, shared/ConnectedPageReviewControl.tsx 73–88 and tests/test_connected_page_authoring.py 100–132, 193–225 and 393–405.
+
+Four catalog scans served two exact questions. Use the existing unique operation key on the locked journal connection for creation and missing journal checks, including discarded Pages. A collision anywhere blocks creation. Read and confirm reveal a retained Page only in its own World. Resolve a reservation by Page ID, allowing absence before creation. No migration.
+
+Both retained Page cases failed before when inventory enumeration was prohibited. Both pass now with foreign 404, local 409 on read, confirm and retry, and no publication. Eleven further cases cover interruption before creation, response loss, discard, concurrency, changed intent and hosted ownership. Kept recovery faults on disposable PostgreSQL.
