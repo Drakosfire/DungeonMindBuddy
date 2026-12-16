@@ -16,6 +16,7 @@ on:
       - tests/application_state/**
       - tests/test_agent_turn_route.py
       - tests/test_rules_only_parent.py
+      - scripts/ci_app_postgres.sh
       - scripts/prepare_patched_hermes.py
       - patches/hermes-agent/**
       - pyproject.toml
@@ -46,20 +47,10 @@ jobs:
       - uses: ./.github/actions/setup-python-toolchain
       - uses: ./.github/actions/install-locked-python
 
-      - name: Install PostgreSQL 16 server and clients
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Full owning regression and lint
         env:
           DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: |
-          # Isolate the job from the system cluster and external image registries.
-          cluster="$(mktemp -d "$RUNNER_TEMP/rules-postgres.XXXXXXXX")"
-          initdb -D "$cluster" -U dungeonmind --auth=trust --encoding=UTF8 --locale=C.UTF-8
-          pg_ctl -D "$cluster" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 54329 -k $cluster" -w start
-          trap 'pg_ctl -D "$cluster" -m fast -w stop' EXIT
-          createdb -h 127.0.0.1 -p 54329 -U dungeonmind "$DMB_CI_APP_TEMPLATE_DATABASE"
+          source scripts/ci_app_postgres.sh
           uv run --locked python scripts/ci_contract.py run rules-only-runtime
           uv run --locked ruff check apps/live_control_server/services/rules_only_runtime.py tests/test_rules_only_parent.py
