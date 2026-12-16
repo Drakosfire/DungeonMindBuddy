@@ -2165,3 +2165,9 @@ Disposable PostgreSQL HTTP fixture with one pinned campaign revision, entity →
 Graph details previously loaded one current association per linked node in the World. Pass the selected ID into the existing SQL filter before decoding, so at most one record returns. Keep the binding and campaign checks in the component. Inventory and picker calls still need multiple nodes. Verify ownership again after reading. 33 UI tests, TypeScript and four focused backend checks passed including exact saved revision, missing node, ambiguous selectors and ownership transfer. Agent publication at routes/agent.py 3413–3417 also filters a full inventory and needs separate write-path verification.
 
 At 7f9128b1c026, live inspection exposed a missing hosted client permission. Reviewed apps/live-control-ui/src/api/liveTransport.ts 1097–1103 and liveApi.nativeGraphExplorerAuth.test.ts 497–521. The new regression reproduced the denial before allowing the exact bodyless node GET. Twelve focused transport tests and TypeScript passed.
+
+### Graph statblock request lifetime at 15b7df592f42
+
+10,088 paths, 2,772,742 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/NodeDossier.tsx 11–15 and 103, NativeGraphObjectPreview.tsx 24–66, NativeObjectStatblock.tsx 10–29, NativeGraphInspection.tsx 23–48 and 99–110, api/entryApi.ts 171–175 and liveTransport.ts 1721–1762.
+
+Remove compact previews’ eager exception. A closed disclosure now costs zero statblock reads instead of one, opening costs one. Keep the visible atlas result immediate. Release the reader on unmount, binding change or collapse. Hosted transport tests confirm the final subscriber cancels the fetch. A server query already running can still complete. 65 focused checks and TypeScript passed.

@@ -63,7 +63,7 @@ export function NativeGraphObjectPreview({reference,current,onClose,inlineHost}:
    {error?<><p role="alert">{error}</p><button type="button" onClick={()=>setRetry(value=>value+1)}>{current ? "Retry object" : "Retry object preview"}</button></>:!detail?<p role="status">{current?"Opening object…":"Loading selected object…"}</p>:dossier && ref ? <>
     {ref.label !== ref.node_id && <MatchingBuildPageLink worldId={ref.managed_world_id} label={ref.label} onOpen={onClose} />}
     <NodeDossier model={dossier} detail={detail} entityId={ref.node_id} labels={labels}
-      showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} eagerStatblocks compactPreview />
+      showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} compactPreview />
    </> : <p>This object is unavailable in the selected revision.</p>}
   </GraphNodeViewer>
   </div>

@@ -168,8 +168,8 @@ export async function listWorldCreatures(worldId:string):Promise<import('./world
   return view;
 }
 
-export async function listWorldMechanicsAssociations(worldId: string, nodeId?: string): Promise<import("./worldMechanicsTypes").WorldMechanicsAssociation[]> {
+export async function listWorldMechanicsAssociations(worldId: string, nodeId?: string, signal?: AbortSignal): Promise<import("./worldMechanicsTypes").WorldMechanicsAssociation[]> {
   const query = new URLSearchParams({ world_id: worldId });
   if (nodeId !== undefined) query.set("node_id", nodeId);
-  return apiFetch(`/api/live/world-mechanics/associations?${query}`);
+  return apiFetch(`/api/live/world-mechanics/associations?${query}`, { signal });
 }

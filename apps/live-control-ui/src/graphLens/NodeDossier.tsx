@@ -8,9 +8,9 @@ import { assertionStatus, type NodeExplorerModel, type NodeLabels } from "./node
 import { createEvidenceChoices, type EvidenceChoices } from "./nativeObjectEvidence";
 
 /** A read-only dossier over admitted records; no canonicalization or inferred biography. */
-export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, eagerStatblocks = false, compactPreview = false, onExplore }: {
+export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, compactPreview = false, onExplore }: {
   model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: NodeLabels;
-  compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; eagerStatblocks?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
+  compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
 }) {
   const [statblocksOpen, setStatblocksOpen] = useState(false);
   const excerptsUnavailable = entityOnly && !sourceReads;
@@ -100,7 +100,7 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
     {model.otherRecords.length ? <details className="graph-node-explorer__secondary"><summary>Other recorded information ({model.otherRecords.length})</summary>
       {model.otherRecords.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}><p>{text}</p><p className="graph-node-explorer__context">{contexts.join(" · ")}</p><Evidence records={[assertion]} {...evidenceProps} commonStatus={model.commonStatus} /></article>)}
     </details> : null}
-    {showStatblocks && <details className="graph-node-explorer__secondary" onToggle={(event) => setStatblocksOpen(event.currentTarget.open)}><summary>Linked statblocks</summary>{statblocksOpen || eagerStatblocks ? <NativeObjectStatblock pin={detail.scope} entityId={entityId} inlineHost={inlineHost} onInlineOpened={onInlineOpened} /> : null}</details>}
+    {showStatblocks && <details className="graph-node-explorer__secondary" onToggle={(event) => setStatblocksOpen(event.currentTarget.open)}><summary>Linked statblocks</summary>{statblocksOpen ? <NativeObjectStatblock pin={detail.scope} entityId={entityId} inlineHost={inlineHost} onInlineOpened={onInlineOpened} /> : null}</details>}
     <details className="graph-node-explorer__secondary"><summary>Identity records and revision</summary>
       <p>World revision <code>{detail.scope.revision_id}</code></p><p>Object <code>{entityId}</code></p>
       <p>Names and classifications are preserved as recorded. The compact heading is a display label, not a canonical name.</p>

@@ -24,7 +24,9 @@ it('keeps campaign links distinct and rejects foreign World, binding and entity 
 it('discards delayed reads when the binding changes and supports explicit failure recovery',async()=>{
  let finish!:(v:WorldMechanicsAssociation[])=>void;vi.mocked(listWorldMechanicsAssociations).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}));
  const view=render(<NativeObjectStatblock pin={pin} entityId="ooze"/>);
+ const pending=vi.mocked(listWorldMechanicsAssociations).mock.calls[0][2];
  vi.mocked(listWorldMechanicsAssociations).mockRejectedValueOnce(new Error('Admission unavailable'));view.rerender(<NativeObjectStatblock pin={{...pin,binding_version:4}} entityId="ooze"/>);
+ expect(pending?.aborted).toBe(true);
  expect(await screen.findByRole('alert')).toHaveTextContent('Admission unavailable');await act(async()=>finish([record('old')]));expect(screen.queryByRole('link')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Retry linked statblocks'}));await screen.findByText('No statblock linked in this view.');expect(within(screen.getByRole('region',{name:'Linked statblocks'})).queryByRole('alert')).toBeNull();
 });
