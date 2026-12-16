@@ -106,6 +106,7 @@ class AtomicEffect:
         saved = self.read_receipts(conn, world, conversation, MappingProxyType(answers))
         if not isinstance(saved, dict) or saved.keys() != answers.keys() or any(
             type(item) is not self.receipt_type or item.turn_id != key or type(item.change) is not VerifiedChange
+            or self.receipt_type.model_validate(item.model_dump()) != item
             for key, item in saved.items()
         ):
             raise ApplicationStateIntegrityError("Stored action receipts differ from the admitted turns")

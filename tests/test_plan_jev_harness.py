@@ -1120,6 +1120,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             from application_state.agent_conversation import library
             assert library.read_active_messages(world)["messages"][-1]["saved_passage"] == saved.saved_passage.model_dump(mode="json")
             from application_state.errors import ApplicationStateIntegrityError
+            for before, after in (("old", "old"), ("old", "  "), (None, "replacement")):
+                bad = saved.saved_passage.change.model_copy(update={"before": before, "after": after})
+                link = saved.saved_passage.model_copy(update={"change": bad})
+                with pytest.raises(ValueError, match="visible change|original passage"):
+                    replace(spec.atomic, read_receipts=lambda *_: {turn.turn_id: link}).load(
+                        None, world, conversation, {turn.turn_id: "Changed."},
+                    )
             foreign = saved.saved_passage.model_copy(update={"turn_id": uuid4()})
             for invalid in ({}, {turn.turn_id: foreign}, {uuid4(): saved.saved_passage}):
                 with pytest.raises(ApplicationStateIntegrityError, match="admitted turns"):

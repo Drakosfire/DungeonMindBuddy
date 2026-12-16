@@ -7453,7 +7453,7 @@ class Turn(StrictModel):
         if self.saved_passage is not None and (
             self.status != "completed" or not self.provenance.capability_reply
             or self.saved_passage.turn_id != self.turn_id or self.saved_passage.change is None
-            or self.saved_passage.change.before is None or self.graph_write_receipt is not None
+            or self.graph_write_receipt is not None
             or self.graph_context_execution is not None or self.completion is not None
         ):
             raise ValueError("Saved change requires its completed owner turn")

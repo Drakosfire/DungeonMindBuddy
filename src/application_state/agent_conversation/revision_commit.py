@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from application_state.errors import ApplicationStateConflictError
 from .collaboration import Closed
@@ -26,6 +26,12 @@ class SavedPassageLink(Closed):
     document_id: UUID
     title: str
     change: VerifiedChange | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def require_original(self):
+        if self.change is not None and self.change.before is None:
+            raise ValueError("Missing original passage")
+        return self
 
     @classmethod
     def historical(cls, receipt, replay, turn_id, answer):
