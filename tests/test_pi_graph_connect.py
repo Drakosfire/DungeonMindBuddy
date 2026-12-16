@@ -264,7 +264,7 @@ def test_hyphenated_identity_is_not_two_names(dash):
 @pytest.mark.parametrize("answer,adjacent,expected", [
     ("Elira Vale.", True, "Elira Vale"),
     ("I meant Elira Reed, thanks.", True, "Elira Reed"),
-    ("Elira Reed and Elira Vale", True, None),
+    ("Elira Reed and Elira Vale", True, "alternatives"),
     ("Elira Reed-Smith", True, None),
     ("Someone else.", True, None),
     ("Elira Reed", False, None),
@@ -280,6 +280,11 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
     dialogue = (dict(role="user", content=prior), dict(role="assistant", content=question))
     command = connect.ConnectRequest(answer, dialogue, lambda: adjacent)
     binding, _ = connect.bind_conversation(command, view, (prior,))
+    if expected == "alternatives":
+        assert binding.competing_question == question
+        assert set(binding.pairs) == binding.original_pairs
+        assert len(binding.pairs) == 2
+        return
     if not expected:
         assert binding == question
         return
@@ -300,7 +305,8 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
 
 @pytest.mark.parametrize("other,answer,expected", [
     ("Elira", "Elira Vale.", ("Elira Vale", "Northern Watch")),
-    ("Elira Reed", "Elira Vale rather than Elira Reed.", None),
+    ("Elira Reed", "Elira Vale rather than Elira Reed.", ("Elira Vale", "Northern Watch")),
+    ("Elira Reed", "Undecided between Elira Vale and Elira Reed.", None),
     ("Elira Reed", "Instead connect Elira Vale to Elira Reed as sibling.", ("Elira Reed", "Elira Vale")),
     (None, "Elira Vale.", None),
     ("Elira Reed", "Connect Other to Northern Watch as guards.", ("Northern Watch", "Other")),
@@ -327,7 +333,28 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
                 assert "Which" in action.declined
                 offers.append(None)
                 return
-        offers.append(action.binding.ids)
+            choices = action.endpoint_choices()
+            assert choices == {"ab": ("Elira Reed", "Elira Vale"), "ac": ("Elira Reed", "Northern Watch"),
+                               "bc": ("Elira Vale", "Northern Watch")}
+            pair = next(key for key, ids in choices.items() if ids == expected)
+            completion = pair == "bc"
+
+            async def decide(request):
+                question, = request.questions
+                labels = question.option_descriptions
+                assert request.state["previous_user_messages"] == []
+                assert request.state["request"] == (prior if completion else answer)
+                assert tuple(request.state["objects"].values()) == expected
+                fact = "Elira Vale → leads → Northern Watch" if completion else "Elira Vale → sibling → Elira Reed"
+                assert not any(("sibling" if completion else "leads") in text for text in labels.values())
+                return {"action": next(key for key, text in labels.items() if text == fact)}
+
+            monkeypatch.setattr(action, "decide", decide)
+            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal"))
+            assert args["predicate"] == ("leads" if completion else "sibling")
+            offers.append(choices[pair])
+        else:
+            offers.append(action.binding.ids)
         assert "elira" not in action.binding.predicates
 
     monkeypatch.setattr(connect.pi_world_loop, "run_loop", inspect)

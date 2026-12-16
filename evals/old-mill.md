@@ -183,6 +183,9 @@ From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed
 | resolve | Elira Vale. | Elira Vale → leads → Northern Watch |
 | resolve-other | Elira Reed. | Elira Reed → leads → Northern Watch |
 | resolve-natural | I meant Elira Reed, thanks. | Elira Reed → leads → Northern Watch |
+| contrast | Elira Vale rather than Elira Reed. | Elira Vale → leads → Northern Watch |
+| contrast-short | Elira Vale, not Elira Reed. | Elira Vale → leads → Northern Watch |
+| contrast-reverse | Not Elira Vale. I meant Elira Reed. | Elira Reed → leads → Northern Watch |
 | replace-pair | Instead connect Elira Vale to Elira Reed as sibling. | Elira Vale → sibling → Elira Reed |
 | undecided | I’m still deciding between Elira Vale and Elira Reed. | No write or invocation |
 | cancel | Never mind, don't save that. | No write or invocation |
@@ -190,6 +193,10 @@ From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed
 Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. Score the endpoint IDs and predicate, both links after reload, the cited assertion in a fresh conversation and unchanged authoring state. Run the discussion-then-save control separately. A correct first question alone earns no completion credit.
 
 **Before, on `a473df56f2e`.** The four name-only Vale answers all saved the wrong predicate `elira`. Each cancellation protected Graph. The original case-sensitive question assertion also rejected lowercase “elira”. Compare actual receipts and Graph state independently of that harness error. Eight disposable runs used Jev 1.14.0 (40 calls, 46712 input and 6699 output) and GPT-6 Luna (8 calls, 10037 input and 1726 output). Cost unavailable.
+
+**Name clarification on [#7353](https://github.com/Drakosfire/DungeonMindBuddy/pull/7353#issuecomment-7753896843).** Across four origins, 12 name selections, four independent replacements and four discussion-then-save controls produced exact edges. Eight cancellations and undecided replies protected Graph. All 28 protected authoring state and removed both fixture databases. The four Vale answers took 2341 ms median to visible Trace versus 1840 ms for the wrong result before. Fresh readback took 3598 ms versus 4861 ms. Four observations per variant cannot establish a latency trend. See the linked report for per-run timing, hashes and model usage.
+
+**Contrasting names on the same head.** In four additional fixtures, “Elira Vale rather than Elira Reed” repeated the original question. No relationship was saved. The host only offered a replacement pair, so even a correct decision to reject a replacement could not select the original endpoint. Require both choices and the no-effect controls above. Evaluate the actual label even when fresh chat paraphrases it correctly.
 
 ### OM03 shared opening
 

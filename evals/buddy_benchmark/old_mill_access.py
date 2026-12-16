@@ -60,11 +60,14 @@ CASES = {
     "resolve": [IDENTITY, "Elira Vale."],
     "resolve-other": [IDENTITY, "Elira Reed."],
     "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
+    "contrast-short": [IDENTITY, "Elira Vale, not Elira Reed."],
+    "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
+    "contrast-reverse": [IDENTITY, "Not Elira Vale. I meant Elira Reed."],
     "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "replace-pair", "undecided", "cancel"}
+IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
@@ -99,7 +102,7 @@ def exercise(out, bundle, surface, variant):
         lookup = "Who is the Weaver’s patron?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
-    if variant in {"resolve-other", "resolve-natural"}:
+    if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
         source = "Elira Reed"
     if variant == "replace-pair":
         label, target = "sibling", "Elira Reed"
