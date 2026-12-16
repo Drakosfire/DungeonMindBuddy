@@ -511,6 +511,8 @@ The matched panel at `f6a9610088d` selected guidance four times but lost that di
 
 No cached tokens reported or complete price available. Each arm uses fresh fixtures. The comparison includes the intervening evidence presentation change. No extra decision or retrieval was added for guidance.
 
+**Owner integrity.** In the separate `advice-integrity` run, strip the guidance flag and submit the altered event against the same recorded Jev response before admitting the original. Require exactly one rejection for that mismatch, a successful reply and zero Graph operations. Passed 4/4 origins. Both databases dropped per fixture. Jev 4 calls (3412/457), Luna 4 (3715/443 including 1174 cached input). Exclude the injected failure from ordinary timings.
+
 ### OM03 competing relationships
 
 Run `dense-patron` through OM03-decisions. Start with six directed patron relationships. Record Nolan Vale as Elira Vale’s patron, then ask a fresh conversation who her patron is. Elira is also Rowan’s patron. Require the exact incoming relationship citation, correct answer, six unchanged old edges, one new journal operation and unchanged nodes. Inspect answer meaning separately. Prior fixture setup rejected all four nonempty starting Graphs before Send. The new fixture pins the six starting tuples and keeps the empty check for ordinary cases.

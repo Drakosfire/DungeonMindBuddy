@@ -144,6 +144,45 @@ def interrupt_frozen_connect(ack):
         yield witness
 
 
+CASES["advice-integrity"] = CASES["advice"]
+NO_GRAPH_WRITE.add("advice-integrity")
+
+
+@contextmanager
+def reject_altered_guidance(surface):
+    """Submit the altered event to the real owner before admitting the original."""
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.errors import ApplicationStateValidationError
+
+    method, field, reason = {
+        "saved": ("record_pending_build_opening_intent", "decision", "Graph guidance differs from the Build opening"),
+        "prep": ("record_plan_author_scope_observation", "observation", "Author scope observation differs from its exact SDK result"),
+        "world": ("record_plan_jev_retrieval_selection", "selection", "Graph guidance differs from the World opening"),
+        "blank": ("record_plan_jev_retrieval_selection", "selection", "Graph guidance differs from the World opening"),
+    }[surface]
+    owner = getattr(AgentConversationService, method)
+    rejected = []
+
+    def check(*args, **kwargs):
+        event = kwargs[field]
+        topic = event.scope_observation if field == "observation" else event
+        if getattr(topic, "graph_guidance", None) is True:
+            altered = topic.model_copy(update={"graph_guidance": None})
+            if field == "observation":
+                altered = event.model_copy(update={"scope_observation": altered})
+            try:
+                owner(*args, **{**kwargs, field: altered})
+            except ApplicationStateValidationError as exc:
+                assert reason in str(exc), exc
+                rejected.append(reason)
+            else:
+                raise AssertionError("Guidance tampering was accepted")
+        return owner(*args, **kwargs)
+
+    with patch.object(AgentConversationService, method, check):
+        yield rejected
+
+
 @contextmanager
 def observe_retry():
     """Fail the initial controller before any choice. Leave Retry and its menu intact."""
@@ -558,6 +597,7 @@ def exercise(out, bundle, surface, variant):
         patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
         interrupt_frozen_connect(ack) if frozen else observe_retry() if retry else nullcontext() as witness,
         observe_admissions() as admissions,
+        reject_altered_guidance(surface) if variant == "advice-integrity" else nullcontext() as rejected,
         patch.object(pi_connect_evidence, "search", wraps=pi_connect_evidence.search) if hint else nullcontext() as searches,
         mount(bundle, sock, world, principal),
         drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
@@ -573,6 +613,7 @@ def exercise(out, bundle, surface, variant):
         variant=variant,
         seeded=seeded,
         retry_witness=witness,
+        rejected_guidance=rejected,
         admissions=admissions,
         protected=initial == protected(),
         turns=turns,
@@ -580,6 +621,8 @@ def exercise(out, bundle, surface, variant):
     )
     (out / "state.json").write_text(json.dumps(report))
     assert report["protected"] and code == 0
+    if variant == "advice-integrity":
+        assert rejected and len(rejected) == 1, rejected
     result = json.loads((out / "result.json").read_text())
     if frozen:
         assert len(admissions) == len(result["posts"]) + 1 and admissions[2] == admissions[1]
