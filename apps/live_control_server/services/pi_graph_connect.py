@@ -5,6 +5,9 @@ from dataclasses import dataclass, replace
 from itertools import combinations
 import re
 from time import perf_counter
+from uuid import UUID
+
+from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
 from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
@@ -24,7 +27,8 @@ class GraphRequest:
 @dataclass(frozen=True)
 class ConnectRequest(GraphRequest):
     dialogue: tuple[dict, ...] = ()
-    follows_unsaved: Callable[[], bool] | None = None
+    turn_id: UUID | None = None
+    pending: PendingIdentity | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -201,9 +205,6 @@ class ConnectionOptions:
     names: tuple[str, ...]
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
-    competing_question: str | None = None
-    original_pairs: frozenset[tuple[str, str]] = frozenset()
-    revised_labels: tuple[str, ...] = ()
 
     @property
     def aliases(self):
@@ -211,7 +212,7 @@ class ConnectionOptions:
 
     @property
     def predicates(self):
-        return tuple(sorted({p for labels in self.pairs.values() for p in labels} | set(self.revised_labels)))
+        return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
 
 
 @dataclass(frozen=True)
@@ -231,90 +232,9 @@ def bind(message, graph):
     return result.question if isinstance(result, IdentityQuestion) else result
 
 
-def bind_conversation(command, graph, prior):
-    current = binding_or_question(command.message, graph)
-    if not prior:
-        return (current.question if isinstance(current, IdentityQuestion) else current), ()
-    original = binding_or_question(prior[-1], graph)
-    ambiguous = isinstance(original, IdentityQuestion)
-    if isinstance(current, ConnectionOptions):
-        # An independent request owns its own names and label spans. Two
-        # alternatives for the same unresolved endpoint don't supply a pair.
-        if not ambiguous or original.candidates.isdisjoint(current.ids):
-            return current, ()
-    # A discussion followed by a name-free save request needs no history read.
-    identities = binding_or_question(command.message, graph, identities_only=True)
-    if not isinstance(identities, tuple):
-        return (identities.question if isinstance(identities, IdentityQuestion) else identities), ()
-    mentions, occupied = identities
-    if not ambiguous and mentions == {}:
-        return bind(prior[-1] + "\n" + command.message, graph), prior
-    pending = len(command.dialogue) == 2 and command.follows_unsaved and command.follows_unsaved()
-    if not pending:
-        if isinstance(current, ConnectionOptions):
-            return current, ()
-        if ambiguous:
-            return original.question, ()
-        return bind(prior[-1] + "\n" + command.message, graph), prior
-    if not ambiguous:
-        # The current World may no longer contain the original alternatives.
-        return "Which two existing objects should I connect, and how?", ()
-    if 2 <= len(mentions) <= 6 and not original.candidates.isdisjoint(mentions):
-        # A contrast need not supply any new relationship words.
-        replacement = current if isinstance(current, ConnectionOptions) else ConnectionOptions((), (), {})
-        options = competing_pairs(replacement, mentions, graph, prior[-1], original)
-    else:
-        options = resolve_identity(mentions, graph, prior[-1], original)
-    if isinstance(options, ConnectionOptions) and options.original_pairs:
-        # Keep the two label sources separate until Jev decides whether the
-        # reply changes the role. A name alone contributes no new label.
-        endpoints = {entity for pair in options.original_pairs for entity in pair}
-        text = list(command.message.casefold())
-        for (start, end), entity in occupied.items():
-            if entity in endpoints or entity in original.candidates:
-                text[start:end] = "|" * (end - start)
-        remaining = "".join(text)
-        choices = relation_labels(remaining, graph["capabilities"])
-        options = replace(options, revised_labels=tuple(label for label in choices if literal_label(label, remaining)))
-    return options, prior
-
-
 def literal_label(label, message):
     literal = "_".join(message.casefold().split())
     return bool(re.search(r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal))
-
-
-def competing_pairs(current, mentions, graph, prior, original):
-    """Offer each valid completion alongside the independent replacement."""
-    names = dict(zip(current.ids, current.names, strict=True))
-    completions = {}
-    for entity, alias in mentions.items():
-        option = resolve_identity({entity: alias}, graph, prior, original)
-        if isinstance(option, ConnectionOptions):
-            names.update(zip(option.ids, option.names, strict=True))
-            completions.update(option.pairs)
-    if not current.pairs and not completions:
-        return original.question
-    # Repeating the fixed endpoint still completes the original pair, even
-    # under a different alias. A changed role comes from revised_labels.
-    completed = {frozenset(pair) for pair in completions}
-    replacements = {pair: labels for pair, labels in current.pairs.items() if frozenset(pair) not in completed}
-    return ConnectionOptions(tuple(names.values()), tuple(names), replacements | completions,
-                             competing_question=original.question, original_pairs=frozenset(completions))
-
-
-def resolve_identity(mentions, graph, prior, original):
-    if not isinstance(mentions, dict) or len(mentions) != 1:
-        return original.question
-    (entity, alias), = mentions.items()
-    if entity not in original.candidates:
-        return original.question
-    start, end = original.span
-    text = prior.casefold()
-    resolved = bind(text[:start] + alias + text[end:], graph)
-    if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
-        return replace(resolved, original_pairs=frozenset(resolved.pairs))
-    return original.question
 
 
 def binding_or_question(message, graph, *, identities_only=False):
@@ -406,7 +326,7 @@ def permitted(caps, predicate):
 @dataclass
 class GraphAction:
     envelope: dict
-    binding: ConnectionOptions | NativeGraphExplorerConnectRequest | AddRequest | ConnectedRequest
+    binding: ConnectionOptions | NativeGraphExplorerConnectRequest | AddRequest | ConnectedRequest | None
     identity: NativeGraphExplorerOperationRequest
     principal: object
     renew: Callable[[], None]
@@ -504,14 +424,10 @@ class GraphConnect(GraphAction):
                     choices=dict(source=list(self.binding.aliases), target=list(self.binding.aliases),
                                  predicate=list(self.binding.predicates)))
 
-    def question(self, message, options, instructions, *, selected_pair=None, revised=False):
+    def question(self, message, options, instructions):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
         state = dict(objects=dict(zip(self.binding.aliases, self.binding.names, strict=True)),
                      previous_user_messages=list(self.previous_user_messages), request=message)
-        if selected_pair:
-            state["objects"] = {alias: state["objects"][alias] for alias in selected_pair}
-            if not revised:
-                state["previous_user_messages"] = []
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
                 option_descriptions=options, question=instructions),))
@@ -529,77 +445,39 @@ class GraphConnect(GraphAction):
             page="Writing or editing a document, even when the text describes a relationship.",
             advice="Show or explain how to make a change. The user wants guidance without performing it.",
         )
-        if self.binding.competing_question:
-            actions["connect"] = "Chooses one object for the outstanding request, or explicitly asks to connect the alternatives to each other."
-            actions["clarify"] = "Still undecided, or no single choice is clear."
         opening = self.question(message, actions, "What work is authorized now?")
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
             both = f"{names[left]} and {names[right]}"
-            if (left, right) in self.binding.original_pairs:
-                options[key] = f"Complete the earlier request with {both}. Keep the original relationship label."
-                if self.binding.revised_labels:
-                    options[f"revise_{key}"] = f"Keep {both} but use a new role or relationship label explicitly supplied in the reply."
-            elif self.binding.competing_question:
-                options[key] = f"Replace the earlier request with a new relationship between {both} themselves."
-            else:
-                options[key] = f"The two requested objects are {both}."
+            options[key] = f"The two requested objects are {both}."
         pair = ChoiceDecisionQuestion(name="endpoints", options=tuple(options), option_descriptions=options,
-            question=(
-                "Which pair does the user want now? The previous message supplied one fixed endpoint. "
-                "Keep that object when the reply resolves the other name or changes a role. "
-                "Exclude a name used only as a role. Replace the pair only on an independent instruction."
-                if self.binding.original_pairs else
-                "Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent."
-            ))
+            question="Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent.")
         wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
             option_descriptions={
                 "literal": "The user supplies a label, role or verb phrase of any length, without stating a full fact.",
                 "describe": "A sentence supplies a fact to translate, even within an instruction to link the objects.",
             }, question="Does the request include a statement of fact to translate or just a label?")
         questions = (*opening.questions, pair, wording)
-        if self.binding.revised_labels:
-            # Decide the source alongside identity, before showing any candidate labels.
-            sources = {alias: name for alias, name in zip(self.binding.aliases, self.binding.names, strict=True)}
-            sources["unclear"] = "No single source is established."
-            questions += (ChoiceDecisionQuestion(name="source", options=tuple(sources), option_descriptions=sources,
-                question="Which object starts the directed connection? Resolve the earlier request using the reply. "
-                         "A replacement label keeps the original direction unless the user explicitly reverses it."),)
         return opening.model_copy(update={"questions": questions})
 
     async def selection(self, message, answers):
-        if answers["action"] == "clarify" and self.binding.competing_question:
-            self.declined = self.binding.competing_question
         if answers["action"] != "connect":
             return None
-        choice = answers["endpoints"]
-        pair = choice.removeprefix("revise_")
-        revised = choice != pair
+        pair = answers["endpoints"]
         if pair == "missing":
             self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
-        # Only the selected pair and the request supplying its relationship
-        # belong in the label decision once Jev has resolved alternatives.
         endpoints = self.endpoint_choices()[pair]
-        completing = endpoints in self.binding.original_pairs
         names = dict(zip(self.binding.aliases, self.binding.names, strict=True))
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        if revised and (not completing or not self.binding.revised_labels):
-            self.declined = self.binding.competing_question or self.declined
-            return None
-        label_request = self.previous_user_messages[-1] if completing and not revised else message
-        labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
+        labels = self.binding.pairs[endpoints]
         directions = ((a, b), (b, a))
-        if completing and self.binding.revised_labels:
-            directions = tuple(d for d in directions if d[0] == answers["source"])
-            if not directions:
-                return None
-        literal = revised or answers["wording"] == "literal"
+        literal = answers["wording"] == "literal"
         for label in labels:
-            if literal and not literal_label(label, label_request):
+            if literal and not literal_label(label, message):
                 continue
             for subject, target in directions:
                 key = f"{subject}{len(facts) // len(directions)}" if literal else f"{subject}_{label}"
@@ -607,21 +485,15 @@ class GraphConnect(GraphAction):
                 facts[key] = dict(source=subject, target=target, predicate=label)
         if not facts or len(facts) > len(directions) * 96:
             return None
-        decision = self.question(label_request, options,
+        decision = self.question(message, options,
             "Which single directed relationship should be recorded? " + (
-                "Choose only the corrected role noun or verb phrase. Omit the preposition introducing a role "
-                "and adverbs signaling a correction. Preserve meaningful modifiers and trailing prepositions."
-                if revised else
                 "Choose the standalone role title or verb phrase. Omit any preposition introducing the label. "
                 "Preserve all modifiers and any trailing preposition that belongs to the relationship. "
                 "Keep the direction requested by the user."
                 if literal else
                 "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."),
-            selected_pair=pair if completing or self.binding.competing_question else None, revised=revised)
-        selected = facts.get((await self.decide(decision))["action"])
-        if revised and selected:
-            self.binding = replace(self.binding, pairs={endpoints: (selected["predicate"],)})
-        return selected
+        )
+        return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):
         ids = dict(zip(self.binding.aliases, self.binding.ids, strict=True))
@@ -631,6 +503,133 @@ class GraphConnect(GraphAction):
             raise ValueError("Unbound directed relationship")
         return NativeGraphExplorerConnectRequest(**common, kind="connect",
             source_id=source, target_id=target, predicate=arguments["predicate"])
+
+
+@dataclass(frozen=True)
+class Clarification:
+    text: str
+    pending: PendingIdentity | None
+
+
+def ask_identity(pending):
+    options = " or ".join(person.name for person in pending.alternatives)
+    left, right = ("…", pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, "…")
+    return Clarification(f"Did you mean {options}?\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}",
+                         pending)
+
+
+async def identity_decision(action, state, options, instruction):
+    from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+    request = DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
+        questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
+            option_descriptions=options, question=instruction),))
+    return (await action.decide(request))["action"]
+
+
+async def begin_identity(command, action, ambiguity):
+    """Settle one directed fact with a hole. There is no executable tool at this point."""
+    graph = action.envelope["graph"]
+    names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
+    word = command.message.casefold()[slice(*ambiguity.span)]
+    others = [node for node in graph["nodes"] if node["id"] not in ambiguity.candidates]
+    # A name shared by multiple people occupies a single semantic position.
+    # Never offer a real participant as a stand-in for the unresolved name.
+    remaining = name_matches(word, command.message.casefold())
+    text = list(command.message.casefold())
+    for match in remaining:
+        text[match.start():match.end()] = "|" * len(word)
+    identities = binding_or_question("".join(text), dict(graph, nodes=others), identities_only=True)
+    if not isinstance(identities, tuple) or len(identities[0]) != 1:
+        return ambiguity.question
+    mentions, occupied = identities
+    fixed_id, = mentions
+    for start, end in occupied:
+        text[start:end] = "|" * (end - start)
+    fixed = Participant(object_id=fixed_id, name=next(n for n in names[fixed_id] if n.casefold() == mentions[fixed_id]))
+    alternatives = tuple(Participant(object_id=i, name=max(names[i], key=len)) for i in sorted(ambiguity.candidates))
+    if len({item.name.casefold() for item in alternatives}) != len(alternatives):
+        return ambiguity.question
+    choices = {}
+    facts = {}
+    for label in relation_labels("".join(text), graph["capabilities"]):
+        for missing, left, right in (("source", word, fixed.name), ("target", fixed.name, word)):
+            key = f"fact_{len(facts)}"
+            choices[key] = f"{left} → {label.replace('_', ' ')} → {right}"
+            facts[key] = missing, label
+    if not 0 < len(facts) <= 192:
+        return ambiguity.question
+    choices["unknown"] = "The direction or relationship is unspecified."
+    key = await identity_decision(action, dict(request=command.message), choices,
+        "Which directed fact does the user specify? Leave the ambiguous name unresolved. "
+        "For a possessive role, use the role holder as source and the role with _of as predicate. "
+        "For a supplied label, preserve its wording.")
+    if key == "unknown":
+        return "Which relationship and direction should I use?"
+    missing, predicate = facts[key]
+    return ask_identity(PendingIdentity(origin_turn=command.turn_id, question_turn=command.turn_id,
+        missing=missing, fixed=fixed, predicate=predicate, alternatives=alternatives,
+        native_world_id=action.envelope["native_world_id"], binding_version=action.envelope["binding_version"],
+        revision_id=graph["revision_id"]))
+
+
+async def answer_identity(command, action):
+    pending = command.pending
+    graph = action.envelope["graph"]
+    names = {node["id"]: node["presentation"]["recorded_names"] for node in graph["nodes"]}
+    if (explorer.incomplete_identity_lookup(graph)
+            or action.envelope["native_world_id"] != pending.native_world_id
+            or action.envelope["binding_version"] != pending.binding_version
+            or any(item.name not in names.get(item.object_id, ()) for item in (*pending.alternatives, pending.fixed))
+            or not permitted(graph["capabilities"], pending.predicate)):
+        return "The Graph changed and I couldn't verify the original choices. Nothing changed."
+    choices = {"unresolved": "No clear choice, or only the fixed object was named.",
+               "cancel": "The user cancels the outstanding request.",
+               "new": "A separate instruction replaces the pending request."}
+    selections = {}
+    for number, item in enumerate(pending.alternatives):
+        for change, label in (("select", "Choose"), ("reverse", "Explicitly reverse direction and choose"),
+                              ("role", "Explicitly replace the relationship and choose")):
+            key = f"{change}_{number}"
+            choices[key] = f"{label} {item.name}"
+            selections[key] = item, change
+    key = await identity_decision(action, dict(request=command.message, fixed_object=pending.fixed.name,
+        missing=pending.missing, relationship=pending.predicate), choices,
+        "Which identity does the reply choose? Contrasting names only resolves identity. "
+        "Reverse or replace a role only on explicit instruction.")
+    if key == "cancel":
+        return Clarification("Cancelled. Nothing changed.", None)
+    if key == "new":
+        return None
+    if key == "unresolved":
+        return ask_identity(pending.model_copy(update={"question_turn": command.turn_id}))
+    item, change = selections[key]
+    source, predicate, target = pending.resolve(question_turn=pending.question_turn, object_id=item.object_id)
+    if change == "reverse":
+        source, target = target, source
+    if change == "role":
+        text = list(command.message.casefold())
+        for participant in (*pending.alternatives, pending.fixed):
+            for match in name_matches(participant.name.casefold(), command.message.casefold()):
+                text[match.start():match.end()] = "|" * len(participant.name)
+        remaining = "".join(text)
+        labels = {label: label.replace("_", " ") for label in relation_labels(remaining, graph["capabilities"])
+                  if literal_label(label, remaining)}
+        if not labels:
+            return "Which relationship should I use? Nothing changed."
+        predicate = await identity_decision(action, dict(request=command.message), labels,
+            "Which new role did the user explicitly supply? Exclude introductory prepositions and correction markers.")
+    return ConnectionOptions((names[source][0], names[target][0]), (source, target), {(source, target): (predicate,)})
+
+
+class ResolvedConnect(GraphConnect):
+    @property
+    def offer(self):
+        return dict(name=self.name, description=self.description,
+                    choices=dict(source=["a"], target=["b"], predicate=list(self.binding.predicates)))
+
+    async def choose(self, question):
+        record_action(self.observe, self.identity, "selected", tool=self.name)
+        return self.arguments(self.name)
 
 
 def bind_add(command, graph):
@@ -921,8 +920,10 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         except explorer.NativeGraphExplorerError as exc:
             raise GraphWriteUnverified("The additional connection needs verification.") from exc
     else:
-        prior = tuple(row["content"] for row in getattr(command, "dialogue", ()) if row["role"] == "user")
-        mentions = "\n".join((*prior, command.message))
+        prior = tuple(row["content"] for row in getattr(command, "dialogue", ()) if row["role"] == "user")[-1:]
+        pending = getattr(command, "pending", None)
+        participants = (*pending.alternatives, pending.fixed) if pending else ()
+        mentions = "\n".join((*prior, command.message, *(item.name for item in participants)))
         envelope = explorer.action_candidates(identity.managed_world_id, principal, mentions)
         graph = envelope["graph"]
         if isinstance(command, ConnectedRequest):
@@ -933,7 +934,25 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             binding = bind_add(command, graph)
         else:
             action_type = GraphConnect
-            binding, prior = bind_conversation(command, graph, prior)
+            resolver = GraphAction(envelope, None, identity, *context)
+            try:
+                binding = asyncio.run(answer_identity(command, resolver)) if pending else None
+                if isinstance(binding, ConnectionOptions):
+                    action_type = ResolvedConnect
+                if binding is None:
+                    binding = binding_or_question(command.message, graph)
+                    if isinstance(binding, IdentityQuestion):
+                        binding = (asyncio.run(begin_identity(command, resolver, binding))
+                                   if command.turn_id else binding.question)
+                    elif isinstance(binding, str) and prior and not pending:
+                        binding = bind(prior[-1] + "\n" + command.message, graph)
+                    else:
+                        prior = ()
+                if isinstance(binding, Clarification):
+                    record_action(observe, identity, "clarify", tool=command.tool)
+                    return binding
+            except (GenerationEngineError, OSError, ValueError) as exc:
+                raise GraphWriteUnverified("I couldn't verify the Graph request.") from exc
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding

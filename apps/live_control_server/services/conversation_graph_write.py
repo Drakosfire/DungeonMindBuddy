@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from application_state.agent_conversation.connect_objective import Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
@@ -44,11 +45,10 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
         raise AgentTurnServiceError("Connect requires the signed-in World owner.",
                                     code="conversation_graph_write_denied", status_code=403)
     fence = adapter.fence
-    turn = _require_fresh_execution_append(fence.commit("claim_opening_connect", observation_id=observed.event_id))
-    previous = tuple(dialogue[-2:])
-    command = pi_graph_connect.ConnectRequest(
-        turn.user_text, previous, lambda: fence.service.follows_unsaved_connect(turn, previous),
-    )
+    transfer = fence.commit("claim_opening_connect", observation_id=observed.event_id,
+                            actor=actor_key(adapter.native_principal.subject))
+    turn = _require_fresh_execution_append(transfer[:2])
+    command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue), turn.turn_id, transfer[2])
     try:
         adapter.turn = complete_claim(
             fence, command, principal=adapter.native_principal, calls=calls,
@@ -95,12 +95,23 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             str(exc), code="conversation_graph_write_unverified",
             status_code=503, provider_dispatched=bool(calls),
         ) from exc
-    return fence.service.complete_turn(TurnResult(
+    clarification = isinstance(reply, pi_graph_connect.Clarification)
+    result = TurnResult(
         world_id=current.world_id, conversation_id=current.conversation_id,
         turn_id=current.turn_id, expected_revision=current.revision,
-        assistant_text=reply.text if isinstance(reply, CommittedGraphWrite) else reply,
+        assistant_text=reply.text if clarification or isinstance(reply, CommittedGraphWrite) else reply,
         graph_write_receipt=reply.receipt if isinstance(reply, CommittedGraphWrite) else None,
-    ))
+    )
+    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.pending):
+        outcome = ("question" if reply.pending else "cancelled") if clarification else (
+            "committed" if result.graph_write_receipt else "rejected"
+        )
+        return fence.service.complete_connect_turn(result, Transition(
+            actor_key=actor_key(principal.subject),
+            previous_question=command.pending.question_turn if command.pending else None,
+            outcome=outcome, pending=reply.pending if clarification else None,
+        ))
+    return fence.service.complete_turn(result)
 
 
 class GraphReceiptUnavailable(RuntimeError):
