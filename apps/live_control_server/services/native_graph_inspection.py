@@ -163,10 +163,17 @@ def catalog(scope, principal):
     )
 
 
+# One worker-local overview, never a reader, request or response. Snapshot the
+# slot under the lock, then verify provenance outside it on this request's view.
+_overview_lock = Lock()
+_last_overview = None
+
+
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None, conditional=None,
 ):
+    global _last_overview
     # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
     reuse_graph_proof = reuse_graph_proof or isinstance(scope, ObjectIndexRequest)
     bound, read, _, pin, profile = _pinned(
@@ -174,17 +181,36 @@ def presentation_records(
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
-    if conditional is not None:
+    share = reuse_graph_proof and principal.auth_method != "hosted_guest"
+    if share or conditional is not None:
         basis = (
             pin.model_dump(mode="json"), read.parsed.graph_payload_sha256,
             read.request.model_dump(mode="json"), read.parsed.domain_contract_ref,
             read.parsed.semantic_profile_ref,
         )
-        if conditional.matches(basis, read.source_reader):
+        if conditional is not None and conditional.matches(basis, read.source_reader):
             if mark:
                 mark("verified_projection_reuse")
             return bound, pin, None, None, profile
+    if share:
+        key = (principal.subject, principal.auth_method, principal.role, basis)
+        with _overview_lock:
+            previous = _last_overview
+        # A failed projection proof already established that we need a new listing.
+        if (previous is not None and previous[0] == key
+                and (conditional is None or not conditional.provenance_checked)
+                and read.source_reader.matches_graph_proof(previous[1])):
+            _, proof, listing, assertions = previous
+            if conditional is not None:
+                conditional.capture(basis, proof)
+            if mark:
+                mark("verified_listing_reuse")
+            return bound, pin, listing, assertions, profile
+
     listing, assertions = EntityReadService().list_entities_with_assertions(read)
+    if share and read.source_reader.proof is not None:
+        with _overview_lock:
+            _last_overview = (key, read.source_reader.proof, listing, assertions)
     if conditional is not None:
         conditional.capture(basis, read.source_reader.proof)
     if mark:
