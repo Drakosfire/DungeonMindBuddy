@@ -68,7 +68,7 @@ Sufficiency predicts the useful next step. It grants no authority and cannot pre
 
 The conversation owner resolves the visible question revision at admission. The [shared opening](../../apps/live_control_server/services/conversation_opening.py) uses that revision only after claiming the answering turn. When the claim needs SDK request bytes, hold the exact prepared envelope before dispatch authorization. With an existing claim, go straight to the scoped question. Ordinary turns without a pending question skip this work.
 
-Jev sees the missing position, fixed object, relationship, user answer and the offered choices. A selection, explicit correction, cancellation or unresolved result consumes the reply. Discard any unused opening before authorization. A separate request releases the original opening once. An SDK or claim failure propagates through the ordinary error path. No error grants authority to continue.
+An exact repeat of the originating request supplies no new evidence. Restore the same question without inference and reject any attempted selection under the claim lock. Otherwise Jev sees the missing position, fixed object, relationship, user answer and the offered choices. A selection, explicit correction, cancellation or unresolved result consumes the reply. Discard any unused opening before authorization. A separate request releases the original opening once. An SDK or claim failure propagates through the ordinary error path. No error grants authority to continue.
 
 The service rechecks the pointer, actor, claim, conversation, question and offered participant under lock. It records the decision in the existing Graph opening. Cancellation closes the question and finishes the turn atomically. Historical menus remain readable as evidence. Only the scoped answer can cancel a pending Connect.
 
@@ -98,6 +98,14 @@ For each tool result, expose an outcome and only the relevant evidence, candidat
 ~~~
 
 A single candidate here is insufficient. Pi can offer a narrower inspection or request additional evidence. A complete result with one matching identity can instead unlock Connect. This difference is a required test of continuation.
+
+### Resolving the directed fact
+
+An identity alias can represent several candidates. Keep that set intact while resolving the direction and role. A proposal that simply omits a competing name cannot authorize a write. Account for a name used as the relationship itself, as when an object named Captain exists and the user specifies that role.
+
+Offer registered relationships as whole directed facts. For open wording the reasoning provider must return a structured proposal with a single predicate grounded in the request or relevant dialogue. Preserve inflection. Possessive roles can use the corresponding `_of` relationship. For an explicit role change Jev selects one correction. The reasoning model supplies the unresolved participant alias and replacement role together. The stored correction cannot change direction or the fixed endpoint.
+
+Pi binds the current offer and observation to its next turn. Inspection may yield a clarification, a targeted search, or a singleton write offer. A search result nominates candidates. Recheck identity against the authorized index at the same revision before offering a write. Partial coverage, changed bindings and repeated gaps confer no write authority. Keep tool observations separate from the original dialogue.
 
 ### Asking the user in Pi
 

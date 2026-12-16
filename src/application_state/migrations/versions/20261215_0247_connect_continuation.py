@@ -21,13 +21,17 @@ def upgrade():
             AND (NOT opening ? 'continuation' OR (
                 jsonb_typeof(opening->'continuation') = 'object'
                 AND opening->'continuation' ?& ARRAY['turn_id','question_turn','change','participant']
-                AND (opening->'continuation') - ARRAY['turn_id','question_turn','change','participant'] = '{}'::jsonb
+                AND (opening->'continuation') - ARRAY['turn_id','question_turn','change','participant','replacement'] = '{}'::jsonb
                 AND opening #>> '{continuation,turn_id}' = turn_id::text
                 AND opening #>> '{continuation,question_turn}' = answer_to::text
+                AND (opening->'continuation' ? 'replacement') = (opening #>> '{continuation,change}' = 'role')
                 AND CASE opening #>> '{continuation,change}'
+                    WHEN 'role' THEN jsonb_typeof(opening #> '{continuation,participant}') = 'string'
+                        AND jsonb_typeof(opening #> '{continuation,replacement}') = 'string'
+                        AND length(opening #>> '{continuation,replacement}') BETWEEN 1 AND 64
                     WHEN 'cancel' THEN opening #> '{continuation,participant}' = 'null'::jsonb
                     WHEN 'unresolved' THEN opening #> '{continuation,participant}' = 'null'::jsonb
-                    ELSE opening #>> '{continuation,change}' IN ('select','reverse','role')
+                    ELSE opening #>> '{continuation,change}' IN ('select','reverse')
                         AND jsonb_typeof(opening #> '{continuation,participant}') = 'string'
                 END
             ) IS TRUE)

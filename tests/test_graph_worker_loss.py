@@ -113,7 +113,7 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         edge, = (edge for edge in after["edges"] if edge["source_id"] == node["id"] and edge["target_id"] == target["id"])
         assertion = edge["id"]
         if operation == "connect":
-            assert after["nodes"] == before["nodes"] and edge["predicate"] == "leads"
+            assert after["nodes"] == before["nodes"] and edge["predicate"] == "allied_with"
     assert chat.app.state.native_statement_writer_transport.calls == 0
     from tests.test_pi_graph_connect import graph_attempts
     lost, recovered = sorted(graph_attempts(chat, identity["turn_id"]), key=lambda row: row["attempt"])

@@ -200,6 +200,13 @@ def assert_connect_owner(turns, *, expected_change=None):
     else:
         assert not openings(answer), "Continuation reclassified requested work"
     assert question["saved"]["conversation_id"] == answer["saved"]["conversation_id"]
+    if expected_change == "unchanged":
+        assert answer["saved"]["user_text"] == question["saved"]["user_text"]
+        assert answer["saved"]["assistant_text"] == question["saved"]["assistant_text"]
+        events = [o for attempt in answer["trace"]["attempts"] for o in attempt["observations"]]
+        assert not any(o["kind"] == "provider_call" for o in events), "Reinterpreted unchanged instruction"
+        assert [o["stage"] for o in events if o["kind"] == "pi_action"] == ["clarify"]
+        return
     calls = [o for attempt in answer["trace"]["attempts"] for o in attempt["observations"]
              if o["kind"] == "provider_call" and o.get("connect_choice")]
     assert len(calls) == 1, "Missing or repeated continuation"
@@ -209,8 +216,8 @@ def assert_connect_owner(turns, *, expected_change=None):
     assert evidence["question_turn"] == question["saved"]["turn_id"], "Stale clarification"
     selected, offered = evidence["selected"], evidence["offered"]
     assert selected in offered and len(offered) == len(set(offered))
-    assert all(key in {"unresolved", "cancel", "new"} or
-               (key.partition("_")[0] in {"select", "reverse", "role"} and key.partition("_")[2].isdigit())
+    assert all(key in {"unresolved", "cancel", "new", "role"} or
+               (key.partition("_")[0] in {"select", "reverse"} and key.partition("_")[2].isdigit())
                for key in offered), "Reopened a settled decision"
     assert evidence["effective"] == selected, "A split vote did not settle the expected choice"
     assert selected.partition("_")[0] == expected_change, "Wrong transition for the user instruction"
@@ -224,7 +231,7 @@ def check_workflow(observed, variant, write_index):
         expected = {
             "replace-pair": "new", "redirect": "reverse",
             "cancel": "cancel", "undecided": "unresolved", "patron-unresolved": "unresolved",
-            "patron-repeat": "unresolved", "patron-reverse": "reverse", "correct-role": "role",
+            "patron-repeat": "unchanged", "patron-reverse": "reverse", "correct-role": "role",
             "correct-collision": "role", "patron-correct": "role", "correct-inverse": "role",
         }.get(variant, "select")
         return assert_connect_owner(observed[:2], expected_change=expected)

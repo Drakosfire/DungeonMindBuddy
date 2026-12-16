@@ -2427,7 +2427,7 @@ class AgentConversationService:
             require_leaf(conn, turn)
             if world_turn_key(world_id, admission.client_turn_id) != turn.idempotency_key:
                 raise ApplicationStateConflictError("The admission belongs to another turn")
-            pending, seen = claim_question(conn, turn, actor, admission.question_turn)
+            pending, seen = claim_question(conn, turn, actor, admission.question_turn, continuation=continuation)
             if continuation is None:
                 require_connect_selection(turn, observation_id)
             else:
