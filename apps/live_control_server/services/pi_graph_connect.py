@@ -354,12 +354,13 @@ class GraphConnect(GraphAction):
                                  predicate=list(self.binding.predicates)))
 
     def inspect(self):
-        from .pi_connect_evidence import inspect_candidates
+        from .pi_connect_evidence import LookupFailure, inspect_candidates
         result = inspect_candidates(self.command, self.identity, self.principal, self.envelope, self.query)
         self.envelope, self.binding, self.observation = result
         if isinstance(self.binding, str):
-            record_action(self.observe, self.identity, "clarify")
-            return "unbound", self.binding
+            stage = "unbound" if isinstance(self.binding, LookupFailure) else "clarify"
+            record_action(self.observe, self.identity, stage)
+            return "unbound", str(self.binding)
         offers = []
         if self.binding.pairs:
             offers.append(self.offer)
@@ -367,6 +368,7 @@ class GraphConnect(GraphAction):
             offers.append(dict(name="search_graph", description="Retrieve evidence for the missing reference.",
                                choices={"scope": ["gap"]}))
         if not offers:
+            record_action(self.observe, self.identity, "clarify")
             return "unbound", "I couldn't verify both existing objects. Which names should I use?"
         return pi_world_loop.ToolObservation(self.observation, tuple(offers))
 
@@ -385,7 +387,7 @@ class GraphConnect(GraphAction):
             if decision["action"] == "decline":
                 self.declined = "I left the Graph unchanged."
                 stage = "discuss"
-            elif decision["action"] == "clarify":
+            elif decision["action"] == "missing_relationship":
                 stage = "clarify"
             elif decision["action"] == "identify":
                 from .pi_connect_evidence import identity_question

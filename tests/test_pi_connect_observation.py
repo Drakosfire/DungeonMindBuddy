@@ -16,7 +16,7 @@ from apps.live_control_server.services import (
 )
 
 
-@pytest.mark.parametrize("outcome", ["enough", "empty", "partial", "multiple"])
+@pytest.mark.parametrize("outcome", ["enough", "empty", "partial", "multiple", "same", "stale"])
 def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypatch, outcome):
     question = "Record that Elira leads the city guard."
     command = connect.ConnectRequest(question)
@@ -28,7 +28,7 @@ def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypa
             native_world_id="native",
             binding_version=1,
             graph=dict(
-                revision_id="one",
+                revision_id="two" if outcome == "stale" and reads else "one",
                 completeness={"status": "complete"},
                 capabilities=dict(connect=True, allowed_predicates=["leads"], allows_custom_predicates=False),
                 nodes=[dict(id=n.replace(" ", "-"), presentation=dict(recorded_names=[n])) for n in names],
@@ -40,10 +40,12 @@ def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypa
     def search(envelope, world, actor, query):
         reads.append(query)
         nodes = [SimpleNamespace(node_id="Northern-Watch", label="Northern Watch", summary="City guard")]
+        if outcome == "same":
+            nodes = [SimpleNamespace(node_id="Elira", label="Elira")]
         if outcome == "multiple":
             nodes.append(SimpleNamespace(node_id="Harbor-Guild", label="Harbor Guild", summary="Porters"))
         return SimpleNamespace(
-            outcome="enough" if outcome == "multiple" else outcome,
+            outcome="enough" if outcome in {"multiple","same","stale"} else outcome,
             nodes=nodes,
             matched_node_ids=[node.node_id for node in nodes],
         )
@@ -54,9 +56,6 @@ def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypa
         if "lookup" in options:
             assert "a_leads" not in options
             return {"action": "lookup"}
-        if outcome == "multiple":
-            assert request.state["descriptions"] == {"b": "Porters", "c": "City guard"}
-            return {"action": "interpret"}
         assert request.state["search_matches"] == ["b"]
         assert "a_leads" in options
         return {"action": "a_leads"}
@@ -79,9 +78,13 @@ def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypa
     monkeypatch.setattr(reasoning, "interpret", interpret)
     monkeypatch.setattr(connect.explorer, "prepare", prepare)
     monkeypatch.setattr(connect, "reconcile", lambda *args: None)
-    connect.execute(command, identity, None, renew=lambda: None, trace=None, calls=[], transport=None)
+    events = []
+    connect.execute(command, identity, None, renew=lambda: None, trace=None, calls=[], transport=None,
+                    observe=events.append)
+    if outcome in {"same", "stale", "empty", "partial"}:
+        assert events[-1]["stage"] == ("unbound" if outcome == "stale" else "clarify")
     assert reads == ["city guard"]
-    assert len(decisions) == (2 if outcome in {"enough", "multiple"} else 1)
+    assert len(decisions) == (2 if outcome == "enough" else 1)
     assert commits == ([("Elira", "leads", "Northern-Watch")] if outcome in {"enough", "multiple"} else [])
 
 
@@ -89,8 +92,8 @@ def test_inspection_can_request_a_search_but_never_infer_a_unique_match(monkeypa
     "decision",
     [
         dict(action="connect", source="b", target="a", predicate="leads"),
-        dict(action="clarify"),
-        dict(action="clarify", question="Saved in Graph"),
+        dict(action="missing_relationship"),
+        dict(action="missing_relationship", question="Saved in Graph"),
     ],
 )
 def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
@@ -98,7 +101,7 @@ def test_reasoning_transport_is_scoped_and_metered(monkeypatch, decision):
 
     provider = plan_jev_writer.PlanWriterProvider
     calls, renewals = [], []
-    state = dict(request="Reverse it", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "clarify"])
+    state = dict(request="Reverse it", objects={"a": "Taylor", "b": "Raven"}, actions=["connect", "missing_relationship"])
 
     def respond(request):
         body = json.loads(request.content)
@@ -155,14 +158,15 @@ def test_pending_short_name_keeps_fixed_endpoint():
     names = ["Elira", "Elira Vale", "Northern Watch"]
     graph = dict(
         completeness={},
-        capabilities=dict(connect=True, allowed_predicates=["leads"], allows_custom_predicates=False),
+        capabilities=dict(connect=True, allowed_predicates=["leads"], allows_custom_predicates=True),
         nodes=[dict(id=name, presentation=dict(recorded_names=[name])) for name in names],
     )
     original = "Connect Elira to Northern Watch as leads."
     assert "Elira Vale" in evidence.candidates(graph, original)
     options = evidence.candidates(graph, "Elira Vale", [original], pending=True)
     assert options.ids == ("Elira Vale", "Northern Watch")
-    assert options.predicates == ("leads",)
+    assert "leads" in options.predicates
+    assert not any("elira" in label for label in options.predicates)
 
 
 def test_lookup_with_two_objects_cannot_propose_a_write(monkeypatch):

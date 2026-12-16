@@ -287,8 +287,7 @@ def test_correction_resolves_a_complete_fact(monkeypatch, answer, source, label,
     assert observation.evidence["previous_user_messages"] == [prior]
 
     async def decide(request):
-        assert "interpret" in request.questions[0].options
-        return dict(action="interpret")
+        pytest.fail("the opening already selected a workflow requiring interpretation")
 
     async def interpret(_,state,predicates):
         if not source:

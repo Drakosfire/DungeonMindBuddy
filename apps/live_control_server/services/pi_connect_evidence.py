@@ -6,6 +6,10 @@ import re
 from . import native_graph_explorer as explorer
 from .pi_graph_connect import ConnectionOptions, name_matches, relation_labels
 
+class LookupFailure(str):
+    """Inspection stopped without an outstanding user question."""
+
+
 UNRESOLVED = "I couldn't verify both objects. Which two existing objects should I connect?"
 
 
@@ -49,7 +53,7 @@ def inspect_candidates(command, identity, principal, previous, query):
         graph["revision_id"] != previous["graph"]["revision_id"]
         or any(envelope[k] != previous[k] for k in ("native_world_id", "binding_version"))
     ):
-        return envelope, "The Graph changed during lookup. Nothing was saved.", {}
+        return envelope, LookupFailure("The Graph changed during lookup. Nothing was saved."), {}
     options = candidates(graph, command.message, history, pending, evidence)
     if isinstance(options, str):
         return envelope, options, {}
@@ -78,7 +82,7 @@ def inspect_candidates(command, identity, principal, previous, query):
 
 def candidates(graph, message, history=(), pending=False, evidence=None):
     if explorer.incomplete_identity_lookup(graph):
-        return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
+        return LookupFailure("The World lookup is incomplete. I couldn't verify both objects. Nothing changed.")
     names = {}
     display = {}
     for node in graph["nodes"]:
@@ -154,7 +158,7 @@ def candidates(graph, message, history=(), pending=False, evidence=None):
     for left, right in combinations(ids, 2):
         remaining = list(text)
         for (start, end), entity in occupied.items():
-            if entity in (left, right):
+            if entity in (None, left, right):
                 remaining[start:end] = "|" * (end - start)
         labels = relation_labels("".join(remaining), graph["capabilities"])
         if len(labels) > 256:
@@ -182,10 +186,13 @@ def identity_question(binding, decision):
 async def choose_fact(action):
     from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
     from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
-    from .pi_connect_reasoning import interpret
 
     binding = action.binding
     state = action.observation
+    # Jev already chose Connect. Without a finite directed offer, a second
+    # objective vote cannot settle a correction or conflicting participants.
+    if "pending_clarification" in state or len(binding.ids) > 2 or len(binding.predicates) > 96:
+        return await interpret_gap(action, allow_connect=True)
     facts = {}
     options = {
         "discuss": "No authorized change. Includes cancellation, uncertainty, quotations and hypotheticals.",
@@ -194,16 +201,9 @@ async def choose_fact(action):
         "none": "The GM must clarify which relationship to save.",
         "interpret": "Resolve an implicit reference, complex statement, conflicting participants or correction.",
     }
-    if "pending_clarification" in state or len(binding.ids) > 2:
-        # Either an interpretation or a specific question is needed. A generic
-        # refusal does not resolve an outstanding choice.
-        del options["none"]
-        options["interpret"] = (
-            "Resolve the outstanding correction or identify which specific choice to ask about."
-        )
     if not action.searched:
         options["lookup"] = "An object or evidence is missing. Search the World."
-    if len(binding.ids) == 2 and len(binding.predicates) <= 96 and "pending_clarification" not in state:
+    if len(binding.ids) == 2:
         for predicate in binding.predicates:
             for a, b in (("a", "b"), ("b", "a")):
                 key = f"{a}_{predicate}"
@@ -236,11 +236,19 @@ async def choose_fact(action):
     if choice in {"page", "discuss", "advice"}:
         return dict(action="decline")
     if choice == "none":
-        return dict(action="clarify")
-    actions = ["clarify", "decline"]
+        return dict(action="missing_relationship")
+    return await interpret_gap(action, allow_connect=choice == "interpret")
+
+
+async def interpret_gap(action, *, allow_connect):
+    from .pi_connect_reasoning import interpret
+
+    binding = action.binding
+    state = action.observation
+    actions = ["missing_relationship", "decline"]
     if len(binding.ids) >= 3 and binding.pairs:
         actions.append("identify")
-    if choice == "interpret" and binding.pairs:
+    if allow_connect and binding.pairs:
         actions.append("connect")
     if not action.searched:
         actions.append("search")

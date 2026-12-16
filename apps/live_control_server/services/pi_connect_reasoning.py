@@ -20,12 +20,17 @@ The pending question shows the intended direction and predicate. Reversal swaps 
 Keep the predicate exactly unless a new role is requested. Never turn editing instructions into labels.
 Do not guess from similar spelling. Repeating the original contradiction, only naming the common endpoint, or an unresolved
 choice still needs clarification. Never invent a missing participant. Use search for missing evidence.
-For an explicit label or role preserve the literal phrase, including trailing prepositions, in the
-requested direction. For a sentence use its subject as source, a minimal verb phrase or role_of,
-and the object as target. Select only offered aliases and predicates. Decline hypothetical, advice,
+Predicate rules:
+- Extract only the relationship. Exclude articles, auxiliary verbs, instructions, introductory
+  prepositions and correction markers. Retain internal modifiers and trailing prepositions.
+- A role supplied as a label uses that bare role ("as deputy instead" gives "deputy").
+- In a possessive sentence the role-holder is source, role_of is the predicate and the possessor
+  is target ("R is S’s teacher" gives R → teacher_of → S).
+- A verbal sentence uses its subject, minimal verb phrase, and object. Select only offered aliases and predicates. Decline hypothetical, advice,
 negated, quoted, unrelated, page-only or cancelled requests. Never describe success.
 Return connect with source, predicate and target, search with a short query, identify for conflicting identities,
-clarify for missing relationship meaning, or decline."""
+missing_relationship ONLY for an unspecified role or direction, or decline.
+If the choice of identity is still open, use identify again."""
 
 
 async def interpret(action, state, predicates):
@@ -47,7 +52,7 @@ async def interpret(action, state, predicates):
         "search": dict(query=dict(type="string")),
         "identify": dict(first=endpoint, second=endpoint, common=endpoint, predicate=choice(predicates),
                          missing=choice(["source", "target"])),
-        "clarify": {},
+        "missing_relationship": {},
         "decline": {},
     }
     variants = {key: dict(action=choice([key]), **fields[key]) for key in state["actions"]}
