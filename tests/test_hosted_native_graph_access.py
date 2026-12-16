@@ -2080,7 +2080,7 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
     evidence_id = "pdf-region:fixture"
     request = _inspection_payload(hosted, entity_id)
 
-    def pinned(scope, principal, *, parsed_cache=None, verification_cache=None):
+    def pinned(scope, principal, *, reuse_revision=False):
         return inspection_service.native.binding(scope.managed_world_id), None, None, scope, None
 
     class FixtureEntityReader:
@@ -2234,7 +2234,8 @@ def test_entity_inspection_result_is_withheld_after_midread_revocation(
     before, journal = _snapshot(x.lane.repo), copy.deepcopy(InMemoryExplorerStore.rows)
     record = x.records["managed"]
 
-    def read_repository_and_revoke():
+    def read_repository_and_revoke(*, verification_cache):
+        assert verification_cache is not None
         update = (
             {"owner_subject": OTHER_OWNER}
             if revoke == "owner"

@@ -2199,6 +2199,13 @@ def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch):
 def test_details_and_chronology_share_parse_but_recheck_sources(inspection, monkeypatch):
     x = inspection
     pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    owners = []
+
+    def repository(*, verification_cache=None):
+        owners.append(verification_cache)
+        return x.lane.repo
+
+    monkeypatch.setattr(service.native, "read_repository", repository)
     counts = _count_graph_reads(x, monkeypatch)
     entity = {"kind": "entity", "entity_id": x.objects["object:0"]}
     before = read(x, pin, entity)
@@ -2216,6 +2223,9 @@ def test_details_and_chronology_share_parse_but_recheck_sources(inspection, monk
     assert after.status_code == 409, after.text
     assert "Object 0" not in after.text
     assert counts == {"parse": 1, "revision": 4, "source": 4}
+    assert owners == [service.native.source_verification_caches.for_scope(
+        pin["native_world_id"], pin["revision_id"],
+    )] * 4
 
 
 def test_standalone_inspection_does_not_inject_source_verification_cache(inspection, monkeypatch):

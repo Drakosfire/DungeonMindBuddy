@@ -2149,3 +2149,11 @@ Filter the active World inventory on the server for a single selected Graph labe
 10,088 paths, 2,772,183 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/LoadedWorldGraphExplorer.tsx 22–75, NativeGraphInspection.tsx 19 and 106–116, NativeGraphObjectDetails.tsx 10–24, NativeGraphInspection.css 80–112, MatchingBuildPageLink.tsx 21–31 and the new NativeGraphInspection.test.tsx regression.
 
 Following a matching page already open behind the atlas left the modal expanded in production and in the regression test. Pass the atlas close handler through the shared object view to the existing primary-click handler. Preserve the same document and campaign URL. Use the existing dark citation ink for the link on parchment and add an underline and keyboard outline. 62 focused tests and TypeScript passed.
+
+### Shared Graph detail verification at be5296ca4855
+
+10,088 paths, 2,772,221 text lines and 116 binary candidates. Reviewed apps/live_control_server/services/native_graph_inspection.py 42–96, 279–292, 583–607 and 698–705, routes/native_graph_inspection.py 69–82, models/native_graph_inspection.py 67–86 and integrations/dungeonmind/native_registry_source.py 31–67, 255–291. Checked tests/test_native_graph_inspection.py 1946–1973 and 2117–2236 and tests/test_hosted_native_graph_access.py 1970–1994, 2076–2101 and 2228–2256.
+
+The visualizer and explorer share entity inspection. Route entity and chronology reads through the same bounded exact revision verification and parsing used by neighborhood reads. Check the binding before selecting a slot. Resolve unpinned document links against the current head. Standalone source reads remain separate. Each read still checks current revision bytes, visibility and admission.
+
+Disposable PostgreSQL HTTP fixture with one pinned campaign revision, entity → chronology → same entity. Counted Core revision reconstructions fell from three to one. The repeated entity response matched and withdrawing the source returned 409. The regression counts four fresh revision and source reads across that sequence including withdrawal. 161 focused checks passed including mid-read owner and binding changes. No claim about production latency or reuse after eviction.
