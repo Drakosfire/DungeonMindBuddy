@@ -29,6 +29,21 @@ export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_a
       case 'already_exists': return 'The object already exists'
     }
   }
+  if (!['graph_add', 'graph_create_and_connect', 'graph_connect'].includes(event.tool)) {
+    return {
+      unbound: 'Buddy could not identify the target',
+      selected: 'Buddy identified the requested change',
+      clarify: 'Buddy asked for clarification',
+      discuss: 'Buddy discussed the request without making a change',
+      invoked: 'Buddy requested the change',
+      committed: 'Buddy verified the saved change',
+      recovered: 'Buddy verified the earlier save',
+      already_exists: 'The requested change was already present',
+      unknown: 'Buddy could not verify the result',
+      rejected: 'The requested change was declined',
+      committed_hidden: 'Buddy verified a save outside the current view',
+    }[event.stage]
+  }
   const add = event.tool === 'graph_add'
   return {
     unbound: add ? 'Buddy could not verify a new object' : 'Buddy could not verify one exact connection',

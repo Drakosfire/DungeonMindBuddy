@@ -966,3 +966,9 @@ Post-review, the receipt check uses the stored original claim root for the inver
 Preflight `2d06d0526bb9` passed 5/5 supported mounted cases. Saved Build resumed from the prepared operation and from a lost acknowledgement. Blank Build chose the flock keeper and Prep the ferryman. Each produced one correct relationship and verified its withdrawal. Adventure without a Plan dismissed a preview and produced no effect. All protected fixtures matched. An invalid Prep invocation of the saved-only interruption fixture stopped before setup or inference. Both databases were dropped for every invocation.
 
 First dispatch p50/p95 was 255/366 ms, first completion 2867/3867 ms and effect or dismissal 1336/3859 ms. Jev used 22 calls (37543 input and 5882 output tokens) and Luna 11 (12571 input and 1539 output). No priced cost supplied. These samples exercise the registration and the retained directed oracle. They do not establish full ACT coverage.
+
+On production `4f5e7f12196`, saved Build committed one directed relationship (14.1 s). The link selected the exact relationship. Undo persisted through reload and the next history-only question correctly reported the reversal (9.5 s). An unnecessary optional follow-up appeared after the answer. Graph independently showed eight objects and 33 → 34 → 33 relationships, preserving the opposite direction. The two-turn test chat was deleted and absent after refresh.
+
+#### OM03 registered selection and trace
+
+Withhold a synthetic registration and reject both its stored selection and trace. Restore it and accept only its declared links. A verified Connect still requires the assertion. Render a non-Graph recovery without inventing a connection. These checks cover shared validation and presentation. Actual second-owner execution remains unobserved until S6.

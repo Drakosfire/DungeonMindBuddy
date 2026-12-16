@@ -23,6 +23,14 @@ const emptyResult: BuddyTraceGraphResult = {outcome:'denied', graph_revision:'re
   total_counts:{nodes:0, relationships:0, claims:0, evidence_refs:0}, omission_codes:[]}
 
 describe('Buddy context trace', () => {
+  it('does not invent a Graph connection for other registered actions', () => {
+    const saved = trace([{kind: 'pi_action', tool: 'example_action', stage: 'recovered',
+      operation_id: 'original', sequence: 0, elapsed_ms: 4}])
+    render(<BuddyContextTrace ownerActive={false} trace={saved} />)
+    expect(screen.getAllByText('Buddy verified the earlier save').length).toBeGreaterThan(0)
+    expect(buddyTraceText(saved)).not.toContain('Graph')
+  })
+
   it('describes the bound connection without inventing a new Jev decision', () => {
     const bound = trace([{ kind: 'pi_action', tool: 'graph_connect', stage: 'selected',
       operation_id: 'original', sequence: 0, elapsed_ms: 4 }])
