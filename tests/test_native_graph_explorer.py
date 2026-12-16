@@ -545,6 +545,31 @@ def test_connection_receipt_requires_the_same_visible_directed_assertion(explore
     assert "created_node_id" not in replay.json()
 
 
+def test_recovered_connection_uses_visible_commit_labels_after_a_head_change(explorer, monkeypatch):
+    from apps.live_control_server.services.conversation_graph_write import committed_reply
+
+    request, ids, committed = _publish_custom_connection(explorer)
+    original = service._graph_envelope
+    seen = []
+
+    def renamed(bound, principal, **kwargs):
+        envelope = original(bound, principal, **kwargs)
+        seen.append(kwargs.get("revision_id"))
+        if not kwargs.get("revision_id"):
+            envelope["graph"]["revision_id"] = "later"
+            next(n for n in envelope["graph"]["nodes"] if n["id"] == ids["alice"])["name"] = "Later name"
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", renamed)
+    response = explorer.client.post("/api/live/native-graph-explorer/operations/read",
+                                    json={"managed_world_id": "managed", "operation_id": request["operation_id"]})
+    assert response.status_code == 200, response.text
+    assert seen == [None, committed["graph"]["graph"]["revision_id"]]
+    original_reply = committed_reply(committed, "graph_connect")
+    assert "Alice" in original_reply.receipt.change.after
+    assert committed_reply(response.json(), "graph_connect") == original_reply
+
+
 def _publish_custom_connection(x):
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]

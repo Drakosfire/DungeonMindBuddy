@@ -219,7 +219,8 @@ def committed_reply(result, tool):
         if node_id not in (source, target):
             raise GraphWriteUnverified("The saved object doesn't match the connection.")
         label = "Saved in one Graph commit" if atomic else "Saved in Graph"
-        fact = f'{names[source]} → {edge["predicate"]} → {names[target]}'
+        fact = " → ".join((names[source], edge["predicate"], names[target]) if atomic
+                           else result["connection_at_commit"])
         # Connect rejects an existing tuple before reservation. Only the owner
         # can return the new assertion after verifying the exact native child.
         change = VerifiedChange(before=None, after=fact) if tool == pi_graph_connect.CONNECT.key else None

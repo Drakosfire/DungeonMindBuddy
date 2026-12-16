@@ -224,7 +224,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
       assert.equal(await question(), undefined);
       await card.waitFor({state:"detached"});
       await composer.fill("");
-      if (answer === "keyboard") await page.setViewportSize({width:1280,height:720});
+
     }
   }
   if (saved.graph_write_receipt) {
@@ -245,10 +245,11 @@ module.exports = async function access({page, origin, world, result, graph, fres
       await page.keyboard.press("Enter");
       await difference.waitFor();
       assert.equal(await difference.innerText(), change.after);
-      await difference.locator("..").screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".difference.png"});
+      await difference.locator("xpath=ancestor::div[contains(@class, 'buddy-saved-action')]").screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".difference.png"});
       await toggle.click();
     }
     await inspectChange();
+    if (answer === "keyboard") await page.setViewportSize({width:1280,height:720});
     await link("node").click();
     const heading = page.getByRole("heading", {name:node.name, exact:true});
     await heading.waitFor();
