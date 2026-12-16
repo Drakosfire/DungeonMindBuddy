@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from application_state.agent_conversation.conversation_objective import actor_key
 from application_state.agent_conversation.surface_action_catalog import Capability
 
 
@@ -11,7 +12,6 @@ from application_state.agent_conversation.surface_action_catalog import Capabili
 class Binding:
     capability: Capability
     eligible: Callable
-    continuation: type
     resolve: Callable
     execute: Callable
 
@@ -41,7 +41,7 @@ def selected(event):
     elif type(event) is BuildOpeningIntentSelectedV1:
         key = event.requested_work
     else:
-        return next((b for b in bindings() if type(event) is b.continuation), None)
+        return next((b for b in bindings() if type(event) is b.capability.reply_type), None)
     return next((b for b in bindings() if b.capability.key == key), None)
 
 
@@ -51,7 +51,28 @@ def dispatch(adapter, event, dialogue, calls, transport):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("This operation is unavailable.",
                                     code="conversation_action_denied", status_code=403)
-    return binding.execute(adapter, event, dialogue, calls, transport)
+    return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+
+
+def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
+    from .agent_turn_service import _require_fresh_execution_append
+
+    fence = adapter.fence
+    decision = event if type(event) is binding.capability.reply_type else None
+    transfer = fence.commit("claim_capability", capability_key=binding.capability.key,
+                            observation_id=None if decision else event.event_id,
+                            continuation=decision, actor=actor_key(adapter.native_principal.subject),
+                            admission=adapter.request._admission)
+    turn = _require_fresh_execution_append(transfer[:2])
+    try:
+        if turn.status == "completed":
+            fence.stop()
+            adapter.turn = turn
+        else:
+            adapter.turn = binding.execute(adapter, turn, decision, transfer[2], dialogue, calls, transport)
+        return adapter.turn
+    finally:
+        adapter.fence = None
 
 
 async def resolve_question(adapter, calls, transport):
@@ -61,7 +82,19 @@ async def resolve_question(adapter, calls, transport):
     owner = next((b for b in bindings() if b.capability.key == key), None)
     if owner is None or not owner.eligible(adapter.request, adapter.native_principal):
         raise ApplicationStateConflictError("The owner of this question is unavailable")
-    return await owner.resolve(adapter, calls, transport)
+    request = adapter.request
+    admission = request._admission
+    fence = adapter.fence
+    turn = fence.turn
+    if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
+            or actor_key(adapter.native_principal.subject) != admission.actor):
+        raise ApplicationStateConflictError("The claimed turn does not own this question")
+    pending, instruction = adapter.service.pending_objective(turn, admission.actor)
+    if pending is None or pending.question_turn != admission.question_turn:
+        raise ApplicationStateConflictError("The pending question changed before classification")
+    if type(pending) is not owner.capability.pending_type:
+        raise ApplicationStateConflictError("Wrong question owner")
+    return await owner.resolve(adapter, calls, transport, pending, instruction)
 
 
 

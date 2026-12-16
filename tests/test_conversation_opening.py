@@ -105,7 +105,7 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
     adapter = _adapter(surface, access)
     binding, = opening.bindings()
     executed = []
-    binding = replace(binding, execute=lambda *args: executed.append(args))
+    monkeypatch.setattr(opening, "_claim_and_dispatch", lambda *args: executed.append(args))
     monkeypatch.setattr(opening, "bindings", lambda: () if access == "withheld" else (binding,))
     menu = opening_action_menu(origin, capabilities=opening.available(adapter))
     assert "discuss" in menu
@@ -155,7 +155,7 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
     from application_state.errors import ApplicationStateConflictError
 
     first, = opening.bindings()
-    spec = catalog.Capability("sample", "Perform a sample", "Preview a sample", "Perform the sample")
+    spec = replace(first.capability, key="sample", alternatives=(), reply_type=object, pending_type=SimpleNamespace)
     registry = {first.capability.key: first.capability, spec.key: spec}
     monkeypatch.setattr(catalog, "CAPABILITIES", registry)
     monkeypatch.setattr(build, "CAPABILITIES", registry)
@@ -166,12 +166,19 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
         **{key: (build._WORLD_GUIDANCE, work, resolver) for key, work, resolver in contracts.values()},
     })
     adapter = _adapter("build", "owner")
-    adapter.request._admission = SimpleNamespace(question_turn=uuid4(), question_capability=spec.key)
+    from application_state.agent_conversation.conversation_objective import actor_key
+    adapter.native_principal.subject = "owner"
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4())
+    adapter.fence = SimpleNamespace(turn=turn)
+    admission = SimpleNamespace(question_turn=uuid4(), question_capability=spec.key, world_id="mill",
+                                actor=actor_key("owner"), conversation=turn)
+    adapter.request._admission = admission
+    adapter.service = SimpleNamespace(pending_objective=lambda *_: (admission, "instruction"))
 
     async def resolve(*args):
         return "sample answer"
 
-    second = replace(first, capability=spec, resolve=resolve, continuation=object)
+    second = replace(first, capability=spec, resolve=resolve)
     for enabled in ((first, second), (first,), (second,)):
         monkeypatch.setattr(opening, "bindings", lambda: enabled)
         keys = opening.available(adapter)
@@ -182,6 +189,19 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
                 assert (item.preview_key in menu) == (item.key in keys)
                 assert catalog.preview_capability(item.preview_key, None) == item.key
                 assert catalog.preview_capability(item.preview_key, SimpleNamespace(relation="accept")) is None
+        from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+        from application_state.errors import ApplicationStateValidationError
+        event = BuildOpeningIntentSelectedV1.model_construct(event_id=uuid4(), requested_work=first.capability.key)
+        action = SimpleNamespace(requested_work_menu_sha256=build.build_menu(keys)[0])
+        execution = SimpleNamespace(events=[event], policy=SimpleNamespace(action=action))
+        turn.graph_context_execution = execution
+        turn.graph_context_receipt = None
+        turn.provenance = SimpleNamespace(direct_graph_write=False)
+        if first in enabled:
+            assert catalog.require_selection(turn, event.event_id, first.capability) == first.capability.key
+        else:
+            with pytest.raises(ApplicationStateValidationError):
+                catalog.require_selection(turn, event.event_id, first.capability)
         assert opening.Opening(adapter, []).pending() == (second in enabled)
         if second in enabled:
             assert asyncio.run(opening.resolve_question(adapter, [], None)) == "sample answer"

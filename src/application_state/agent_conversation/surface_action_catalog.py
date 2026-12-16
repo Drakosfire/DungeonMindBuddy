@@ -1,7 +1,10 @@
 """Actions available to surface-specific opening intent decisions."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
+
+from . import connect_objective
 
 
 # Preserve the distinct owning wire labels for equivalent conversational actions.
@@ -92,6 +95,9 @@ class Capability:
     execute: str
     preview: str
     tool_description: str
+    pending_type: type
+    reply_type: type
+    begin: Callable
     alternatives: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -106,6 +112,7 @@ CONNECT = Capability(
     GRAPH_CONNECT, _RECORDED_RELATIONSHIPS[GRAPH_CONNECT],
     "Show the proposed relationship or its effect first. Do not save it.",
     "Save this directed fact.",
+    connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.begin,
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
 )
 CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
@@ -224,10 +231,10 @@ def validate_opening_action_wire(expected, raw: bytes) -> None:
         raise ValueError("Opening action wire differs from its offered semantic choices")
 
 
-def require_connect_selection(turn, observation_id):
+def require_selection(turn, observation_id, capability):
     """Only the admitted opening of this claim may transfer to the World writer."""
     from application_state.errors import ApplicationStateValidationError
-    from .build_intentional_response import WORLD_MENU
+    from .build_intentional_response import menu_offered
     from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
     from .native_retrieval import NativeRetrievalSelectedV1
     from .native_execution import NativeWorldActionV1
@@ -238,7 +245,7 @@ def require_connect_selection(turn, observation_id):
     receipt = turn.graph_context_receipt
     events = getattr(execution, "events", ())
     if (turn.provenance.direct_graph_write or not events or events[-1].event_id != observation_id):
-        raise ApplicationStateValidationError("Connect requires the current opening decision")
+        raise ApplicationStateValidationError("The current opening decision is required")
     action = execution.policy.action
     decision = events[-1]
     if (type(decision) is NativeRetrievalSelectedV1 and type(action) is NativeWorldActionV1
@@ -247,7 +254,7 @@ def require_connect_selection(turn, observation_id):
         valid = decision.operation == "finish_retrieval"
     elif type(decision) is BuildOpeningIntentSelectedV1:
         choice = decision.requested_work
-        valid = action.requested_work_menu_sha256 == WORLD_MENU
+        valid = menu_offered(action.requested_work_menu_sha256, capability.key)
     elif (isinstance(getattr(receipt, "source_authority", None), NativePlanSourcePendingV1)
           and len(events) == 4 and getattr(action.intent, "plan_requested_operation", None) is None):
         observed = validate_graph_need_intent_prefix(execution, events, require_source_use=False)
@@ -255,6 +262,6 @@ def require_connect_selection(turn, observation_id):
         valid = observed == decision
     else:
         valid = False
-    if not valid or choice != GRAPH_CONNECT:
-        raise ApplicationStateValidationError("The opening did not select Connect")
+    if not valid or choice != capability.key:
+        raise ApplicationStateValidationError("The opening did not select the requested capability")
     return choice

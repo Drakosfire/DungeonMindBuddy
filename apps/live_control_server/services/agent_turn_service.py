@@ -1974,7 +1974,7 @@ class _ClaimFence:
                 # A revision selection binds the live document under the service's access lock.
                 revision_command = ("revision_access" in fields or method_name in (
                     "revision_comparison", "prepare_revision", "complete_revision_replay"))
-                if session is not None and (method_name == "claim_opening_connect" or revision_command or (
+                if session is not None and (method_name == "claim_capability" or revision_command or (
                         session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
@@ -2066,7 +2066,7 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"claim_opening_connect", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"claim_capability", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages", "read_plan_saved_pages_with_passages",
                                    "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result
@@ -7917,7 +7917,7 @@ def execute_agent_turn(
 
     if (canonical_world_id is not None and conversation_service is not None
             and request.conversation_baseline is not None):
-        from application_state.agent_conversation.connect_objective import actor_key
+        from application_state.agent_conversation.conversation_objective import actor_key
         try:
             captures = [value for value in (request.build_draft_context, request.plan_authoring_capture,
                                             request.build_write_capability, request.build_image_move_capture)

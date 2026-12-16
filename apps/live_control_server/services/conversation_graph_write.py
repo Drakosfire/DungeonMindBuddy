@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from application_state.agent_conversation.connect_objective import Continuation, Transition, actor_key
+from application_state.agent_conversation.connect_objective import Continuation
+from application_state.agent_conversation.conversation_objective import Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
@@ -39,20 +40,13 @@ def can_connect(request, principal):
     )
 
 
-async def resolve_question(adapter, calls, transport):
+async def resolve_question(adapter, calls, transport, pending, instruction):
     """The admitted World question is the sole continuation authority."""
     from application_state.errors import ApplicationStateConflictError
 
     request = adapter.request
-    admission = request._admission
     fence = adapter.fence
     turn = fence.turn
-    if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
-            or actor_key(adapter.native_principal.subject) != admission.actor):
-        raise ApplicationStateConflictError("The claimed turn does not own this question")
-    pending, instruction = adapter.service.pending_connect(turn, admission.actor)
-    if pending is None or pending.question_turn != admission.question_turn:
-        raise ApplicationStateConflictError("The pending question changed before classification")
     answer = request.conversation_baseline.connect_answer
     if answer:
         if answer.question_turn != pending.question_turn:
@@ -70,37 +64,20 @@ async def resolve_question(adapter, calls, transport):
     return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
 
 
-def _start_connect(adapter, observed, dialogue, calls, transport):
-    from .agent_turn_service import _require_fresh_execution_append
-
-    fence = adapter.fence
-    decision = observed if isinstance(observed, Continuation) else None
-    transfer = fence.commit("claim_opening_connect", observation_id=None if decision else observed.event_id,
-                            continuation=decision,
-                            actor=actor_key(adapter.native_principal.subject),
-                            admission=adapter.request._admission)
-    turn = _require_fresh_execution_append(transfer[:2])
-    try:
-        if turn.status == "completed":
-            fence.stop()
-            adapter.turn = turn
-            return turn
-        baseline = adapter.request.conversation_baseline
-        answer = baseline and baseline.connect_answer
-        command = pi_graph_connect.ConnectRequest(
-            turn.user_text, tuple(dialogue), turn.turn_id, *transfer[2], decision,
-            choice_key=str(answer.key) if answer and answer.action == "select" else None,
-        )
-        adapter.turn = complete_claim(
-            fence, command, principal=adapter.native_principal, calls=calls,
-            transport=transport, capture=adapter.context_capture,
-        )
-        return adapter.turn
-    finally:
-        adapter.fence = None
+def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
+    baseline = adapter.request.conversation_baseline
+    answer = baseline and baseline.connect_answer
+    command = pi_graph_connect.ConnectRequest(
+        turn.user_text, tuple(dialogue), turn.turn_id, *state, decision,
+        choice_key=str(answer.key) if answer and answer.action == "select" else None,
+    )
+    return complete_claim(
+        adapter.fence, command, principal=adapter.native_principal, calls=calls,
+        transport=transport, capture=adapter.context_capture,
+    )
 
 
-CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, Continuation, resolve_question, _start_connect)
+CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_question, _start_connect)
 
 
 def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
@@ -151,13 +128,13 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             return fence.service.complete_unlinked_connect(result, outcome="committed")
         if isinstance(reply, pi_graph_connect.RejectedWrite):
             return fence.service.complete_unlinked_connect(result, outcome="rejected")
-    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.pending):
+    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.answer_to):
         outcome = ("question" if reply.pending else "cancelled") if clarification else (
             "committed" if result.graph_write_receipt else "rejected"
         )
-        return fence.service.complete_connect_turn(result, Transition(
-            actor_key=actor_key(principal.subject),
-            previous_question=command.pending.question_turn if command.pending else None,
+        return fence.service.complete_objective_turn(result, Transition(
+            capability=command.tool, actor_key=actor_key(principal.subject),
+            previous_question=command.answer_to,
             outcome=outcome, pending=reply.pending if clarification else None,
         ))
     return fence.service.complete_turn(result)

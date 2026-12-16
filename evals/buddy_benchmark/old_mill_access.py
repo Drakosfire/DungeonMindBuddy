@@ -248,7 +248,7 @@ def observe_admissions():
 
 
 def check_admissions(result, admissions, world, subject, first_send):
-    from application_state.agent_conversation.connect_objective import actor_key
+    from application_state.agent_conversation.conversation_objective import actor_key
 
     assert len(admissions) == len(result["posts"]) == len(result["turns"])
     latest = {}

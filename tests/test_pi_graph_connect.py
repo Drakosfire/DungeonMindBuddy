@@ -297,9 +297,9 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
-def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
+def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database):
     from hashlib import sha256
     from types import SimpleNamespace
     from application_state.agent_conversation import AgentConversationService, repository
@@ -367,7 +367,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     pointer = service.get_world_pointer(session.world)
     scope = SimpleNamespace(world_id=session.world, conversation_id=pointer.active_conversation_id)
     actor = sha256(principal.subject.encode()).hexdigest()
-    pending = service.pending_connect(scope, actor)[0]
+    pending = service.pending_objective(scope, actor)[0]
     assert len(offers) == int(scenario != "restart")
     if scenario == "rollback":
         assert response.status_code != 200 and pending is None
@@ -379,17 +379,78 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     from application_state.agent_conversation.library import read_active_messages
     history = read_active_messages(session.world, limit=10, before_sequence=None)
     assert history["messages"][-1]["connect_question"] == pending.card()
+    if scenario == "upgrade":
+        import psycopg
+        from alembic import command
+        from psycopg.types.json import Jsonb
+        from tests.application_state.test_agent_conversation_postgres import _historical_turn
+        from application_state.agent_conversation.conversation_objective import current_question, visible_question
+
+        with service._transaction() as conn:
+            opening, = conn.execute("SELECT opening FROM agent.capability_claim WHERE turn_id=%s",
+                                    (pending.question_turn,)).fetchone()
+        with _historical_turn(application_state_database, pending.question_turn, "20261216_0248") as (dsn, config):
+            with psycopg.connect(dsn) as conn:
+                conn.execute("INSERT INTO agent.turn_graph_write (turn_id,root_turn_id,opening) VALUES (%s,%s,%s)",
+                             (pending.question_turn, pending.question_turn, Jsonb(opening)))
+                conn.execute("""INSERT INTO agent.connect_transition(turn_id,actor_key,outcome,pending)
+                                VALUES (%s,%s,'question',%s)""",
+                             (pending.question_turn, actor, Jsonb(pending.model_dump(mode="json"))))
+            command.upgrade(config, "20261216_0249")
+            with psycopg.connect(dsn) as conn:
+                assert visible_question(conn, session.world, scope.conversation_id, actor, pending.question_turn) == (
+                    pending.question_turn, "graph_connect")
+                assert current_question(conn, session.world, scope.conversation_id, actor) == (pending, payload["message"])
+                assert conn.execute(
+                    "SELECT opening, grant_basis, origin_turn FROM agent.capability_claim WHERE turn_id=%s",
+                    (pending.question_turn,)).fetchone() == (opening, "instruction", pending.origin_turn)
+        return
     assert pending.fixed.object_id == ids["tower"] and pending.predicate == "allied_with"
-    assert service.pending_connect(scope, "another actor")[0] is None
-    assert service.pending_connect(SimpleNamespace(world_id=session.world, conversation_id=uuid4()), actor)[0] is None
-    assert service.pending_connect(SimpleNamespace(world_id="another", conversation_id=scope.conversation_id), actor)[0] is None
+    assert service.pending_objective(scope, "another actor")[0] is None
+    assert service.pending_objective(SimpleNamespace(world_id=session.world, conversation_id=uuid4()), actor)[0] is None
+    assert service.pending_objective(SimpleNamespace(world_id="another", conversation_id=scope.conversation_id), actor)[0] is None
     session.app.state.agent_conversation_service = service
 
     def next_message(message):
         current = service.get_world_pointer(session.world)
         payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
-            "observed_reply_id": str(service.pending_connect(scope, actor)[0].question_turn),
+            "observed_reply_id": str(service.pending_objective(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
+
+    if scenario == "supersede":
+        from dataclasses import replace
+        from application_state.agent_conversation import conversation_objective as objectives
+        from application_state.agent_conversation.surface_action_catalog import CONNECT
+
+        # Stand in for another owner. Its old payload must never reach Graph.
+        next_message(SAVE)
+        other = replace(CONNECT, key="other")
+        monkeypatch.setattr(objectives, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+        with service._transaction() as conn:
+            for table in ("capability_claim", "objective_transition"):
+                conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
+                             (other.key, pending.question_turn))
+        seen = []
+
+        def execute(command, **kwargs):
+            assert command.pending is command.continuation is None
+            assert command.answer_to == pending.question_turn
+            seen.append(command.turn_id)
+            root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
+                                   provenance=SimpleNamespace(graph_write_root_turn_id=command.turn_id))
+            with service._transaction() as conn:
+                change = objectives.recovered_transition(conn, root, outcome="rejected")
+                assert change.capability == CONNECT.key and change.previous_question == pending.question_turn
+                assert conn.execute(
+                    "SELECT origin_turn FROM agent.capability_claim WHERE turn_id=%s",
+                    (command.turn_id,)).fetchone() == (command.turn_id,)
+            return "No change."
+
+        monkeypatch.setattr(chat, "execute", execute)
+        response = session.client.post(TURN_URL, json=payload)
+        assert response.status_code == 200, response.text[:400]
+        assert len(seen) == 1 and service.pending_objective(scope, actor)[0] is None
+        return
 
     if scenario in {"hint", "rebind_hint"}:
         queries = []
@@ -408,7 +469,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             for _ in range(2):
                 reply = session.client.post(TURN_URL, json=payload)
                 assert reply.status_code == status, reply.text[:500]
-            return service.pending_connect(scope, actor)[0]
+            return service.pending_objective(scope, actor)[0]
 
         pending = submit("reject", "None of these")
         assert not pending.alternatives and not queries
@@ -517,7 +578,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             rejected = session.client.post(TURN_URL, json={**payload, "conversation_baseline": bad})
             assert rejected.status_code == 422, rejected.text[:250]
         assert session.client.post(TURN_URL, json={**payload, "observed_reply_id": saved["turn_id"]}).status_code == 422
-        assert service.pending_connect(scope, actor)[0] == pending and len(offers) == 1
+        assert service.pending_objective(scope, actor)[0] == pending and len(offers) == 1
     if scenario == "restart":
         next_message("What is a good name for a bakery?")
         with monkeypatch.context() as ordinary:
@@ -527,21 +588,21 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                 "conversation_baseline": payload["conversation_baseline"]})
             assert result.status_code == 200, result.text[:500]
             intervening = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]["turn_id"]
-        assert service.pending_connect(scope, actor)[0] == pending
+        assert service.pending_objective(scope, actor)[0] == pending
     if scenario == "repeat":
-        pending, original = service.pending_connect(scope, actor)
+        pending, original = service.pending_objective(scope, actor)
         assert original == payload["message"]
         next_message(original)
         with monkeypatch.context() as repeat:
             repeat.setattr(graph, "action_candidates", lambda *args: pytest.fail("repeated instruction read Graph"))
             response = session.client.post(TURN_URL, json=payload)
             assert response.status_code == 200 and len(offers) == 1
-        pending, repeated = service.pending_connect(scope, actor)
+        pending, repeated = service.pending_objective(scope, actor)
         assert repeated == original and pending.question_turn != pending.origin_turn
         next_message("I'm still deciding.")
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
-        newer = service.pending_connect(scope, actor)[0]
+        newer = service.pending_objective(scope, actor)[0]
         assert newer.question_turn != pending.question_turn
         # A recovery opening at sequence 2 must not consume either the
         # earlier answer itself or a later clarification already in history.
@@ -549,10 +610,10 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert [turn.turn_id for turn in prefix] == [pending.origin_turn]
         assert not service.list_turns(session.world, scope.conversation_id, opening=True, before_sequence=1)
         assert newer == pending.model_copy(update={"question_turn": newer.question_turn})
-        from application_state.agent_conversation.connect_objective import append_transition, claim_question, Transition
+        from application_state.agent_conversation.conversation_objective import append_transition, claim_question, Transition
         from application_state.errors import ApplicationStateConflictError
         with service._transaction() as conn, pytest.raises(ApplicationStateConflictError, match="question has changed"):
-            append_transition(conn, scope, Transition(actor_key=actor, previous_question=pending.question_turn,
+            append_transition(conn, scope, Transition(capability="graph_connect", actor_key=actor, previous_question=pending.question_turn,
                                                        outcome="cancelled"))
         from datetime import datetime, timezone
         late = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
@@ -573,7 +634,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             assert result.graph_write_receipt
             return service.complete_turn(result)
 
-        monkeypatch.setattr(service, "complete_connect_turn", receipt_only)
+        monkeypatch.setattr(service, "complete_objective_turn", receipt_only)
     cancelling = scenario in {"cancel", "lost_cancel", "cancel_click"}
     if cancelling:
         # The ordinary opening cannot authorize this cancellation.
@@ -622,7 +683,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             monkeypatch.setattr(graph, "confirm", lambda *a: pytest.fail("Reconfirmed a hidden commit"))
     if rejected:
         from tests.test_saved_turn_recovery import _status
-        from application_state.agent_conversation import connect_objective
+        from application_state.agent_conversation import conversation_objective
 
         def reject(identity, principal):
             with graph._open_store(principal, session.world) as store, store.atomic():
@@ -639,14 +700,14 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert response.status_code == 503, response.text[:400]
         status = _status(session.client, session.world, payload["turn_id"]).json()
         payload["continuation"] = {k: status[k] for k in ("conversation_id", "turn_id", "revision")}
-        assert service.pending_connect(scope, actor)[0] == pending
+        assert service.pending_objective(scope, actor)[0] == pending
         with service._transaction() as conn, monkeypatch.context() as patch:
             root = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
                                    provenance=SimpleNamespace(graph_write_root_turn_id=status["turn_id"]))
-            assert connect_objective.recovered_transition(conn, root, outcome="rejected")
+            assert conversation_objective.recovered_transition(conn, root, outcome="rejected")
             newer = pending.model_copy(update={"question_turn": uuid4()})
-            patch.setattr(connect_objective, "current_question", lambda *a: (newer, None))
-            assert connect_objective.recovered_transition(conn, root, outcome="rejected") is None
+            patch.setattr(conversation_objective, "current_question", lambda *a: (newer, None))
+            assert conversation_objective.recovered_transition(conn, root, outcome="rejected") is None
         monkeypatch.setattr(graph, "confirm", reject if scenario == "rejected_during"
                             else lambda *a: pytest.fail("Reconfirmed a rejection"))
     if scenario == "lost_cancel":
@@ -655,18 +716,18 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         from tests.turn_worker_loss import kill_worker_at
 
         def lose_handoff():
-            claim = service.claim_opening_connect
+            claim = service.claim_capability
 
             def stop_after_transfer(*args, **kwargs):
                 result = claim(*args, **kwargs)
                 assert result[0].status == "completed"
                 os.kill(os.getpid(), signal.SIGKILL)
 
-            service.claim_opening_connect = stop_after_transfer
+            service.claim_capability = stop_after_transfer
             session.client.post(TURN_URL, json=payload)
 
         kill_worker_at(lose_handoff)
-        assert service.pending_connect(scope, actor)[0] is None
+        assert service.pending_objective(scope, actor)[0] is None
     if scenario == "restart":
         payload["conversation_baseline"]["observed_reply_id"] = intervening
     for _ in range(2):
@@ -679,7 +740,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             edge, = graph.graph(request, principal)["graph"]["edges"]
             assert edge["source_id"] == ids["alice"] and edge["target_id"] == ids["tower"]
             with service._transaction() as conn:
-                assert conn.execute("SELECT outcome FROM agent.connect_transition WHERE turn_id=%s",
+                assert conn.execute("SELECT outcome FROM agent.objective_transition WHERE turn_id=%s",
                                     (saved["turn_id"],)).fetchone()[0] == "committed"
         elif rejected:
             assert not saved.get("graph_write_receipt") and "rejected" in saved["assistant_text"]
@@ -689,7 +750,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             assert not saved.get("graph_write_receipt") and "Cancelled" in saved["assistant_text"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
-        assert service.pending_connect(scope, actor)[0] is None
+        assert service.pending_objective(scope, actor)[0] is None
         history = read_active_messages(session.world, limit=10, before_sequence=None)
         assert not any("connect_question" in m for m in history["messages"])
         assert opening_wire.calls == 1 - (scenario == "restart")
@@ -705,7 +766,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     if scenario in {"answer", "cancel"}:
         # A new client request can still be answering the old question in another tab.
         from datetime import datetime, timezone
-        from application_state.agent_conversation.connect_objective import claim_question
+        from application_state.agent_conversation.conversation_objective import claim_question
         from application_state.errors import ApplicationStateConflictError
         late = SimpleNamespace(world_id=scope.world_id, conversation_id=scope.conversation_id,
                                sequence=3, accepted_at=datetime.now(timezone.utc))
@@ -714,7 +775,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
                 claim_question(conn, late, actor, pending.question_turn)
             assert claim_question(conn, late, actor, None) == (None, None)
             evidence, = conn.execute(
-                "SELECT opening->'continuation' FROM agent.turn_graph_write WHERE turn_id=%s",
+                "SELECT opening->'continuation' FROM agent.capability_claim WHERE turn_id=%s",
                 (saved["turn_id"],),
             ).fetchone()
             assert evidence == {
@@ -726,7 +787,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             command_id=uuid4(), world_id=scope.world_id, conversation_id=scope.conversation_id,
             expected_pointer_revision=pointer.revision, expected_active_conversation_id=scope.conversation_id,
         ))
-        assert service.pending_connect(scope, actor)[0] is None
+        assert service.pending_objective(scope, actor)[0] is None
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
