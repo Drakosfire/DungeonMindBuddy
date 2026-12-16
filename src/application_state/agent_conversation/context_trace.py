@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from .trace_decision_projection import TraceDecisionAction
+from .trace_decision_projection import SafeTraceCode, TraceDecisionAction
 from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, EffectiveRetrievalSelection, ReplayRetrievalIntent
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -24,7 +24,6 @@ MAX_CONTEXT_TRACE_OBSERVATIONS = 2048
 CONTEXT_TRACE_TERMINAL_RESERVE_BYTES = 4096
 MAX_SOURCE_PASSAGE_CHARS_PER_TURN = 96_000
 MAX_SOURCE_PASSAGE_CHARS_PER_READ = 12_000
-SafeTraceCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
 def controller_response_item_id(provider_attempt_id: UUID, receipt_sha256: str) -> str:

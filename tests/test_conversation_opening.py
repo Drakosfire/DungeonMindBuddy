@@ -335,7 +335,7 @@ def test_registered_world_decision_and_trace_require_their_own_result_shape(monk
     from application_state.agent_conversation.context_trace import TracePiAction
     from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
 
-    sample = replace(catalog.CONNECT, key="sample_action", trace_links=frozenset())
+    sample = replace(catalog.CONNECT, key="sample_action2", trace_links=frozenset())
     event = dict(kind="native_retrieval_selected_v1", sequence=0, event_id=uuid4(),
                  decision_request_id=uuid4(), controller_attempt_id=uuid4(), operation="finish_retrieval",
                  world_action=sample.key, selected_handles=[],
@@ -348,6 +348,9 @@ def test_registered_world_decision_and_trace_require_their_own_result_shape(monk
         TracePiAction(**trace)
     monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, sample.key: sample})
     assert catalog.opening_choice(NativeRetrievalSelectedV1(**event)) == sample.key
+    from application_state.agent_conversation.trace_decision_projection import trace_decision_actions
+    rows = trace_decision_actions({"events": [event]}, start=0, stop=None)
+    assert rows[0].choice == sample.key
     assert TracePiAction(**trace).tool == sample.key
     with pytest.raises(ValueError, match="links"):
         TracePiAction(**trace, assertion_id="wrong")
