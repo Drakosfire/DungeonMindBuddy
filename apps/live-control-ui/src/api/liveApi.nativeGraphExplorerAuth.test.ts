@@ -494,6 +494,22 @@ it("reads effective hosted run content with the session cookie and one World sel
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("cancels a dismissed Graph statblock read in the hosted transport", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const controller = new AbortController();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")));
+    }),
+  );
+  const read = api.listWorldMechanicsAssociations("managed", "ent:one", controller.signal);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  controller.abort();
+  await expect(read).rejects.toMatchObject({ name: "AbortError" });
+  await vi.waitFor(() => expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true));
+});
+
 it("reads one Graph node statblock through the hosted session", async () => {
   const api = await setup();
   hostedOrigin();

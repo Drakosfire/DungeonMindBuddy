@@ -32,7 +32,13 @@ it.each([false,true])('closes the native dialog while connected (pending=%s)', p
 it.each([false,true])('inspects selected surface/composer references without editing or submitting (readOnly=%s)',async readOnly=>{
  const change=vi.fn();render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={change} readOnly={readOnly}/>);
  expect(inspectNativeGraph).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));
- const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});await within(dialog).findByText('No statblock linked in this view.');expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
+ const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});
+ const summary=await within(dialog).findByText('Linked statblocks');
+ expect(listWorldMechanicsAssociations).not.toHaveBeenCalled();
+ fireEvent.click(summary);
+ await within(dialog).findByText('No statblock linked in this view.');
+ expect(listWorldMechanicsAssociations).toHaveBeenCalledTimes(1);
+ expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'Inspect Ooze'})).toBeVisible();
 });
 it('keeps the pinned object failure separate from current World links', async () => {
@@ -44,11 +50,11 @@ it('keeps the pinned object failure separate from current World links', async ()
 });
 it('fails closed on a changed inspection pin and retries without changing the reference',async()=>{
  vi.mocked(inspectNativeGraph).mockResolvedValueOnce({schema:'dmb_native_graph_entity_v1',scope:{...pin,revision_id:'latest'},entity:{found:true,assertions:[],evidence:[],completeness:{status:'complete',reason:null}}});
- render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));expect(await screen.findByRole('alert')).toHaveTextContent('did not match');expect(listWorldMechanicsAssociations).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry object preview'}));await screen.findByText('No statblock linked in this view.');
+ render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));expect(await screen.findByRole('alert')).toHaveTextContent('did not match');expect(listWorldMechanicsAssociations).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry object preview'}));await screen.findByText('Linked statblocks');
 });
 
 it('retains the popup across equivalent reference hydration, and closes it on selection removal',async()=>{
- const view=render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));await screen.findByText('No statblock linked in this view.');
+ const view=render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));await screen.findByText('Linked statblocks');
  view.rerender(<SurfaceGraphReferenceInput worldId="world" value={[{...ref}]} onChange={vi.fn()} readOnly/>);expect(screen.getByRole('dialog',{name:'Object · Ooze'})).toBeVisible();expect(inspectNativeGraph).toHaveBeenCalledTimes(1);
  view.rerender(<SurfaceGraphReferenceInput worldId="world" value={[]} onChange={vi.fn()} readOnly/>);expect(screen.queryByRole('dialog')).toBeNull();
  view.rerender(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);expect(screen.queryByRole('dialog')).toBeNull();
@@ -63,7 +69,7 @@ it('ignores a queued close event when the preview is already open again', async 
  render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));
  const dialog = screen.getByRole('dialog',{name:'Object · Ooze'});
- await within(dialog).findByText("No statblock linked in this view.");
+ await within(dialog).findByText("Linked statblocks");
  fireEvent(dialog,new Event('close'));
  expect(dialog).toBeVisible();
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));
