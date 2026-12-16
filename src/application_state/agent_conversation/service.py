@@ -983,7 +983,7 @@ class AgentConversationService:
         )
 
     def admit_conversation(self, world_id: str, actor: str, client_turn_id: str,
-                           baseline: ConversationBaseline, *, accepted=None,
+                           baseline: ConversationBaseline, *, accepted=None, message=None,
                            requires_reservation=False) -> ConversationAdmission:
         """Bind the submitted pointer once. accept_turn rechecks it under the World lock."""
         from .connect_objective import visible_question
@@ -1015,6 +1015,18 @@ class AgentConversationService:
                     raise ConversationBaselineConflict("The accepted conversation is unavailable")
             question = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
                                         before_sequence=accepted.sequence if accepted else None)
+            answer = baseline.connect_answer
+            if answer:
+                from .connect_objective import current_question
+                pending, _ = current_question(conn, world_id, target, actor)
+                if not pending or pending.question_turn != question or answer.question_turn != question:
+                    raise ConversationBaselineConflict("That Graph question is no longer active")
+                if answer.action == "select":
+                    chosen = next((p for p in pending.alternatives if pending.choice_key(p) == str(answer.key)), None)
+                    if chosen is None or message != " · ".join(filter(None, (chosen.name, chosen.kind or "object", chosen.detail))):
+                        raise ConversationBaselineConflict("That answer does not match the offered identity")
+                elif answer.action == "cancel" and message != "Cancel request":
+                    raise ConversationBaselineConflict("That answer does not match the cancellation")
             return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
                                          baseline.observed_reply_id, question)
 

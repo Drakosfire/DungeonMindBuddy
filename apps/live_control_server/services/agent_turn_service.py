@@ -7759,7 +7759,16 @@ def execute_agent_turn(
     # A question-only retry stays under ordinary Build retry validation,
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
-    graph_command = None if read_only_retry else conversation_graph_write.command_for_turn(request)
+    answer = request.conversation_baseline and request.conversation_baseline.connect_answer
+    if answer and (not authoring or request.surface.surface_id not in {"build", "plan"}
+                   or not conversation_graph_write.can_connect(request, native_principal)
+                   or request.retry_of or request.primary_work or request.working_text
+                   or getattr(request.graph_request, "mode", None) != "world" or request.graph_selection
+                   or request.build_draft_context or request.plan_authoring_capture
+                   or request.build_write_capability or request.build_image_move_capture):
+        raise AgentTurnServiceError("Graph answers require an authorized World conversation.",
+                                    code="conversation_graph_write_denied", status_code=403, provider_dispatched=False)
+    graph_command = None if read_only_retry or answer else conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
@@ -7906,7 +7915,7 @@ def execute_agent_turn(
                         if value is not None]
             admission = conversation_service.admit_conversation(
                 canonical_world_id, actor_key(operator_subject), request.turn_id,
-                request.conversation_baseline, accepted=durable_turn,
+                request.conversation_baseline, accepted=durable_turn, message=request.message,
                 requires_reservation=bool(captures),
             )
             for capture in captures:
@@ -7930,6 +7939,9 @@ def execute_agent_turn(
                                                 status_code=409, provider_dispatched=False) from conflict
                 if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
                     return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
+                if winner is None and answer:
+                    raise AgentTurnServiceError(str(exc), code="connect_answer_stale", status_code=409,
+                                                provider_dispatched=False) from exc
             raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
                                         provider_dispatched=False) from exc
 

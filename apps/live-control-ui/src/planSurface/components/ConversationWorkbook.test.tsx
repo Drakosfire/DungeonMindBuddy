@@ -116,3 +116,23 @@ it('saves both typed actions and the author’s deferred choice without executio
  expect(saveWorkPlan).toHaveBeenCalledWith({...binding,source},0,[expect.objectContaining({text:'Read names.',kind:'discuss',selected:true}),expect.objectContaining({text:'Prepare prose.',kind:'prepare_insertion',selected:false})],objective);
  expect(continueWorkPlan).not.toHaveBeenCalled();expect(onContinue).not.toHaveBeenCalled();expect(onAdd).not.toHaveBeenCalled();
 });
+
+it('keeps inspection separate from selecting, answering or cancelling the exact Graph question',()=>{
+  const send=vi.fn()
+  const choices=['Ferry','Flock'].map(detail=>({name:'Shepherd',detail,kind:'person',key:detail,node_id:'ent:'+detail}))
+  const question={question_turn:'pending',choices,missing:'target',fixed:'Watch',predicate:'reports_to'}
+  mount(vi.fn(),{connect:{question,world:'my world',send}})
+  expect(screen.getByRole('group',{name:'Which Shepherd do you mean?'})).toHaveTextContent('Watch → reports to → …')
+  const field=screen.getByLabelText('Your answer')
+  fireEvent.change(field,{target:{value:'  A third person  '}})
+  const view=screen.getByRole('link',{name:/View Shepherd .* Ferry/})
+  expect(view).toHaveAttribute('href','/graph?world=my+world&node=ent%3AFerry')
+  expect(view).toHaveAttribute('target','_blank')
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button',{name:/Flock/}))
+  expect(send).toHaveBeenLastCalledWith('Shepherd · person · Flock',{action:'select',key:'Flock',question_turn:'pending'})
+  fireEvent.click(screen.getByRole('button',{name:'Send answer'}))
+  expect(send).toHaveBeenLastCalledWith('A third person',{action:'text',question_turn:'pending'})
+  fireEvent.click(screen.getByRole('button',{name:'Cancel request'}))
+  expect(send).toHaveBeenLastCalledWith('Cancel request',{action:'cancel',question_turn:'pending'})
+})

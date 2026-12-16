@@ -1323,3 +1323,12 @@
   border-radius: var(--ui-radius-md);
   max-width: min(26rem, 90vw);
 }
+
+fieldset.conversation-workbook { min-inline-size: 0; margin-inline: 0; overflow-wrap: anywhere; }
+.conversation-workbook legend { font-weight: 600; padding-inline: .3rem; }
+.conversation-workbook__match { display: flex; gap: .5rem; align-items: center; margin-block: .45rem; }
+.conversation-workbook__match button { display: grid; gap: .15rem; text-align: left; flex: 1; min-width: 0; white-space: normal; }
+.conversation-workbook__match span { font-size: .875rem; }
+.conversation-workbook__match a { padding-block: .45rem; color: #b6dcff; white-space: nowrap; }
+.conversation-workbook :is(button,a,textarea):focus-visible { outline: 2px solid #ffd584; outline-offset: 2px; }
+.conversation-workbook > button + button { margin-inline-start: .5rem; }

@@ -267,10 +267,17 @@ def test_shepherd_keeps_distinct_records_and_requires_disambiguation(monkeypatch
     turn = uuid4()
     chosen = question.selection(question_turn=question.question_turn, key=question.card()["choices"][0]["key"],
                                 turn_id=turn)
-    reply = SimpleNamespace(pending=question, continuation=chosen, turn_id=turn, answer_to=question.question_turn)
+    reply = SimpleNamespace(pending=question, continuation=chosen, turn_id=turn, answer_to=question.question_turn,
+                            choice_key=None)
     assert asyncio.run(connect.answer_identity(reply, action)).source.object_id == "a"
     view["nodes"][1]["presentation"]["detail"] = "ferryman"
     assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))
+    # The user can inspect two indistinguishable names and explicitly choose a record.
+    reply.choice_key = question.choice_key(question.alternatives[1])
+    with pytest.raises(ValueError, match="submitted choice"):
+        asyncio.run(connect.answer_identity(reply, action))
+    reply.choice_key = question.choice_key(question.alternatives[0])
+    assert asyncio.run(connect.answer_identity(reply, action)).source.object_id == "a"
     view["nodes"][1]["presentation"]["detail"] = "Keeps sheep"
     view["nodes"][0]["kind"] = "location"
     assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))

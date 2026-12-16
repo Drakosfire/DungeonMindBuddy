@@ -5,7 +5,7 @@
 
 ## J01 experiment
 
-**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b contextual names passed the hosted replay. J01b.1 is in progress.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
+**J01 is open. J01a is deployed. [Shared conversation admission](#shared-conversation-admission) passed. J01b contextual names passed the hosted replay. J01b.1 is deployed. J01b.2 is in progress.** Prove [the shared Pi loop](../Design/DESIGN-jev-first-pi.md#j01-experiment) on connecting two existing objects through ordinary conversation. Stop for a decision after J01. All later rows, cutover sequencing and broader milestone gates are retained as backlog. No automatic expansion.
 
 1. **Freeze the comparison.** Use fetched main and the [released clarification evidence](../../evals/old-mill.md#om03-clarification-release) plus the loaded Build Retry control. Preserve the conflicting-name fixtures and direction failures from [#7369](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` as a challenger. Keep that patch out of the baseline. Validate the research preflight before inference.
    - [Seven conflicting-name variants](../../evals/old-mill.md#om03-conflicting-patron-names) preserve the alternate patch’s local evidence separately from main. Replay them across all four origins, including explicit reversal and a repeated conflict.
@@ -76,7 +76,13 @@ See the [scoped answer comparison](../../evals/old-mill.md#om03-scoped-answers).
 
 ### J01b.1 · Durable Pi question
 
-Pi now receives a bound `ask_user` offer for an unresolved identity. Python verifies the ordered candidate aliases and records one question with the objective. The worker returns immediately. The active transcript exposes the grounded choices and revision-specific keys without reconstructing them from prose. The [Shepherd benchmark](../../evals/old-mill.md#om03-shepherd) checks the same names, evidence and identities across reload. Use forward recovery because the earlier image cannot read the richer pending record. Next, render the card in the shared workbook and prove the answers in J01b.2.
+Pi now receives a bound `ask_user` offer for an unresolved identity. Python verifies the ordered candidate aliases and records one question with the objective. The worker returns immediately. The active transcript exposes the grounded choices and revision-specific keys without reconstructing them from prose. The [Shepherd benchmark](../../evals/old-mill.md#om03-shepherd) checks the same names, evidence and identities across reload. Use forward recovery because the earlier image cannot read the richer pending record. [#7391](https://github.com/Drakosfire/DungeonMindBuddy/pull/7391) shipped as [17b66beac39](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49757106407) on attempt four after three SSH timeouts before activation. Signed-in saved Build offered all three Eliras as possible captains of Nolan Vale and retained the directed question across reload. Keep this owned question for the card cutover.
+
+### J01b.2 · Answer in chat
+
+1. Deliver the shared workbook card, View, typed selection, text and cancellation. Validate the visible question and current offer before accepting a turn. Preserve the composer and bypass editor preparation. Prove the selected ID, one transaction, both links and a separately cited lookup.
+2. Extend that same card with **None of these**, a new hint and a bounded search. Test stale offers, changed evidence, interruption and cross-surface continuity.
+3. Correct the independent readback failure discovered by the [Shepherd controls](../../evals/old-mill.md#om03-shepherd). Trace unsupported endpoint names through evidence selection and writer grounding. Preserve the shared retrieval contract and the prohibition on whole-recap fallback. A correct write with a fabricated readback still fails J01.
 
 ### J01 decision checks
 

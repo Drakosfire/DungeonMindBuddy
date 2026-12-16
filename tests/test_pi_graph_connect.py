@@ -295,7 +295,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel"])
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -461,11 +461,27 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             return service.complete_turn(result)
 
         monkeypatch.setattr(service, "complete_connect_turn", receipt_only)
-    cancelling = scenario in {"cancel", "lost_cancel"}
+    cancelling = scenario in {"cancel", "lost_cancel", "cancel_click"}
     if cancelling:
         # The ordinary opening cannot authorize this cancellation.
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
+    clicked = scenario in {"click", "cancel_click"}
+    if clicked:
+        choice = next(c for c in pending.card()["choices"] if c["node_id"] == ids["alice"])
+        answer = {"question_turn": str(pending.question_turn), "action": "select", "key": choice["key"]}
+        payload["message"] = "Cancel request" if cancelling else " · ".join(filter(None, (choice["name"], choice["kind"], choice["detail"])))
+        payload["conversation_baseline"]["connect_answer"] = answer
+        for patch in ({"key": str(uuid4())}, {"question_turn": str(uuid4())}):
+            forged = {**payload, "conversation_baseline": {**payload["conversation_baseline"],
+                                                          "connect_answer": {**answer, **patch}}}
+            response = session.client.post(TURN_URL, json=forged)
+            assert response.status_code == 409, response.text[:300]
+        if cancelling:
+            answer.update(action="cancel")
+            del answer["key"]
+        assert session.client.post(TURN_URL, json={**payload, "message": "A different choice"}).status_code == 409
+        monkeypatch.setattr(connect, "classify_continuation", lambda *a: pytest.fail("Reopened choice"))
     if scenario == "lost_cancel":
         import os
         import signal
@@ -498,7 +514,13 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         history = read_active_messages(session.world, limit=10, before_sequence=None)
         assert not any("connect_question" in m for m in history["messages"])
         assert opening_wire.calls == 1 - (scenario == "restart")
-        assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"})
+        assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"}) - clicked
+    if clicked:
+        payload["conversation_baseline"]["connect_answer"] = {
+            "action": "select", "key": str(uuid4()), "question_turn": str(pending.question_turn)}
+        assert session.client.post(TURN_URL, json=payload).status_code == 409
+        stale = session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4())})
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "connect_answer_stale"
 
     if scenario in {"answer", "cancel"}:
         # A new client request can still be answering the old question in another tab.
