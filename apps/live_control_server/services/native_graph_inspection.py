@@ -332,10 +332,16 @@ def inspect(
     if selection.kind == "entity":
         result = EntityReadService().get_complete_entity(read, selection.entity_id)
         # Catalog membership requires an admitted subject or incoming relationship.
-        if not result.assertions:
+        identity = result.identity
+        if (
+            not result.assertions or not result.found or result.entity is None
+            or (identity.space_id, identity.revision_id, identity.entity_id)
+            != (pin.native_world_id, pin.revision_id, selection.entity_id)
+            or result.entity.entity_id != selection.entity_id
+        ):
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
-        if (selection.include_tagged_documents or selection.include_depictions) and result.found and principal.auth_method != "hosted_guest":
+        if (selection.include_tagged_documents or selection.include_depictions) and principal.auth_method != "hosted_guest":
             # Historical Graph evidence remains inspectable. Current documents
             # only belong on the current Graph, where this object is admitted.
             head = native.read_repository().get_head(pin.native_world_id)

@@ -257,6 +257,30 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
     assert calls == [("managed", target)]
 
 
+@pytest.mark.parametrize("field", ["space_id", "revision_id", "entity_id", "record"])
+def test_entity_inspection_rejects_mismatched_identity_before_context(inspection, monkeypatch, field):
+    from apps.live_control_server.services import tagged_document_context
+
+    pin = catalog(inspection, scope_mode="campaign", campaign_id=inspection.lane.run.campaign_id)["scope"]
+    reader = service.EntityReadService
+    original = reader.get_complete_entity
+
+    def mismatched(instance, context, entity_id):
+        result = original(instance, context, entity_id)
+        if field == "record":
+            return replace(result, entity=replace(result.entity, entity_id=inspection.objects["endpoint"]))
+        return replace(result, identity=replace(result.identity, **{field: "other"}))
+
+    monkeypatch.setattr(reader, "get_complete_entity", mismatched)
+    monkeypatch.setattr(tagged_document_context, "read_tagged_document_context",
+                        lambda *_: pytest.fail("read documents for a mismatched entity"))
+    response = read(inspection, pin, {
+        "kind": "entity", "entity_id": inspection.objects["object:0"], "include_tagged_documents": True,
+    })
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "native_inspection_entity_unavailable"
+
+
 def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, monkeypatch):
     x = inspection
     pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
