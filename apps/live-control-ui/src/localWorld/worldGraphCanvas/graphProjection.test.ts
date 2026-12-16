@@ -546,6 +546,28 @@ describe("loaded corpus exploration", () => {
     expect(retained.get(b.id)!.x).toBeNaN();
   });
 
+  it("centers unconnected rows below connected bubbles without shifting saved positions", async () => {
+    const { snapshot } = await graphRecord();
+    const [a, b, c, d] = snapshot.objects;
+    const index = indexLocalWorldGraph({ ...snapshot, relationships: snapshot.relationships.slice(0, 1) });
+    const positions = createGraphFallbackPositions(index);
+    const midpoint = (left: typeof a, right: typeof a) =>
+      (positions.get(left.id)!.x + positions.get(right.id)!.x) / 2;
+    expect(midpoint(c, d)).toBeCloseTo(midpoint(a, b));
+    const single = createGraphFallbackPositions(index, { savedPositions: {
+      [a.id]: { x: 500, y: 5700 }, [b.id]: { x: 700, y: 5700 }, [c.id]: { x: 300, y: 100 },
+    } });
+    expect(single.get(d.id)?.x).toBe(600);
+    for (const x of [0, 6000]) {
+      const pins = { [a.id]: { x, y: 700 }, [b.id]: { x, y: 800 }, [c.id]: { x: 100, y: 300 } };
+      const placed = createGraphFallbackPositions(index, { savedPositions: pins });
+      for (const node of [a, b, c]) expect(placed.get(node.id)).toEqual(pins[node.id]);
+      expect(Math.abs(placed.get(d.id)!.x - x)).toBeLessThan(100);
+      expect(placed.get(d.id)!.x).toBeGreaterThanOrEqual(40);
+      expect(placed.get(d.id)!.x).toBeLessThanOrEqual(5960);
+    }
+  });
+
   it("places disconnected individuals after real components without inventing edges", async () => {
     const record = await graphRecord();
     const [a, b] = record.snapshot.objects;

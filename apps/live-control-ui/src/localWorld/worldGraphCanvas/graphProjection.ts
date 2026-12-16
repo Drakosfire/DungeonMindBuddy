@@ -333,22 +333,38 @@ export function createGraphFallbackPositions(
   }
   // Isolates do not set connected-component spacing or placement. Their own
   // revealable band follows the connected bubbles; extreme counts shrink it.
-  let connectedBottom = 0;
+  if (!isolated.length) return result;
+  let connectedBottom = 0, left = Infinity, right = -Infinity;
+  let remaining = isolated.length;
   for (const [id, point] of result) {
-    if (degree(id) > 0) connectedBottom = Math.max(connectedBottom, point.y + radius(id));
+    if (!degree(id)) {
+      remaining--;
+      continue;
+    }
+    const r = radius(id);
+    connectedBottom = Math.max(connectedBottom, point.y + r);
+    left = Math.min(left, point.x - r);
+    right = Math.max(right, point.x + r);
   }
+  if (!remaining) return result;
   const top = Math.min(5700, connectedBottom + 100);
   const height = MAX_GRAPH_COORDINATE - top - 40;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(isolated.length * 5920 / height)));
-  const rows = Math.max(1, Math.ceil(isolated.length / columns));
+  const count = connectedBottom ? remaining : isolated.length;
+  const columns = Math.min(count, Math.ceil(Math.sqrt(count * 5920 / height)));
+  const rows = Math.ceil(count / columns);
   const spacing = Math.min(42, 5920 / columns, height / rows);
+  // Align the band with the connected graph while retaining the canvas margins.
+  const width = (columns - 1) * spacing;
+  const startX = connectedBottom
+    ? Math.max(40, Math.min(MAX_GRAPH_COORDINATE - 40 - width, (left + right - width) / 2))
+    : 40;
   let isolateCursor = 0;
   for (const id of isolated) {
     if (result.has(id)) continue;
     let point: Point = emergency();
     for (let attempt = 0; attempt < 64; attempt += 1) {
       const slot = isolateCursor++;
-      const candidate = { x: 40 + (slot % columns) * spacing, y: top + Math.floor(slot / columns) * spacing };
+      const candidate = { x: startX + (slot % columns) * spacing, y: top + Math.floor(slot / columns) * spacing };
       if (candidate.y > MAX_GRAPH_COORDINATE) break;
       point = candidate;
       if (spacing < 40 || available(candidate, radius(id))) break;

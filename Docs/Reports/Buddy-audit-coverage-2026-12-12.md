@@ -2179,3 +2179,9 @@ Remove compact previews’ eager exception. A closed disclosure now costs zero s
 Skip the layout signature on initial full view and compare existing geometry inputs on refresh. Only compare sorted neighbor lists where order differs. Preserve World identity, edge multiplicity, distinct incident counts and pins. Rewiring with identical degrees invalidates positions. Names, ordering and edge direction do not control packing.
 
 Synthetic Node comparison of two equivalent indexes with 3,024 objects and 5,446 edges, no pins, four warmups then 31 samples. Old signature 655,988 characters and median 2.48 ms versus 0.44 ms for direct equality. Excludes layout solve, rendering and network. Compact overview already bypasses this check. Sixteen focused tests and TypeScript passed.
+
+### Sparse Graph fit at 6aa155af45ab
+
+10,088 paths, 2,772,818 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/localWorld/worldGraphCanvas/graphProjection.ts 204–267 and 311–359, WorldGraphCanvas.tsx 705–745 and graphProjection.test.ts 529–562.
+
+Automatic placement started the connected graph at x=640 and unconnected rows at x=40. Center the row grid beneath connected bubble bounds, clamp to existing margins and retain explicit pins. Skip this scan if there are no unconnected objects. No change to all-isolated placement, connected packing or saved layouts. The two-pair regression previously missed the connected midpoint by 597.42 units. Twenty-seven focused tests and TypeScript passed. Baseline signed-in Fit graph showed 49 nodes at median 32.24 CSS pixels diameter in an 824.61 CSS pixel wide SVG.
