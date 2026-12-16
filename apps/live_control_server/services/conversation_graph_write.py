@@ -45,9 +45,9 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
                                     code="conversation_graph_write_denied", status_code=403)
     fence = adapter.fence
     turn = _require_fresh_execution_append(fence.commit("claim_opening_connect", observation_id=observed.event_id))
-    previous = tuple(dialogue[-2:])
+    previous = tuple(dialogue)
     command = pi_graph_connect.ConnectRequest(
-        turn.user_text, previous, lambda: fence.service.follows_unsaved_connect(turn, previous),
+        turn.user_text, previous, lambda: fence.service.follows_unsaved_connect(turn, previous[-2:]),
     )
     try:
         adapter.turn = complete_claim(

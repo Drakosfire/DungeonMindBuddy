@@ -1,5 +1,6 @@
 """OM03 boundary controls. Synthetic Jev is not a benchmark pass."""
 import json
+from apps.live_control_server.services.pi_connect_evidence import candidates
 from uuid import uuid4
 
 import httpx2
@@ -49,22 +50,15 @@ class Wire(httpx2.AsyncBaseTransport):
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
-            assert body["state"] == dict(request=SAVE, objects={"a":"Elira Vale","b":"Northern Watch"},
+            assert body["state"] == dict(request=body["state"]["request"], objects=({"a":"Elira Vale","b":"Northern Watch"} if body["state"]["request"] == SAVE else {"a":"Northern Watch"}),
                                          previous_user_messages=[])
-            if "connect" in labels:
-                assert set(labels) == {"connect", "discuss", "page", "advice"}
-            else:
+            if body["state"]["request"] == SAVE:
                 assert "Elira Vale → leads → Northern Watch" in labels.values()
                 assert "Northern Watch → leads → Elira Vale" in labels.values()
         selected = self.selected
         if body["state"]["request"] == SAVE and selected in {"graph_connect", "clarify"}:
-            if "connect" in labels:
-                selected = "connect"
-            elif selected == "graph_connect":
-                selected = next(k for k, text in labels.items() if text == "Elira Vale → leads → Northern Watch")
-            else:
-                selected = "none"
-        choices = {"action": selected, "endpoints": "ab", "wording": "describe"}
+            selected = "a_leads" if selected == "graph_connect" else "none"
+        choices = {"action": selected}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
@@ -125,7 +119,7 @@ def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypa
     result = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           trace=None, transport=wire, calls=[], renew=lambda: None)
     assert isinstance(result, chat.CommittedGraphWrite)
-    assert result.receipt.assertion_id and wire.calls == 2
+    assert result.receipt.assertion_id and wire.calls == 1
 
 
 @pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss", "page", "advice"])
@@ -139,9 +133,9 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     request = connect.ConnectRequest(SAVE)
     assert isinstance(request, connect.ConnectRequest)
     if choice != "graph_connect":
-        assert chat.execute(request, **turn, **context) == connect.GraphConnect.declined
+        assert chat.execute(request, **turn, **context) == (connect.GraphConnect.declined if choice == "clarify" else "I left the Graph unchanged.")
         assert _read(explorer).json()["graph"] == before
-        assert wire.calls == (2 if choice == "clarify" else 1)
+        assert wire.calls == 1
         return
     confirm = graph.confirm
 
@@ -154,7 +148,7 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
         chat.execute(request, **turn, **context)
     reply = chat.recover_committed(request, **turn)
     assert reply == chat.execute(request, **turn, **context)
-    assert wire.calls == len(calls) == 2 and len(renewed) == 4
+    assert wire.calls == len(calls) == 1 and len(renewed) == 3
     after = _read(explorer).json()["graph"]
     assert after["nodes"] == before["nodes"]
     edge, = after["edges"]
@@ -179,7 +173,7 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
         with pytest.raises(chat.GraphWriteUnverified):
             chat.execute(connect.ConnectRequest(SAVE), principal=explorer.principal, world_id="managed", turn_id=key,
                          trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
-    assert len(confirmations) == 1 and wire.calls == 2
+    assert len(confirmations) == 1 and wire.calls == 1
     actions = [event for event in events if event["kind"] == "pi_action"]
     assert [event["stage"] for event in actions] == ["selected", "invoked", "unknown", "unknown"]
     assert all(event["assertion_id"] is None for event in actions)
@@ -199,8 +193,8 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
             body = json.loads(request.content)
             assert body["state"] == dict(request=message, objects={"a":"Harbor","b":"Zara"},previous_user_messages=[])
             criteria = body["questions"]["action"]["criteria"]
-            if "connect" in criteria:
-                selected = {"action": "connect", "wording": "describe", "endpoints": "missing" if fact == "missing" else "ab"}
+            if fact == "missing":
+                selected = {"action": "none"}
             else:
                 assert fact != "missing"
                 key = next(k for k, text in criteria.items() if text == "Zara → patron of → Harbor")
@@ -220,7 +214,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     reply = chat.execute(request, **turn, **context)
     after = _read(explorer).json()["graph"]
     if fact == "missing":
-        assert "couldn't match both names" in reply and before == after
+        assert reply == connect.GraphConnect.declined and before == after
         assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
     elif fact == "none":
         assert reply == connect.GraphConnect.declined and before == after
@@ -231,22 +225,27 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
         assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
                             predicate="patron_of", id=reply.receipt.assertion_id)
         assert before["nodes"] == after["nodes"]
-    assert len(calls) == (1 if fact == "missing" else 2)
+    assert len(calls) == 1
     attempts = {e["provider_attempt_id"] for e in events if e["kind"] == "provider_call"}
     assert len(attempts) == len(calls)
+
+
+def bind(message, graph):
+    options = candidates(graph, message)
+    return options if isinstance(options, str) or options.pairs else "missing"
 
 
 def test_binding_requires_independent_mentions_and_keeps_long_labels():
     view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
                        for name in ("Mary Jane", "Jane", "Tower", "Jane Smith")],
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    assert isinstance(connect.bind("Connect Mary Jane to Missing as led by.", view), str)
-    assert "overlap" in connect.bind("Connect Mary Jane Smith to Tower as leader.", view)
-    binding = connect.bind("Connect Mary Jane to Tower as acting head of security for.", view)
+    assert isinstance(bind("Connect Mary Jane to Missing as led by.", view), str)
+    assert "overlap" in bind("Connect Mary Jane Smith to Tower as leader.", view)
+    binding = bind("Connect Mary Jane to Tower as acting head of security for.", view)
     assert binding.ids == ("Mary Jane", "Tower")
     assert "acting_head_of_security_for" in binding.predicates
     view["nodes"].pop()
-    assert connect.bind("Jane leads Mary Jane. Save that relationship.", view).ids == ("Jane", "Mary Jane")
+    assert bind("Jane leads Mary Jane. Save that relationship.", view).ids == ("Jane", "Mary Jane")
 
 
 @pytest.mark.parametrize("dash", ["-", "‐", "‑", "–"])
@@ -256,277 +255,88 @@ def test_hyphenated_identity_is_not_two_names(dash):
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     compound = f"Mira{dash}Jane"
     message = f"Connect {compound} to Tower as led by."
-    assert isinstance(connect.bind(message, view), str)
+    assert isinstance(bind(message, view), str)
     view["nodes"].append(dict(id="full", presentation=dict(recorded_names=[compound])))
-    assert connect.bind(message, view).ids == ("full", "Tower")
+    assert bind(message, view).ids == ("full", "Tower")
 
 
-@pytest.mark.parametrize("answer,adjacent,expected", [
-    ("Elira Vale.", True, "Elira Vale"),
-    ("I meant Elira Reed, thanks.", True, "Elira Reed"),
-    ("Elira Reed and Elira Vale", True, "alternatives"),
-    ("Elira Reed-Smith", True, None),
-    ("Someone else.", True, None),
-    ("Elira Reed", False, None),
+@pytest.mark.parametrize("answer,source,label,target", [
+    ("Myra both times.", "Myra", "patron_of", "Weaver"),
+    ("Myra, not Mira.", "Myra", "patron_of", "Weaver"),
+    ("Myra, as captain instead.", "Myra", "captain", "Weaver"),
+    ("Myra both times but reverse it.", "Weaver", "patron_of", "Myra"),
+    ("Instead connect Mira to Myra as sibling.", "Mira", "sibling", "Myra"),
+    ("The Weaver.", None, None, None),
+    ("I am still deciding.", None, None, None),
 ])
-def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeypatch):
+def test_correction_resolves_a_complete_fact(monkeypatch, answer, source, label, target):
+    from apps.live_control_server.services import pi_connect_reasoning
     import asyncio
-
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Elira Reed", "Elira Vale", "Northern Watch", "Other")],
+    names = ("Weaver", "Mira", "Myra", "Captain")
+    view = dict(nodes=[dict(id=n, presentation=dict(recorded_names=[n])) for n in names],
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    prior = "Connect Northern Watch to Elira as led by."
-    question = connect.bind(prior, view)
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content=question))
-    command = connect.ConnectRequest(answer, dialogue, lambda: adjacent)
-    binding, _ = connect.bind_conversation(command, view, (prior,))
-    if expected == "alternatives":
-        assert binding.competing_question == question
-        assert set(binding.pairs) == binding.original_pairs
-        assert len(binding.pairs) == 2
+    prior = "Add a connection between Weaver and Mira that Myra is Weaver’s patron."
+    dialogue = (dict(role="user",content=prior),dict(role="assistant",content="Mira or Myra?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    envelope = dict(graph=view, native_world_id="native", binding_version=1)
+    monkeypatch.setattr(graph, "action_candidates", lambda *a: envelope)
+    identity = chat._identity("managed",str(uuid4()),step="connect:1")
+    action = connect.GraphConnect(None,None,identity,None,lambda: None,None,[],command=command)
+    observation = action.invoke(asyncio.run(action.choose(answer)))
+    assert observation.evidence["pending_clarification"] == "Mira or Myra?"
+    assert observation.evidence["previous_user_messages"] == [prior]
+
+    async def decide(request):
+        assert "interpret" in request.questions[0].options
+        return dict(action="interpret")
+
+    async def interpret(_,state,predicates):
+        if not source:
+            return dict(action="clarify",question="Mira or Myra?")
+        aliases = {name:key for key,name in state["objects"].items()}
+        assert label in predicates
+        return dict(action="connect",source=aliases[source],predicate=label,target=aliases[target])
+
+    monkeypatch.setattr(action,"decide",decide)
+    monkeypatch.setattr(pi_connect_reasoning,"interpret",interpret)
+    choice = asyncio.run(action.choose(answer))
+    if not source:
+        assert choice is None and action.declined == "Mira or Myra?"
         return
-    if not expected:
-        assert binding == question
-        return
-    assert binding.ids == (expected, "Northern Watch")
-    assert "elira" not in binding.predicates
-    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=(prior,))
-
-    async def decide(request):
-        assert request.state["previous_user_messages"] == []
-        assert request.state["request"] == prior
-        question, = request.questions
-        options = question.option_descriptions
-        assert not any("→ elira →" in text for text in options.values())
-        return {"action": next(k for k, text in options.items() if text == f"Northern Watch → led by → {expected}")}
-
-    monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal", source="b")))
-    assert args == dict(source="b", target="a", predicate="led_by")
+    assert action.resolve(choice.arguments) == (source,target)
+    with pytest.raises(ValueError, match="Unbound"):
+        action.resolve(dict(choice.arguments, source=choice.arguments["target"]))
 
 
-@pytest.mark.parametrize("other,answer,expected", [
-    ("Elira", "Elira Vale.", ("Elira Vale", "Northern Watch")),
-    ("Elira Reed", "Elira Vale rather than Elira Reed.", ("Elira Vale", "Northern Watch")),
-    ("Elira Reed", "Undecided between Elira Vale and Elira Reed.", None),
-    ("Elira Reed", "Instead connect Elira Vale to Elira Reed as sibling.", ("Elira Reed", "Elira Vale")),
-    (None, "Elira Vale.", None),
-    ("Elira Reed", "Connect Other to Northern Watch as guards.", ("Northern Watch", "Other")),
-])
-def test_clarification_execution_offer(monkeypatch, other, answer, expected):
-    from types import SimpleNamespace
-    prior = "Connect Elira to Northern Watch as leads."
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
-    command = connect.ConnectRequest(answer, dialogue, lambda: True)
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Elira Vale", other, "Northern Watch", "Other") if name],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    monkeypatch.setattr(connect, "reconcile", lambda *args: None)
-    monkeypatch.setattr(graph, "action_candidates", lambda *args: {"graph": view})
-    offers = []
-
-    async def inspect(action, **kwargs):
-        if action.binding.competing_question:
-            opening = action.decision(answer).questions[0]
-            assert {"clarify", "connect"} <= set(opening.options)
-            assert action.previous_user_messages == (prior,)
-            if expected is None:
-                assert await action.selection(answer, dict(action="clarify")) is None
-                assert "Which" in action.declined
-                offers.append(None)
-                return
-            choices = action.endpoint_choices()
-            assert choices == {"ab": ("Elira Reed", "Elira Vale"), "ac": ("Elira Reed", "Northern Watch"),
-                               "bc": ("Elira Vale", "Northern Watch")}
-            pair = next(key for key, ids in choices.items() if ids == expected)
-            completion = pair == "bc"
-
-            async def decide(request):
-                question, = request.questions
-                labels = question.option_descriptions
-                assert request.state["previous_user_messages"] == []
-                assert request.state["request"] == (prior if completion else answer)
-                assert tuple(request.state["objects"].values()) == expected
-                fact = "Elira Vale → leads → Northern Watch" if completion else "Elira Vale → sibling → Elira Reed"
-                assert not any(("sibling" if completion else "leads") in text for text in labels.values())
-                return {"action": next(key for key, text in labels.items() if text == fact)}
-
-            monkeypatch.setattr(action, "decide", decide)
-            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal", source="b"))
-            assert args["predicate"] == ("leads" if completion else "sibling")
-            offers.append(choices[pair])
-        else:
-            offers.append(action.binding.ids)
-        assert "elira" not in action.binding.predicates
-
-    monkeypatch.setattr(connect.pi_world_loop, "run_loop", inspect)
-    connect.execute(command, SimpleNamespace(managed_world_id="world"), None,
-                    renew=lambda: None, trace=None, calls=[], transport=None)
-    assert offers == ([expected] if other else [])
-
-
-@pytest.mark.parametrize("answer", [
-    "Elira Vale rather than Rowan Vale.", "Elira Vale, not Rowan Vale.",
-    "Elira Vale, not Rowan Vale, for Nolan Vale.",
-])
-def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Rowan Vale", "Elira Vale", "Nolan Vale")],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    prior = "Connect Vale to Nolan Vale as sibling."
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Vale?"))
-    command = connect.ConnectRequest(answer, dialogue, lambda: True)
-    options, _ = connect.bind_conversation(command, view, (prior,))
-    assert options.original_pairs == {("Elira Vale", "Nolan Vale"), ("Nolan Vale", "Rowan Vale")}
-    for pair in options.original_pairs:
-        assert "sibling" in options.pairs[pair]
-        assert "rather_than" not in options.pairs[pair]
-
-
-@pytest.mark.parametrize("answer", ["Elira Vale, for Northern Watch.", "Elira Vale, for Northern Watch as director."])
-def test_repeated_fixed_name_preserves_the_original_pair_and_label(answer):
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Elira Reed", "Elira Vale", "Northern Watch")],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    prior = "Connect Northern Watch to Elira as led by."
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
-    command = connect.ConnectRequest(answer, dialogue, lambda: True)
-    options, _ = connect.bind_conversation(command, view, (prior,))
-    pair = ("Elira Vale", "Northern Watch")
-    assert options.original_pairs == set(options.pairs) == {pair}
-    assert "led_by" in options.pairs[pair] and "director" not in options.pairs[pair]
-    assert ("director" in options.revised_labels) == ("director" in answer)
-
-
-def test_direction_change_with_same_label_uses_the_reply_source(monkeypatch):
-    import asyncio
-
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Elira Reed", "Elira Vale", "Northern Watch")],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    prior = "Connect Elira to Northern Watch as reports to."
-    answer = "Instead connect Northern Watch to Elira Vale as reports to."
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
-    command = connect.ConnectRequest(answer, dialogue, lambda: True)
-    binding, history = connect.bind_conversation(command, view, (prior,))
-    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
-
-    async def decide(request):
-        options = request.questions[0].option_descriptions
-        assert all(text.startswith("Northern Watch →") for key, text in options.items() if key != "none")
-        return {"action": next(k for k, text in options.items() if "→ reports to →" in text)}
-
-    monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", source="b", wording="literal")))
-    assert args == dict(source="b", target="a", predicate="reports_to")
-
-
-@pytest.mark.parametrize("collision", [False, True])
-@pytest.mark.parametrize("inverse", [False, True])
-def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch, collision, inverse):
-    import asyncio
-
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Rowan Vale", "Elira Vale", "Old Mill")],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    if collision:
-        view["nodes"].append(dict(id="Captain", presentation=dict(recorded_names=["Captain"])))
-    prior = "Connect Old Mill to Vale as led by." if inverse else "Connect Vale to Old Mill as caretaker."
-    answer = "Elira Vale, change the relationship to reports to." if inverse else "Elira Vale, but as captain instead."
-    label = "reports_to" if inverse else "captain"
-    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Vale?"))
-    command = connect.ConnectRequest(answer, dialogue, lambda: True)
-    binding, history = connect.bind_conversation(command, view, (prior,))
-    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
-    pair = next(key for key, ids in action.endpoint_choices().items() if ids == ("Elira Vale", "Old Mill"))
-    if collision and not inverse:
-        assert ("Captain", "Elira Vale") in binding.pairs
-        assert "captain" not in binding.pairs["Captain", "Elira Vale"]
-    opening = {q.name: q for q in action.decision(answer).questions}
-    assert f"revise_{pair}" in opening["endpoints"].options
-    assert label in action.offer["choices"]["predicate"]
-    assert "elira" not in binding.revised_labels
-    source, target = pair[::-1] if inverse else pair
-    names = opening["source"].option_descriptions
-    assert names[source] == ("Old Mill" if inverse else "Elira Vale")
-    answers = dict(action="connect", endpoints=f"revise_{pair}", wording="literal")
-    if collision and not inverse:
-        replacement = next(key for key, ids in action.endpoint_choices().items() if "Captain" in ids)
-        assert f"revise_{replacement}" not in opening["endpoints"].options
-        for candidate in names:
-            assert asyncio.run(action.selection(answer, dict(answers, endpoints=f"revise_{replacement}", source=candidate))) is None
-            assert action.declined == binding.competing_question
-    for invalid in set(names) - set(pair):
-        assert asyncio.run(action.selection(answer, dict(answers, source=invalid))) is None
-
-    async def decide(request):
-        question, = request.questions
-        assert request.state["request"] == answer
-        assert request.state["previous_user_messages"] == [prior]
-        options = question.option_descriptions
-        assert all(text.startswith(names[source] + " → ") and text.endswith(" → " + names[target])
-                   for key, text in options.items() if key != "none")
-        assert not any("caretaker" in text or "led by" in text for text in options.values())
-        return {"action": next(k for k, text in options.items() if f"→ {label.replace('_', ' ')} →" in text)}
-
-    monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(answers, source=source)))
-    assert args == dict(source=source, target=target, predicate=label)
-    with pytest.raises(ValueError, match="Unbound directed relationship"):
-        action.request(dict(args, predicate="caretaker"))
-
-
-def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
-    import asyncio
-
-    view = dict(nodes=[dict(id=key, presentation=dict(recorded_names=[name]))
-                       for key, name in (("person", "Elira Vale"), ("role", "Captain"), ("watch", "Northern Watch"))],
-                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    message = "Connect Elira Vale to Northern Watch as captain of the royal city guard."
-    binding = connect.bind(message, view)
-    label = "captain_of_the_royal_city_guard"
-    assert label in binding.pairs["person", "watch"]
-    assert label not in binding.pairs["role", "person"]
-    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
-
-    async def decide(request):
-        question, = request.questions
-        options = question.option_descriptions
-        assert all(not key.startswith("a") for key in options)
-        expected = "Elira Vale → captain of the royal city guard → Northern Watch"
-        return {"action": next(k for k, text in options.items() if text == expected)}
-
-    monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(message, dict(action="connect", endpoints="bc", wording="literal")))
-    common = dict(managed_world_id="managed", native_world_id="world", binding_version=1,
-                  expected_revision_id="rev", operation_id=str(uuid4()))
-    request = action.request(args, **common)
-    assert (request.source_id, request.target_id, request.predicate) == ("person", "watch", label)
-    with pytest.raises(ValueError, match="Unbound directed relationship"):
-        action.request(dict(args, target="a"), **common)
+def test_collision_excludes_endpoint_from_its_own_label():
+    view = dict(nodes=[dict(id=n, presentation=dict(recorded_names=[n])) for n in ("Captain","Elira","Watch")],
+                completeness={}, capabilities=dict(connect=True,allowed_predicates=[],allows_custom_predicates=True))
+    options = candidates(view,"Connect Elira to Watch as captain.")
+    assert "captain" in options.pairs["Elira","Watch"]
+    assert all("captain" not in labels for pair,labels in options.pairs.items() if "Captain" in pair)
 
 
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
     for label in ("led_by", "reports_to"):
-        result = connect.bind("Connect Northern Watch to Elira Vale as " + label.replace("_", " ") + ".", view)
+        result = bind("Connect Northern Watch to Elira Vale as " + label.replace("_", " ") + ".", view)
         assert result.ids == (ids["alice"], ids["tower"])
         assert label in result.predicates
-    assert isinstance(connect.bind(SAVE.replace("Elira Vale", "Elira"), view), str)
+    assert isinstance(bind(SAVE.replace("Elira Vale", "Elira"), view), str)
     view["completeness"].update(status="partial", reasons=["non_graph_assertions"], omitted_assertions=1)
-    assert connect.bind(SAVE, view).ids == (ids["alice"], ids["tower"])
+    assert bind(SAVE, view).ids == (ids["alice"], ids["tower"])
     view["completeness"]["reasons"].append("core_listing_incomplete")
-    assert "incomplete" in connect.bind(SAVE, view)
+    assert "incomplete" in bind(SAVE, view)
     view["completeness"]["reasons"].pop()
     view["completeness"]["unexamined_assertions"] = 1
-    assert "incomplete" in connect.bind(SAVE, view)
+    assert "incomplete" in bind(SAVE, view)
     view["completeness"]["unexamined_assertions"] = 0
     view["nodes"].append({"id": "other", "presentation": {"recorded_names": ["Elira Vale"]}})
-    assert "several" in connect.bind(SAVE, view)
-    assert "several" in connect.bind(SAVE.replace("Elira Vale", "Elira"), view)
+    assert "several" in bind(SAVE, view)
+    assert "several" in bind(SAVE.replace("Elira Vale", "Elira"), view)
     view["completeness"]["omitted_entities"] = 1
-    assert "incomplete" in connect.bind(SAVE, view)
+    assert "incomplete" in bind(SAVE, view)
 
 
 @pytest.mark.parametrize("message, choice, expected", [
@@ -537,7 +347,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (SAVE, "graph_connect", "rejected"),
     (SAVE, "clarify", "clarify"),
     (SAVE, "discuss", "discuss"),
-    (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "unbound"),
+    (SAVE.replace("Elira Vale", "Missing"), "none", "clarify"),
 ])
 def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, message, choice, expected):
     from apps.live_control_server.routes import agent
@@ -578,7 +388,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == int(message != ADD) + int(expected != "unbound") + int(message == SAVE and choice != "discuss")
+        assert wire.calls == int(message != ADD) + int(expected != "unbound")
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -672,7 +482,7 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert response.answer.status == "ok"
         assert response.graph_write_root_turn_id
         assert response.graph_write_receipt.node_id == ids["alice"]
-        assert wire.calls == 3
+        assert wire.calls == 2
     from types import SimpleNamespace
     fixture = SimpleNamespace(world_id=world, work=work, service=a.service)
     before = _read(explorer).json()["graph"]
@@ -793,7 +603,7 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     result = chat.execute(request, **turn, **context)
     assert isinstance(result, chat.CommittedGraphWrite)
     assert chat.recover_committed(request, **turn) == result
-    assert wire.calls == (2 if operation == "connect" else 1)
+    assert wire.calls == 1
     after = _read(explorer).json()["graph"]
     assert len(after["edges"]) == int(operation != "add")
     if operation == "add":
@@ -914,7 +724,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
                            authorize_build_world=lambda *_: None, native_principal=principal, native_statement_transport=wire, **options)
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
-        assert wire.calls == 3
+        assert wire.calls == 2
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",

@@ -95,8 +95,10 @@ async function invoke(start: unknown) {
   };
   // The host supplies the finite signature for this decision. Pi validates
   // the selected aliases before the host checks the canonical call digest.
-  let observation: string | undefined;
-  let advance = false;
+  let continuation: AgentTool[] | undefined;
+  let evidence: unknown;
+  const digestOf = (value: unknown) =>
+    createHash("sha256").update(JSON.stringify(value)).digest("hex");
   function offeredTool(offer: unknown): AgentTool {
     fields(offer, "name", "description", "choices");
     const { name, description, choices } = offer;
@@ -111,16 +113,25 @@ async function invoke(start: unknown) {
       name, label: name, description, parameters: obj(Object.fromEntries(properties)), replay: "never",
       async execute(_, args) {
         try {
-          const digest = createHash("sha256").update(JSON.stringify([name, args])).digest("hex");
-          const result = await ask("invoke", digest);
+          const result = await ask("invoke", digestOf([name, args]));
+          if (result && typeof result === "object" && Object.hasOwn(result, "offers")) {
+            fields(result, "outcome", "observation", "offers");
+            if (result.outcome !== "observed" || !Array.isArray(result.offers)
+              || !result.offers.length || !result.observation || typeof result.observation !== "object"
+              || next) throw Error();
+            continuation = result.offers.map(offeredTool);
+            if (new Set(continuation.map(t => t.name)).size !== continuation.length) throw Error();
+            evidence = [result.observation, result.offers];
+            return { content: [{ type: "text", text: JSON.stringify(result.observation) }], details: result.observation };
+          }
           fields(result, "outcome", ...(next && result && typeof result === "object" && "advance" in result ? ["advance"] : []));
+          if (typeof result.outcome !== "string") throw Error();
           if ("advance" in result) {
             if (result.advance !== true || result.outcome !== "committed" || !next) throw Error();
-            advance = true;
+            continuation = [next];
+            next = undefined;
           }
-          if (typeof result.outcome !== "string") throw Error();
-          observation = result.outcome;
-          return { content: [{ type: "text", text: observation }], details: result };
+          return { content: [{ type: "text", text: result.outcome }], details: result };
         } catch (error) {
           controller.abort(error);
           throw error;
@@ -128,10 +139,9 @@ async function invoke(start: unknown) {
       },
     };
   }
-  let tool = named ? offeredTool(start.offer) : acquire;
+  let tools = [named ? offeredTool(start.offer) : acquire];
   let next = chained ? offeredTool(start.nextOffer) : undefined;
-  if (next?.name === tool.name) throw Error();
-  const tools = next ? [tool, next] : [tool];
+  if (next?.name === tools[0].name) throw Error();
   let written = false;
   await runAgentLoop(prompts, { messages: [], tools }, {
     model, toolExecution: "sequential",
@@ -143,21 +153,20 @@ async function invoke(start: unknown) {
     finishTurn: async ({ toolResults }) => {
       controller.signal.throwIfAborted();
       if (toolResults.some(t => t.isError)) throw Error();
+      if (named && !continuation) {
+        written = true;
+        return { action: "end" };
+      }
+    },
+    prepareNextTurn: async ({context}) => {
+      if (!continuation) return;
+      tools = continuation;
+      continuation = undefined;
+      return {context: {...context, tools}};
     },
   }, async () => {}, controller.signal, async (_, context) => {
     if (written) throw Error();
     const stream = createAssistantMessageEventStream();
-    if (advance && next) {
-      tool = next;
-      next = undefined;
-      advance = false;
-      observation = undefined;
-    }
-    if (observation !== undefined) {
-      written = true;
-      stream.push({ type: "done", reason: "stop", message: assistant([], "stop") });
-      return stream;
-    }
     // Only the original dialogue crosses the host boundary. Prior local
     // calls and tool results are carried by Pi, never serialized as user text.
     const dialogue = (named ? prompts : context.messages).map(m => {
@@ -166,13 +175,16 @@ async function invoke(start: unknown) {
         return [m.role, m.content[0].text];
       throw Error();
     });
-    const digest = createHash("sha256").update(JSON.stringify(dialogue)).digest("hex");
+    const digest = digestOf(evidence ? [dialogue, evidence] : dialogue);
     const result = await ask(phase, digest);
+    let tool = tools[0];
     let args = {};
     if (named && result !== "declined") {
       fields(result, "name", "arguments");
-      if (result.name !== tool.name || !result.arguments || typeof result.arguments !== "object"
+      const selected = tools.find(t => t.name === result.name);
+      if (!selected || !result.arguments || typeof result.arguments !== "object"
         || Array.isArray(result.arguments)) throw Error();
+      tool = selected;
       args = result.arguments;
     } else if (named) {
       written = true;

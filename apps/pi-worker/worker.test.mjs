@@ -115,3 +115,25 @@ test("a second tool is available only after the first commit", () => {
   assert.deepEqual(exchange([...first,answer(2,{outcome:"unknown",advance:true})],1)
     .map(e=>e.event), ["decide","invoke"]);
 });
+
+test("an inspection changes the tool set and binds the next decision to evidence", () => {
+  const inspect = {name:"inspect",description:"Read",choices:{scope:["request"]}};
+  const lookup = {name:"lookup",description:"Search",choices:{scope:["gap"]}};
+  const connect = {name:"connect",description:"Save",choices:{fact:["f1"]}};
+  const read = {name:"inspect",arguments:{scope:"request"}};
+  const write = {name:"connect",arguments:{fact:"f1"}};
+  const observation = {matches:["a","b"]};
+  const offers = [lookup,connect];
+  const outcome = {outcome:"observed",observation,offers};
+  const first = [{...start,offer:inspect},answer(1,read)];
+  const after = [...first,answer(2,outcome)];
+  const events = exchange([...after,answer(3,write),answer(4,{outcome:"committed"})]);
+  assert.deepEqual(events.map(e=>e.event),["decide","invoke","decide","invoke","complete"]);
+  assert.equal(events[2].digest,createHash("sha256").update(
+    JSON.stringify([[["user","private content"]],[observation,offers]])).digest("hex"));
+  assert.deepEqual(exchange([...after,answer(3,"declined")]).map(e=>e.event),["decide","invoke","decide","complete"]);
+  for (const result of [{...outcome,outcome:"unknown"},{...outcome,offers:[lookup,lookup]}]) {
+    assert.deepEqual(exchange([...first,answer(2,result)],1).map(e=>e.event),["decide","invoke"]);
+  }
+  assert.deepEqual(exchange([...after,answer(3,read)],1).map(e=>e.event),["decide","invoke","decide"]);
+});

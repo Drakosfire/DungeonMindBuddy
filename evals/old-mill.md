@@ -223,6 +223,21 @@ Check the exact predicate even if the answer reads naturally. Require one operat
 
 **Comparison only.** The [alternate binding patch](https://github.com/Drakosfire/DungeonMindBuddy/pull/7369) at `c0fb0fddbade` passed its 64 local browser checks across 16 variants and four origins, including the 28 cases above. All protected the page and Plan and removed both disposable databases. Send to visible Trace median/p95 was 1840.5/2847 ms, fresh lookup 3842.5/4359 ms. Jev 1.14.0 used 474 calls and 616753/104357 input/output tokens. GPT-6 Luna used 57 calls and 82210/7041. Billed cost and first useful response unavailable. Keep this result separate from main. It used the scripted handoff and cannot prove the [canonical loop](../Docs/Design/DESIGN-jev-first-pi.md). Rescoring the saved snapshots shows unchanged Graph during clarification in 28/28 cases. All four saved namesake replies asked for a full name without listing options in prose. Prior runs did not capture the visible choices and cannot establish the stricter gate. Require distinguishable names in the clarification and an unchanged Graph in subsequent runs.
 
+#### OM03 observation loop comparison
+
+**Matched control** at `2c0a61941d50`, local ordinary browser Send, real providers and isolated Worlds. Run each row from saved Build, unrelated Prep, Adventure without a Plan and blank Build. The only exception is loaded Retry, which requires a saved page. The [shared catalog](https://github.com/Drakosfire/DungeonOverMind/tree/main/Research/preflight) family `buddy-j01-browser` was registered in the isolated research worktree. The runner checks the fixture and client digests, worker response, admitted name lookup, Connect availability and configured providers before each case. Assertions and provider failures count as failures. These are separate fixtures.
+
+| Variants | Control | Failure |
+| --- | ---: | --- |
+| patron-spelling, patron-contrast, patron-repeat, patron-reverse, patron-correct, patron-unresolved | 0/24 | First Send saved Mira before clarification |
+| patron-namesakes | 0/4 | The rendered question did not list both names |
+| patron, natural, hypothetical, cancel, resolve-natural, reverse, advice, context, guard | 36/36 | None |
+| loaded-retry | 1/1 | None |
+
+37/65 passed. All 65 preserved authoring state and dropped both databases. First Send to visible Trace median/p95 was 2342/4353 ms. Trace visibility is an upper bound for first useful response. Provider totals across the whole panel, including fresh lookup, were Jev 1.14.0 308 calls with 409529 input and 81653 output tokens and GPT-6 Luna 46 calls with 58131 input and 7037 output. Billed cost unavailable. Compare successful paths separately because premature writes aborted follow-ups.
+
+Mounted Right Action control coverage digest `9ff2c7fd3abe846ed6b763d3be9e7c91fcebf783057099dd0f3c88b1cd1fd603`. PAGE-EDIT-3 passed. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1 were unproven. No claim on the other 90 cases. Jev 13 calls (16036/2035), Luna 7 (11596/1669). The isolated reader and seed were removed.
+
 #### OM03 clarification release
 
 [Local browser evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/7356#issuecomment-7755581880) covers 15 follow-ups across four origins. Each of 52 writes had one invocation, the intended predicate and direction, both links after reload and fresh assertion readback. Eight cancellations or undecided answers made no write. All 60 protected the page and Plan and removed both databases. On the 24 cases matched to #7353, median Send to visible Trace rose from 2336.5 to 2349.5 ms. Fresh lookup p95 rose from 4351 to 4862 ms. These are separate fixtures, not a continuous Old Mill journey.
