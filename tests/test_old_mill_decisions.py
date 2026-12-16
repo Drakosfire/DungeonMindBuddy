@@ -213,3 +213,29 @@ def test_rejected_candidates_stay_excluded_and_only_the_user_hint_advances_searc
     for bad in (dict(rejected=[]), dict(alternatives=[{"object_id": "first"}]), dict(searches=["wrong"])):
         with pytest.raises(AssertionError):
             check_question_change(rejected, offered | bad, "search", saved)
+
+
+def test_loaded_retry_only_excludes_the_witnessed_local_interruption():
+    from evals.buddy_benchmark.old_mill_decisions import jev_dispatches
+
+    def capture(key, *outcomes):
+        events = [dict(kind="provider_call", provider="typesafe", provider_attempt_id=key, outcome=outcome)
+                  for outcome in outcomes]
+        return dict(trace=dict(attempts=[dict(observations=events)]))
+
+    first = capture("local", "authorized", "response_received", "failed")
+    first["saved"] = dict(status="interrupted", turn_id="original")
+    retry = capture("real", "authorized", "response_received")
+    result = dict(posts=[{}, {"id": "client"}, {"retry": "original"}],
+                  turns=[capture("opening", "response_received"), first, retry])
+    marker = dict(injected_503="local")
+    state = dict(variant="loaded-retry", retry_witness={"client": [marker]})
+    assert jev_dispatches(result, state) == {"opening", "real"}
+    assert jev_dispatches(result, {}) == {"opening", "local", "real"}
+    marker["injected_503"] = "real"
+    with pytest.raises(AssertionError):
+        jev_dispatches(result, state)
+    marker["injected_503"] = "local"
+    retry["trace"]["attempts"].append(deepcopy(first["trace"]["attempts"][0]))
+    with pytest.raises(AssertionError):
+        jev_dispatches(result, state)

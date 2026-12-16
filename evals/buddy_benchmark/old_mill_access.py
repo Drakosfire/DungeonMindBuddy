@@ -170,6 +170,8 @@ def observe_retry():
             work=list(menu), questions=list(body["questions"]), catalog=catalog,
         ))
         if len(calls) == 2 and len(calls[turn]) == 1:
+            # This attempt returns locally before the provider observer sees it.
+            calls[turn][0]["injected_503"] = str(transport.admitted_attempt.get())
             return httpx2.Response(503, request=request, json={"error": "Test interruption"})
         return await dispatch(transport, request)
 
