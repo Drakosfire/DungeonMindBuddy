@@ -2207,3 +2207,7 @@ Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraph
 ### Relationship captions at 3fe22b03e7b3
 
 10,092 paths, 2,773,388 text lines and 116 binary candidates. Reviewed worldGraphCanvas/edgeCaption.ts 1–65, edgeCaption.test.ts 1–34 and WorldGraphCanvas.tsx 1363–1404 plus WorldGraphCanvas.test.tsx 846–895. A fully blocked arrow previously needed five path parses and 160 length samples. Measure once (32 samples), retain original placements in order and try the opposite midpoint before suppressing the label. Retain collision checks and accessible records. 18 focused tests and TypeScript passed.
+
+### Shared Graph entity inspection at 4da1265612a7
+
+10,092 paths, 2,773,406 text lines and 116 binary candidates. Traced NativeGraphInspection.tsx 29–49, NativeGraphObjectPreview.tsx 21–28, managedNativeGraphApi.ts 590–625 and readCurrentNativeObjectReference.ts 1–24 through routes/native_graph_inspection.py 69–82 to services/native_graph_inspection.py 284–375. Validate the returned World, revision, requested entity and actual record before fetching associated content. Keep distinct optional visualizer context and exact revision checks. Reviewed test_native_graph_inspection.py 217–305 and test_hosted_native_graph_access.py 1945–1990, 2076–2104 and 3174–3230. Four simulated mismatches previously reached document lookup. All now return 409 before that work. Nine focused checks passed including incoming-only, historical, current-link, PDF and depiction cases.

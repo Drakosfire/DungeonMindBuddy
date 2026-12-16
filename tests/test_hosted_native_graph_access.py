@@ -1960,6 +1960,18 @@ def _inspection_payload(x, entity_id="ent:guessed"):
     }
 
 
+def _inspection_entity(request, **fields):
+    pin = request["scope"]
+    entity_id = request["selection"]["entity_id"]
+    return SimpleNamespace(
+        identity=SimpleNamespace(space_id=pin["native_world_id"], revision_id=pin["revision_id"], entity_id=entity_id),
+        entity=SimpleNamespace(entity_id=entity_id),
+        found=True,
+        assertions=[{"metadata": {}}],
+        **fields,
+    )
+
+
 def _create_entity(x):
     response = x.client.post("confirm", json=_prepare(x))
     assert response.status_code == 200, response.text
@@ -2086,9 +2098,8 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
     class FixtureEntityReader:
         def get_complete_entity(self, read, selected_id):
             assert selected_id == entity_id
-            return SimpleNamespace(
-                found=True,
-                assertions=[{"metadata": {}}],
+            return _inspection_entity(
+                request,
                 evidence=[{"evidence_ref_id": evidence_id, "evidence_role": "support"}],
             )
 
@@ -3172,7 +3183,6 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
 
 
 def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkeypatch):
-    from dataclasses import dataclass
     from uuid import uuid4
 
     import dungeonmind.application.vnext as core
@@ -3182,14 +3192,9 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
     entity = "ent:depiction-fixture"
     body = _inspection_payload(hosted, entity)
 
-    @dataclass
-    class EntityResult:
-        assertions: tuple
-        found: bool
-
     class EntityReader:
         def get_complete_entity(self, read, selected_id):
-            return EntityResult(({"metadata": {}},), True) if selected_id == entity else EntityResult((), False)
+            return _inspection_entity(body) if selected_id == entity else SimpleNamespace(assertions=(), found=False)
 
     def pinned(scope, principal, **kwargs):
         bound = inspection_service.native.binding(scope.managed_world_id)
