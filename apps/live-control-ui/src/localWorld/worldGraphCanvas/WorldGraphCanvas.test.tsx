@@ -1519,6 +1519,26 @@ it("fits post-reset visibility without a previously selected distant isolate", a
 });
 
 describe("packed readable overview", () => {
+  it.each([4, 8])("fits %i connected objects and leaves readable caption space", async count => {
+    const { record } = await graphRecord();
+    const objects = Array.from({length: count}, (_, i) => ({ ...record.snapshot.objects[0],
+      id: `node-${i}` as LocalWorldRecord["snapshot"]["objects"][number]["id"] }));
+    const relationships = Array.from({ length: count === 4 ? 3 : 30 }, (_, i) => {
+      const source = Math.floor(i / (count - 1));
+      const target = (source + 1 + i % (count - 1)) % count;
+      return { ...record.snapshot.relationships[0], id: `edge-${i}` as LocalWorldRelationship["id"],
+        kind: "ally", fromObjectId: objects[source].id, toObjectId: objects[target].id };
+    });
+    render(<WorldGraphCanvas record={{...record, snapshot: {...record.snapshot, objects, relationships}}}
+      nodeShape="circle" projectionOptions={{fullCorpus: true}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "All relationships" }));
+    const scene = screen.getByTestId("graph-scene");
+    const zoom = cameraFromScene(scene).zoom;
+    expect(zoom).toBeGreaterThanOrEqual(count === 4 ? 1 : 0.85);
+    if (zoom < 0.9) fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(scene.querySelectorAll(".world-graph-canvas__edge-phrase").length).toBeGreaterThanOrEqual(count === 4 ? 3 : 15);
+  });
+
   it("keeps every relationship while quieting crossings and retaining readable hub captions", async () => {
     const { record } = await graphRecord();
     let bubbleRenderReads = 0;
