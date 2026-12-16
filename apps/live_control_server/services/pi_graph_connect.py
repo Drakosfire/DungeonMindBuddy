@@ -495,12 +495,12 @@ async def answer_identity(command, action):
         node["id"] != item.object_id
         and any(alias.casefold() == item.name.casefold() for alias in names[node["id"]])
         and (not item.kind or node.get("kind", "object") == item.kind)
-        and (not item.detail or node["presentation"].get("detail") == item.detail)
+        and node["presentation"].get("detail", "").casefold() == item.detail.casefold()
         for node in graph["nodes"]
     )
     if (explorer.incomplete_identity_lookup(graph) or conflict
             or not current or (item.kind and current.get("kind", "object") != item.kind)
-            or (item.detail and current["presentation"].get("detail") != item.detail)
+            or current["presentation"].get("detail", "").casefold() != item.detail.casefold()
             or action.envelope["native_world_id"] != pending.native_world_id
             or action.envelope["binding_version"] != pending.binding_version
             or any(person.name not in names.get(person.object_id, ()) for person in (item, pending.fixed))
