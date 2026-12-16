@@ -85,6 +85,48 @@ def world_chat(monkeypatch, tmp_path, application_state_dsn):
                            service=service, runtime=runtime)
 
 
+def test_authoring_admission_requires_explicit_reply_for_every_principal(world_chat, monkeypatch):
+    chat = world_chat
+    for method in ("local_operator", "hosted_guest", "hosted_owner"):
+        principal = SimpleNamespace(role="gm", subject="fixture", auth_method=method)
+        monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
+        for surface in ("build", "plan", "index"):
+            for baseline in (None, {"expected_active_conversation_id": None, "expected_pointer_revision": 0}):
+                response = chat.client.post(TURN_URL, json={
+                    **chat.payload, "conversation_baseline": baseline,
+                    "surface": {"surface_id": surface, "instance_id": "test"},
+                })
+                assert response.status_code == 422, response.text[:200]
+                assert response.json()["detail"]["code"] == "conversation_baseline_required"
+    assert not chat.runtime.invocations and chat.service.get_active_conversation(chat.world) is None
+
+
+def test_duplicate_replays_winner_after_switch_between_reconciliation_and_admission(world_chat, monkeypatch):
+    chat = world_chat
+    reconcile = chat.service.reconcile_turn
+    winner = []
+
+    def race(*args, **kwargs):
+        found = reconcile(*args, **kwargs)
+        assert found is None
+        monkeypatch.setattr(chat.service, "reconcile_turn", reconcile)
+        first = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+        assert first.status_code == 200, first.text[:200]
+        winner.append(first.json())
+        pointer = chat.service.get_world_pointer(chat.world)
+        chat.service.new_conversation(ConversationCommand(
+            world_id=chat.world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+            expected_active_conversation_id=pointer.active_conversation_id))
+        return found
+
+    monkeypatch.setattr(chat.service, "reconcile_turn", race)
+    duplicate = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+    assert duplicate.status_code == 200, duplicate.text[:200]
+    assert winner[0]["saved_turn"] == duplicate.json()["saved_turn"]
+    assert len(chat.runtime.invocations) == 1
+    assert not chat.service.list_turns(chat.world, chat.service.get_world_pointer(chat.world).active_conversation_id)
+
+
 def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch(world_chat):
     chat = world_chat
     key = chat.payload["turn_id"]
@@ -135,7 +177,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
         **chat.payload,
         "conversation_baseline": {
             "expected_active_conversation_id": str(later.conversation_id),
-            "expected_pointer_revision": later.pointer_revision,
+            "observed_reply_id": None, "expected_pointer_revision": later.pointer_revision,
         },
     })
     assert changed_baseline.status_code == 409, changed_baseline.text
@@ -161,7 +203,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
         "turn_id": stale_key,
         "conversation_baseline": {
             "expected_active_conversation_id": str(original.active_conversation_id),
-            "expected_pointer_revision": original.revision,
+            "observed_reply_id": None, "expected_pointer_revision": original.revision,
         },
     })
     assert stale.status_code == 409, stale.text
@@ -388,7 +430,7 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
     conversation = _new_conversation(chat.service, chat.world)
     baseline = {
         "expected_active_conversation_id": str(conversation.conversation_id),
-        "expected_pointer_revision": conversation.pointer_revision,
+        "observed_reply_id": None, "expected_pointer_revision": conversation.pointer_revision,
     }
     payload = {
         **chat.payload,

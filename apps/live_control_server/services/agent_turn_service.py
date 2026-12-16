@@ -7736,12 +7736,15 @@ def execute_agent_turn(
             )
         canonical_world_id = requested_world_id
 
-    if (canonical_world_id is not None and request.surface.surface_id in {"build", "plan", "index"}
-            and getattr(native_principal, "auth_method", None) == "hosted_owner"
-            and (request.conversation_baseline is None or conversation_service is None
-                 or "observed_reply_id" not in request.conversation_baseline.model_fields_set)):
+    authoring = canonical_world_id is not None and request.surface.surface_id in {"build", "plan", "index"}
+    if authoring and (request.conversation_baseline is None or conversation_service is None
+                      or "observed_reply_id" not in request.conversation_baseline.model_fields_set):
         raise AgentTurnServiceError("World conversation submission requires the captured conversation and reply.",
                                     code="conversation_baseline_required", status_code=422, provider_dispatched=False)
+    if request.conversation_baseline is not None and (
+            not operator_subject or (native_principal is not None and native_principal.subject != operator_subject)):
+        raise AgentTurnServiceError("The signed-in conversation owner could not be verified.",
+                                    code="conversation_owner_invalid", status_code=403, provider_dispatched=False)
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
@@ -7889,9 +7892,6 @@ def execute_agent_turn(
     if (canonical_world_id is not None and conversation_service is not None
             and request.conversation_baseline is not None):
         from application_state.agent_conversation.connect_objective import actor_key
-        if not operator_subject or (native_principal is not None and native_principal.subject != operator_subject):
-            raise AgentTurnServiceError("The signed-in conversation owner could not be verified.",
-                                        code="conversation_owner_invalid", status_code=403, provider_dispatched=False)
         try:
             captures = [value for value in (request.build_draft_context, request.plan_authoring_capture,
                                             request.build_write_capability, request.build_image_move_capture)
@@ -7908,6 +7908,20 @@ def execute_agent_turn(
             request = request.model_copy()
             request._admission = admission
         except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
+            # A duplicate can miss reconciliation just before another delivery
+            # commits and the user switches conversations. Only the same durable
+            # key, intent and frozen baseline may win over a stale pointer.
+            if durable_turn is None and isinstance(exc, ConversationBaselineConflict):
+                try:
+                    winner = conversation_service.reconcile_turn(
+                        canonical_world_id, idempotency_key, submitted_intent,
+                        conversation_baseline=request.conversation_baseline,
+                    )
+                except ApplicationStateConflictError as conflict:
+                    raise AgentTurnServiceError(str(conflict), code="turn_idempotency_conflict",
+                                                status_code=409, provider_dispatched=False) from conflict
+                if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
+                    return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
             raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
                                         provider_dispatched=False) from exc
 

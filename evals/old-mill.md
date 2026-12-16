@@ -209,6 +209,17 @@ Run `patron-namesakes` from a World with no active conversation on saved Build, 
 
 The first local comparison passed all four namesake cases with one directed edge each. All eight disposable databases were removed. Across the 12 sends, Jev made 33 calls (47,137 input and 8,957 output tokens) and the writer made four (5,665 input and 410 output tokens). Each answer repeated Connect. This establishes a comparison for removing the remaining late Build conversation initializers.
 
+After removing the remaining initializers, all eight cases passed, including four cancellations. There were four directed operations, zero writes before clarification, no protected-content changes and 16 verified database drops. Times are milliseconds from Send to the rendered trace. The admission observer matched all 20 submissions. The repeated Connect decision remains visible on all four answers.
+
+| Origin | First send | Answer after reload | Fresh cited lookup | Existing chat question | Cancel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Saved Build | 1887 | 1844 | 4861 | 1347 | 843 |
+| Blank Build | 1346 | 1842 | 3850 | 1345 | 836 |
+| Unrelated Prep | 1389 | 1843 | 4354 | 1357 | 828 |
+| Adventure without a Plan | 1334 | 1838 | 3851 | 1850 | 829 |
+
+The matched panel used 45 Jev calls (57,841 input and 10,886 output tokens) and four writer calls (5,665 input and 397 output tokens). No cost was reported. The admission owner itself made zero model calls. These individual timings are diagnostic, not a speed claim.
+
 #### OM03 durable identity sample
 
 The first J01a local browser sample used the frozen `patron-namesakes` prompts, real Jev decisions and one disposable World per origin. The baseline is `2c0a61941d50`. The interrupted #7378 candidate reversed the edge in Prep. This sample tests the replacement of the adjacent-turn reconstruction. It predates the concurrent-claim guard and final question wording.
