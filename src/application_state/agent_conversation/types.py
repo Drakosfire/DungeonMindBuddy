@@ -6777,6 +6777,14 @@ class ConversationBaseline(StrictModel):
     expected_active_conversation_id: UUID | None
     expected_pointer_revision: int = Field(strict=True, ge=0)
 
+    observed_reply_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def check_first_send(self):
+        if self.expected_active_conversation_id is None and self.observed_reply_id is not None:
+            raise ValueError("A first send cannot answer an existing reply")
+        return self
+
     def first_send_command(self, world_id: str, client_turn_id: str) -> ConversationCommand:
         return ConversationCommand(
             world_id=world_id,

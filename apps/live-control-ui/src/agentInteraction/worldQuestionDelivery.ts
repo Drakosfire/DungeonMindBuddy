@@ -1,3 +1,4 @@
+import { isConversationBaseline } from "./conversationAdmission";
 import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
 import {observeTurnDelivery} from './turnDelivery';
@@ -89,7 +90,6 @@ function worldQuestionSlot(account: string, world: string) {
 
 function isQuestion(value: unknown, world: string): value is WorldQuestionRequest {
   if (!exact(value, ['schema','client_thread_id','turn_id','conversation_baseline','surface','owner_scope',
-      ...(record(value) && uuid(value.observed_reply_id) ? ['observed_reply_id'] : []),
       'primary_work','client_work_state','graph_request','graph_selection','message'])) return false;
   const baseline = value.conversation_baseline;
   const graph = value.graph_request;
@@ -99,9 +99,7 @@ function isQuestion(value: unknown, world: string): value is WorldQuestionReques
     && exact(value.surface, ['surface_id','instance_id']) && text(value.surface.instance_id)
     && (value.surface.surface_id === 'build' || value.surface.surface_id === 'plan')
     && exact(value.owner_scope, ['kind','world_id']) && value.owner_scope.kind === 'world' && value.owner_scope.world_id === world
-    && exact(baseline, ['expected_active_conversation_id','expected_pointer_revision'])
-    && (baseline.expected_active_conversation_id === null || uuid(baseline.expected_active_conversation_id))
-    && Number.isSafeInteger(baseline.expected_pointer_revision) && Number(baseline.expected_pointer_revision) >= 0
+    && isConversationBaseline(baseline)
     && exact(graph, ['mode','world_id','campaign_id','revision_pin','focus']) && graph.mode === 'world'
     && graph.world_id === world && graph.revision_pin === null && graph.campaign_id === null
     && exact(graph.focus, ['kind','session_id','campaign_id']) && graph.focus.kind === 'none'

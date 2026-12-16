@@ -14,6 +14,12 @@ The GM can ask to connect two existing World objects from saved Build, blank Bui
 
 Only J01 is in scope. The [inventory](../Reports/REPORT-buddy-operation-inventory.md) and later examples describe possible reuse. J02–J32 remain deferred. This contract neither grants new permissions nor qualifies a release.
 
+### Conversation admission precedes semantic decisions
+
+Saved Build, blank Build, Adventure Prep and Adventure without a Plan use the same World conversation submission. At Send, capture the active conversation (null on first send), pointer revision and latest visible completed reply (null if absent) in `conversation_baseline`. Keep that value with the stable client turn ID for delivery, reconciliation and recovery. Only a first send that needs an editable target reserves its conversation early. The shared New command derives its key from the same World and turn ID. Reservation leaves the original baseline unchanged.
+
+The authenticated conversation service resolves membership and the last transition visible to that actor in the submitted conversation. Ordinary discussion does not replace a pending question. A later transition invalidates the earlier answer. Acceptance checks the captured pointer under lock and fingerprints the baseline. Graph transfer checks the live claim, actor, admitted turn, pointer and question revision under lock before allowing an effect. Replay of a completed submission uses its original receipt even after a switch. Editor captures can fail validation but cannot supply conversation identity. Keep this binding out of model inputs.
+
 ### Who decides whether an action is available
 
 | Owner | Decides | Boundary |

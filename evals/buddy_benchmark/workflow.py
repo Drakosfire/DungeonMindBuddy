@@ -763,6 +763,14 @@ def capture_case(client, world, template, case, directory, *, context_only=False
             raise ValueError("Build conversation changed; no turn dispatched")
     request = json.loads(json.dumps(template))
     request.update(client_thread_id=build_thread_id or str(uuid4()), turn_id=str(uuid4()), message=case["question"])
+    if not play:
+        latest = max((t for t in fresh["turns"] if t["lifecycle_status"] == "completed"),
+                     key=lambda t: t["sequence"], default=None)
+        request["conversation_baseline"] = dict(
+            expected_active_conversation_id=fresh["active_conversation_id"],
+            expected_pointer_revision=fresh["pointer_revision"],
+            observed_reply_id=latest["turn_id"] if latest else None,
+        )
     if build_sequence and expected_conversation_id is not None and pinned_history is None:
         request.pop("build_authored_references", None)
     if not build_sequence and not play:

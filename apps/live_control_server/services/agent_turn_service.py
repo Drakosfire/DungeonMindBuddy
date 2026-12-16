@@ -17,7 +17,7 @@ from pathlib import Path
 from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from typing import Annotated, Any, Callable, Mapping, Protocol
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
@@ -32,7 +32,6 @@ from application_state.agent_conversation.types import world_turn_key as _turn_i
 from application_state.agent_conversation.types import (
     Conversation,
     ConversationBaseline,
-    ConversationCommand,
     HistoricalReference,
     PlanWorldGraphContextReceiptV1,
     PlayWorldGraphContextReceiptV1,
@@ -7416,15 +7415,12 @@ def _policy_continuity_segment(
     bootstrap: AgentPlanWorldGraphBootstrap | None = None,
     trace: AgentTurnTraceBuilder | None = None,
 ) -> tuple[UUID, str] | None:
-    """Resolve existing continuity before admission using the server's active World conversation.
-
-    Policy turns are accepted only after freezing their first provider envelope.
-    Their pre-admission lookup must nevertheless use the same conversation key
-    as completion. Client thread IDs cannot select or carry another conversation.
-    Reading an absent pointer does not create a conversation before admission.
-    """
-    with trace.measure_app_storage("policy_active_conversation_read") if trace is not None else nullcontext():
-        active = service.get_active_conversation(world_id)
+    """Freeze continuity against the same conversation used by acceptance."""
+    if request._admission is not None:
+        active = request._admission.conversation
+    else:
+        with trace.measure_app_storage("policy_active_conversation_read") if trace is not None else nullcontext():
+            active = service.get_active_conversation(world_id)
     if active is None:
         return None
     with trace.phase("policy_continuity_binding") if trace is not None else nullcontext():
@@ -7440,31 +7436,21 @@ def _policy_continuity_segment(
         )
 
 
-def _active_or_create_conversation(
+def _submission_conversation(
     service: AgentConversationService,
     *,
     world_id: str,
     turn_id: str,
     expected_conversation_id: UUID | None = None,
-    baseline: ConversationBaseline | None = None,
+    admission=None,
 ) -> Conversation:
-    if baseline is not None:
-        try:
-            target = baseline.expected_active_conversation_id
-            if target is None:
-                receipt = service.new_conversation(baseline.first_send_command(world_id, turn_id))
-                target = receipt.conversation_id
-            if expected_conversation_id is not None and expected_conversation_id != target:
-                raise ConversationBaselineConflict("The World conversation changed before provider admission")
-            # Resolve the captured row even after a switch. A concurrent identical
-            # delivery can already have admitted it. The store checks replay
-            # first, then locks and validates the pointer for any new turn.
-            return service.get_conversation(world_id, target)
-        except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
-            raise AgentTurnServiceError(
-                "The submitted World conversation pointer changed.",
-                code="conversation_changed", status_code=409, provider_dispatched=False,
-            ) from exc
+    if admission is not None:
+        active = admission.conversation
+        if (admission.world_id != world_id or admission.client_turn_id != turn_id
+                or expected_conversation_id is not None and expected_conversation_id != active.conversation_id):
+            raise AgentTurnServiceError("The admitted World conversation changed.",
+                code="conversation_changed", status_code=409, provider_dispatched=False)
+        return active
     active = service.get_active_conversation(world_id)
     if active is not None and (
         expected_conversation_id is None or active.conversation_id == expected_conversation_id
@@ -7477,14 +7463,12 @@ def _active_or_create_conversation(
         )
 
     pointer = service.get_world_pointer(world_id)
-    command = ConversationCommand(
-        world_id=world_id,
-        command_id=uuid5(NAMESPACE_URL, f"dmb-agent-new:{world_id}:{turn_id}"),
+    command = ConversationBaseline(
         expected_pointer_revision=(
             pointer.revision if pointer.active_conversation_id is None else pointer.revision - 1
         ),
         expected_active_conversation_id=None,
-    )
+    ).first_send_command(world_id, turn_id)
     try:
         if pointer.active_conversation_id is None:
             receipt = service.new_conversation(command)
@@ -7524,9 +7508,9 @@ def _accept_world_turn(
     if isinstance(submitted_intent, PlayRulesIntentV1):
         _require_play_run_receipt_matches_request(request, provenance, play_context_receipt)
     idempotency_key = _turn_idempotency_key(world_id, request.turn_id)
-    active = _active_or_create_conversation(
+    active = _submission_conversation(
         service, world_id=world_id, turn_id=request.turn_id,
-        expected_conversation_id=expected_conversation_id, baseline=request.conversation_baseline,
+        expected_conversation_id=expected_conversation_id, admission=request._admission,
     )
     conversation_id = active.conversation_id
     for _attempt in range(3):
@@ -7752,6 +7736,15 @@ def execute_agent_turn(
             )
         canonical_world_id = requested_world_id
 
+    authoring = canonical_world_id is not None and request.surface.surface_id in {"build", "plan", "index"}
+    if authoring and (request.conversation_baseline is None or conversation_service is None
+                      or "observed_reply_id" not in request.conversation_baseline.model_fields_set):
+        raise AgentTurnServiceError("World conversation submission requires the captured conversation and reply.",
+                                    code="conversation_baseline_required", status_code=422, provider_dispatched=False)
+    if request.conversation_baseline is not None and (
+            not operator_subject or (native_principal is not None and native_principal.subject != operator_subject)):
+        raise AgentTurnServiceError("The signed-in conversation owner could not be verified.",
+                                    code="conversation_owner_invalid", status_code=403, provider_dispatched=False)
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
@@ -7813,8 +7806,8 @@ def execute_agent_turn(
                 locator = request.primary_work
                 local_lore = conversation_service.admit_lore_save_followup(
                     world_id=canonical_world_id, idempotency_key=idempotency_key,
-                    conversation_id=(request.build_draft_context.conversation_id
-                                     if request.build_draft_context is not None else None),
+                    conversation_id=(request.conversation_baseline.expected_active_conversation_id
+                                     if request.conversation_baseline is not None else None),
                     surface_instance_id=request.surface.instance_id, document_id=locator.object_id,
                     revision=locator.expected_revision, content_sha256=locator.expected_content_sha256,
                 )
@@ -7895,6 +7888,42 @@ def execute_agent_turn(
                         code="conversation_graph_write_denied", status_code=403)
                 graph_command = conversation_graph_write.pi_graph_connect.ConnectRequest(request.message)
 
+
+    if (canonical_world_id is not None and conversation_service is not None
+            and request.conversation_baseline is not None):
+        from application_state.agent_conversation.connect_objective import actor_key
+        try:
+            captures = [value for value in (request.build_draft_context, request.plan_authoring_capture,
+                                            request.build_write_capability, request.build_image_move_capture)
+                        if value is not None]
+            admission = conversation_service.admit_conversation(
+                canonical_world_id, actor_key(operator_subject), request.turn_id,
+                request.conversation_baseline, accepted=durable_turn,
+                requires_reservation=bool(captures),
+            )
+            for capture in captures:
+                if (capture.conversation_id != admission.conversation.conversation_id
+                        or capture.expected_pointer_revision != admission.pointer_revision):
+                    raise ConversationBaselineConflict("Authoring capture belongs to another conversation")
+            request = request.model_copy()
+            request._admission = admission
+        except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
+            # A duplicate can miss reconciliation just before another delivery
+            # commits and the user switches conversations. Only the same durable
+            # key, intent and frozen baseline may win over a stale pointer.
+            if durable_turn is None and isinstance(exc, ConversationBaselineConflict):
+                try:
+                    winner = conversation_service.reconcile_turn(
+                        canonical_world_id, idempotency_key, submitted_intent,
+                        conversation_baseline=request.conversation_baseline,
+                    )
+                except ApplicationStateConflictError as conflict:
+                    raise AgentTurnServiceError(str(conflict), code="turn_idempotency_conflict",
+                                                status_code=409, provider_dispatched=False) from conflict
+                if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
+                    return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
+            raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
+                                        provider_dispatched=False) from exc
 
     if graph_command is not None:
         try:
@@ -8307,8 +8336,6 @@ def execute_agent_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(request, world_id=canonical_world_id, work=work),
                 submitted_intent=submitted_intent,
-                expected_conversation_id=(None if request.build_draft_context is None
-                                          else request.build_draft_context.conversation_id),
             )
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,

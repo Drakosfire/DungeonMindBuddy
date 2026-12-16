@@ -275,6 +275,13 @@ def execute(case, tmp_path, runtime, **overrides):
         plan_graph_resolver=lambda *_: bootstrap, runtime=runtime,
         conversation_service=AgentConversationService())
     options.update(overrides)
+    if request.conversation_baseline is None:
+        # Capture once, before delivery. Exact replay must keep the first pointer.
+        pointer = options["conversation_service"].get_world_pointer(request.owner_scope.world_id)
+        request.conversation_baseline = svc.ConversationBaseline(
+            expected_active_conversation_id=pointer.active_conversation_id,
+            expected_pointer_revision=pointer.revision, observed_reply_id=None)
+    options.setdefault("operator_subject", "build-fixture")
     return svc.execute_agent_turn(request, **options)
 
 

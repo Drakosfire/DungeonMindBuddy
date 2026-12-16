@@ -203,6 +203,23 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
 
+#### OM03 conversation admission
+
+Run `patron-namesakes` from a World with no active conversation on saved Build, blank Build, unrelated Prep and Adventure without a Plan. Reload after the identity question. Compare the actual browser POST to the authenticated owner's binding and the saved turn for every Send, including fresh cited readback. Require exactly one admission per new turn, the observed reply, the original pending question on the answer, and no inherited objective on readback. Run `cancel` from a preexisting conversation and require no Graph effect. Keep the original direction, link, citation and protected-content checks. The separate J01b decision gate still fails if the opening vote repeats.
+
+The first local comparison passed all four namesake cases with one directed edge each. All eight disposable databases were removed. Across the 12 sends, Jev made 33 calls (47,137 input and 8,957 output tokens) and the writer made four (5,665 input and 410 output tokens). Each answer repeated Connect. This establishes a comparison for removing the remaining late Build conversation initializers.
+
+After removing the remaining initializers, all eight cases passed, including four cancellations. There were four directed operations, zero writes before clarification, no protected-content changes and 16 verified database drops. Times are milliseconds from Send to the rendered trace. The admission observer matched all 20 submissions. The repeated Connect decision remains visible on all four answers.
+
+| Origin | First send | Answer after reload | Fresh cited lookup | Existing chat question | Cancel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Saved Build | 1887 | 1844 | 4861 | 1347 | 843 |
+| Blank Build | 1346 | 1842 | 3850 | 1345 | 836 |
+| Unrelated Prep | 1389 | 1843 | 4354 | 1357 | 828 |
+| Adventure without a Plan | 1334 | 1838 | 3851 | 1850 | 829 |
+
+The matched panel used 45 Jev calls (57,841 input and 10,886 output tokens) and four writer calls (5,665 input and 397 output tokens). No cost was reported. The admission owner itself made zero model calls. These individual timings are diagnostic, not a speed claim.
+
 #### OM03 durable identity sample
 
 The first J01a local browser sample used the frozen `patron-namesakes` prompts, real Jev decisions and one disposable World per origin. The baseline is `2c0a61941d50`. The interrupted #7378 candidate reversed the edge in Prep. This sample tests the replacement of the adjacent-turn reconstruction. It predates the concurrent-claim guard and final question wording.

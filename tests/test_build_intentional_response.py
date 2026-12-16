@@ -355,8 +355,8 @@ def test_current_page_navigation_refresh_preserves_identity_without_capability()
     from apps.live_control_server.services.build_jev_driver import freeze_interaction
     pointer=S(active_conversation_id=None,revision=0)
     adapter=S(world_id="synthetic",turn=None,budget={},
-        request=S(build_write_capability=None,build_draft_context=None,build_authored_references=None),
-        service=S(get_world_pointer=lambda _:pointer),work=S(build_source=S(document_id="first",title="Workshop")))
+        request=S(_admission=S(pointer=pointer),build_image_move_capture=None,build_write_capability=None,build_draft_context=None,build_authored_references=None),
+        service=S(),work=S(build_source=S(document_id="first",title="Workshop")))
     first=freeze_interaction(adapter)
     adapter.work=S(build_source=S(document_id="second",title="Workshop"))
     second=freeze_interaction(adapter)

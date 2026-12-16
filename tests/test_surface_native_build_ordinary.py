@@ -2319,6 +2319,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if proposal=='image' else 'Add a proposed copper lamp to this page.')
     if connected_review:
         body['message']='Prepare a separate connected page from the saved proposal.'
+    pointer = AgentConversationService().get_world_pointer(world)
+    body["conversation_baseline"] = dict(
+        expected_active_conversation_id=str(pointer.active_conversation_id) if pointer.active_conversation_id else None,
+        expected_pointer_revision=pointer.revision, observed_reply_id=None)
     def current_creative():
         if proposal=='image':
             from uuid import uuid5

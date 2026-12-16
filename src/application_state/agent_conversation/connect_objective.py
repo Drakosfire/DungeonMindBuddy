@@ -83,7 +83,30 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
     return PendingIdentity.model_validate(row[0]) if row and row[0] is not None else None
 
 
-def claim_question(conn, turn, actor, observed_reply_id):
+def visible_question(conn, world_id, conversation_id, actor, observed_reply_id, *, before_sequence=None):
+    """Resolve the conversation as seen at Send, even across intervening ordinary replies."""
+    if observed_reply_id is None:
+        return None
+    row = conn.execute(
+        """SELECT CASE WHEN last_change.outcome='question' THEN last_change.turn_id END
+           FROM agent.turn visible
+           LEFT JOIN LATERAL (
+              SELECT c.turn_id, c.outcome FROM agent.turn prior
+              JOIN agent.connect_transition c USING (turn_id)
+              WHERE prior.world_id=visible.world_id AND prior.conversation_id=visible.conversation_id
+                AND prior.sequence<=visible.sequence AND c.actor_key=%s
+              ORDER BY prior.sequence DESC LIMIT 1
+           ) last_change ON true
+           WHERE visible.world_id=%s AND visible.conversation_id=%s AND visible.turn_id=%s
+             AND visible.status='completed' AND (%s::bigint IS NULL OR visible.sequence<%s)""",
+        (actor, world_id, conversation_id, observed_reply_id, before_sequence, before_sequence),
+    ).fetchone()
+    if not row:
+        raise ApplicationStateConflictError("This reply does not belong to the submitted conversation")
+    return row[0]
+
+
+def claim_question(conn, turn, actor, question_turn):
     """Caller holds the conversation lock through the transfer to Graph ownership."""
     if conn.execute(
         """SELECT 1 FROM agent.turn t JOIN agent.turn_graph_write g USING (turn_id)
@@ -93,23 +116,9 @@ def claim_question(conn, turn, actor, observed_reply_id):
     ).fetchone():
         raise ApplicationStateConflictError("A Graph request is already being handled in this conversation")
     pending = current_question(conn, turn.world_id, turn.conversation_id, actor, accepted_at=turn.accepted_at)
-    if pending is None and observed_reply_id is None:
-        return None, None
-    # Resolve the submitted view independently of the latest conversation state.
-    seen = conn.execute(
-        """SELECT CASE WHEN c.outcome='question' THEN c.turn_id END FROM agent.turn visible
-           JOIN agent.turn prior ON prior.world_id=visible.world_id
-             AND prior.conversation_id=visible.conversation_id AND prior.sequence<=visible.sequence
-           JOIN agent.connect_transition c ON c.turn_id=prior.turn_id
-           WHERE visible.world_id=%s AND visible.conversation_id=%s AND visible.turn_id=%s
-             AND visible.status='completed' AND visible.sequence<%s AND c.actor_key=%s
-           ORDER BY prior.sequence DESC LIMIT 1""",
-        (turn.world_id, turn.conversation_id, observed_reply_id, turn.sequence, actor),
-    ).fetchone()
-    observed = seen[0] if seen else None
-    if observed != (pending.question_turn if pending else None):
+    if question_turn != (pending.question_turn if pending else None):
         raise ApplicationStateConflictError("This reply does not belong to the current Connect question")
-    return pending, observed
+    return pending, question_turn
 
 
 def recovered_transition(conn, turn):
