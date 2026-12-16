@@ -214,6 +214,7 @@ class NativePlanAuthorScopeInputV1(Strict):
 
 class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
+    graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
     selection_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -708,7 +709,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu, conversation_work
+        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
@@ -734,6 +735,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
+            graph_guidance=graph_guidance(answers["requested_work"], reply),
             selection_only=True if limited and choice == "write_current_page" else None,
             relation="unresolved", selected_alias="none",
             scope=UnscopedLocation(),

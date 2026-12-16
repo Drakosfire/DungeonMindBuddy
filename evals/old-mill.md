@@ -496,6 +496,23 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 Graph guidance
+
+Compare `advice` with `hypothetical` in the mounted OM03-access fixture on all four origins. Check the words as well as the absence of a write. Advice should explain Graph → Connect, From Elira Vale, To Northern Watch, Relationship leads and Save connection. It may mention a custom label if available. Reject invented leads, draft-based refusals and any claim that Buddy has already saved the example. A hypothetical should discuss possibilities without giving form instructions or asserting the change occurred.
+
+The matched panel at `f6a9610088d` selected guidance four times but lost that distinction when reducing it to discussion. Three replies treated leads as clues and one cited unrelated bakery context. Retaining the topic on the admitted opening produced 4/4 actionable answers. All four hypotheticals remained discussions, though saved Build still mentioned the unrelated draft. All eight protected the documents and Graph and dropped both databases.
+
+| Four origins | Median / nearest-rank p95 completion ms | Jev 1.14.0 calls · input/output | GPT-6 Luna calls · input/output |
+| --- | --- | --- | --- |
+| Advice before | 2844 / 5865 | 4 · 3412/457 | 4 · 3259/1283 |
+| Advice after | 2594 / 2850 | 4 · 3412/457 | 4 · 3715/466 |
+| Hypothetical before | 3348 / 4861 | 8 · 11163/1491 | 4 · 3719/830 |
+| Hypothetical after | 3348 / 4859 | 8 · 11163/1491 | 4 · 3875/850 |
+
+No cached tokens reported or complete price available. Each arm uses fresh fixtures. The comparison includes the intervening evidence presentation change. No extra decision or retrieval was added for guidance.
+
+**Owner integrity.** In the separate `advice-integrity` run, strip the guidance flag and submit the altered event against the same recorded Jev response before admitting the original. Require exactly one rejection for that mismatch, a successful reply and zero Graph operations. Passed 4/4 origins. Both databases dropped per fixture. Jev 4 calls (3412/457), Luna 4 (3715/443 including 1174 cached input). Exclude the injected failure from ordinary timings.
+
 ### OM03 competing relationships
 
 Run `dense-patron` through OM03-decisions. Start with six directed patron relationships. Record Nolan Vale as Elira Vale’s patron, then ask a fresh conversation who her patron is. Elira is also Rowan’s patron. Require the exact incoming relationship citation, correct answer, six unchanged old edges, one new journal operation and unchanged nodes. Inspect answer meaning separately. Prior fixture setup rejected all four nonempty starting Graphs before Send. The new fixture pins the six starting tuples and keeps the empty check for ordinary cases.

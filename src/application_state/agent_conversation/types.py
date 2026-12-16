@@ -5024,6 +5024,7 @@ class BuildJevActionSelectionV1(GraphExecutionEventBaseV1):
 
 
 class BuildOpeningIntentSelectedV1(GraphExecutionEventBaseV1):
+    graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["build_opening_intent_selected_v1"]
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
