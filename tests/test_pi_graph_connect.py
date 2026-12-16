@@ -295,7 +295,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
@@ -389,7 +389,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             "observed_reply_id": str(service.pending_connect(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
-    if scenario == "hint":
+    if scenario in {"hint", "rebind_hint"}:
         queries = []
 
         def lookup(envelope, world, principal, query):
@@ -470,7 +470,29 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert raced.missing == original.missing and raced.origin_turn == original.origin_turn
         assert not raced.alternatives and raced.no_match and raced.revision_id == "later"
         assert queries[-2:] == ["Southbridge"] * 2 and len(queries) == 5
-        assert submit("cancel", "Cancel request") is None
+        revisions = iter(["newest"])
+        monkeypatch.setattr(facts, "search", lookup)
+        latest = submit("search", "Southbridge")
+        assert latest.revision_id == "newest" and latest.no_match
+        assert queries[-3:] == ["Southbridge"] * 3 and len(queries) == 6
+
+        if scenario == "hint":
+            assert submit("cancel", "Cancel request") is None
+            return
+
+        def rebound(*args):
+            result = updated(*args)
+            if result["graph"]["revision_id"] == "rebound":
+                result["binding_version"] += 1
+            return result
+
+        revisions = iter(["old", "rebound"])
+        monkeypatch.setattr(graph, "action_candidates", rebound)
+        monkeypatch.setattr(facts, "search", now_present)
+        assert submit("search", "Eastbridge") is None
+        assert queries[-1] == "Eastbridge" and len(queries) == 7
+        assert not graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=session.world),
+                               principal)["graph"]["edges"]
         return
     if scenario == "answer":
         from application_state.errors import ApplicationStateConflictError
