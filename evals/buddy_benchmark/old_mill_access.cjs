@@ -39,6 +39,14 @@ module.exports = async function access({page, origin, world, result, graph, fres
     assert.equal(posts.length, count + 1);
     const saved = (await outcome(posts[count].id)).saved_turn;
     const turn = {ms, closed, saved, trace:await trace(saved.turn_id), after:await graph()};
+    if (mode === "send" && !saved.graph_write_receipt) {
+      // Record only this reply, including rendered choices. The user bubble
+      // and earlier turns can already contain both candidate names.
+      const assistant = page.locator(
+        `article[data-turn-id="${saved.turn_id}"] .world-plan-agent-conversation__message--assistant:visible`
+      );
+      turn.visibleReply = (await assistant.allInnerTexts()).join("\n");
+    }
     turns.push(turn);
     assert.equal(saved.client_turn_id, posts[count].id);
     assert.equal(saved.world_id, world);
