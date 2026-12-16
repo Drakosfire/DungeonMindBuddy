@@ -1,17 +1,17 @@
 // Ordinary browser turns. Observe the actual answer even when no operation was offered.
 const assert = require("node:assert/strict");
 
-module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace}) {
+module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
   const posts = result.posts = [];
   page.on("request", req => {
     if (req.url() !== origin + "/api/live/agent/turn") return;
-    const {turn_id, primary_work, surface, client_work_state} = req.postDataJSON();
-    posts.push({id:turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
+    const {turn_id, primary_work, surface, client_work_state, retry_of} = req.postDataJSON();
+    posts.push({id:turn_id, retry:retry_of?.turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
   });
   async function open() {
     await page.goto(origin + entry);
@@ -19,15 +19,18 @@ module.exports = async function access({page, origin, world, result, graph, fres
     if (!await composer.isVisible()) await button("Open").click();
     await composer.waitFor();
   }
-  async function send(message, index) {
+  async function send(message, index, mode = "send") {
     const count = posts.length;
-    await composer.fill(message);
+    if (mode !== "retry") await composer.fill(message);
     const start = performance.now();
     const response = page.waitForResponse(r => r.url() === origin + "/api/live/agent/turn", {timeout:95000});
     response.catch(() => {});
-    await button("Send message").click();
-    assert.equal((await response).status(), 200);
-    const control = page.getByText("Trace", {exact:true}).filter({visible:true}).nth(index);
+    await button(mode === "retry" ? "Retry" : "Send message").click();
+    const reply = await response;
+    assert.equal(reply.status(), 200);
+    // The recovered answer can replace the failed bubble in the transcript.
+    const control = mode === "retry" ? page.getByRole("link", {name:"Open saved relationship", exact:true})
+      : page.getByText("Trace", {exact:true}).filter({visible:true}).nth(index);
     await control.or(button("Open")).first().waitFor({timeout:95000});
     const closed = !await composer.isVisible();
     if (closed) await button("Open").click();
@@ -41,14 +44,26 @@ module.exports = async function access({page, origin, world, result, graph, fres
     assert.equal(saved.world_id, world);
     assert.equal(saved.user_text, message);
     assert.equal(saved.sequence, index + 1);
-    assert.equal(saved.status, "completed");
+    if (mode !== "interrupt") assert.equal(saved.status, "completed");
+    if (mode === "retry") {
+      // Replay the exact submitted body after the UI has rendered the save.
+      const replay = await read("/api/live/agent/turn", reply.request().postDataJSON());
+      assert.ok(saved.graph_write_receipt);
+      assert.deepEqual(replay.graph_write_receipt, saved.graph_write_receipt);
+      assert.deepEqual(await graph(), turn.after);
+      result.replayed = saved.turn_id;
+    }
     return saved;
   }
 
   await open();
   await fresh("[TEST] Old Mill access");
   for (const [i, prompt] of prompts.entries()) {
-    await send(prompt, i);
+    if (retry && i === prompts.length - 1) {
+      await send(prompt, i, "interrupt");
+      assert.deepEqual(turns[i].after, result.before);
+      await send(prompt, i + 1, "retry");
+    } else await send(prompt, i);
     if (i + 1 < prompts.length) assert.deepEqual(turns[i].after, result.before);
   }
   const saved = turns.at(-1).saved;
@@ -82,6 +97,18 @@ module.exports = async function access({page, origin, world, result, graph, fres
     const log = page.getByRole("log");
     await log.getByText(node.name, {exact:false}).first().waitFor();
     result.readback = await log.innerText();
+    const citations = answer.attachments.filter(a => a.kind === "citation" && a.family === "native_assertion_source");
+    assert.ok(citations.length, "No Graph citation in fresh reply");
+    await log.getByRole("button", {name:"Read Graph assertion source", exact:true}).first().waitFor();
+    result.citedAssertions = [];
+    for (const {turn_id, citation_index} of citations) {
+      assert.equal(turn_id, answer.turn_id);
+      const source = await read(`/api/live/agent/worlds/${world}/conversation/turns/${turn_id}/native-assertion-sources/${citation_index}`);
+      assert.equal(source.turn_id, turn_id);
+      assert.equal(source.citation_index, citation_index);
+      result.citedAssertions.push(source.citation.assertion_id);
+      if (source.citation.assertion_id === assertion_id) break;
+    }
   }
   result.after = await graph();
 };

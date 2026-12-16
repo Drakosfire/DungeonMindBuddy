@@ -67,7 +67,7 @@ async function run() {
     const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
     const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
     if (env.DMB_ACCESS) {
-      return await require("./old_mill_access.cjs")({page, origin, world, result, graph, fresh, outcome, trace});
+      return await require("./old_mill_access.cjs")({page, origin, world, result, graph, fresh, outcome, trace, read});
     }
     const add = env.DMB_BENCHMARK_CASE === "OM04-add";
     const atomic = env.DMB_BENCHMARK_CASE === "OM04-1";
