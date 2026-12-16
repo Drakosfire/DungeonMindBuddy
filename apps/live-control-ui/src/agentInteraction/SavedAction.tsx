@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { observeGraphReceipt } from "../graphReceipt";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationGraphWriteReceipt, SavedPassageLink } from "../api/types";
 import { undoSavedAction } from "../api/conversationLibraryApi";
 import "./SavedAction.css";
@@ -18,6 +19,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
   const busy = useRef(false);
   const undone = Boolean(change?.undo) || state === "done";
+  const hasGraph = Boolean(graph);
+  useEffect(() => {
+    if (hasGraph) observeGraphReceipt(world, turn, undone);
+  }, [hasGraph, world, turn, undone]);
   const unavailable = state === "denied" || state === "conflict";
   async function undo() {
     if (!conversation || !change || busy.current || undone || unavailable) return;
@@ -25,9 +30,12 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
     setState("checking");
     try {
       await undoSavedAction(world, conversation, turn);
+      // Navigation can unmount the receipt while Undo is being committed.
+      if (graph) observeGraphReceipt(world, turn, true);
       setState("done");
       refresh?.();
     } catch (error) {
+      if (graph) observeGraphReceipt(world, turn, undefined);
       const status = (error as {status?: number})?.status;
       setState(status === 403 || status === 401 ? "denied"
         : status === 409 || status === 404 ? "conflict" : "unknown");
