@@ -212,7 +212,7 @@ class ConnectionOptions:
 
     @property
     def identity_question(self):
-        return f"I found {', '.join(self.names)}. Which names did you mean? Nothing changed."
+        return f"I found {', '.join(self.names)}. Which two should I connect in the Graph? Nothing has been saved yet."
 
     @property
     def aliases(self):
@@ -251,7 +251,7 @@ def bind_conversation(command, graph, prior):
     if isinstance(current, ConnectionOptions):
         # An independent request owns its own names and label spans. Two
         # alternatives for the same unresolved endpoint don't supply a pair.
-        addresses_conflict = conflict and set(current.ids) <= set(original.ids)
+        addresses_conflict = conflict and len(current.ids) == 2 and set(current.ids) <= set(original.ids)
         addresses_ambiguity = ambiguous and not original.candidates.isdisjoint(current.ids)
         if not (addresses_conflict or addresses_ambiguity):
             return current, ()
@@ -269,19 +269,20 @@ def bind_conversation(command, graph, prior):
         if ambiguous:
             return original.question, ()
         return bind(prior[-1] + "\n" + command.message, graph), prior
-    if conflict and mentions and mentions.keys() <= set(original.ids):
-        # Keep the prior fact available when the answer contrasts two names.
-        # A new label from a complete replacement can only bind its own pair.
+    if conflict and 1 <= len(mentions) <= 2 and mentions.keys() <= set(original.ids):
+        # A reply repeating the conflicting participants must pass the full
+        # mention check again. Only a narrower reply can complete this offer.
         pairs = {pair: labels for pair, labels in original.pairs.items()
                  if not mentions.keys().isdisjoint(pair)}
-        if pairs:
-            return replace(original, pairs=pairs, original_pairs=frozenset(pairs),
-                           replacement_pairs=current.pairs if isinstance(current, ConnectionOptions) else {},
-                           competing_question=original.identity_question), prior
-    if not ambiguous:
+        if not pairs:
+            return original.identity_question, ()
+        options = replace(original, pairs=pairs, original_pairs=frozenset(pairs),
+                          replacement_pairs=current.pairs if isinstance(current, ConnectionOptions) else {},
+                          competing_question=original.identity_question)
+    elif not ambiguous:
         # The current World may no longer contain the original alternatives.
         return "Which two existing objects should I connect, and how?", ()
-    if 2 <= len(mentions) <= 6 and not original.candidates.isdisjoint(mentions):
+    elif 2 <= len(mentions) <= 6 and not original.candidates.isdisjoint(mentions):
         # A contrast need not supply any new relationship words.
         replacement = current if isinstance(current, ConnectionOptions) else ConnectionOptions((), (), {})
         options = competing_pairs(replacement, mentions, graph, prior[-1], original)
@@ -293,7 +294,7 @@ def bind_conversation(command, graph, prior):
         endpoints = {entity for pair in options.original_pairs for entity in pair}
         text = list(command.message.casefold())
         for (start, end), entity in occupied.items():
-            if entity in endpoints or entity in original.candidates:
+            if entity in endpoints or (ambiguous and entity in original.candidates):
                 text[start:end] = "|" * (end - start)
         remaining = "".join(text)
         choices = relation_labels(remaining, graph["capabilities"])
@@ -588,6 +589,10 @@ class GraphConnect(GraphAction):
                 "Does the request include a statement of fact to translate or just a label?"
             ))
         questions = (*opening.questions, pair, wording)
+        if self.binding.original_pairs and (self.binding.replacement_pairs or
+                self.binding.pairs.keys() - self.binding.original_pairs):
+            questions += (wording.model_copy(update=dict(name="replacement_wording",
+                question="Classify the current reply alone. Does it state a fact or supply a literal relationship label?")),)
         if self.binding.check_mentions:
             for alias, name in zip(self.binding.aliases, self.binding.names, strict=True):
                 questions += (ChoiceDecisionQuestion(name=f"mention_{alias}",
@@ -616,7 +621,7 @@ class GraphConnect(GraphAction):
         revised = choice.startswith("revise_")
         pair = choice.removeprefix("revise_").removeprefix("replace_")
         if pair == "missing":
-            self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
+            self.declined = self.binding.competing_question or "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
         # Only the selected pair and the request supplying its relationship
         # belong in the label decision once Jev has resolved alternatives.
@@ -646,7 +651,8 @@ class GraphConnect(GraphAction):
             directions = tuple(d for d in directions if d[0] == answers["source"])
             if not directions:
                 return None
-        literal = revised or answers["wording"] == "literal"
+        wording_key = "replacement_wording" if self.binding.original_pairs and not completing else "wording"
+        literal = revised or answers[wording_key] == "literal"
         for label in labels:
             if literal and not literal_label(label, label_request):
                 continue

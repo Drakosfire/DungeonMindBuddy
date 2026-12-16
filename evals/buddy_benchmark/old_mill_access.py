@@ -80,6 +80,8 @@ PATRON_IDENTITIES = {
     "patron-spelling": "I meant Myra both times.",
     "patron-contrast": "Myra, not Mira.",
     "patron-unresolved": "The Weaver.",
+    "patron-repeat": PATRON_CONFLICT,
+    "patron-correct": "Myra, as captain instead.",
 }
 for key, answer in PATRON_IDENTITIES.items():
     CASES[key] = [PATRON_CONFLICT, answer]
@@ -94,7 +96,7 @@ IDENTITY_CASES = {
     "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
     "contrast-reverse", "redirect", "repeat-fixed", "replace-pair", "undecided", "cancel",
 }
-NO_GRAPH_WRITE = {"patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+NO_GRAPH_WRITE = {"patron-repeat", "patron-unresolved", "undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 @contextmanager
@@ -174,6 +176,9 @@ def exercise(out, bundle, surface, variant):
         names += [("Myra", "person"), ("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Myra", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
+        if variant == "patron-correct":
+            label = "captain"
+            lookup = "Who is the Weaver’s captain?"
     if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
     if variant in {"resolve-other", "resolve-natural", "contrast-reverse"}:
@@ -341,7 +346,7 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if (variant in PATRON_IDENTITIES or variant == "patron-namesakes") and (index == 0 or variant == "patron-unresolved"):
+            if (variant in PATRON_IDENTITIES or variant == "patron-namesakes") and (index == 0 or variant in NO_GRAPH_WRITE):
                 assert "?" in turn["saved"]["assistant_text"], "Expected an identity question"
             elif index == 0 and variant in IDENTITY_CASES:
                 assert "elira" in turn["saved"]["assistant_text"].casefold() and "?" in turn["saved"]["assistant_text"]

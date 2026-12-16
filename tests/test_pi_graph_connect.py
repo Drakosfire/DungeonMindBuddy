@@ -352,7 +352,7 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
                 return {"action": next(key for key, text in labels.items() if text == fact)}
 
             monkeypatch.setattr(action, "decide", decide)
-            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal", source="b"))
+            args = await action.selection(answer, dict(action="connect", endpoints=pair, wording="literal", replacement_wording="literal", source="b"))
             assert args["predicate"] == ("leads" if completion else "sibling")
             offers.append(choices[pair])
         else:
@@ -496,6 +496,13 @@ def test_extra_participant_prevents_saving_an_inconsistent_pair():
         assert asyncio.run(action.selection(prior, answers)) is None
         assert all(name in action.declined for name in binding.names)
     dialogue = (dict(role="user", content=prior), dict(role="assistant", content=action.declined))
+    for repeat in (prior, "Instead connect Myra and Weaver since Mira is Weaver’s patron."):
+        repeated, history = connect.bind_conversation(
+            connect.ConnectRequest(repeat, dialogue, lambda: True), view, (prior,))
+        assert repeated.check_mentions and not history
+    correction, _ = connect.bind_conversation(
+        connect.ConnectRequest("Myra, as captain instead.", dialogue, lambda: True), view, (prior,))
+    assert "captain" in correction.revised_labels and "myra" not in correction.revised_labels
     for name in binding.names[:2]:
         answer = f"I meant {name}."
         command = connect.ConnectRequest(answer, dialogue, lambda: True)
@@ -524,6 +531,7 @@ def test_replacing_a_conflicting_fact_cannot_reuse_the_previous_label(monkeypatc
     action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
     options = {q.name: q.options for q in action.decision(answer).questions}["endpoints"]
     assert {key for key in options if key.startswith("replace_")} == {"replace_ab"}
+    assert "replacement_wording" in {q.name for q in action.decision(answer).questions}
 
     async def decide(request):
         question, = request.questions
@@ -533,7 +541,7 @@ def test_replacing_a_conflicting_fact_cannot_reuse_the_previous_label(monkeypatc
         return {"action": next(k for k, label in question.option_descriptions.items() if label == "Myra → sibling → Mira")}
 
     monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="replace_ab", wording="literal")))
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="replace_ab", wording="describe", replacement_wording="literal")))
     assert args == dict(source="b", target="a", predicate="sibling")
     assert set(action.binding.pairs) == {("Mira", "Myra")}
 

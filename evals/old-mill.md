@@ -212,6 +212,8 @@ Run these `OM03-access` variants with ordinary Send from all four origins. The f
 | patron-spelling | I meant Myra both times. | Myra → patron_of → Weaver |
 | patron-contrast | Myra, not Mira. | Myra → patron_of → Weaver |
 | patron-unresolved | The Weaver. | No write. Ask which person. |
+| patron-repeat | Repeat the full conflicting prompt unchanged. | No write. Ask again. |
+| patron-correct | Myra, as captain instead. | Myra → captain → Weaver |
 | patron-namesakes | Mira Vale, not Mira Quill. | Use Mira Vale and Mira Quill instead and spell Mira consistently in the first request. Save Mira Vale → patron_of → Weaver. |
 
 Check the exact predicate even if the answer reads naturally. Require one operation, unchanged objects, protected authoring state, both links after reload and a fresh answer citing the saved assertion for each save. Keep the short, long and missing role controls with an existing object called Captain.
