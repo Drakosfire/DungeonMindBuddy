@@ -246,7 +246,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "empty_accept_offer", "empty_prep_accept", "empty_run_accept", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "empty_accept_offer", "empty_prep_accept", "empty_run_accept", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "run_owner", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -269,8 +269,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     naming = evidence == "title_offer"
     compare = evidence in {"discover_offer", "prep_compare", "run_compare"} or naming
     quoted = evidence == "quoted_offer"
-    adventure_offer = evidence in {"prep_offer", "run_offer"}
-    run = run_accept or evidence == "run_offer"
+    run_owner = evidence == "run_owner"
+    adventure_offer = run_owner or evidence in {"prep_offer", "run_offer"}
+    run = run_owner or run_accept or evidence == "run_offer"
     prep_repeat = evidence == "prep_repeat"
     accepting = adventure_offer or adventure_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
     if compare:
@@ -383,6 +384,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if run:
                     choices.pop("source_use")
                     choices["requested_work"] = "discuss" if adventure_offer or reply_relation == "new_topic" else "different_destination"
+                if run_owner:
+                    assert "sample" in body["questions"]["requested_work"]["criteria"]
+                    choices["requested_work"] = "sample"
                 answers = {name: dict(type="choice", choice=c, confidence=1,
                            probabilities={key: float(key == c) for key in body["questions"][name]["criteria"]})
                            for name, c in choices.items()}
@@ -1003,6 +1007,64 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             run_id = request.primary_work.object_id
             run_before = read_context_snapshot(run_id=run_id, world_id=world)
         baseline = capture_pointer()
+        if run_owner:
+            from dataclasses import replace
+            from application_state.agent_conversation import surface_action_catalog as catalog
+            from application_state.agent_conversation.types import TurnResult
+            from apps.live_control_server.services import conversation_opening as opening
+
+            def finish(adapter, claimed, *_):
+                current, error = adapter.fence.stop()
+                assert error is None and current.turn_id == claimed.turn_id
+                if surface == "plan":
+                    with psycopg.connect(application_state_dsn) as conn:
+                        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                                     (current.turn_id,))
+                    current = adapter.service.claim_turn(
+                        world, conversation, current.turn_id, expected_revision=current.revision,
+                    ).turn
+                    assert current.attempt == claimed.attempt + 1
+                return adapter.service.complete_turn(TurnResult(
+                    world_id=world, conversation_id=conversation, turn_id=current.turn_id,
+                    expected_revision=current.revision, assistant_text="No change needed."))
+
+            first, = opening.bindings()
+            spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",))
+            second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm", execute=finish)
+            monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
+            monkeypatch.setattr(opening, "bindings", lambda: (first, second))
+            before_calls = len(decisions.calls), len(wire.calls)
+            for _ in range(2):
+                answer = asyncio.run(post())
+                assert answer.status_code == 200, answer.text[:500]
+                body = answer.json()
+                assert body["capability_reply"] is True
+                assert body["schema"] == "dmb_agent_play_source_turn_response_v1"
+                assert body["play_source_context"]["basis"]["run_id"] == run_id
+                assert body["conversation"]["conversation_id"] == str(conversation)
+                assert body["answer"]["text"] == "No change needed."
+                assert body["graph"]["status"] == "not_requested"
+            assert (len(decisions.calls), len(wire.calls)) == (before_calls[0]+1, before_calls[1])
+            assert read_context_snapshot(run_id=run_id, world_id=world) == run_before
+            turn = service.list_turns(world, conversation)[-1]
+            for mutation in (
+                "assistant_text=NULL",
+                "submitted_intent_fingerprint_v1=repeat('a',64)",
+                "request_fingerprint=repeat('a',64)",
+                "idempotency_fingerprint=repeat('a',64)",
+                "submitted_intent_fingerprint_v2=NULL",
+                "user_text=user_text || '!'",
+                "attempt=attempt+1",
+                "submitted_intent_fingerprint_v2=repeat('0',64)",
+                "graph_context_receipt='{}'::jsonb",
+                None,
+            ):
+                with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(application_state_dsn) as conn:
+                    if mutation is None:
+                        assert conn.execute("DELETE FROM agent.capability_claim WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
+                        mutation = "assistant_text=assistant_text || '!'"
+                    conn.execute(f"UPDATE agent.turn SET {mutation} WHERE turn_id=%s", (turn.turn_id,))
+            return
         response = asyncio.run(post())
         assert response.status_code == 200, response.text[:400]
         turns = service.list_turns(world, conversation)
