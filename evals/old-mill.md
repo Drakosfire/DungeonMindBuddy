@@ -502,7 +502,7 @@ Repeat the conflicting-spelling opener followed by either an explicit captain re
 
 Preserve every mention of competing aliases in order, including repeated references to the same participant. The reasoning model groups the alternatives. Jev sees distinct choices for selecting one person with the existing role, replacing the role and reversing direction. The majority threshold and authority checks stay fixed.
 
-The focused repeat passed 8/8 with decision checks, independent effect readback, protected state and cleanup. Require Mira Vale → captain → Weaver or Weaver → patron_of → Mira Vale respectively. Traces counted 49 Jev and 20 Luna calls including fresh lookups. Reported input/output was 70646/11029 and 22629/4093 respectively, with 2241 reported cached Luna input tokens. Partial provider usage precludes a complete cost. Keep this repeat separate from the 65-case comparison.
+The focused repeat passed 8/8 with decision checks, independent effect readback, protected state and cleanup. Require Myra → captain → Weaver or Weaver → patron_of → Myra respectively. Traces counted 49 Jev and 20 Luna calls including fresh lookups. Reported input/output was 70646/11029 and 22629/4093 respectively, with 2241 reported cached Luna input tokens. Partial provider usage precludes a complete cost. Keep this repeat separate from the 65-case comparison.
 
 ### OM03 saved Build source scope
 
