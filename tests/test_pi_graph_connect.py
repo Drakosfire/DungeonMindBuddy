@@ -381,7 +381,8 @@ def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
 
 
 @pytest.mark.parametrize("collision", [False, True])
-def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch, collision):
+@pytest.mark.parametrize("inverse", [False, True])
+def test_clarification_can_replace_role_without_offering_the_superseded_label(monkeypatch, collision, inverse):
     import asyncio
 
     view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
@@ -389,32 +390,41 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     if collision:
         view["nodes"].append(dict(id="Captain", presentation=dict(recorded_names=["Captain"])))
-    prior = "Connect Vale to Old Mill as caretaker."
-    answer = "Elira Vale, but as captain instead."
+    prior = "Connect Old Mill to Vale as led by." if inverse else "Connect Vale to Old Mill as caretaker."
+    answer = "Elira Vale, change the relationship to reports to." if inverse else "Elira Vale, but as captain instead."
+    label = "reports_to" if inverse else "captain"
     dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Vale?"))
     command = connect.ConnectRequest(answer, dialogue, lambda: True)
     binding, history = connect.bind_conversation(command, view, (prior,))
     action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=history)
     pair = next(key for key, ids in action.endpoint_choices().items() if ids == ("Elira Vale", "Old Mill"))
-    if collision:
+    if collision and not inverse:
         assert ("Captain", "Elira Vale") in binding.pairs
         assert "captain" not in binding.pairs["Captain", "Elira Vale"]
-    assert "revise" in action.decision(answer).questions[0].options
-    assert "captain" in action.offer["choices"]["predicate"]
+    opening = {q.name: q for q in action.decision(answer).questions}
+    assert "revise" in opening["action"].options
+    assert label in action.offer["choices"]["predicate"]
     assert "elira" not in binding.revised_labels
+    source, target = pair[::-1] if inverse else pair
+    names = opening["source"].option_descriptions
+    assert names[source] == ("Old Mill" if inverse else "Elira Vale")
+    answers = dict(action="revise", endpoints=pair, wording="literal")
+    for invalid in set(names) - set(pair):
+        assert asyncio.run(action.selection(answer, dict(answers, source=invalid))) is None
 
     async def decide(request):
-        question, direction = request.questions
-        assert set(direction.options) == {*pair, "unclear"}
+        question, = request.questions
         assert request.state["request"] == answer
         assert request.state["previous_user_messages"] == [prior]
-        assert all("caretaker" not in text for text in question.option_descriptions.values())
-        return {"action": next(k for k, text in question.option_descriptions.items() if text == "captain"),
-                "direction": pair[0]}
+        options = question.option_descriptions
+        assert all(text.startswith(names[source] + " → ") and text.endswith(" → " + names[target])
+                   for key, text in options.items() if key != "none")
+        assert not any("caretaker" in text or "led by" in text for text in options.values())
+        return {"action": next(k for k, text in options.items() if f"→ {label.replace('_', ' ')} →" in text)}
 
     monkeypatch.setattr(action, "decide", decide)
-    args = asyncio.run(action.selection(answer, dict(action="revise", endpoints=pair, wording="literal")))
-    assert args == dict(source=pair[0], target=pair[1], predicate="captain")
+    args = asyncio.run(action.selection(answer, dict(answers, source=source)))
+    assert args == dict(source=source, target=target, predicate=label)
     with pytest.raises(ValueError, match="Unbound directed relationship"):
         action.request(dict(args, predicate="caretaker"))
 
