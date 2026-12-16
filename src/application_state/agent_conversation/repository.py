@@ -80,7 +80,9 @@ def _rules_summary_select(owner: str) -> str:
 
 
 def graph_write_select(owner: str) -> str:
-    return f"""(SELECT g.root_turn_id FROM agent.turn_graph_write g
+    return f"""(SELECT c.capability FROM agent.capability_claim c
+                 WHERE c.turn_id = {owner}.turn_id) AS capability_key,
+               (SELECT g.root_turn_id FROM agent.turn_graph_write g
                  WHERE g.turn_id = {owner}.turn_id) AS graph_write_root_turn_id,
                (SELECT g.receipt FROM agent.turn_graph_write g
                  WHERE g.turn_id = {owner}.turn_id) AS graph_write_receipt"""
@@ -715,6 +717,7 @@ def turn_provenance(row, references):
     primary, supporting, selected = references
     graph_write_root = row.get("graph_write_root_turn_id")
     return TurnProvenance(
+        capability_key=row.get("capability_key"),
         direct_graph_write=True if graph_write_root is not None else None,
         graph_write_root_turn_id=graph_write_root,
         world_id=row["world_id"],
@@ -748,6 +751,7 @@ def _turn_from_row(
             "surface_resolution",
             "surface_id",
             "surface_instance_id",
+            "capability_key",
             "graph_write_root_turn_id",
             "answer_composition_kind",
             "rules_summary",
@@ -1463,11 +1467,11 @@ def lock_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnRea
             # original statement snapshot. Read the suffix after taking the lock.
             cur.execute(
                 "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, "
-                "graph_context_execution) AS execution FROM agent.turn "
+                f"graph_context_execution) AS graph_context_execution, {graph_write_select('agent.turn')} FROM agent.turn "
                 "WHERE world_id=%s AND turn_id=%s",
                 (world_id, turn_id),
             )
-            row["graph_context_execution"] = cur.fetchone()["execution"]
+            row.update(cur.fetchone())
         if row is not None and row["status"] == "completed" and row["graph_write_root_turn_id"] is not None:
             # A completion that held this lock may have saved its receipt
             # after the lock waiter's original statement snapshot.
@@ -2145,7 +2149,7 @@ def insert_turn(
                 submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
                 completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
-                answer_composition_kind='base', rules_summary=None, graph_write_root_turn_id=None,
+                answer_composition_kind='base', rules_summary=None, capability_key=None, graph_write_root_turn_id=None,
                 graph_write_receipt=None, **payloads,
             )
             if row != expected:
@@ -2314,7 +2318,6 @@ def claim_capability(conn, turn, capability, actor, pending, answer_to, *, conti
         (capability.key, actor, origin, "preview" if preview else "instruction", answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
          turn.world_id, turn.turn_id),
     )
-    capability.begin(conn, turn)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

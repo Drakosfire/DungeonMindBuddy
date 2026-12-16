@@ -216,6 +216,16 @@ class NativeGraphExplorerStore:
             ),
         )
 
+    def bind_turn(self, dispatch):
+        """The original request and its recovery pointer commit together."""
+        if self._transaction_depth != 1 or not self._session_lock_held:
+            raise RuntimeError("A turn requires the operation journal transaction")
+        dispatch.authorize(self._connection, self.managed_world_id, self.principal_subject)
+        self._execute(
+            "INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
+            (dispatch.turn_id, dispatch.turn_id),
+        )
+
     def mark_unknown(self, operation_id: str, *, updated_at: str) -> None:
         self._execute(
             "UPDATE application_state.native_graph_explorer_operations "

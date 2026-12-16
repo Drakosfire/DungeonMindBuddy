@@ -6596,9 +6596,9 @@ class AgentConversationService:
                 objective_transition = recovered_transition(conn, turn, outcome=graph_outcome)
             if objective_transition is not None:
                 from .conversation_objective import append_transition
-                if (turn.provenance.graph_write_root_turn_id is None or result.completion is not None
+                if (not turn.provenance.owner_reply or result.completion is not None
                         or (objective_transition.outcome == "committed") != (graph_outcome == "committed")):
-                    raise ApplicationStateValidationError("Connect transition does not match the Graph outcome")
+                    raise ApplicationStateValidationError("Objective transition does not match the verified outcome")
                 append_transition(conn, turn, objective_transition)
             updated = completion_update(
                 conn,

@@ -644,6 +644,12 @@ class PlanAskContextBasis(StrictModel):
 
 
 class TurnProvenance(StrictModel):
+    capability_key: str | None = Field(default=None, exclude=True)  # Host ownership stays out of history.
+
+    @property
+    def owner_reply(self):
+        return self.capability_key is not None or bool(self.direct_graph_write)
+
     direct_graph_write: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str

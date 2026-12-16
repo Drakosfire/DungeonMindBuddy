@@ -6312,7 +6312,7 @@ def _completed_turn_replay(
             raise AgentTurnServiceError("The stored mixed answer is invalid.",
                 code="turn_receipt_unverifiable", status_code=409) from exc
     turn_meta = turn.envelope if mixed else turn
-    if turn_meta.provenance.direct_graph_write:
+    if turn_meta.provenance.owner_reply:
         from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
         request = request.model_copy(update={"graph_request": AgentTurnGraphNone(mode="none"),
                                              "plan_context_policy": None, "graph_selection": None})
@@ -6350,12 +6350,12 @@ def _completed_turn_replay(
     from application_state.agent_conversation.types import LoreSaveReviewReference
 
     lore_reference = turn.completion if not mixed and isinstance(turn.completion, LoreSaveReviewReference) else None
-    direct_without_work = turn_meta.provenance.direct_graph_write and request.primary_work is None
+    direct_without_work = turn_meta.provenance.owner_reply and request.primary_work is None
     if direct_without_work and (
         turn_meta.provenance.primary_work.resolution != "absent"
         or turn_meta.provenance.surface_id != request.surface.surface_id
         or turn_meta.provenance.surface_instance_id != request.surface.instance_id
-        or turn_meta.provenance.graph_write_root_turn_id is None
+        or (turn_meta.provenance.capability_key is None and turn_meta.provenance.graph_write_root_turn_id is None)
         or request.graph_request.mode != "none"
     ):
         raise AgentTurnServiceError("Graph command identity differs from its saved turn.",
@@ -6451,7 +6451,7 @@ def _completed_turn_replay(
         if primary.kind == "plan" and primary.object_revision is not None
         else primary.revision
     )
-    if lore_reference is not None or (primary.kind == "build" and turn_meta.provenance.direct_graph_write):
+    if lore_reference is not None or (primary.kind == "build" and turn_meta.provenance.owner_reply):
         revision_used = int(primary.revision)
     if primary.kind == "run" and isinstance(turn_meta.play_context_receipt, PlayRunTurnContextReceiptV2):
         revision_used = turn_meta.play_context_receipt.run_revision

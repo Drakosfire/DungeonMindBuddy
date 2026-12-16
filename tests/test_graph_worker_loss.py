@@ -65,7 +65,7 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     def send():
         # Run the real worker and decision in the child. Only the native
         # Graph store survives in the supervisor.
-        graph.prepare = lambda request, principal: ask_owner(request, principal=principal)
+        graph.prepare = lambda request, principal, **kw: ask_owner(request, principal=principal, **kw)
         response = chat.client.post(TURN_URL, json=payload)
         pytest.fail(response.text[:300])
 
@@ -73,6 +73,18 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         worker.close()
         assert parent.poll(10)
         command, kwargs = parent.recv()
+        if operation == "connect":
+            from application_state.errors import ApplicationStateConflictError
+            dispatch = kwargs["dispatch"]
+            for change in ({"attempt": dispatch.attempt + 1}, {"capability": "unknown"}):
+                with pytest.raises(graph.NativeGraphExplorerError) as rejected:
+                    graph.prepare(command, principal, dispatch=dispatch.model_copy(update=change))
+                assert isinstance(rejected.value.__context__, ApplicationStateConflictError)
+            with psycopg.connect(application_state_dsn) as conn:
+                assert not conn.execute("SELECT 1 FROM agent.turn_graph_write WHERE turn_id=%s",
+                                        (dispatch.turn_id,)).fetchone()
+                assert not conn.execute("SELECT 1 FROM application_state.native_graph_explorer_operations "
+                                        "WHERE operation_id=%s", (command.operation_id,)).fetchone()
         assert graph.prepare(command, **kwargs)["status"] == "prepared"
         op = commands._identity(chat.world, _status(chat.client, chat.world, key).json()["turn_id"], step=step)
         assert graph.confirm(op, principal)["status"] == "committed"
@@ -93,6 +105,24 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     status = _status(chat.client, chat.world, key).json()
     assert status["continuation"] and status["status"] == "effect_uncertain"
     identity = {k: status[k] for k in ("conversation_id", "turn_id", "revision")}
+    if operation == "connect" and not draft:
+        def interrupt_inspection():
+            import os
+            import signal
+            lookup = graph.operation
+
+            def stop_after_read(*args, **kwargs):
+                assert kwargs.get("receipt_only") and kwargs.get("resume")
+                assert lookup(*args, **kwargs)["status"] == "committed"
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            graph.operation = stop_after_read
+            chat.client.post(TURN_URL, json={**payload, "continuation": identity})
+
+        kill_worker_at(interrupt_inspection)
+        observed = _status(chat.client, chat.world, key).json()
+        assert observed["status"] == "effect_uncertain"
+        assert all(observed[k] == v for k, v in identity.items())
     if draft:
         excerpt = payload.pop("working_text")
         changed = chat.client.post(TURN_URL, json={

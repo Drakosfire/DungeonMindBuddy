@@ -6,6 +6,7 @@ import re
 from time import perf_counter
 from uuid import UUID
 
+from application_state.agent_conversation.conversation_objective import Dispatch
 from application_state.agent_conversation.connect_objective import ConnectionProposal, Continuation, Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
@@ -38,6 +39,7 @@ class ConnectRequest(GraphRequest, ConnectOperation):
     continuation: Continuation | None = None
     choice_key: str | None = None
     preview: bool = False
+    dispatch: Dispatch | None = None
 
 
 class ConnectRecovery(ConnectOperation):
@@ -323,7 +325,9 @@ class GraphAction:
             expected_revision_id=self.envelope["graph"]["revision_id"])
         self.renew()
         record_action(self.observe, self.identity, "invoked", tool=self.name)
-        prepared = explorer.prepare(request, self.principal)
+        command = getattr(self, "command", None)
+        dispatch = command.dispatch if isinstance(command, ConnectRequest) else None
+        prepared = explorer.prepare(request, self.principal, **({"dispatch": dispatch} if dispatch else {}))
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
         return status, reply
