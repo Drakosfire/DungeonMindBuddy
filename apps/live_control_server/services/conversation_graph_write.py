@@ -58,8 +58,8 @@ async def resolve_question(adapter, calls, transport):
             raise ApplicationStateConflictError("That Graph question has changed")
         if answer.action == "select":
             return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
-        if answer.action == "cancel":
-            return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="cancel")
+        if answer.action in {"cancel", "reject", "search"}:
+            return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change=answer.action)
     if turn.user_text == instruction:
         return Continuation(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     action = pi_graph_connect.GraphAction(

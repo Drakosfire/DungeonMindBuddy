@@ -28,7 +28,7 @@ export function isConversationBaseline(value: unknown): value is WorldConversati
     const answer = row.connect_answer as Record<string, unknown>
     if (!answer || !id(row.observed_reply_id) || !id(answer.question_turn)
         || (answer.action === "select" ? !id(answer.key) || Object.keys(answer).length !== 3
-          : (answer.action !== "cancel" && answer.action !== "text") || Object.keys(answer).length !== 2)) return false
+          : (answer.action !== "cancel" && answer.action !== "text" && answer.action !== "reject" && answer.action !== "search") || Object.keys(answer).length !== 2)) return false
   }
   return Object.keys(row).every(k => ["expected_active_conversation_id", "expected_pointer_revision", "observed_reply_id", "connect_answer"].includes(k))
     && (row.expected_active_conversation_id === null || id(row.expected_active_conversation_id))

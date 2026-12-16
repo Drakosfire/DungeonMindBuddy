@@ -295,7 +295,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click"])
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -388,6 +388,55 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             "observed_reply_id": str(service.pending_connect(scope, actor)[0].question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
+    if scenario == "hint":
+        queries = []
+
+        def lookup(envelope, world, principal, query):
+            queries.append(query)
+            return SimpleNamespace(outcome="empty", matched_node_ids=[], nodes=[])
+
+        monkeypatch.setattr(facts, "search", lookup)
+        original = pending
+
+        def submit(action, message, status=200):
+            next_message(message)
+            baseline = payload["conversation_baseline"]
+            baseline["connect_answer"] = dict(action=action, question_turn=baseline["observed_reply_id"])
+            for _ in range(2):
+                reply = session.client.post(TURN_URL, json=payload)
+                assert reply.status_code == status, reply.text[:500]
+            return service.pending_connect(scope, actor)[0]
+
+        pending = submit("reject", "None of these")
+        assert not pending.alternatives and not queries
+        assert set(pending.rejected) == {p.object_id for p in original.alternatives}
+        assert submit("reject", "None of these", 409) == pending
+        pending = submit("search", "Westbridge")
+        assert pending.card()["no_match"] and pending.fixed == original.fixed
+        assert pending.predicate == original.predicate and pending.origin_turn == original.origin_turn
+        repeated = submit("search", "WESTBRIDGE")
+        assert repeated == pending.model_copy(update={"question_turn": repeated.question_turn})
+        assert queries == ["Westbridge"] and len(offers) == 1
+
+        def updated(*args):
+            result = competing(*args)
+            result["graph"]["revision_id"] = "later"
+            result["graph"]["nodes"].append(dict(id="new", presentation=dict(recorded_names=["Mara Westbridge"])))
+            return result
+
+        def now_present(envelope, world, principal, query):
+            assert envelope["graph"]["revision_id"] == "later"
+            queries.append(query)
+            return SimpleNamespace(outcome="enough", matched_node_ids=["new"],
+                                   nodes=[SimpleNamespace(node_id="new", label="Mara Westbridge")])
+
+        monkeypatch.setattr(graph, "action_candidates", updated)
+        monkeypatch.setattr(facts, "search", now_present)
+        refreshed = submit("search", "Westbridge")
+        assert [p.object_id for p in refreshed.alternatives] == ["new"]
+        assert refreshed.revision_id == "later" and queries == ["Westbridge", "Westbridge"]
+        assert submit("cancel", "Cancel request") is None
+        return
     if scenario == "answer":
         from application_state.errors import ApplicationStateConflictError
         from application_state.agent_conversation.types import ConversationBaseline

@@ -30,15 +30,17 @@ export interface ConnectQuestion {
   missing: 'source' | 'target'
   fixed: string
   predicate: string
+  no_match?: true
   choices: {key:string; name:string; kind:string; detail:string; node_id:string}[]
 }
 
 function validQuestion(question: ConnectQuestion, turn: string): boolean {
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
-  return exactObject(question, ['question_turn','missing','fixed','predicate','choices'])
+  return exactObject(question, ['question_turn','missing','fixed','predicate','choices', ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
     && question.question_turn === turn && ['source','target'].includes(question.missing)
     && text(question.fixed) && text(question.predicate)
-    && Array.isArray(question.choices) && question.choices.length >= 2
+    && Array.isArray(question.choices) && (!('no_match' in question)
+      || (question.no_match === true && question.choices.length === 0))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','node_id'])
       && uuid(c.key) && text(c.node_id) && text(c.name) && text(c.kind) && typeof c.detail === 'string')
     && new Set(question.choices.map(c => c.key)).size === question.choices.length

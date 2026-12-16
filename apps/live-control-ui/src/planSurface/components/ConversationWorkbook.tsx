@@ -124,7 +124,8 @@ function ConnectionOptions({card}: {card: ConnectCard}) {
   const labels = choices.map(c => [c.name,c.kind,c.detail].filter(Boolean).join(' · '))
   return <>
     <p>{preview('…')}</p>
-    <p>Choose a match to save this connection.</p>
+    {choices.length ? <p>Choose a match to save this connection.</p>
+      : card.question.no_match && <p>I couldn’t verify a new match. Try a different hint.</p>}
     {choices.map((c,i) => <div className="conversation-workbook__match" key={c.key}>
       <button type="button" onClick={()=>send(labels[i], {question_turn, action:'select', key:c.key})}>
         <strong>{c.name}</strong>
@@ -133,6 +134,8 @@ function ConnectionOptions({card}: {card: ConnectCard}) {
       <a target="_blank" rel="noopener noreferrer" aria-label={'View ' + labels[i]}
         href={'/graph?' + new URLSearchParams({world, node:c.node_id})}>View ↗</a>
     </div>)}
+    {choices.length > 0 && <button type="button" onClick={()=>send('None of these',
+      {question_turn, action:'reject'})}>None of these</button>}
     {new Set(labels.map(s=>s.toLowerCase())).size < choices.length &&
       <p>Some records look alike. Open View to check them before choosing.</p>}
   </>
@@ -144,6 +147,7 @@ function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable
 }) {
   const [answer, setAnswer] = useState('')
   const choiceId = useId()
+  const searching = connect?.question.choices.length === 0
   return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !connect)}>
     <legend>{question}</legend>
     <div className="conversation-workbook__choices">
@@ -159,11 +163,13 @@ function ChoiceQuestion({question, options, disabled, onReply, choiceUnavailable
       })}
     </div>
     {choiceUnavailable && !disabled && <p>{choiceUnavailable}</p>}
-    <WorkbookTextArea aria-label="Your answer" placeholder="Or write your own answer" value={answer}
+    <WorkbookTextArea aria-label={searching ? "Search hint" : "Your answer"}
+      maxLength={searching ? 256 : undefined}
+      placeholder={searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
-      onClick={()=>connect ? connect.send(answer.trim(), {question_turn:connect.question.question_turn, action:'text'})
-        : onReply?.({answers:[answer.trim()]})}>Send answer</button>
+      onClick={()=>connect ? connect.send(answer.trim(), {question_turn:connect.question.question_turn, action:searching?'search':'text'})
+        : onReply?.({answers:[answer.trim()]})}>{searching?'Search again':'Send answer'}</button>
     {connect && <button type="button" onClick={()=>connect.send('Cancel request',
       {question_turn:connect.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>
@@ -178,7 +184,7 @@ export function ConversationWorkbook({source, worldId, conversationId, turnId, o
   if (connect) {
     const names = connect.question.choices.map(c=>c.name)
     const shared = names.find(name=>names.every(n=>n === name || n === 'The '+name))
-    return <ChoiceQuestion question={shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
+    return <ChoiceQuestion question={!names.length ? 'Who or what should I look for?' : names.length === 1 ? 'Did you mean '+names[0]+'?' : shared ? 'Which '+shared+' do you mean?' : 'Which record do you mean?'}
       options={[]} disabled={disabled} connect={connect}/>
   }
   const mode=chosenMode===undefined?(collaboration?.kind==='plan'?'plan':collaboration?.kind==='questions'?'questions':null):chosenMode
