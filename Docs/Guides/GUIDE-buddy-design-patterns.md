@@ -230,6 +230,9 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
   Build in a new tab with the saved reader expanded at the verified lines.
   Closing the tab returns to the original workspace and its unsent draft.
   When the revision has changed, explain why no highlight is available.
+- Use the shared numbered citation marker in answers and Graph records.
+  Show attribution on hover or keyboard focus inside the active dialog.
+  Dismiss the tooltip when the passage opens so its header stays visible.
 - Put citations and execution details behind disclosure. Organize the trace by
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.
