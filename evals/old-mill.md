@@ -496,6 +496,26 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 retry accounting
+
+Loaded Build Retry deliberately injects a local HTTP 503 before the real Jev transport. The first full decision audit counted the synthetic response as a provider dispatch without a menu. The independent effect check passed. Keep the original audit failure. Capture the exact intercepted attempt at injection and require the original failed turn, retry lineage, no receipt, and only the local failure sequence before excluding it. Reject a marker pointing to the retry or any reused attempt.
+
+**Matched repeat at `f6a9610088d`.** All 65 passed the effect oracle, protected state and database cleanup. Blank Build, unrelated Prep and no-Plan Adventure each had 11 writes and five no-writes. Saved Build had one extra write through Retry. All 45 had one selected, invoked and committed Connect. All 57 intended requests reached Connect, eight discussion controls stayed out, 28/28 first patron questions kept the right fixed participant, and Pi asked 44 times. The decision oracle passed 56/57, with the injected interruption unaccounted for. Independent loaded Retry repeat with the marker passed at 2880 ms with two real Connect dispatches, one committed operation and exact readback. The repeat used six Jev calls (10864/1672 input/output) and three Luna calls (3537/579, 2176 reported cached).
+
+| Matched group vs `2c0a61941d50` | Cases | First completed turn ms | Effect or last turn ms | Server to first Jev ms | Provider calls |
+| --- | ---: | --- | --- | --- | --- |
+| Both passed | 36 | 2340/4860 → 2846/4861 | 2342/4858 → 2841/4861 | 277/325 → 250/305 | 235 → 209 |
+| Newly passed | 28 | 2342/2357 → 3846/5366 | 2342/2357 → 1335/2858 | 299/346 → 245/299 | 109 → 189 |
+| Loaded Retry audit failure | 1 | 2854 → 3855 | 2378 → 2902 | 329/418 → 302/411 | 9 → 9 |
+
+Median/p95, same timing boundaries as the decision audit. Exclude the synthetic 503 in each arm. Jev 1.14.0 dispatched 288 times (407351/62401 input/output, including 32 continuation decisions). Luna dispatched 119 times (127640/20279, 12259 reported cached), including 33 direct, 24 identity and four replacement interpretations. No complete cost or cache breakdown. On shared successes fewer calls did not improve median latency. All four advice controls avoided writes but misunderstood “leads” or substituted irrelevant page context. Keep semantic quality open.
+
+The mounted discussion repair recovered both delivered answers on the seven-variant sample, with 13 Jev calls (15952/2034) and seven Luna calls (11700/1396, 2100 reported cached). No new matrix qualification. All 18 focused atomic checks and four worker-loss checks passed.
+
+**Signed-in `f6a9610088d`.** Both blank Build and Adventure without a Plan heard “Add a connection between Nolan Vale and Elira that Elira is Nolan Vale’s patron.” Both offered Elira Quill, North and Vale. The first saved Nolan Vale → patron_of → Elira Vale after an explicit reversal (5066 ms). The second saved Elira Quill → captain → Nolan Vale after an explicit role change (8736 ms). Both node and edge links survived reload. Neither draft was saved.
+
+A fresh Adventure lookup first showed recovery with zero saved turns, then an unreadable local question on reload. After keeping a copy and resetting, “Who is Elira Vale’s patron?” returned an unsupported absence claim (first usable 11200 ms, saved 13383 ms). Of seven patron relationships the prompt contained the right edge at assertion11 and its names at assertion20/21. The answer instead cited assertion2 and assertion21. Opening both sources confirmed a generic predicate excerpt and the target name. Count this as failed readback despite correct Graph storage.
+
 ### OM03 directed corrections
 
 Repeat the conflicting-spelling opener followed by either an explicit captain replacement or reversal in all four origins. The prior panel passed 4/8 here. Three role changes split the vote and one reversal started with the wrong pair of alternatives. Each stopped without a write.

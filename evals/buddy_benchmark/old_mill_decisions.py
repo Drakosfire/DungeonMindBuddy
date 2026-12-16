@@ -252,6 +252,35 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
     return len(calls)
 
 
+def jev_dispatches(result, state):
+    """Exclude only the local 503 witnessed by the loaded Retry fixture."""
+    traced = {
+        obs["provider_attempt_id"]
+        for turn in result["turns"]
+        for attempt in turn["trace"]["attempts"]
+        for obs in attempt["observations"]
+        if obs["kind"] == "provider_call" and obs.get("provider") == "typesafe"
+        and obs["outcome"] == "response_received"
+    }
+    if state.get("variant") == "loaded-retry":
+        first, retry = result["posts"][1:3]
+        interrupted = result["turns"][1]
+        saved = interrupted["saved"]
+        assert saved["status"] in {"failed", "interrupted"} and retry["retry"] == saved["turn_id"]
+        assert not saved.get("graph_write_receipt")
+        witness, = state["retry_witness"][first["id"]]
+        injected = witness["injected_503"]
+        events = [o for t in result["turns"] for a in t["trace"]["attempts"]
+                  for o in a["observations"] if o["kind"] == "provider_call"
+                  and o["provider_attempt_id"] == injected]
+        local = [o for a in interrupted["trace"]["attempts"] for o in a["observations"]
+                 if o["kind"] == "provider_call"]
+        assert events == local and all(o["provider"] == "typesafe" for o in events), "Wrong interruption"
+        assert [o["outcome"] for o in events] == ["authorized", "response_received", "failed"]
+        traced.remove(injected)
+    return traced
+
+
 def check_run(result, state, audit, changes):
     """Run after the independent OM03 effect oracle. Changes are evaluator-only, in turn order."""
     objectives = audit["objectives"]
@@ -264,14 +293,7 @@ def check_run(result, state, audit, changes):
     assert set(audit["votes"]).issubset(objectives)
     assert set(audit["journal"]) == set(state["operations"])
     assert len(audit["journal"]) == sum(bool(t["saved"].get("graph_write_receipt")) for t in turns)
-    traced = {
-        obs["provider_attempt_id"]
-        for turn in result["turns"]
-        for attempt in turn["trace"]["attempts"]
-        for obs in attempt["observations"]
-        if obs["kind"] == "provider_call" and obs.get("provider") == "typesafe"
-        and obs["outcome"] == "response_received"
-    }
+    traced = jev_dispatches(result, state)
     assert set(audit["offers"]) == traced, "Unaccounted Jev dispatch"
     previous = None
     seen = set()
