@@ -55,7 +55,7 @@ def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     baseline = adapter.request.conversation_baseline
     answer = baseline and baseline.question_answer
     command = pi_graph_connect.ConnectRequest(
-        turn.user_text, tuple(dialogue), turn.turn_id, *state, decision,
+        turn.user_text, tuple(dialogue), turn.turn_id, state[0], state[1], decision, preview=state[2],
         choice_key=str(answer.key) if answer and answer.action == "select" else None,
     )
     return complete_claim(

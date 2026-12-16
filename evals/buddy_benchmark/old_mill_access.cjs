@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, priorEdges, prompts, lookup, retry, frozen, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
+  const {entry, preview, priorEdges, prompts, lookup, retry, frozen, firstSend, shepherd, answer, cardEntry, spoken} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
@@ -73,7 +73,7 @@ module.exports = async function access({page, origin, world, result, graph, fres
   await open();
   if (!firstSend) await fresh("[TEST] Old Mill access");
   for (const [i, prompt] of prompts.entries()) {
-    if (answer && i === 1) break;
+    if ((answer || preview) && i === 1) break;
     if (firstSend && i === 1) {
       await button("Conversation history").click();
       await page.getByRole("button", {name:/Current · 1 turn/}).click();
@@ -98,6 +98,27 @@ module.exports = async function access({page, origin, world, result, graph, fres
     if (i + 1 < prompts.length) assert.deepEqual(turns[i].after, result.before);
   }
   let saved = turns.at(-1).saved;
+  if (preview) {
+    const card = page.getByRole("group", {name:"Proposed connection", exact:true});
+    await card.waitFor();
+    await page.reload();
+    if (!await composer.isVisible()) await button("Open").click();
+    await card.waitFor();
+    assert.match(await card.innerText(), /Elira Vale.*→ leads → Northern Watch/);
+    assert.deepEqual(await graph(), result.before);
+    for (const name of ["Apply", "Dismiss"]) assert(await card.getByRole("button", {name, exact:true}).isEnabled());
+    if (prompts.length === 3) {
+      saved = await send(prompts[1], 1);
+      await card.getByText(/Elira Vale.*→ protects → Northern Watch/).waitFor();
+      assert.equal(await card.count(), 1);
+      assert.deepEqual(await graph(), result.before);
+    }
+    const index = prompts.length - 1;
+    result.cardAnswers = {[index]:{question_turn:saved.turn_id, action:preview === "Apply" ? "apply" : "cancel"}};
+    await page.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".preview.png"});
+    saved = await send(preview, index, "send", () => card.getByRole("button", {name:preview, exact:true}).click());
+    await card.waitFor({state:"detached"});
+  }
   if (shepherd) {
     const question_turn = saved.turn_id;
     const card = page.getByRole("group", {name:"Which Shepherd do you mean?", exact:true});

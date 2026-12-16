@@ -887,3 +887,9 @@ Use the registered post-removal panel and the interactive Shepherd extensions. T
 | Visible question and candidates with established options `d6a1a13ef815` | 8/8. Blank and World corrections, Prep and blank descriptions, Prep and saved reversals, World repeat and saved spelling. Seven writes and one expected non-effect. | 3867/5875 | 43 · 64115/10108 | 17 · 18593/3079 |
 
 The mounted narrow keyboard and desktop cards wrapped discriminators within each button and kept View separate. The dark theme showed a distinct gold focus ring. The lower controls required scrolling within the transcript. Do not count those captures as independent coverage of other themes. The host controls include removing a registration after its question is saved. History retains the transcript, the old answer is refused and a different registered owner can supersede the question.
+
+#### S3a release
+
+Final direct checks on `09416711b528` passed 9/9 completed cases across all four origins. Eight exact writes, one cancellation and no repeated interpretation. First-turn completion p50/p95 was 2854/2868 ms, last action 848/1350 ms and first dispatch 277/334 ms. Jev made 45 calls (79991 input, 12972 output) and Luna 17 (20599 input, 1497 output). Price unavailable. A separate narrow keyboard attempt ended with SIGTERM before a result or complete accounting. Its disposable databases were removed after checking fixture identity. Earlier narrow coverage stands separately.
+
+Signed-in saved Build on `3fe22b03e7b` offered three matches. View opened the selected person. After reload, Enter on Elira Vale saved Elira Vale → mentors → Corvin Vale in one Pi operation with no further inference or approval. Owner commit took 3.7 seconds. The saved relationship link and Graph reload showed the same assertion, eight nodes unchanged and 29 → 30 edges. The two-turn test chat was deleted and absent on refresh.

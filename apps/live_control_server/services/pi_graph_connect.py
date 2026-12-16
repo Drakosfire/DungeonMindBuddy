@@ -6,7 +6,7 @@ import re
 from time import perf_counter
 from uuid import UUID
 
-from application_state.agent_conversation.connect_objective import Continuation, Participant, PendingIdentity
+from application_state.agent_conversation.connect_objective import ConnectionProposal, Continuation, Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
 from application_state.agent_conversation.surface_action_catalog import CONNECT, validate_opening_action_wire
@@ -33,10 +33,11 @@ class ConnectOperation:
 class ConnectRequest(GraphRequest, ConnectOperation):
     dialogue: tuple[dict, ...] = ()
     turn_id: UUID | None = None
-    pending: PendingIdentity | None = None
+    pending: PendingIdentity | ConnectionProposal | None = None
     answer_to: UUID | None = None
     continuation: Continuation | None = None
     choice_key: str | None = None
+    preview: bool = False
 
 
 class ConnectRecovery(ConnectOperation):
@@ -366,8 +367,12 @@ class GraphConnect(GraphAction):
             record_action(self.observe, self.identity, "clarify", tool="ask_user")
             return "awaiting_user", self.question
         if self.binding:
+            if self.command.preview:
+                raise ValueError("Preview cannot invoke the Graph owner")
             return await super().invoke(call)
         decision = self.command.continuation
+        if isinstance(self.command.pending, ConnectionProposal):
+            return self.resume_proposal()
         if decision and decision.change in {"unresolved", "reject"}:
             return self.stop(await answer_identity(self.command, self))
         world = self.identity.managed_world_id
@@ -444,11 +449,52 @@ class GraphConnect(GraphAction):
             self.query = result.query
             evidence = dict(gap="reference", query=self.query)
         elif isinstance(result, DirectedFact):
+            if command.preview:
+                proposal = ConnectionProposal(
+                    origin_turn=command.pending.origin_turn if command.pending else command.turn_id,
+                    question_turn=command.turn_id, native_world_id=current["native_world_id"],
+                    binding_version=current["binding_version"], revision_id=current["graph"]["revision_id"],
+                    source=result.source, predicate=result.predicate, target=result.target)
+                return self.show_proposal(proposal)
             self.binding = result
             evidence = dict(source=result.source.name, predicate=result.predicate, target=result.target.name)
         else:
             return self.stop(result)
         return pi_world_loop.ToolObservation(evidence, (self.offer,))
+
+    def show_proposal(self, proposal):
+        return self.stop(pi_world_loop.AskUser("Preview only. " + proposal.card()["preview"], proposal))
+
+    def resume_proposal(self):
+        command = self.command
+        pending = command.pending
+        decision = command.continuation
+        decision.validate_for(pending, command.turn_id)
+        if command.preview:
+            return self.show_proposal(pending.successor(command, decision, pending))
+        if decision.change != "apply":
+            raise ValueError("A preview requires an authorized Apply")
+        pair = pending.source, pending.target
+        current = explorer.action_candidates(self.identity.managed_world_id, self.principal,
+                                             "\n".join(person.name for person in pair))
+        graph = current["graph"]
+        nodes = {node["id"]: node for node in graph["nodes"]}
+
+        def unchanged(person):
+            node = nodes.get(person.object_id)
+            return (node and person.name in node["presentation"]["recorded_names"]
+                    and (not person.kind or (person.kind == node.get("kind", "object")
+                         and person.detail == node["presentation"].get("detail", ""))))
+
+        if (current["native_world_id"] != pending.native_world_id
+                or current["binding_version"] != pending.binding_version
+                or explorer.incomplete_identity_lookup(graph)
+                or not all(unchanged(person) for person in pair)
+                or not permitted(graph["capabilities"], pending.predicate)):
+            return self.stop("The Graph changed since the preview. Nothing was saved.")
+        self.envelope = current
+        self.binding = DirectedFact(pending.source, pending.predicate, pending.target)
+        return pi_world_loop.ToolObservation(dict(preview=pending.card()["preview"]), (self.offer,))
 
     def stop(self, result):
         if isinstance(result, pi_world_loop.AskUser):
@@ -502,6 +548,26 @@ async def identity_decision(action, state, options, instruction):
 
 
 async def classify_continuation(action, pending, turn_id, message):
+    if isinstance(pending, ConnectionProposal):
+        change = await identity_decision(action, dict(request=message, proposal=pending.card()["preview"]), {
+            "apply": "Explicitly instructs saving the displayed proposal unchanged.",
+            "cancel": "Dismiss this proposal without saving.",
+            "reverse": "Preview the opposite direction without saving.",
+            "role": "Preview a different specified relationship for this pair without saving.",
+            "unresolved": "Still considering this proposal. No authority to save.",
+            "new": "Discussion or a separate request, including a different pair."
+        }, "How does this reply relate to the preview? Only explicit acceptance permits Apply.")
+        if change == "new":
+            return None
+        replacement = None
+        if change == "role":
+            from .pi_connect_reasoning import interpret
+            result = await interpret(action, dict(request=message, actions=["replace_predicate", "missing_relationship"]))
+            if result["action"] == "replace_predicate":
+                replacement = result["predicate"]
+            else:
+                change = "unresolved"
+        return Continuation(question_turn=pending.question_turn, turn_id=turn_id, change=change, replacement=replacement)
     choices = {"unresolved": "Still deciding, unclear answer or only the fixed object was named.",
                "cancel": "The user cancels the outstanding request.",
                "role": ("Choose a person AND replace the existing relationship with a different role "
@@ -877,7 +943,10 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     from generationengine import GenerationEngineError
     from .conversation_graph_write import GraphWriteUnverified
     context = principal, renew, trace, calls, transport, observe
-    if verified is None:
+    if isinstance(command, ConnectRequest) and command.preview:
+        if verified is not None:
+            raise ValueError("A preview cannot receive a write receipt")
+    elif verified is None:
         checks = {"expected_kind": command.kind} if isinstance(command, ConnectRecovery) else {}
         recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe, **checks)
         if recovered is not None:

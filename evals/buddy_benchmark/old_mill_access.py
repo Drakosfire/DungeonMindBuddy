@@ -148,6 +148,14 @@ def interrupt_frozen_connect(ack):
         yield witness
 
 
+PREVIEWS = {"preview-apply": "Apply", "preview-dismiss": "Dismiss"}
+for key, control in PREVIEWS.items():
+    CASES[key] = ["Preview the connection that Elira Vale leads the Northern Watch. Don't save it yet.", control]
+for key, control in list(PREVIEWS.items()):
+    corrected = key + "-role"
+    PREVIEWS[corrected] = control
+    CASES[corrected] = [CASES[key][0], "Use protects instead.", control]
+NO_GRAPH_WRITE.update({"preview-dismiss", "preview-dismiss-role"})
 CASES["advice-integrity"] = CASES["advice"]
 NO_GRAPH_WRITE.add("advice-integrity")
 
@@ -514,6 +522,9 @@ def exercise(out, bundle, surface, variant):
     names = list(MILL_OBJECTS)
     source, label, target = "Elira Vale", "leads", "Northern Watch"
     lookup = "Who leads the Northern Watch?"
+    if variant in PREVIEWS and variant.endswith("-role"):
+        label = "protects"
+        lookup = "Who protects the Northern Watch?"
     if variant in FROZEN:
         source, target, _, label = FROZEN[variant]
         names.extend(((source, "person"), (target, "location")))
@@ -644,7 +655,7 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, priorEdges=prior_edges, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
+    spec = dict(entry=entry, preview=PREVIEWS.get(variant), priorEdges=prior_edges, spoken=variant == "shepherd-spoken", cardEntry=f"/plan?world={world}&documentId={pid}" if variant == "shepherd-cross" else None,
                 shepherd=shepherd, answer=SHEPHERD_ANSWERS.get(variant, (None,))[0], prompts=CASES[variant], lookup=lookup, retry=retry, frozen=frozen, firstSend=variant in NAMESAKES)
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
@@ -727,7 +738,7 @@ def exercise(out, bundle, surface, variant):
     )
     assert all(
         (p.get("work") is None and p["state"] == ("none" if surface in {"prep", "saved"} else "new_unsaved"))
-        if variant in SHEPHERD_ANSWERS and i >= 1 else
+        if (variant in SHEPHERD_ANSWERS and i >= 1) or (variant in PREVIEWS and i == len(spec["prompts"]) - 1) else
         p.get("work") == {"prep": pid, "saved": doc}.get(surface)
         and p["state"]
         == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
@@ -771,6 +782,13 @@ def exercise(out, bundle, surface, variant):
             if hint and 0 < index < write_index:
                 assert turn["after"] == result["before"]
                 assert not turn["saved"].get("graph_write_receipt")
+            elif variant in PREVIEWS and index < len(spec["prompts"]):
+                assert turn["after"] == result["before"]
+                if index < len(spec["prompts"]) - 1:
+                    assert [o["tool"] for a in turn["trace"]["attempts"] for o in a["observations"]
+                            if o["kind"] == "pi_action" and o["stage"] == "clarify"] == ["ask_user"]
+                else:
+                    assert turn["saved"]["assistant_text"] == "Cancelled. Nothing changed."
             elif shepherd and index == 1:
                 assert variant == "shepherd-cancel" and turn["saved"]["assistant_text"] == "Cancelled. Nothing changed."
             elif shepherd and index == 0:
@@ -815,13 +833,13 @@ def exercise(out, bundle, surface, variant):
         for turn in questions:
             assert [o["tool"] for a in turn["trace"]["attempts"] for o in a["observations"]
                     if o["kind"] == "pi_action" and o["stage"] == "clarify"] == ["ask_user"]
-    if variant in SHEPHERD_ANSWERS:
+    if variant in SHEPHERD_ANSWERS or variant in PREVIEWS:
         if variant == "shepherd-text":
             assert_connect_owner(observed[:2], expected_change="select")
         else:
             if spec["spoken"]:
                 assert_connect_owner(observed[:2], expected_change="reject")
-            first_control = 2 if spec["spoken"] else 1
+            first_control = len(spec["prompts"]) - 1 if spec["preview"] else (2 if spec["spoken"] else 1)
             attempts = [a for t in observed[first_control:len(spec["prompts"])] for a in t["trace"]["attempts"]]
             assert not any(a.get("decision_actions") for a in attempts)
             assert not any(o["kind"] == "provider_call" for a in attempts

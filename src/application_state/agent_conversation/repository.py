@@ -2287,24 +2287,31 @@ def graph_opening_excerpt(conn, turn):
     return WorkingText.model_validate(row[0]) if row and row[0] is not None else None
 
 
-def claim_capability(conn, turn, capability, actor, pending, answer_to, *, continuation=None):
+def claim_capability(conn, turn, capability, actor, pending, answer_to, *, continuation=None, preview=False):
     """Close the unused read path. Keep the submitted fingerprint, attempt, trace and turn key."""
     finish_retrieval_checkpoint(conn, turn)
     origin = pending.origin_turn if continuation else turn.turn_id
-    if continuation and not conn.execute(
-        """SELECT 1 FROM agent.capability_claim
-           WHERE turn_id=%s AND origin_turn=%s AND actor_key=%s AND capability=%s
-             AND grant_basis='instruction'""", (answer_to, origin, actor, capability.key)
-    ).fetchone():
-        raise ApplicationStateConflictError("This answer has no matching instruction")
+    if continuation:
+        prior = conn.execute(
+            """SELECT grant_basis FROM agent.capability_claim
+               WHERE turn_id=%s AND origin_turn=%s AND actor_key=%s AND capability=%s""",
+            (answer_to, origin, actor, capability.key),
+        ).fetchone()
+        if not prior or prior[0] not in ("instruction", "preview"):
+            raise ApplicationStateConflictError("This answer has no matching instruction")
+        preview = prior[0] == "preview"
+        if continuation.change == "apply":
+            if not preview or type(pending) is not capability.proposal_type:
+                raise ApplicationStateConflictError("Apply needs a matching proposal")
+            preview = False
     conn.execute(
         """INSERT INTO agent.capability_claim
                (turn_id, capability, actor_key, origin_turn, grant_basis, answer_to, opening)
-           SELECT turn_id, %s, %s, %s, 'instruction', %s, jsonb_build_object(
+           SELECT turn_id, %s, %s, %s, %s, %s, jsonb_build_object(
                'attempt', attempt, 'receipt', graph_context_receipt, 'execution', graph_context_execution)
                || %s::jsonb
            FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
-        (capability.key, actor, origin, answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
+        (capability.key, actor, origin, "preview" if preview else "instruction", answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
          turn.world_id, turn.turn_id),
     )
     capability.begin(conn, turn)
@@ -2323,8 +2330,8 @@ def claim_capability(conn, turn, capability, actor, pending, answer_to, *, conti
         )
         row = cur.fetchone()
     if row is None:
-        raise ApplicationStateConflictError("Graph request claim expired before transfer")
-    return _turn_from_row(conn, row)
+        raise ApplicationStateConflictError("Capability request claim expired before transfer")
+    return _turn_from_row(conn, row), preview
 
 
 def renew_turn_claim(

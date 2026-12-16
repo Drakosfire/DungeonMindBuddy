@@ -241,3 +241,35 @@ def test_ask_user_projects_one_gap_without_exposing_host_keys():
         assert not gap.accepts(answer.model_copy(update={field: uuid4()}), "Annals · page · Winter")
     for mode in ("reject", "cancel", "search"):
         assert not gap.accepts(QuestionAnswer(question_turn=gap.question_turn, action=mode), "Annals")
+
+
+def test_unbound_acceptance_of_newer_offer_does_not_apply_older_preview(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+
+    adapter = _adapter("build", "owner")
+    adapter.native_principal.subject = "owner"
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4(), turn_id=uuid4(), user_text="Do it")
+    adapter.fence = SimpleNamespace(turn=turn)
+    proposal = CONNECT.proposal_type.model_construct(question_turn=uuid4())
+    admission = SimpleNamespace(question_turn=proposal.question_turn, observed_reply_id=uuid4(),
+                                question_capability=CONNECT.key, world_id="mill", actor=actor_key("owner"),
+                                conversation=turn)
+    adapter.request._admission = admission
+    adapter.request.conversation_baseline = SimpleNamespace(question_answer=None)
+    adapter.service = SimpleNamespace(pending_objective=lambda *_: (proposal, "Preview this connection"))
+
+    async def interpret(*args):
+        return "classified"
+
+    owner = replace(opening.bindings()[0], resolve=interpret)
+    monkeypatch.setattr(opening, "bindings", lambda: (owner,))
+    assert asyncio.run(opening.resolve_question(adapter, [], None)) is None
+    latest = admission.observed_reply_id
+    admission.observed_reply_id = proposal.question_turn
+    assert asyncio.run(opening.resolve_question(adapter, [], None)) == "classified"
+    admission.observed_reply_id = latest
+    adapter.request.conversation_baseline.question_answer = SimpleNamespace(
+        question_turn=proposal.question_turn, action="apply")
+    assert asyncio.run(opening.resolve_question(adapter, [], None)).change == "apply"
