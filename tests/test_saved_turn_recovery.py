@@ -238,7 +238,7 @@ def test_outcome_checks_current_world_access_and_does_not_cross_worlds(world_cha
     monkeypatch.setattr(access.hosted_auth, "deployment_environment",
                         lambda: access.hosted_auth.PRODUCTION_ENVIRONMENT)
     monkeypatch.setattr(access, "_hosted_subject", lambda request: owner)
-    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", lambda *args, **kwargs: None)
+    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", lambda *args, **kwargs: frozenset())
     monkeypatch.setattr(access.hosted_auth, "hosted_world_access", lambda: None)
     owners = {chat.world: owner}
     monkeypatch.setattr(access.catalog, "get_world_owner", owners.get)
