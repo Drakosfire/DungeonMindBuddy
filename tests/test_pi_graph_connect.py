@@ -439,6 +439,12 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
         def namesakes(*args):
             result = updated(*args)
+            excluded = {original.fixed.object_id, "new"}
+            for node in result["graph"]["nodes"]:
+                if node["id"] in excluded:
+                    node["presentation"]["recorded_names"].append("Nolan Vale")
+                    excluded.remove(node["id"])
+            assert not excluded
             for key in ("one", "two"):
                 result["graph"]["nodes"].append(dict(id=key, presentation=dict(recorded_names=["Nolan Vale"])))
             return result
