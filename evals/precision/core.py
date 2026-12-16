@@ -325,32 +325,34 @@ indexed = {row["node"]["id"]: row for row in claims}
 evidence_for = {
     node: {e["evidence_id"] for e in row["support"]} for node, row in indexed.items()
 }
-classes = {
-    "barbarian",
-    "bard",
-    "cleric",
-    "druid",
-    "fighter",
-    "monk",
-    "paladin",
-    "ranger",
-    "rogue",
-    "sorcerer",
-    "warlock",
-    "wizard",
-}
+classes = set()
 named = defaultdict(list)
-for identity in indexed:
-    if identity.startswith("equipment_weapon_"):
-        label = identity.removeprefix("equipment_weapon_").replace("_", " ")
-    elif identity.startswith("spell_") and re.match(
-        r"^[A-Z].+ is a level [0-9]+", indexed[identity]["node"].get("claim") or ""
-    ):
-        label = identity.removeprefix("spell_").replace("_", " ")
-    else:
-        continue
-    if len(label) > 2:
-        named[label].append(identity)
+if not (bundle.get("source_only") or bundle.get("without_srd_routes")):
+    classes = {
+        "barbarian",
+        "bard",
+        "cleric",
+        "druid",
+        "fighter",
+        "monk",
+        "paladin",
+        "ranger",
+        "rogue",
+        "sorcerer",
+        "warlock",
+        "wizard",
+    }
+    for identity in indexed:
+        if identity.startswith("equipment_weapon_"):
+            label = identity.removeprefix("equipment_weapon_").replace("_", " ")
+        elif identity.startswith("spell_") and re.match(
+            r"^[A-Z].+ is a level [0-9]+", indexed[identity]["node"].get("claim") or ""
+        ):
+            label = identity.removeprefix("spell_").replace("_", " ")
+        else:
+            continue
+        if len(label) > 2:
+            named[label].append(identity)
 
 
 dependency_index = DependencyIndex(source, chunks)
@@ -410,7 +412,7 @@ def retrieve(query):
 
     trace = []
     normalized = " ".join(words(query))
-    if not bundle.get("source_only") and "spellcasting ability" in normalized:
+    if classes and "spellcasting ability" in normalized:
         for title in sorted(classes & set(words(query))):
             target = title + "_spell_ability"
             if evidence_for.get(target, set()) - now:
@@ -422,7 +424,7 @@ def retrieve(query):
                         "scope": title,
                     }
                 )
-    for label, targets in [] if bundle.get("source_only") else sorted(named.items()):
+    for label, targets in sorted(named.items()):
         if not re.search(r"\b" + re.escape(label) + r"\b", normalized):
             continue
         for target in targets:

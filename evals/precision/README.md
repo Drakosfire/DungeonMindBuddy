@@ -108,3 +108,30 @@ from the **final** packet, with the residual shortlist checked first. These
 are optimistic reachability checks. They cannot show what a ranker saw
 earlier or authorize reversing a relationship. Passage additions alone
 do not demonstrate a citation gain.
+
+## Precision L · Reviewed baseline without the five SRD routes
+
+Use OverMind #147 or later and the [portability audit](https://github.com/Drakosfire/DungeonOverMind/blob/c53842c3bf3eaa9bf01dedef324f58a7fb32d623/Research/preflight/precision-portability.md).
+Reuse the saved L result for comparisons. This is a reviewed-input ablation,
+separate from H and K. Keep the protected walk, condition consequences,
+shared concepts and rule families. Skip the class ability and named record
+lookup together, spell dependencies, class progression, page-specific
+glossary and action conditions. General definition discovery still uses
+reviewed metadata. The reference control remains available unchanged.
+
+The evidence argument for this mode is the exact saved 3D B packets.jsonl,
+verified against the original archive in 3D. Use the frozen fixture and
+benchmark above. For a justified repeat supply a copy of without-srd-routes.json
+with repeat_reason, a fresh output path and the same two-CPU environment.
+Use the evaluator separately with the cached o200k_base encoding.
+
+```sh
+taskset -c 2,3 python -m evals.precision "$PLAN" "$FIXTURE" "$BENCHMARK" "$B_PACKETS" "$OUT" --without-srd-routes
+python -m evals.precision.score_routes "$FIXTURE" "$BENCHMARK" "$B_PACKETS" "$OUT"
+```
+
+Keep summary.json, packets.jsonl, paired.json and the matching completed
+preflight receipt together. Reject changed shortlists or reranker picks.
+The paired report compares complete citation alternatives, page-labelled
+tokens and local retrieval times before serialization. It measures the
+bundle as a whole. It cannot qualify automatic construction or transfer.

@@ -87,6 +87,7 @@ def measure():
         raise ValueError("Missing search supports")
     vectors(core.vectors, len(core.claims))
     from .fields import probe
+
     counts = walk_counts(core)
     counts.update(probe(core))
     counts.update(
@@ -117,3 +118,39 @@ def measure():
         term_links=term_probe(pipeline.graph),
     )
     return counts
+
+
+def route_counts(pipeline):
+    """Check the live lookup indexes and follow-ups, including their data."""
+    from . import core, shared_concept_rules, rule_family_dependencies
+
+    condition = pipeline.condition_dependencies
+    return reviewed_counts(
+        core,
+        pipeline.structured,
+        condition,
+        shared_concept_rules,
+        rule_family_dependencies,
+    )
+
+
+def reviewed_counts(core, routes, condition, concepts, families):
+    retained = (
+        not core.bundle.get("source_only")
+        and routes.get("shared_concept") is concepts.follow
+        and routes.get("rule_family") is families.follow
+        and concepts.rules
+        and concepts.aliases
+        and families.families
+        and condition.entails
+        and condition.consequences
+        and callable(condition.follow)
+    )
+    excluded = (
+        not core.named
+        and not core.classes
+        and tuple(routes) == ("shared_concept", "rule_family")
+    )
+    return dict(
+        reviewed_routes_retained=int(bool(retained)), srd_routes_excluded=int(excluded)
+    )

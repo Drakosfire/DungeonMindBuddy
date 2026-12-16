@@ -37,7 +37,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "fixture", "benchmark", "evidence", "output"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--arm", choices=list("BCDEFGHIJK"))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--arm", choices=list("BCDEFGHIJK"))
+    modes.add_argument(
+        "--without-srd-routes",
+        action="store_true",
+        help="Reviewed Precision without the five SRD routes (B packets as evidence)",
+    )
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--control", type=Path)
     parser.add_argument(
@@ -52,7 +58,13 @@ def main():
         parser.error("Use a new output directory")
     gate = policy()
     root = args.fixture.resolve()
+    family = "srd-retrieval"
     actual = PROFILE
+    if args.without_srd_routes:
+        family = "precision-reviewed-routes"
+        actual = dict(PROFILE, dependencies="typed-without-srd-routes")
+        if gate.load(args.plan)["mode"] != "ablation":
+            parser.error("The reviewed route bundle requires ablation mode")
     if args.arm:
         from .comparison import prepare, profile
 
@@ -104,18 +116,25 @@ def main():
             CUDA_VISIBLE_DEVICES="",
         )
         start = time.perf_counter()
+        if args.without_srd_routes:
+            from .snapshot import bundle
+
+            bundle["without_srd_routes"] = True
+
         from . import pipeline, probes
 
         search = pipeline.search
 
         init = time.perf_counter() - start
         observed = probes.measure()
+        if args.without_srd_routes:
+            observed.update(probes.route_counts(pipeline))
         print(json.dumps(observed), flush=True)
         return observed
 
     setup = init = search = None
     with gate.experiment(
-        "srd-retrieval", args.plan, args.evidence, actual, frozen, construct=construct
+        family, args.plan, args.evidence, actual, frozen, construct=construct
     ) as receipt:
         print("Verified", receipt, flush=True)
         if args.probe_only:
@@ -133,7 +152,7 @@ def main():
                     count=j,
                     load=init,
                     prepare=setup,
-                    arm=args.arm or "A",
+                    arm="L" if args.without_srd_routes else args.arm or "A",
                     elapsed=init + time.perf_counter() - started,
                     writer_calls=0,
                     receipt=receipt.name,
