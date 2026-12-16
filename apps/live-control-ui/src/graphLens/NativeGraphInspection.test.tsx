@@ -101,7 +101,7 @@ it('keeps selection labels distinct for duplicate names without repeating unname
 
 it('keeps local detail defaults with linked statblocks and explicitly opened supporting sources',async()=>{
  render(<NativeGraphObjectDetails detail={detail()} entityId="e0" label="Object 0"/>);
- await waitFor(()=>expect(listWorldMechanicsAssociations).toHaveBeenCalledWith('w'));
+ await waitFor(()=>expect(listWorldMechanicsAssociations).toHaveBeenCalledWith('w','e0'));
  expect(await screen.findByText('No statblock linked in this view.')).toBeInTheDocument();
  expect(inspectNativeGraph).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Read supporting source'}));

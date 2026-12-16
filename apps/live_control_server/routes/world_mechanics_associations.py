@@ -44,14 +44,24 @@ def _authorize_world_read(request: Request, world_id: str):
 
 
 @router.get("", response_model=list[WorldMechanicsAssociation] | dict[UUID, list[str]])
-def get_associations(world_id: WorldId, request: Request, view: Literal["picker"] | None = None):
+def get_associations(
+    world_id: WorldId, request: Request, view: Literal["picker"] | None = None,
+    node_id: str | None = None,
+):
     _authorize_world_read(request, world_id)
     if view and sorted(request.query_params.multi_items()) != [("view", "picker"), ("world_id", world_id)]:
         raise HTTPException(status_code=422, detail="Expected one World for the picker")
-    records = list_associations(world_id)
+    if node_id is not None:
+        if not node_id.strip() or "\x00" in node_id or sorted(request.query_params.multi_items()) != [
+            ("node_id", node_id), ("world_id", world_id),
+        ]:
+            raise HTTPException(status_code=422, detail="Expected one World and one node")
+        records = list_associations(world_id, node_id=node_id)
+    else:
+        records = list_associations(world_id)
+    _authorize_world_read(request, world_id)
     if not view:
         return records
-    _authorize_world_read(request, world_id)
     # Preserve first-seen order when multiple World nodes publish the same revision.
     published: dict[UUID, dict[str, None]] = {}
     for record in records:
@@ -60,10 +70,10 @@ def get_associations(world_id: WorldId, request: Request, view: Literal["picker"
     return {draft: list(revisions) for draft, revisions in published.items()}
 
 
-def list_associations(world_id: str, principal: NativeGraphPrincipal | None = None):
+def list_associations(world_id: str, principal: NativeGraphPrincipal | None = None, *, node_id: str | None = None):
     try:
         resolve_managed_world_binding(world_id)
-        return state.list_current(world_id=world_id)
+        return state.list_current(world_id=world_id, node_ids={node_id} if node_id is not None else None)
     except (ApplicationStateError, WorldGraphProjectionServiceError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

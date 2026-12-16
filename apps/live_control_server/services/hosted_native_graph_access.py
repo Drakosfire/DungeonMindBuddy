@@ -818,6 +818,8 @@ async def resolve_hosted_statblock_inventory(request: Request) -> str:
     allowed = {"world_id"}
     if request.url.path.endswith(("/threat-drafts", "/world-mechanics/associations")) and request.query_params.get("view") == "picker":
         allowed.add("view")
+    elif request.url.path.endswith("/world-mechanics/associations"):
+        allowed.add("node_id")
     elif request.url.path.endswith("/threat-drafts"):
         allowed.update({"limit", "offset"})
     if request.url.path.endswith("/saved-statblocks/lookup"):

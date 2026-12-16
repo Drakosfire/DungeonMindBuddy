@@ -2157,3 +2157,9 @@ Following a matching page already open behind the atlas left the modal expanded 
 The visualizer and explorer share entity inspection. Route entity and chronology reads through the same bounded exact revision verification and parsing used by neighborhood reads. Check the binding before selecting a slot. Resolve unpinned document links against the current head. Standalone source reads remain separate. Each read still checks current revision bytes, visibility and admission.
 
 Disposable PostgreSQL HTTP fixture with one pinned campaign revision, entity → chronology → same entity. Counted Core revision reconstructions fell from three to one. The repeated entity response matched and withdrawing the source returned 409. The regression counts four fresh revision and source reads across that sequence including withdrawal. 161 focused checks passed including mid-read owner and binding changes. No claim about production latency or reuse after eviction.
+
+### Linked statblocks at 8f3242538835
+
+10,088 paths, 2,772,397 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/NativeObjectStatblock.tsx 1–39, api/entryApi.ts 165–173, apps/live_control_server/routes/world_mechanics_associations.py 20–69, services/hosted_native_graph_access.py 815–833 and src/application_state/world_mechanics/service.py 51–63.
+
+Graph details previously loaded one current association per linked node in the World. Pass the selected ID into the existing SQL filter before decoding, so at most one record returns. Keep the binding and campaign checks in the component. Inventory and picker calls still need multiple nodes. Verify ownership again after reading. 33 UI tests, TypeScript and four focused backend checks passed including exact saved revision, missing node, ambiguous selectors and ownership transfer. Agent publication at routes/agent.py 3413–3417 also filters a full inventory and needs separate write-path verification.
