@@ -231,6 +231,8 @@ class PlanJevDispatch:
             codec = NativePlayRetrievalDecisionInputV1
             if play_intent_opening:
                 codec = NativePlayIntentDecisionInputV1
+                from .conversation_opening import pending_offer
+                fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
                 from .revision_selection import run_revision_objective
                 fields["revision_objective"] = run_revision_objective(adapter)
             elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
@@ -253,10 +255,8 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
-            from .conversation_opening import available
-            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
-            if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates):
-                fields["capabilities"] = available(adapter)
+            from .conversation_opening import pending_offer
+            fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -697,26 +697,25 @@ class PlanJevDispatch:
                 event_type, kind = t.PlanRequestedWorkSelectedV2, 'plan_requested_work_selected_v2'
             elif semantic:
                 event_type, kind = t.PlanRequestedWorkSelectedV1, 'plan_requested_work_selected_v1'
-            elif type(self.parent) is NativePlayIntentDecisionInputV1:
-                from application_state.agent_conversation.native_play_opening import decode_play_opening
-                from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
-
-                from application_state.agent_conversation.native_retrieval import revision_response
-                selected_fields["requested_work"] = decode_play_opening(result, self.parent.revision_objective)
-                selected_fields["revision_response"] = revision_response(self.parent, result)
-                event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
             elif planned:
                 event_type, kind = NativeRetrievalSelectedV2, 'native_retrieval_selected_v2'
             elif native:
                 from application_state.agent_conversation.native_retrieval import revision_response
                 selected_fields["revision_response"] = revision_response(self.parent, result)
-                from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
-                selected_fields["world_action"] = selected_world_action(self.parent, result)
                 from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
                 if work := result.answers.get("requested_work"):
                     selected_fields["preview_capability"] = preview_capability(work.selected, selected_fields["revision_response"])
                     selected_fields["graph_guidance"] = graph_guidance(work.selected, selected_fields["revision_response"])
-                event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
+                if type(self.parent) is NativePlayIntentDecisionInputV1:
+                    from application_state.agent_conversation.native_play_opening import decode_play_opening
+                    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+                    selected_fields["requested_work"] = decode_play_opening(
+                        result, self.parent.revision_objective, capabilities=self.parent.capabilities)
+                    event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
+                else:
+                    from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
+                    selected_fields["world_action"] = selected_world_action(self.parent, result)
+                    event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
             from application_state.agent_conversation.native_retrieval import eligible_offer_sha256, native_selection_types

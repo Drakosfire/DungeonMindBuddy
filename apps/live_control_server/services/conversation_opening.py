@@ -89,9 +89,20 @@ def bindings():
 
 
 def available(adapter):
+    if getattr(adapter.request, "_admission", None) is None:
+        return ()
     principal = getattr(adapter, "native_principal", None)
     return tuple(binding.capability.key for binding in bindings()
                  if binding.eligible(adapter.request, principal))
+
+
+def pending_offer(adapter, candidates, examined_candidates):
+    """World and Run can transfer only before source acquisition."""
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+
+    if type(adapter.native_query) is not NativePlayWorldPendingV1 or candidates or examined_candidates:
+        return ()
+    return available(adapter)
 
 
 def selected(event):

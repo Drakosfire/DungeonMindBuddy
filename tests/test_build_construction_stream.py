@@ -741,9 +741,9 @@ def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
     try:
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent)
+                PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent, ())
         else:
-            PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent)
+            PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent, ())
     finally:
         stream.retrieval_sink.reset(token)
 

@@ -291,7 +291,7 @@ class PlanJevDriver:
             self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
-    def _prepare_discussion_source(self, intent):
+    def _prepare_discussion_source(self, intent, capabilities):
         from uuid import uuid4
 
         from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -317,7 +317,7 @@ class PlanJevDriver:
         if not adapter.request.world_question and retrieval_sink.get() is not None:
             from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
-            observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play')),
+            observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play', capabilities=capabilities)),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
@@ -382,7 +382,7 @@ class PlanJevDriver:
 
             if (type(dispatch.parent) is NativePlayIntentDecisionInputV1
                     or type(self.adapter.native_query) is NativePlayWorldPendingV1):
-                self._prepare_discussion_source(admitted)
+                self._prepare_discussion_source(admitted, dispatch.parent.capabilities)
                 if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
                     self.adapter.turn = self.adapter.fence.finish_shared_opening()
                 return

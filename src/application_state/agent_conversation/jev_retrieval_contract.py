@@ -282,7 +282,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
 
         from .revision_objective import with_revision_questions
         decision = prepare_play_opening(NativePlayOpeningInputV1(
-            question=request.question, dialogue=request.dialogue))
+            question=request.question, dialogue=request.dialogue), capabilities=request.capabilities)
         return with_revision_questions(decision, request.revision_objective)
     if getattr(request, "opening_menu", None):
         from .revision_objective import with_revision_questions
@@ -515,7 +515,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import decode_play_opening
 
-        work = decode_play_opening(result, request.revision_objective)
+        work = decode_play_opening(result, request.revision_objective, capabilities=request.capabilities)
         return RetrievalSelection(
             operation="discover_more" if work == "read_source" else "finish_retrieval",
             selected_handles=(),

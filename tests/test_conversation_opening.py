@@ -83,6 +83,7 @@ def test_preparation_error_propagates_without_a_continuation():
 def _adapter(surface, access):
     principal = SimpleNamespace(role="gm" if access != "guest" else "guest", auth_method="hosted_owner")
     request = SimpleNamespace(
+        _admission=SimpleNamespace() if access != "unadmitted" else None,
         surface=SimpleNamespace(surface_id=surface),
         owner_scope=SimpleNamespace(kind="world", world_id="mill"),
         graph_request=SimpleNamespace(world_id="elsewhere" if access == "foreign" else "mill"),
@@ -94,7 +95,7 @@ def _adapter(surface, access):
 
 
 @pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
-@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld"])
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "unadmitted"])
 def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
     from dataclasses import replace
     from application_state.agent_conversation.surface_action_catalog import CONNECT, opening_action_menu
@@ -358,3 +359,53 @@ def test_registered_world_decision_and_trace_require_their_own_result_shape(monk
     with pytest.raises(ValueError, match="links"):
         TracePiAction(**trace)
     assert TracePiAction(**trace, assertion_id="edge").assertion_id == "edge"
+
+
+def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import native_play_opening as play
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from application_state.agent_conversation.native_execution import NativePlayActionV1, NativeWorldActionV1
+    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.errors import ApplicationStateValidationError
+
+    first, = opening.bindings()
+    spec = replace(first.capability, key="sample", alternatives=())
+    second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm")
+    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
+    monkeypatch.setattr(opening, "bindings", lambda: (first, second))
+    adapter = _adapter("play", "owner")
+    assert not opening.available(_adapter("play", "unadmitted"))
+    assert not opening.available(_adapter("play", "guest"))
+    adapter.native_query = object()  # Already acquired, e.g. an attached reference or retry.
+    assert not opening.pending_offer(adapter, (), ())
+    adapter.native_query = NativePlayWorldPendingV1.model_construct()
+    assert not opening.pending_offer(adapter, ("candidate",), ())
+    assert not opening.pending_offer(adapter, (), ("examined",))
+    offer = opening.pending_offer(adapter, (), ())
+    assert offer == (spec.key,)
+    request = play.NativePlayOpeningInputV1(question="Use this fact.")
+    wire = play.prepare_play_opening(request, capabilities=offer)
+    assert spec.key in wire.questions[0].options and first.capability.key not in wire.questions[0].options
+    answer = SimpleNamespace(selected=spec.key, probabilities={spec.key: .5})
+    result = SimpleNamespace(answers={"requested_work": answer})
+    monkeypatch.setattr(play, "validated_choice_answers", lambda *_: {"requested_work": answer.selected})
+    assert play.decode_play_opening(result, capabilities=offer) == "discuss"
+    answer.probabilities[spec.key] = .9
+    with pytest.raises(ValueError, match="outside"):
+        play.decode_play_opening(result)
+    chosen = play.decode_play_opening(result, capabilities=offer)
+    event = NativePlayIntentSelectedV1.model_construct(
+        requested_work=chosen, operation="finish_retrieval", event_id=uuid4())
+    policy = SimpleNamespace(action=NativePlayActionV1.model_construct())
+    turn = SimpleNamespace(graph_context_execution=SimpleNamespace(events=[event], policy=policy),
+                           graph_context_receipt=SimpleNamespace(native_query=NativePlayWorldPendingV1.model_construct()),
+                           provenance=SimpleNamespace(direct_graph_write=False))
+    assert catalog.require_selection(turn, event.event_id, spec) == spec.key
+    assert opening.selected(event) is second
+    policy.action = NativeWorldActionV1.model_construct()
+    with pytest.raises(ApplicationStateValidationError):
+        catalog.require_selection(turn, event.event_id, spec)
+    monkeypatch.setattr(opening, "bindings", lambda: (first,))
+    assert not opening.available(adapter) and opening.selected(event) is None
