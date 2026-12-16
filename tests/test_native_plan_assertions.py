@@ -2780,3 +2780,18 @@ def test_relationship_grounding_uses_exact_admitted_names_and_support():
     assert _ground_relationship(claimed, available, excerpts=[excerpt(0)]) == claimed
     assert _ground_relationship(claimed, available, excerpts=[excerpt(10, "old")]) == claimed
     assert _ground_relationship("A leads B.", available + [name("A")], selected={"Aleads"}) == "A leads B."
+    from application_state.agent_conversation.native_corpus import PriorBodyWriterSupport
+    from application_state.agent_conversation.retained_conversation import RetainedBodySupport
+
+    for start in (0, 10):
+        expected = gap if start == 10 else claimed
+        item = excerpt(start)
+        retained = RetainedBodySupport(item.handle, item.read, item.catalog, None)
+        clause = SimpleNamespace(source_artifact_id="doc", source_revision_id="rev", source_body_sha256="a"*64,
+                                 clause_start_byte=start, clause_end_byte=start+10)
+        citation = SimpleNamespace(source_artifact_id="doc", native_source_revision_id="rev",
+            content_sha256="a"*64, excerpt_sha256=("b" if start == 10 else "c")*64)
+        prior = PriorBodyWriterSupport("prior", None, SimpleNamespace(original_citation=citation))
+        assert _ground_relationship(claimed, available, excerpts=[retained]) == expected
+        assert _ground_relationship(claimed, available, excerpts=[prior]) == expected
+        assert _ground_relationship(claimed, available, clauses=[clause]) == expected

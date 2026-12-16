@@ -60,10 +60,12 @@ BUILD_CLARIFICATION_CHOICES = ResponsePromptComponent(
     "Do not invent a source, a fact, or an option beyond the author's request.",
 )
 
-CITATIONS = ResponsePromptComponent("citations", "1", """Each factual segment must select the offered evidence handles that support every
+CITATIONS = ResponsePromptComponent("citations", "2", """Each factual segment must select the offered evidence handles that support every
 material clause in that segment. A true claim found elsewhere in the context does
 not make an unrelated selected handle support it. Split segments or select all
 needed supports when their evidence differs. Do not borrow neighboring facts.
+For an unnamed relationship participant, cite the relationship and explain the
+missing identity. Omit unrelated names and details about possible candidates.
 Preserve exact quoted wording. Use offered authored-excerpt selections for literal
 saved text only when that text helps answer the question, not merely because a
 draft heading is present. Keep authored context distinct from played truth.

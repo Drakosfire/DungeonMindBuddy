@@ -472,9 +472,9 @@ def authored_selected_segment(row, *, blocks, selectors, selected_blocks, short=
             byte_end=block.byte_end,block_sha256=block.block_sha256)
     raise ValueError('Unknown authored selection kind')
 
-def _ground_relationship(text, available, *, selected=(), excerpts=()):
+def _ground_relationship(text, available, *, selected=(), excerpts=(), clauses=()):
     """Keep a missing endpoint anonymous even when citing the edge's source passage."""
-    from .native_corpus import NativeBodySupport
+    from .native_corpus import PriorBodyWriterSupport
     from .native_plan_assertions import NativeAssertionLocationV1
 
     edges = [read for _, read in available if read.assertion.value.kind == "entity_ref"]
@@ -485,23 +485,33 @@ def _ground_relationship(text, available, *, selected=(), excerpts=()):
         if (fact := read.assertion).predicate == "dnd5e:name" and fact.value.kind == "literal"
         and isinstance(fact.value.value, str) and fact.value.value.strip()
     }
-    pins = set()
+    pins = {(s.source_artifact_id, s.source_revision_id, s.source_body_sha256,
+             s.clause_start_byte, s.clause_end_byte) for s in clauses}
+    prior = set()
     for item in excerpts:
-        if isinstance(item, NativeBodySupport):
+        if isinstance(item, PriorBodyWriterSupport):
+            cite = item.support.original_citation
+            prior.add((cite.source_artifact_id, cite.native_source_revision_id,
+                       cite.content_sha256, cite.excerpt_sha256))
+        else:
             source = item.catalog.source
+            revision = source.revision
             section, _ = item.passage()
-            pins.add((source.artifact.source_artifact_id, source.revision.source_revision_id,
-                      source.revision.content_sha256, section.byte_start, section.byte_end))
+            pins.add((source.artifact.source_artifact_id, revision.source_revision_id,
+                      revision.content_sha256, section.byte_start, section.byte_end))
     for read in edges:
         fact = read.assertion
         if {fact.subject_entity_id, fact.value.entity_id} <= named:
             continue
-        if fact.assertion_id in selected or (pins and any(
-            (span.source_artifact_id, span.source_revision_id, span.body_sha256,
-             span.start_byte, span.end_byte) in pins
-            for span in read.spans if isinstance(span, NativeAssertionLocationV1)
-        )):
-            return "I found a relationship, but I can’t verify both names from the available evidence."
+        gap = "I found a relationship, but I can’t verify both names from the available evidence."
+        if fact.assertion_id in selected:
+            return gap
+        for span in read.spans:
+            if isinstance(span, NativeAssertionLocationV1):
+                source_key = (span.source_artifact_id, span.source_revision_id, span.body_sha256)
+                if ((*source_key, span.start_byte, span.end_byte) in pins
+                        or (*source_key, span.span_sha256) in prior):
+                    return gap
     return text
 
 
@@ -543,7 +553,9 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
                 or len(handles) != len(set(handles))):
             raise ValueError('Native source report requires exact included statement handles')
         from .native_plan_statements import citation
-        text = 'Source reports: ' + row['text']
+        claim = _ground_relationship(row["text"], assertion_available.values(),
+            clauses=[statement_available[h].support for h in handles])
+        text = 'Source reports: ' + claim
         segment = t.SourcePassageClaimV1(kind='source_passage_claim', text=text)
         statement_citations.extend(citation(receipt, auth, statement_available[h],
             index=index, pending_identity=pending_identity) for h in handles)
