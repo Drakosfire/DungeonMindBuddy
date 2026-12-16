@@ -93,7 +93,6 @@ def observe_retry():
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     from apps.live_control_server.services.plan_jev_dispatch import _ObservedJevTransport, httpx2
 
-    catalogs = {}
     calls = {}
     current = None
     configure = BuildJevHarness.configured_budget
@@ -102,8 +101,7 @@ def observe_retry():
         nonlocal current
         budget = configure(harness, request, **kwargs)
         pages = budget["buildJevActions"].get("related_page_catalog", [])
-        current = str(request.turn_id)
-        catalogs[current] = [page["document_id"] for page in pages]
+        current = str(request.turn_id), [page["document_id"] for page in pages]
         return budget
 
     dispatch = _ObservedJevTransport.handle_async_request
@@ -111,8 +109,11 @@ def observe_retry():
     async def observe(transport, request):
         body = json.loads(request.content)
         menu = body["questions"].get("requested_work", {}).get("criteria", {})
-        calls.setdefault(current, []).append(dict(work=list(menu), questions=list(body["questions"])))
-        if len(calls) == 2 and len(calls[current]) == 1:
+        turn, catalog = current
+        calls.setdefault(turn, []).append(dict(
+            work=list(menu), questions=list(body["questions"]), catalog=catalog,
+        ))
+        if len(calls) == 2 and len(calls[turn]) == 1:
             return httpx2.Response(503, request=request, json={"error": "Test interruption"})
         return await dispatch(transport, request)
 
@@ -120,7 +121,7 @@ def observe_retry():
         patch.object(_ObservedJevTransport, "handle_async_request", observe),
         patch.object(BuildJevHarness, "configured_budget", observe_catalog),
     ):
-        yield {"menus": calls, "catalogs": catalogs}
+        yield calls
 
 
 def exercise(out, bundle, surface, variant):
@@ -266,7 +267,7 @@ def exercise(out, bundle, surface, variant):
         assert failed["after"] == result["before"]
         assert failed["saved"]["conversation_id"] == resumed["saved"]["conversation_id"]
         assert result["posts"][2]["retry"] == failed["saved"]["turn_id"]
-        menus = witness["menus"]
+        menus = witness
         original, retry_id = [post["id"] for post in result["posts"][1:3]]
         required = {"graph_connect", "inspect_relationship", "how_to_connect", "write_current_page"}
         for opening in (menus[original][0], menus[retry_id][0]):
@@ -275,9 +276,8 @@ def exercise(out, bundle, surface, variant):
         assert len(menus[original]) == 1
         assert sum("requested_work" in call["questions"] for call in menus[retry_id]) == 1
         assert result["replayed"] == resumed["saved"]["turn_id"]
-        catalogs = witness["catalogs"]
-        assert catalogs[original] == []
-        assert catalogs[retry_id] == [related], catalogs
+        assert menus[original][0]["catalog"] == []
+        assert menus[retry_id][0]["catalog"] == [related], menus
         assert turns[1] == (failed["saved"]["turn_id"], failed["saved"]["status"], 1)
         turns.pop(1)
         observed.pop(1)
@@ -384,6 +384,7 @@ def exercise(out, bundle, surface, variant):
         and source in observed[-1]["saved"]["assistant_text"]
     )
     assert not observed[-1]["saved"].get("graph_write_receipt")
+    assert edge["id"] in result["citedAssertions"], "Fresh reply must cite the saved assertion"
     assert any(
         step["revision_id"] == result["after"]["revision_id"]
         and edge["id"] in step["assertion_ids"]
