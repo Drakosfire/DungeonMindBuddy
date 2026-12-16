@@ -496,6 +496,26 @@ Saved Build selected anchored discussion and offered page text alone. The retain
 | Mounted Right Action candidate | 13 · 16036 / 2034 | 7 · 11700 / 1623 | 2100 |
 | Q01, unique responses in four context traces | 11 · 110110 / 25524 | 0 | — |
 
+### OM03 relationship perspective
+
+**Release.** [#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) merged at `e7bc51807a8`. Four runners timed out before reaching the host. [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) merged at `b4fd4046540`. [Combined deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49808427284) verified the live image against the last serving parent. In signed-in Adventure without a Plan, guidance gave the correct From, To, leads and Save connection steps (2659/4520 ms first usable/saved). Fresh lookup still inverted the relationship (16056/17685 ms). The writer cited assertion18, Elira Vale → patron of → Rowan Vale, to claim Rowan was Elira’s patron. Assertion11 stated Nolan Vale → patron of → Elira Vale. Both directed lines and the names were present.
+
+**Mounted repeat at the same revision.** All 57 Connect openings, eight non-effect openings and 28 first ambiguity questions passed. Effects 64/65, including 44 correct writes, 20 expected no-writes and one missed write. Decision checks 56/57 including loaded Retry. Saved Build selected the intended reversal without a majority and asked again. No wrong effect. The other three origins passed all 16 cases each. Protected state and database cleanup 65/65. All four advice answers gave practical instructions.
+
+| Compared to `2c0a61941d50` | Cases | First completed turn ms | Effect or last turn ms | Server to first Jev ms | Provider calls |
+| --- | ---: | --- | --- | --- | --- |
+| Both passed | 37 | 2341/4860 → 2849/4360 | 2342/4858 → 2841/4354 | 284/329 → 249/306 | 245 → 219 |
+| Newly passed | 27 | 2342/2357 → 3351/4858 | 2342/2357 → 1338/2338 | 297/346 → 240/303 | 106 → 179 |
+| Both failed | 1 | 2349 → 3353 | 2349 → 848 | 305 → 282/310 | 3 → 3 |
+
+Median/p95, same boundaries as the [retry comparison](#om03-retry-accounting). Jev 1.14.0 made 283 calls (396047/60803 input/output, 32 continuations). Luna made 118 (129837/18291, 11537 reported cached), including 33 direct, 24 identity and four role interpretations. No complete monetary cost. Earlier 65/65 effect success did not reproduce.
+
+**New control.** Use `network-incoming` and `network-outgoing` in OM03-decisions. Each starts with 20 relationships from the same disposable World pattern. Send adds the missing edge. The resulting network has seven patron relationships among 21 edges. Ask “Who is Elira Vale’s patron?” (Nolan Vale) or “Whose patron is Elira Vale?” (Rowan Vale) in a fresh chat. Require the exact cited edge, unchanged other relationships and independent prose inspection. Keep the smaller `dense-patron` control. Local retrieval order and available body documents can differ from the signed-in World.
+
+**Presentation comparison.** The initial network reproduced the no-Plan reversal and passed 4/5 (Jev 27 calls, 85091/18722 tokens. Luna 10, 21577/1257 with 2218 reported cached). Target-first labels passed 11/12 including four smaller controls but missed the opposite no-Plan question (Jev 61, 166838/34941. Luna 24, 44894/2991 with 5562 cached). Keep those failures. Compare full sentences for labels ending in “of” and preserve existing labels for other predicates. This is evidence formatting only. It makes no decision about the request and cannot authorize a change.
+
+**Release hold.** Complete sentences at experimental `d05d6b8c6d3` passed 9/12 (Jev 64, 179583/37677. Luna 24, 45784/3012 with 4670 cached). Both Build origins saved the correct outgoing edge then answered the inverse question incorrectly. Adventure without a Plan committed Rowan Vale → patron_of → Elira Vale after “Record that Elira Vale is Rowan Vale’s patron.” The interpreter chose the inverse pair before the writer ever ran. Its receipt matched the actual wrong effect. All twelve preserved documents and removed both databases. These trials also revealed that adding “is” to arbitrary labels can distort verb phrases. Neither presentation is promoted. Keep the new regression and require independent evidence for both write selection and fresh readback.
+
 ### OM03 Graph guidance
 
 Compare `advice` with `hypothetical` in the mounted OM03-access fixture on all four origins. Check the words as well as the absence of a write. Advice should explain Graph → Connect, From Elira Vale, To Northern Watch, Relationship leads and Save connection. It may mention a custom label if available. Reject invented leads, draft-based refusals and any claim that Buddy has already saved the example. A hypothetical should discuss possibilities without giving form instructions or asserting the change occurred.

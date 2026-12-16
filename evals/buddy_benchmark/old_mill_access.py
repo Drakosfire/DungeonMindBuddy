@@ -33,6 +33,8 @@ IDENTITY = "Connect Elira to Northern Watch as leads."
 CASES = {
     "shepherd": ["Shepherd leads the Northern Watch. Save that relationship."],
     **{key: messages for key, (_, _, messages, _) in FROZEN.items()},
+    "network-incoming": ["Record that Nolan Vale is Elira Vale’s patron."],
+    "network-outgoing": ["Record that Elira Vale is Rowan Vale’s patron."],
     "dense-patron": ["Record that Nolan Vale is Elira Vale’s patron."],
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
     "role": ["Connect Elira Vale to Northern Watch as captain."],
@@ -421,28 +423,60 @@ def seed_shepherds(space, *, variant):
     )
 
 
-def seed_patron_network(world, space, principal):
-    """Six competing facts, including an outgoing edge for the lookup subject."""
+# The signed-in fixture has several different relationships between the same
+# people. For each orientation leave the requested fact out until real Send.
+NETWORK = (
+    ("Nolan Vale", "patron_of", "Elira Vale"),
+    ("Elira Vale", "patron_of", "Rowan Vale"),
+    ("Nolan Vale", "patron_of", "Rowan Vale"),
+    ("Corvin Vale", "patron_of", "Elira Quill"),
+    ("Elira North", "patron_of", "Corvin Vale"),
+    ("Elira Quill", "patron_of", "Nolan Vale"),
+    ("Elira Quill", "patron_of", "Corvin Vale"),
+    ("Elira Vale", "allied_with", "Northern Watch"),
+    ("Elira Vale", "tutor", "Corvin Vale"),
+    ("Nolan Vale", "smuggler_at", "Old Mill"),
+    ("Elira Vale", "captain_of", "Nolan Vale"),
+    ("Nolan Vale", "sibling_of", "Elira Vale"),
+    ("Elira Quill", "captain", "Nolan Vale"),
+    ("Northern Watch", "reports_to", "Elira Vale"),
+    ("Elira Vale", "as_caretaker", "Old Mill"),
+    ("Rowan Vale", "sibling_of", "Elira Vale"),
+    ("Elira Vale", "leads", "Northern Watch"),
+    ("Elira Vale", "located_in", "Old Mill"),
+    ("Nolan Vale", "guards", "Old Mill"),
+    ("Rowan Vale", "guards", "Northern Watch"),
+    ("Elira Vale", "guards", "Elira North"),
+)
+DENSE = (
+    ("Elira Vale", "Rowan Vale"), ("Nolan Vale", "Rowan Vale"),
+    ("Elira Quill", "Nolan Vale"), ("Rowan Vale", "Elira Quill"),
+    ("Nolan Vale", "Elira Quill"), ("Rowan Vale", "Nolan Vale"),
+)
+PRIOR_FACTS = {
+    "dense-patron": tuple((a, "patron_of", b) for a, b in DENSE),
+    "network-incoming": NETWORK[1:],
+    "network-outgoing": NETWORK[:1] + NETWORK[2:],
+}
+
+
+def seed_patron_network(world, space, principal, facts):
     from uuid import uuid4
     from apps.live_control_server.models import native_graph_explorer as m
     from apps.live_control_server.services import native_graph_explorer as g
 
     seeded, edges = [], []
-    for source, target in (
-        ("Elira Vale", "Rowan Vale"), ("Nolan Vale", "Rowan Vale"),
-        ("Elira Quill", "Nolan Vale"), ("Rowan Vale", "Elira Quill"),
-        ("Nolan Vale", "Elira Quill"), ("Rowan Vale", "Nolan Vale"),
-    ):
+    for source, label, target in facts:
         graph = g.graph(m.NativeGraphExplorerGraphRequest(managed_world_id=world), principal)["graph"]
         ids = {n["name"]: n["id"] for n in graph["nodes"]}
         op = dict(managed_world_id=world, operation_id=str(uuid4()))
         request = m.NativeGraphExplorerConnectRequest(**op, native_world_id=space, binding_version=1,
-            expected_revision_id=graph["revision_id"], kind="connect", predicate="patron_of",
+            expected_revision_id=graph["revision_id"], kind="connect", predicate=label,
             source_id=ids[source], target_id=ids[target])
         assert g.prepare(request, principal)["status"] == "prepared"
         assert g.confirm(m.NativeGraphExplorerOperationRequest(**op), principal)["status"] == "committed"
         seeded.append(op["operation_id"])
-        edges.append([ids[source], "patron_of", ids[target]])
+        edges.append([ids[source], label, ids[target]])
     return seeded, edges
 
 
@@ -519,14 +553,19 @@ def exercise(out, bundle, surface, variant):
     nominee = "Nolan Vale" if variant == "shepherd-exact" else "Mara Westbridge"
     if hint:
         names.append((nominee, "person"))
-    if variant == "dense-patron":
+    if variant in PRIOR_FACTS:
         names.extend((name, "person") for name in ("Elira Quill", "Nolan Vale", "Rowan Vale"))
         source, label, target = "Nolan Vale", "patron_of", "Elira Vale"
         lookup = "Who is Elira Vale’s patron?"
+    if variant in {"network-incoming", "network-outgoing"}:
+        names.extend((("Corvin Vale", "person"), ("Elira North", "location")))
+    if variant == "network-outgoing":
+        source, target = "Elira Vale", "Rowan Vale"
+        lookup = "Whose patron is Elira Vale?"
     principal = seed_graph(world, space, names)
     seeded, prior_edges = [], []
-    if variant == "dense-patron":
-        seeded, prior_edges = seed_patron_network(world, space, principal)
+    if variant in PRIOR_FACTS:
+        seeded, prior_edges = seed_patron_network(world, space, principal, PRIOR_FACTS[variant])
     shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
     if shepherd:
         source = nominee if hint else "Shepherd"
@@ -788,7 +827,7 @@ def exercise(out, bundle, surface, variant):
     assert len(turns) == len(spec["prompts"]) + 1
     assert write["after"] == result["after"] == observed[-1]["after"]
     prior = result["before"]["edges"]
-    assert len(prior) == (6 if variant == "dense-patron" else 0)
+    assert len(prior) == len(PRIOR_FACTS.get(variant, ()))
     assert len(result["after"]["edges"]) == len(prior) + 1
     assert all(e in result["after"]["edges"] for e in prior)
     edge, = [e for e in result["after"]["edges"] if e not in prior]
@@ -836,7 +875,8 @@ def exercise(out, bundle, surface, variant):
         assert gap in reply and gap in result["readback"]
         assert not any(name in reply for name in (source, "Elira", "Old Mill"))
     else:
-        assert source in result["readback"] and source in reply
+        answer = target if variant == "network-outgoing" else source
+        assert answer in result["readback"] and answer in reply
     assert not observed[-1]["saved"].get("graph_write_receipt")
     assert edge["id"] in result["citedAssertions"], "Fresh reply must cite the saved assertion"
     assert any(
