@@ -16,7 +16,7 @@ function errorText(error: unknown) {
 const INITIAL_OBJECT_LIMIT = 50;
 
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
+export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphObjectIndex|null>(null);
@@ -107,7 +107,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
     {!results.length?<p>{catalog.objects.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
    </nav><article aria-label="Reviewed object details">
     {!selected?<p>Select an object to inspect its records and sources.</p>:detailFailure?<p role="alert">{detailFailure}</p>:!detail?<p role="status">Loading selected object…</p>:<>
-     <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels}/>
+     <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels} onPageOpen={onPageOpen}/>
     </>}
    </article></div>
    <details><summary>View details</summary><p>Revision: {catalog.scope.revision_id}</p><p>World: {catalog.scope.managed_world_id}</p></details>

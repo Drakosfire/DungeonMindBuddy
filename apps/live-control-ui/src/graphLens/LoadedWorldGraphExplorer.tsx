@@ -2,7 +2,7 @@ import { listWorldCreatures, listWorldMechanicsAssociations } from "../api/liveA
 import type { WorldMechanicsAssociation } from "../api/worldMechanicsTypes";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { deferredComponent } from "../ui/deferredComponent";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import "./LoadedWorldGraphExplorer.css";
@@ -41,7 +41,7 @@ function WorldGraphBrowser({ worldName, worldId, compact, entry }: {
     if (open && !element.open) element.showModal();
     if (!open && element.open) element.close();
   }, [open]);
-  const close = () => { setOpen(false); launcher.current?.focus(); };
+  const close = useCallback(() => { setOpen(false); launcher.current?.focus(); }, []);
   return <>
     <button ref={launcher} type="button" onClick={() => { if (recaps) setMaterial("sources"); setOpen(true); }}
       className={recaps ? "surface-context-action build-browse-recaps" : compact ? "app-world-graph-status__trigger" : undefined}
@@ -69,7 +69,7 @@ function WorldGraphBrowser({ worldName, worldId, compact, entry }: {
         <button type="button" aria-pressed={material==='objects'} onClick={()=>setMaterial('objects')}>Objects</button>
         <button type="button" aria-pressed={material==='sources'} onClick={()=>setMaterial('sources')}>Sources</button>
         {recaps && <button type="button" aria-pressed={material==="threats"} onClick={()=>setMaterial("threats")}>Threats</button>}
-      </div>{material==="threats"?<BuildThreats worldId={worldId} close={close}/>:material==='objects'?<NativeGraphInspection worldId={worldId}/>:<NativeSourceInspection worldId={worldId} initialKind={recaps ? "recap" : ""}/>}</> : null}
+      </div>{material==="threats"?<BuildThreats worldId={worldId} close={close}/>:material==='objects'?<NativeGraphInspection worldId={worldId} onPageOpen={close}/>:<NativeSourceInspection worldId={worldId} initialKind={recaps ? "recap" : ""}/>}</> : null}
     </dialog>
   </>;
 }
