@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { watchGraphReceipts } from "./graphReceipt";
 import { WarmWorldGraph, type GraphClient } from "./appEntryShared";
 import { createManagedNativeGraphApi, type GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { deferGraphWarmupForTiming } from "./nativeGraphDemo/graphStartupTiming";
@@ -16,6 +17,11 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     const lifetime = new AbortController();
     type GraphRead = ReturnType<GraphClient["readGraph"]>;
     let warmRead: { result: GraphRead; signal?: AbortSignal } | undefined;
+    const stop = watchGraphReceipts(worldId, () => {
+      // Detach even an in-flight warmup. Its completion can no longer
+      // replace the next read. Keep server-validated projection reuse.
+      warmRead = undefined;
+    });
     const readGraph: GraphClient["readGraph"] = signal => {
       const result = owned.api.readGraph(signal
         ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal);
@@ -50,6 +56,7 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       },
     } });
     return () => {
+      stop();
       lifetime.abort();
       owned.invalidate();
     };
