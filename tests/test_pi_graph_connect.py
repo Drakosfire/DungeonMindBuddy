@@ -515,7 +515,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         next_message(SAVE)
         other = replace(CONNECT, key="other")
         if scenario == "supersede":
-            monkeypatch.setattr(objectives, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
         with service._transaction() as conn:
             for table in ("capability_claim", "objective_transition"):
                 conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",

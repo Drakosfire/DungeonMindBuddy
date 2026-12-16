@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, model_validat
 
 from application_state.errors import ApplicationStateConflictError
 
-from .surface_action_catalog import CAPABILITIES
+from . import surface_action_catalog as catalog
 
 
 def actor_key(subject: str) -> str:
@@ -24,7 +24,7 @@ class Dispatch(BaseModel):
     attempt: int
 
     def authorize(self, conn, world, subject):
-        if self.capability not in CAPABILITIES or not conn.execute(
+        if self.capability not in catalog.CAPABILITIES or not conn.execute(
             """WITH locked AS MATERIALIZED (
                SELECT t.claim_expires_at FROM agent.turn t JOIN agent.capability_claim c USING(turn_id)
                WHERE t.world_id=%s AND t.turn_id=%s AND t.attempt=%s AND t.status='running'
@@ -112,7 +112,7 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
         return None, None
     if not row[2]:
         raise ApplicationStateConflictError("Missing originating instruction")
-    capability = CAPABILITIES.get(row[3])
+    capability = catalog.CAPABILITIES.get(row[3])
     if not capability:
         return UnavailableQuestion(origin_turn=row[4], question_turn=row[5]), row[2]
     payload = capability.restore(row[0])
@@ -180,12 +180,34 @@ def recovered_transition(conn, turn, *, outcome):
     return None
 
 
+def commit_atomic(conn, turn, transition, command, subject, answer):
+    """The caller supplies frozen inputs, never an implementation or a success flag."""
+    from .types import VerifiedChange
+
+    registration = catalog.CAPABILITIES.get(transition.capability)
+    owner = registration.atomic if registration else None
+    if (not owner or type(command) is not owner.command_type or not subject
+            or transition.actor_key != actor_key(subject) or transition.outcome != "committed"
+            or turn.provenance.surface_id not in registration.surfaces
+            or not turn.provenance.capability_reply or turn.effect_root != turn.turn_id):
+        raise ApplicationStateConflictError("No matching atomic operation")
+    dispatch = Dispatch(capability=transition.capability, turn_id=turn.turn_id, attempt=turn.attempt)
+    if getattr(command, "dispatch", None) != dispatch:
+        raise ApplicationStateConflictError("Frozen operation belongs to a different claim")
+    dispatch.authorize(conn, turn.world_id, subject)
+    expected = owner.commit(conn, turn, command, subject, answer)
+    actual = owner.read_change(conn, turn)
+    if (type(expected) is not VerifiedChange or expected.undo is not None
+            or type(actual) is not VerifiedChange or actual != expected):
+        raise ApplicationStateConflictError("The saved effect did not match its receipt")
+
+
 def append_transition(conn, turn, change: Transition):
     previous, _ = current_question(conn, turn.world_id, turn.conversation_id, change.actor_key)
     if (previous.question_turn if previous else None) != change.previous_question:
         raise ApplicationStateConflictError("The pending question has changed")
     pending = change.pending
-    owner = CAPABILITIES.get(change.capability)
+    owner = catalog.CAPABILITIES.get(change.capability)
     if not owner or (pending and not owner.owns(pending)):
         raise ApplicationStateConflictError("Wrong question payload")
     root = turn.effect_root

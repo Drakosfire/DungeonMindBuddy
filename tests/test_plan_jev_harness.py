@@ -1009,10 +1009,31 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             run_before = read_context_snapshot(run_id=run_id, world_id=world)
         baseline = capture_pointer()
         if run_owner:
-            from dataclasses import replace
-            from application_state.agent_conversation import surface_action_catalog as catalog
-            from application_state.agent_conversation.types import TurnResult
+            from dataclasses import dataclass, replace
+            from application_state.agent_conversation import repository, surface_action_catalog as catalog
+            from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
+            from application_state.agent_conversation.types import TurnResult, VerifiedChange
+            from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
             from apps.live_control_server.services import conversation_opening as opening
+
+            @dataclass(frozen=True)
+            class Change:
+                dispatch: Dispatch
+                value: str
+
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS sample_effect(turn_id uuid PRIMARY KEY, value text)")
+
+            def apply(conn, turn, command, subject, answer):
+                assert subject == "test"
+                if command.value == "revoked":
+                    raise ApplicationStateConflictError("Access revoked")
+                conn.execute("INSERT INTO sample_effect VALUES (%s,%s)", (turn.turn_id, command.value))
+                return VerifiedChange(before="old", after=answer)
+
+            def inspect(conn, turn):
+                value, = conn.execute("SELECT value FROM sample_effect WHERE turn_id=%s", (turn.turn_id,)).fetchone()
+                return VerifiedChange(before="old", after=value)
 
             def finish(adapter, claimed, *_):
                 current, error = adapter.fence.stop()
@@ -1025,12 +1046,46 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                         world, conversation, current.turn_id, expected_revision=current.revision,
                     ).turn
                     assert current.attempt == claimed.attempt + 1
-                return adapter.service.complete_turn(TurnResult(
+                result = TurnResult(
                     world_id=world, conversation_id=conversation, turn_id=current.turn_id,
-                    expected_revision=current.revision, assistant_text="No change needed."))
+                    expected_revision=current.revision, assistant_text="Changed.")
+                transition = Transition(capability="sample", actor_key=actor_key("test"),
+                                        previous_question=None, outcome="committed")
+                dispatch = Dispatch(capability="sample", turn_id=current.turn_id, attempt=current.attempt)
+                command = Change(dispatch, result.assistant_text)
+
+                def complete(step=command, subject="test"):
+                    return adapter.service.complete_objective_turn(result, transition, command=step, subject=subject)
+
+                if current.attempt != claimed.attempt:
+                    stale = dispatch.model_copy(update={"attempt": claimed.attempt})
+                    with pytest.raises(ApplicationStateConflictError, match="different claim"):
+                        complete(Change(stale, result.assistant_text))
+                with pytest.raises(ApplicationStateValidationError):
+                    complete(None)
+                for invalid in (object(), Change(dispatch.model_copy(update={"turn_id": uuid4()}), "Changed."),
+                                Change(dispatch, "revoked"), Change(dispatch, "wrong receipt")):
+                    with pytest.raises(ApplicationStateConflictError):
+                        complete(invalid)
+                with pytest.raises(ApplicationStateConflictError):
+                    complete(subject="other")
+                with monkeypatch.context() as patch:
+                    patch.setattr(repository, "complete_claimed_turn", lambda *args, **kwargs: None)
+                    with pytest.raises(ApplicationStateConflictError, match="fenced"):
+                        complete()
+                with psycopg.connect(application_state_dsn) as conn:
+                    for table in ("sample_effect", "agent.objective_transition"):
+                        assert not conn.execute(f"SELECT 1 FROM {table} WHERE turn_id=%s", (current.turn_id,)).fetchone()
+                completed = complete()
+                with pytest.raises(ApplicationStateConflictError, match="original saved action"):
+                    complete(Change(dispatch, "different command"))
+                with psycopg.connect(application_state_dsn) as conn:
+                    assert inspect(conn, completed).after == result.assistant_text
+                return completed
 
             first, = opening.bindings()
-            spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",))
+            spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",),
+                           atomic=catalog.AtomicEffect(Change, apply, inspect))
             second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm", execute=finish)
             monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
             monkeypatch.setattr(opening, "bindings", lambda: (first, second))
@@ -1045,7 +1100,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert body["play_source_context"]["delivery_replay"] is replayed
                 assert body["conversation"]["pointer_status"] == "reused"
                 assert body["conversation"]["conversation_id"] == str(conversation)
-                assert body["answer"]["text"] == "No change needed."
+                assert body["answer"]["text"] == "Changed."
                 assert body["graph"]["status"] == "not_requested"
             assert (len(decisions.calls), len(wire.calls)) == (before_calls[0]+1, before_calls[1])
             assert read_context_snapshot(run_id=run_id, world_id=world) == run_before
