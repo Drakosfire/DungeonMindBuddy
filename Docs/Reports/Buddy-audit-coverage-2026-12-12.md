@@ -2195,3 +2195,7 @@ The full graph used a 17-unit name baseline below center even on 18-unit circles
 ### Sparse Graph fit at fc819b0a281f
 
 10,091 paths, 2,773,136 text lines and 116 binary candidates. Reviewed worldGraphCanvas/graphProjection.ts 349–375 and graphProjection.test.ts 549–565. Use wider rows below connected components while preserving isolated-only layout and saved positions. With 36 isolated objects below a connected pair, the last row moved from 310 to 182 units below the pair without changing the pair or sacrificing minimum separation. 29 focused checks and TypeScript passed.
+
+### Graph fit threshold at dd5458cc9537
+
+Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraphCanvas.test.tsx 1683–1698. Live #7440 widened the band but reduced median diameter from 32.24 to 29.70 CSS px. When only the geometry fits above the relationship threshold, keep names just below that threshold. Focused layouts render relationships at every zoom and need detail bounds. Regression initially fit at 85.25% and now approaches 90% with manual zoom revealing relationships. 18 focused checks and TypeScript passed. Excluded the unrelated palette test after jsdom rejected the existing dialog:modal selector at line 941.

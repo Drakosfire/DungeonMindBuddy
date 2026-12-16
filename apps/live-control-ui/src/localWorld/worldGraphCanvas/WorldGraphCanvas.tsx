@@ -15,6 +15,7 @@ import { focusedGraphLayout } from "./focusedGraphLayout";
 import { edgeCaption, intersectsCaption, overlaps, predicatePhrase, type CaptionBounds } from "./edgeCaption";
 import "./worldGraphCanvas.css";
 
+const RELATIONSHIP_ZOOM = 0.9;
 const WIDTH = 960;
 const HEIGHT = 520;
 const MIN_ZOOM = 0.15;
@@ -739,9 +740,12 @@ export function WorldGraphCanvas({
     // their unrendered dimensions shrink the packed overview.
     const detailZoom = Math.min(1, viewport.width / graphBounds.detail.width, viewport.height / graphBounds.detail.height);
     const overviewZoom = Math.min(1, viewport.width / graphBounds.overview.width, viewport.height / graphBounds.overview.height);
-    const { left, top, width, height } = fullCorpus && detailZoom < 0.9 && overviewZoom < 0.9 && (clearingSelection || selectedIds.length === 0 || overviewZoom < 0.45) ? graphBounds.overview : graphBounds.detail;
-    // Fit includes every visible edge/plate even when the bounded graph needs a scale below manual zoom-out.
-    const initialZoom = Math.min(1, viewport.width / width, viewport.height / height);
+    const useOverview = fullCorpus && !focusedLayoutId && detailZoom < RELATIONSHIP_ZOOM
+      && (clearingSelection || selectedIds.length === 0 || overviewZoom < 0.45);
+    const { left, top, width, height } = useOverview ? graphBounds.overview : graphBounds.detail;
+    // A tighter layout can cross the label threshold even though the labels
+    // themselves still cannot fit. Stay just below it instead of zooming out.
+    const initialZoom = useOverview ? Math.min(overviewZoom, RELATIONSHIP_ZOOM - Number.EPSILON) : detailZoom;
     // Overview hub captions use screen-readable text; reserve room at the edges.
     const zoom = fullCorpus && initialZoom < 0.45 && importantNodeIds.size > 0
       ? Math.min(initialZoom, Math.max(1, viewport.width - 160) / width, Math.max(1, viewport.height - 64) / height)
@@ -1622,7 +1626,7 @@ export function WorldGraphCanvas({
               <path d="M0,0 L9,3.5 L0,7 z" fillOpacity=".12" />
             </marker>
           </defs>
-          <g className="world-graph-canvas__scene" data-testid="graph-scene" data-all-relationships={allRelationships} data-has-selection={selectedIds.length > 0} data-detail={focusedLayoutId || camera.zoom >= 0.9 ? "relationships" : camera.zoom >= 0.45 ? "names" : "overview"} transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
+          <g className="world-graph-canvas__scene" data-testid="graph-scene" data-all-relationships={allRelationships} data-has-selection={selectedIds.length > 0} data-detail={focusedLayoutId || camera.zoom >= RELATIONSHIP_ZOOM ? "relationships" : camera.zoom >= 0.45 ? "names" : "overview"} transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
             {layoutMarkers}
           <g className="world-graph-canvas__edges" aria-label="Relationships">
             {edgeLayer}

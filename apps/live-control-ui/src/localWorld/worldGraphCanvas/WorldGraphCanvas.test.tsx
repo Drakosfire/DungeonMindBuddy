@@ -1680,6 +1680,22 @@ it("does not flash controls into the canvas while the surface host mounts", asyn
   view.unmount(); host.remove();
 });
 
+it("keeps names at the detail threshold when relationship labels would force a smaller fit", async () => {
+  const { record } = await graphRecord();
+  const objects = record.snapshot.objects.slice(0, 2);
+  const relationship = { ...record.snapshot.relationships[0], fromObjectId: objects[0].id, toObjectId: objects[1].id };
+  const graph = { ...record, snapshot: { ...record.snapshot, objects, relationships: [relationship] },
+    layout: { ...record.layout, positions: { [objects[0].id]: { x: 0, y: 0 }, [objects[1].id]: { x: 400, y: 450 } } } };
+  render(<WorldGraphCanvas record={graph} nodeShape="circle" projectionOptions={{ fullCorpus: true }} />);
+  const scene = screen.getByTestId("graph-scene");
+  expect(cameraFromScene(scene).zoom).toBeCloseTo(0.9, 4);
+  expect(scene).toHaveAttribute("data-detail", "names");
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(scene).toHaveAttribute("data-detail", "relationships");
+  fireEvent.click(screen.getByRole("button", { name: "Fit graph" }));
+  expect(scene).toHaveAttribute("data-detail", "names");
+});
+
 it("fits visible packed geometry without shrinking for hidden predicate plates", async () => {
   const { record } = await graphRecord();
   const objects = record.snapshot.objects.slice(0, 2);
