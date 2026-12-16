@@ -6975,7 +6975,8 @@ it.each([true, false])('retains mixed references through Play submission and pen
  const object:import('../api/types').AuthoredGraphReferenceV1={schema:'dmb_authored_graph_reference_v1',managed_world_id:worldId,native_world_id:source.native_world_id,binding_version:source.binding_version,graph_revision:source.knowledge_revision,node_id:'node:selected',label:'Selected Play object'};
  const refs=[source,object];
  writeComposerReferences(sessionStorage,worldId,runId,null,refs,null,'play');
- const api=setupApi(history('be7a8094-0e68-4abc-ab94-eb46074048bb',4,[]),false);
+ const observed = open ? "a1b21e44-b363-4eb4-95cd-7c25b0f54280" : null;
+ const api=setupApi(history('be7a8094-0e68-4abc-ab94-eb46074048bb',4,observed?[makeTurn(1, observed, 'What is here?', 'The mill.')]:[]),false);
  const post=vi.spyOn(turnApi,'postWorldPlayAgentTurn').mockImplementation(()=>new Promise(()=>{}));
  const playMode={admittedRun:{worldId,runId,runRevision:wire.request.primary_work.expected_revision,
   contentBasis:wire.request.primary_work.play_content_basis,surfaceInstanceId:wire.request.surface.instance_id,
@@ -6991,7 +6992,12 @@ it.each([true, false])('retains mixed references through Play submission and pen
  fireEvent.click(screen.getByRole('button',{name:'Send message'}));
  await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
  expect(post.mock.calls[0]![0].authored_references).toEqual({schema:'dmb_authored_references_v2',references:refs});
+ expect(post.mock.calls[0]![0].conversation_baseline).toEqual({
+   expected_active_conversation_id:'be7a8094-0e68-4abc-ab94-eb46074048bb',
+   expected_pointer_revision:4,observed_reply_id:observed,
+ });
  const id=post.mock.calls[0]![0].turn_id,key=canonicalPendingKey(worldId,id),saved=localStorage.getItem(key);
+ expect(JSON.parse(saved!).request.conversation_baseline).toEqual(post.mock.calls[0]![0].conversation_baseline);
  expect(saved).not.toBeNull();
  view.unmount();
  harness.agent.paneState.isOpen=open;

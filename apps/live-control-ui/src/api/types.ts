@@ -829,7 +829,7 @@ export interface WorldPlayTarget {
 }
 
 /** Play submits an admitted World Run. The server resolves its Graph binding and revision. */
-export interface WorldPlayAgentTurnRequestV1 {
+export interface WorldPlayAgentTurnRequestV1 extends Partial<WorldConversationSubmission> {
   authored_references?: AuthoredReferencesV2;
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;

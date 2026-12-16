@@ -5916,7 +5916,16 @@ export function WorldPlanAgentConversation({
       setError('Enable World context to include references in this Play request. Nothing was sent.');return;
     }
     const referenceDraftAtSubmit=composerReferenceState.draft;
+    const pointer = historySnapshotRef.current;
+    let submission;
+    try {
+      submission = guestBuildActive() ? {} : conversationSubmission(pointer, displayHistory);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Refresh this conversation before sending.");
+      return;
+    }
     const request: WorldPlayAgentTurnRequestV1 = {
+      ...submission,
       ...(referenceInput?{authored_references:referenceInput}:{}),
       schema: "dmb_agent_turn_request_v1",
       client_thread_id: crypto.randomUUID(),
@@ -5942,7 +5951,7 @@ export function WorldPlanAgentConversation({
     replyTiming.current = timing;
     const recoverySaved = timing?.startSendWork("recovery-envelope");
     const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
-    const originConversationId = historySnapshotRef.current?.conversation_id ?? undefined;
+    const originConversationId = pointer.conversation_id ?? undefined;
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request,
       replySend: timing?.sendCheckpoint(), originConversationId });
     try {
