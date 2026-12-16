@@ -269,9 +269,10 @@ def competing_pairs(current, mentions, graph, prior, original):
     """Offer each valid completion alongside the independent replacement."""
     names = dict(zip(current.ids, current.names, strict=True))
     completions = {}
+    replacements = {frozenset(pair) for pair in current.pairs}
     for entity, alias in mentions.items():
         option = resolve_identity({entity: alias}, graph, prior, original)
-        if isinstance(option, ConnectionOptions) and len(set(option.ids) & original.candidates) == 1:
+        if isinstance(option, ConnectionOptions) and frozenset(option.ids) not in replacements:
             names.update(zip(option.ids, option.names, strict=True))
             completions.update(option.pairs)
     if not current.pairs and not completions:

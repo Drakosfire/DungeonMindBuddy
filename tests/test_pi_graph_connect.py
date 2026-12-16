@@ -363,6 +363,21 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
     assert offers == ([expected] if other else [])
 
 
+@pytest.mark.parametrize("answer", ["Elira Vale rather than Rowan Vale.", "Elira Vale, not Rowan Vale."])
+def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Rowan Vale", "Elira Vale", "Nolan Vale")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Vale to Nolan Vale as sibling."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Vale?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    options, _ = connect.bind_conversation(command, view, (prior,))
+    assert options.original_pairs == {("Elira Vale", "Nolan Vale"), ("Nolan Vale", "Rowan Vale")}
+    for pair in options.original_pairs:
+        assert "sibling" in options.pairs[pair]
+        assert "rather_than" not in options.pairs[pair]
+
+
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
     import asyncio
 
