@@ -2203,3 +2203,7 @@ Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraph
 ### Graph keyboard target at e6df631570d1
 
 10,092 paths, 2,773,264 text lines, 116 binary candidates. Reviewed AppChromeWorldGraphStatus.tsx 20–30 and its tests 61–90, NativeGraphDemo.tsx 735–748, 1723 and 2146 and its test 475–515, WorldGraphCanvas.tsx 1533–1623. Header focus landed on the section, bypassing SVG keyboard handling. Move the existing ID to the interactive SVG, retaining node lookup and selection return. Two focused checks and TypeScript passed.
+
+### Relationship captions at 3fe22b03e7b3
+
+10,092 paths, 2,773,388 text lines and 116 binary candidates. Reviewed worldGraphCanvas/edgeCaption.ts 1–65, edgeCaption.test.ts 1–34 and WorldGraphCanvas.tsx 1363–1404 plus WorldGraphCanvas.test.tsx 846–895. A fully blocked arrow previously needed five path parses and 160 length samples. Measure once (32 samples), retain original placements in order and try the opposite midpoint before suppressing the label. Retain collision checks and accessible records. 18 focused tests and TypeScript passed.

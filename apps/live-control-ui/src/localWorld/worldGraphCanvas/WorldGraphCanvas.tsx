@@ -1377,19 +1377,13 @@ export function WorldGraphCanvas({
     // Selected connections take precedence; obscured captions remain in the full accessible record.
     captionEdges.sort((a, b) => Number(selected(b.edge)) - Number(selected(a.edge)));
     for (const { edge, geometry } of captionEdges) {
-      // Try the central span first, then slide the phrase along the same directed arrow.
-      // One blocked midpoint must not silence an otherwise spacious relationship.
-      for (const fraction of [.5, .35, .65, .2, .8]) {
-        const caption = edgeCaption(geometry.path, edge.kind, fraction, edgeLabelScale);
-        if (!caption || occupied.some(box => overlaps(box, caption.bounds))) continue;
-        const hitsNode = nodeShape === "circle"
-          ? nodeCircles.some(intersectsCaption(caption))
-          : nodeBounds.some(box => overlaps(box, caption.bounds));
-        if (hitsNode) continue;
-        occupied.push(caption.bounds);
-        captions.set(edge.id, caption);
-        break;
-      }
+      const caption = edgeCaption(geometry.path, edge.kind, edgeLabelScale, candidate =>
+        occupied.some(box => overlaps(box, candidate.bounds)) || (nodeShape === "circle"
+          ? nodeCircles.some(intersectsCaption(candidate))
+          : nodeBounds.some(box => overlaps(box, candidate.bounds))));
+      if (!caption) continue;
+      occupied.push(caption.bounds);
+      captions.set(edge.id, caption);
     }
     return renderedEdges.map(({ edge, geometry }) => {
       const label = edgeLabels.get(edge)!;
