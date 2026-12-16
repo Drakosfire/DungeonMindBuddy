@@ -972,3 +972,20 @@ On production `4f5e7f12196`, saved Build committed one directed relationship (14
 #### OM03 registered selection and trace
 
 Withhold a synthetic registration and reject both its stored selection and trace. Restore it and accept only its declared links. A verified Connect still requires the assertion. Render a non-Graph recovery without inventing a connection. These checks cover shared validation and presentation. Actual second-owner execution remains unobserved until S6.
+
+#### OM03 direction evidence
+
+Keep the saved Build lost-acknowledgement failure on `29e4e60064e1`. The same aliases as `2d06d0526bb9` produced the opposite structured proposal before checkpointing. The Graph persisted it once, recovery displayed that same record and Undo withdrew it. That is a failed write. The independent direction check at [the owner oracle](buddy_benchmark/old_mill_access.py) must still fail it. World Shepherd passed. Two earlier probes failed before inference because Node could not read a linked worker. Both pairs of disposable databases were removed. The admitted runs used a byte-identical local worker.
+
+Inject an inverse proposal for a bound possessive role and require zero changes. Reject an inverted pending identity group before it can freeze the wrong direction. Test typographic and straight apostrophes, plural names, multiword roles and names, and a nonmatching role. Preserve the existing wording, model settings, correction and explicit reversal checks. This is a contradiction check on evidence for a derived predicate. It supplies no independent proof for a verb or a role without such a span.
+
+**S5 intermediate comparison, before the direction repair.** Preflight `2d06d0526bb9` matched 64/65 on the first pass against `9d2f2889345a` (65/65). Saved Build 17/17, Prep 16/16, Adventure without Plan 16/16, blank Build 15/16. The blank natural clarification saved Elira Reed correctly but timed out after seven seconds waiting for the node heading. Later link, readback and Undo checks were unobserved on that attempt. All 65 protected fixtures matched and all databases were removed. 56/57 decision audits completed. A separate same-limit replay passed the missing case and audit (2342 ms first completion, 1838 ms effect, six Jev calls 7369/1114 input/output and two Luna calls 2267/239). Keep the timeout. No clean freeze.
+
+| Matched panel | Dispatch p50/p95 ms | First completion p50/p95 ms | Effect or last turn p50/p95 ms | Jev calls, in/out | Luna calls, in/out |
+| --- | --- | --- | --- | --- | --- |
+| Strongest | 245/303 | 3349/5350 | 1851/3353 | 291, 411035/62740 | 119, 131916/20493 |
+| Intermediate | 278/359 | 3361/5362 | 2340/3867 | 286, 408146/62931 | 118, 129734/21020 |
+
+Dispatch and effect latency increased. The panel mixed simultaneous local workloads. Attribution and ordinary question performance remain open. Completion is measured per turn, not time to first visible text. No priced cost supplied.
+
+**Direction controls.** On `29e4e60064e1` the two samples including the inversion used 12 Jev calls (21035/3325) and five Luna calls (6242/682). On `994a14e572b3`, both saved interruption boundaries, World namesakes, Prep spelling correction and blank Build explicit reversal passed 5/5. Dispatch 238/307 ms, first completion 3355/5367 ms and effect 1343/3342 ms. Jev 31 calls (49414/7759) and Luna 12 (14239/2315). No priced cost supplied. The injected inverse test establishes refusal before a write independently of whether the live model repeats its error.

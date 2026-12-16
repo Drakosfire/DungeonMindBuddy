@@ -1,6 +1,7 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
+import re
 from unicodedata import category
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
@@ -164,6 +165,46 @@ def separate_setting(message, refs, setting, decision):
     return False
 
 
+def supported_role_target(message, refs, predicate, targets):
+    """A derived role_of cannot contradict its own possessive evidence.
+
+    Check the exact spans already bound for this proposal. Never infer a
+    predicate, swap a pair or use the order of mentions as direction.
+    """
+    if not predicate.endswith("_of"):
+        return True
+    text = message.casefold()
+
+    def occurrences(term):
+        return {match.start() for form in {term, term.replace("_", " ")}
+                for match in name_matches(form, text)}
+
+    starts = occurrences(predicate.removesuffix("_of"))
+    possessive = re.compile(r"['’]s?\s+")
+    contradictions = {
+        end for alias, spans in refs.positions.items() if alias not in targets for _, end in spans
+        if (suffix := possessive.match(text, end)) and suffix.end() in starts
+    }
+    if not contradictions:
+        return True
+    # A separate background reference to just one participant is not
+    # evidence about this pair. A label never resolves conflicting facts.
+    literals = occurrences(predicate)
+    if not literals or len(refs.explicit) != 2:
+        return False
+    independent = False
+    for statement in re.finditer(r"[^.!?\n]+", text):
+        def contains(offset):
+            return statement.start() <= offset < statement.end()
+
+        if not all(any(contains(start) for start, _ in refs.positions[key]) for key in refs.explicit):
+            continue
+        if any(map(contains, contradictions)):
+            return False
+        independent |= any(map(contains, literals))
+    return independent
+
+
 def directed(command, envelope, refs, decision):
     predicate = decision["predicate"]
     if not permitted(envelope["graph"]["capabilities"], predicate):
@@ -177,9 +218,11 @@ def directed(command, envelope, refs, decision):
         fixed = refs.groups[common]
         missing = decision["missing"]
         used = {*aliases, common}
+        targets = set(aliases) if missing == "target" else {common}
     else:
         left, right = decision["source"], decision["target"]
         used = {left, right}
+        targets = {right}
         if left == right:
             raise ValueError("Same endpoint")
         source, target = refs.groups[left], refs.groups[right]
@@ -203,6 +246,8 @@ def directed(command, envelope, refs, decision):
     for alias in omitted:
         if not any(any(name_matches(name, predicate.replace("_", " "))) for name in refs.explicit.get(alias, ())):
             return "Which names belong in the relationship? Nothing changed."
+    if not supported_role_target(command.message, refs, predicate, targets):
+        return "I couldn’t verify the direction of that relationship. Nothing changed."
     if len(fixed) == 1 and len(options) > 1:
         options = tuple(p for p in options if p.object_id != fixed[0].object_id)
         if len(options) < 2:
