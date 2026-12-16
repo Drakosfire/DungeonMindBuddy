@@ -29,6 +29,17 @@ describe("BuildDocumentCreateControl", () => {
     onImportSubmit: vi.fn(),
   };
 
+  it("requests destinations only when Import or a draft destination picker opens", () => {
+    const loadDestinationOptions = vi.fn();
+    render(<BuildDocumentCreateControl {...baseProps} loadDestinationOptions={loadDestinationOptions} />);
+    expect(loadDestinationOptions).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("build-document-import-open"));
+    expect(loadDestinationOptions).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Close import source" }));
+    openDraftSave();
+    expect(loadDestinationOptions).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps an active PDF import open on Escape until closed explicitly", () => {
     render(<BuildDocumentCreateControl {...baseProps} />);
     act(() => window.dispatchEvent(new CustomEvent("dmb:build-pdf-drop", {
