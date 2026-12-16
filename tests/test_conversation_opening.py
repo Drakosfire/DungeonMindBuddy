@@ -327,3 +327,31 @@ def test_effect_root_uses_only_the_persisted_journal_reference():
     for journal, expected in ((None, turn_id), (root, root)):
         provenance = TurnProvenance.model_construct(graph_write_root_turn_id=journal)
         assert Turn.model_construct(turn_id=turn_id, provenance=provenance).effect_root == expected
+
+
+def test_registered_world_decision_and_trace_require_their_own_result_shape(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.context_trace import TracePiAction
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    sample = replace(catalog.CONNECT, key="sample_action", trace_links=frozenset())
+    event = dict(kind="native_retrieval_selected_v1", sequence=0, event_id=uuid4(),
+                 decision_request_id=uuid4(), controller_attempt_id=uuid4(), operation="finish_retrieval",
+                 world_action=sample.key, selected_handles=[],
+                 **{key: "a" * 64 for key in ("context_receipt_sha256", "execution_policy_sha256",
+                    "controller_envelope_sha256", "controller_response_sha256", "parent_request_sha256")})
+    trace = dict(sequence=0, elapsed_ms=1, operation_id=uuid4(), stage="recovered", tool=sample.key)
+    with pytest.raises(ValueError, match="Unknown World action"):
+        NativeRetrievalSelectedV1(**event)
+    with pytest.raises(ValueError, match="Unknown Pi action"):
+        TracePiAction(**trace)
+    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, sample.key: sample})
+    assert catalog.opening_choice(NativeRetrievalSelectedV1(**event)) == sample.key
+    assert TracePiAction(**trace).tool == sample.key
+    with pytest.raises(ValueError, match="links"):
+        TracePiAction(**trace, assertion_id="wrong")
+    trace.update(tool=catalog.CONNECT.key)
+    with pytest.raises(ValueError, match="links"):
+        TracePiAction(**trace)
+    assert TracePiAction(**trace, assertion_id="edge").assertion_id == "edge"

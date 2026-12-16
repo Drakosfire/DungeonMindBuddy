@@ -101,6 +101,7 @@ class Capability:
     alternatives: tuple[tuple[str, str], ...] = ()
 
     proposal_type: type | None = None
+    trace_links: frozenset[str] = frozenset()
 
     def owns(self, payload):
         return type(payload) in (self.pending_type, self.proposal_type)
@@ -124,7 +125,7 @@ CONNECT = Capability(
     "Save this directed fact.",
     connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.verified_change,
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
-    proposal_type=connect_objective.ConnectionProposal,
+    proposal_type=connect_objective.ConnectionProposal, trace_links=frozenset({"assertion_id"}),
 )
 CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
 

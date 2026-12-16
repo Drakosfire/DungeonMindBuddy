@@ -363,7 +363,7 @@ class TraceSourceReuse(TraceSourcePassage):
 class TracePiAction(TraceEvent):
     """Host observations only. The domain receipt remains the authority."""
     kind: Literal["pi_action"] = "pi_action"
-    tool: Literal["graph_connect", "graph_add", "graph_create_and_connect", "ask_user"]
+    tool: SafeTraceCode
     operation_id: UUID
     stage: Literal["unbound", "selected", "clarify", "discuss", "invoked", "committed", "recovered",
                    "already_exists", "rejected", "unknown", "committed_hidden"]
@@ -375,11 +375,20 @@ class TracePiAction(TraceEvent):
     def check_receipt(self):
         if self.tool == "ask_user" and self.stage != "clarify":
             raise ValueError("Only a question can finish ask_user")
-        verified = self.stage in {"committed", "recovered"}
-        if (self.assertion_id is not None) != (verified and self.tool != "graph_add"):
-            raise ValueError("Only verified connections carry an assertion")
-        if (self.node_id is not None) != (verified and self.tool != "graph_connect"):
-            raise ValueError("Only verified additions carry a node")
+        from .surface_action_catalog import CAPABILITIES
+
+        owner = CAPABILITIES.get(self.tool)
+        links = owner.trace_links if owner else {
+            "ask_user": set(),
+            "graph_add": {"node_id"},
+            "graph_create_and_connect": {"node_id", "assertion_id"},
+        }.get(self.tool)
+        if links is None:
+            raise ValueError("Unknown Pi action")
+        expected = links if self.stage in {"committed", "recovered"} else set()
+        actual = {key for key in ("node_id", "assertion_id") if getattr(self, key) is not None}
+        if actual != expected:
+            raise ValueError("Action links do not match the verified result")
         return self
 
 

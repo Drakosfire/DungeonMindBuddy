@@ -13,7 +13,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
@@ -61,12 +61,20 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    world_action: Literal["graph_connect", "cancel_connection"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
     eligible_offer_sha256: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda value: value is None)
+
+    @field_validator("world_action")
+    @classmethod
+    def registered_world_action(cls, value):
+        from .surface_action_catalog import CANCEL_CONNECT, CAPABILITIES
+        if value is not None and value != CANCEL_CONNECT and value not in CAPABILITIES:
+            raise ValueError("Unknown World action")
+        return value
 
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
