@@ -124,8 +124,29 @@ def test_duplicate_workflow_vote_even_if_both_agree():
         check_run(result, state, audit, ["open"])
     attempt["decision_actions"].pop()
     attempt["observations"].append(dict(call, provider_attempt_id="two"))
-    offers["two"] = [{"action": ["fact_0", "interpret", "unknown"]}]
-    audit["votes"] = {"answer": ["fact_0"]}
+    attempt["observations"].pop()
+    search = dict(call, provider="openai", provider_attempt_id="search", connect_resolution="search")
+    attempt["observations"].append(search)
+    with pytest.raises(AssertionError, match="Unmatched search"):
+        check_run(result, state, audit, ["open"])
+    attempt["observations"].pop()
+    redundant = dict(case["events"][0])
+    del redundant["fact"]
+    case["events"].insert(0, redundant)
+    with pytest.raises(AssertionError, match="Repeated inspection"):
+        check_run(result, state, audit, ["open"])
+    case["events"].pop(0)
+    attempt["observations"].append(dict(call, provider_attempt_id="two"))
+    offers["two"] = [{"action": ["fact_0", "fact_1", "interpret", "unknown"]}]
+    audit["votes"] = {"answer": [dict(selected="fact_0", descriptions={
+        "fact_0": "Vale → patron of → Weaver", "fact_1": "Weaver → patron of → Vale"})]}
+    case["events"][0]["proposal"] = dict(
+        labels={"a": "Vale", "b": "Weaver"}, groups={"a": ["vale"], "b": ["weaver"]},
+        decision=dict(source="a", target="b", predicate="patron_of"))
+    audit["votes"]["answer"][0]["selected"] = "fact_1"
+    with pytest.raises(AssertionError, match="Ignored selected"):
+        check_run(result, state, audit, ["open"])
+    audit["votes"]["answer"][0]["selected"] = "fact_0"
     assert check_run(result, state, audit, ["open"]) == 2
     attempt["observations"].append(dict(call, provider="openai", provider_attempt_id="three",
                                         connect_resolution="connect"))
@@ -149,3 +170,21 @@ def test_wrong_question_fails_even_before_the_user_answers():
     pending["fixed"], pending["alternatives"][1] = pending["alternatives"][1], pending["fixed"]
     with pytest.raises(AssertionError):
         check_patron_question(result, audit, namesakes=False)
+
+
+def test_rejected_candidates_stay_excluded_and_only_the_user_hint_advances_search():
+    from hashlib import sha256
+    from evals.buddy_benchmark.old_mill_decisions import check_question_change
+
+    initial = dict(fixed="mill", predicate="leads", missing="source", origin_turn="q",
+                   question_turn="q", binding_version=1, native_world_id="w", revision_id="rev",
+                   rejected=[], searches=[], alternatives=[{"object_id": "first"}], no_match=False)
+    rejected = dict(initial, rejected=["first"], alternatives=[], question_turn="r")
+    check_question_change(initial, rejected, "reject", {"turn_id": "r"})
+    saved = dict(turn_id="s", user_text="  OTHER  ")
+    offered = dict(rejected, alternatives=[{"object_id": "next"}], question_turn="s",
+                   searches=[sha256(b"other").hexdigest()])
+    check_question_change(rejected, offered, "search", saved)
+    for bad in (dict(rejected=[]), dict(alternatives=[{"object_id": "first"}]), dict(searches=["wrong"])):
+        with pytest.raises(AssertionError):
+            check_question_change(rejected, offered | bad, "search", saved)

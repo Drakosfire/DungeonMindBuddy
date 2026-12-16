@@ -2,6 +2,7 @@
 
 import json
 import os
+from hashlib import sha256
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -9,10 +10,12 @@ from unittest.mock import patch
 @contextmanager
 def observe_connect():
     """Observe actual Pi calls and their results in the isolated, single-client fixture."""
+    from apps.live_control_server.services import pi_connect_evidence
     from apps.live_control_server.services.pi_graph_connect import GraphConnect
     from apps.live_control_server.services.plan_jev_dispatch import _ObservedJevTransport
 
     events, offers, votes = [], {}, {}
+    directed = pi_connect_evidence.directed
     decide = GraphConnect.decide
     invoke = GraphConnect.invoke
     dispatch = _ObservedJevTransport.handle_async_request
@@ -26,8 +29,17 @@ def observe_connect():
 
     async def observe_decision(action, request):
         decision = await decide(action, request)
-        votes.setdefault(str(action.command.turn_id), []).append(decision["action"])
+        votes.setdefault(str(action.command.turn_id), []).append(dict(
+            selected=decision["action"], descriptions=request.questions[0].option_descriptions))
         return decision
+
+    def observe_directed(command, envelope, refs, decision):
+        # Single-client fixture. Capture candidate identities before binding.
+        events[-1]["proposal"] = dict(
+            labels=refs.labels, groups={k: [p.object_id for p in group] for k, group in refs.groups.items()},
+            decision=decision,
+        )
+        return directed(command, envelope, refs, decision)
 
     async def capture(action, call):
         event = dict(turn=str(action.command.turn_id), operation=str(action.identity.operation_id),
@@ -49,6 +61,7 @@ def observe_connect():
 
     with (patch.object(GraphConnect, "invoke", capture),
           patch.object(GraphConnect, "decide", observe_decision),
+          patch.object(pi_connect_evidence, "directed", observe_directed),
           patch.object(_ObservedJevTransport, "handle_async_request", observe_dispatch)):
         yield dict(events=events, offers=offers, votes=votes)
 
@@ -119,6 +132,46 @@ def check_effect(turn, events, operations, expected):
     assert calls[0].get("fact") == expected and calls[0] is events[-1], "Work after completion"
 
 
+def check_question_change(previous, pending, change, saved):
+    for field in ("fixed", "predicate", "missing", "origin_turn", "binding_version", "native_world_id"):
+        assert pending[field] == previous[field], "Changed a settled field"
+    updated = dict(previous, question_turn=saved["turn_id"])
+    if change == "reject":
+        rejected = previous["rejected"] + [p["object_id"] for p in previous["alternatives"]]
+        updated.update(alternatives=[], no_match=False, rejected=rejected)
+    elif change == "search":
+        assert previous["rejected"] and not previous["alternatives"]
+        choices = pending["alternatives"]
+        assert not set(previous["rejected"]).intersection(p["object_id"] for p in choices)
+        revision = pending["revision_id"]
+        keys = previous["searches"] if previous["revision_id"] == revision else []
+        hint = sha256(" ".join(saved["user_text"].casefold().split()).encode()).hexdigest()
+        if hint in keys:
+            assert not choices
+        else:
+            keys = [*keys, hint]
+        updated.update(alternatives=choices, revision_id=revision, no_match=not choices, searches=keys)
+    else:
+        assert change == "unresolved"
+    assert updated == pending, "Unrequested change to choices or history"
+
+
+def check_fact_vote(vote, steps, pending, expected):
+    proposal, = [e["proposal"] for e in steps if "proposal" in e]
+    decision = proposal["decision"]
+    labels, groups = proposal["labels"], proposal["groups"]
+    source, target = decision["source"], decision["target"]
+    predicate = decision["predicate"]
+    label = f"{labels[source]} → {predicate.replace('_', ' ')} → {labels[target]}"
+    assert vote["descriptions"][vote["selected"]] == label, "Ignored selected whole fact"
+    if pending:
+        missing, fixed = (source, target) if pending["missing"] == "source" else (target, source)
+        assert groups[fixed] == [pending["fixed"]["object_id"]] and predicate == pending["predicate"]
+        assert set(groups[missing]) == {p["object_id"] for p in pending["alternatives"]}
+    else:
+        assert groups[source] == [expected[0]] and groups[target] == [expected[2]] and predicate == expected[1]
+
+
 def check_turn(turn, events, objective, operations, *, previous, change, expected, explicit=False):
     """Score one transferred Connect turn. The caller supplies the case's authorized change."""
     saved = turn["saved"]
@@ -132,16 +185,26 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
     opening = [d for d in attempts[0].get("decision_actions") or []
                if d["action"] in {"scope_recorded", "opening_validated"}]
     calls = dispatches(attempts)
+    tools = [event["tool"] for event in events]
+    if change == "cancel":
+        assert not tools
+    else:
+        assert tools and tools[0] == "inspect_graph" and tools[-1] in {"ask_user", "graph_connect"}
+        assert all(name == "search_graph" for name in tools[1:-1]), "Repeated inspection"
+    searches = tools.count("search_graph")
     if previous is None:
         assert change == "open", "Expected a different continuation"
         assert len(opening) == 1 and opening[0]["choice"] == "graph_connect", "Expected one opening"
         assert opening[0]["provider_attempt_id"] in calls
         assert not objective["previous"] and not objective["continuation"]
         resolved = [c["connect_resolution"] for c in calls.values() if c.get("connect_resolution")]
+        assert searches == resolved.count("search") <= 1, "Unmatched search decision"
+        assert resolved[:searches] == ["search"] * searches
         assert len([name for name in resolved if name != "search"]) <= 1, "Repeated directed interpretation"
         assert all(call.get("connect_resolution") or call["provider"] == "typesafe"
                    for call in calls.values()), "Unexpected writer during Connect"
     else:
+        assert searches <= (2 if change == "search" else 0), "Unauthorized search"
         assert not opening and objective["previous"] == previous["question_turn"], "Reopened or stale objective"
         decision = objective["continuation"]
         assert check_answer(previous, decision, change, turn_id) == expected, "Wrong settled tuple"
@@ -166,7 +229,10 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
             value = event["arguments"][name]
             assert value == choices if name == "choices" else value in choices
         if event["tool"] == "search_graph":
-            key = (event["revision"], " ".join(event["query"].casefold().split()))
+            query = " ".join(event["query"].casefold().split())
+            if change == "search":
+                assert query == " ".join(saved["user_text"].casefold().split())
+            key = (event["revision"], query)
             assert key not in reads, "Duplicate retrieval for unchanged gap"
             reads.add(key)
     pending = objective["pending"]
@@ -176,10 +242,7 @@ def check_turn(turn, events, objective, operations, *, previous, change, expecte
         assert events and events[-1]["tool"] == "ask_user"
         assert all(e.get("question", pending) == pending for e in events) and events[-1]["question"] == pending
         if previous:
-            if change == "unresolved":
-                assert pending == {**previous, "question_turn": turn_id}, "Unrequested change to choices"
-            for field in ("fixed", "predicate", "missing", "origin_turn", "binding_version", "native_world_id"):
-                assert pending[field] == previous[field], "Changed a settled field"
+            check_question_change(previous, pending, change, saved)
     elif previous:
         assert (expected is None) == (change == "cancel")
         assert objective["outcome"] == ("committed" if expected else "cancelled")
@@ -252,9 +315,10 @@ def check_run(result, state, audit, changes):
         votes = audit["votes"].get(key, [])
         assert len(votes) == (len(menus) - 1 if previous is None else 0), "Missing effective decision"
         if votes:
-            assert votes[0] in menus[-1]["action"]
-            assert votes[0] != "unknown", "Executed despite an unresolved fact"
-            if votes[0].startswith("fact_"):
+            selected = votes[0]["selected"]
+            assert selected in menus[-1]["action"]
+            assert selected != "unknown", "Executed despite an unresolved fact"
+            if selected.startswith("fact_"):
                 assert not any(c.get("connect_resolution") for c in calls.values()), "Reinterpreted settled fact"
         expected = None
         if turn["saved"].get("graph_write_receipt"):
@@ -265,6 +329,8 @@ def check_run(result, state, audit, changes):
             op, = audit["journal"]
             assert [audit["journal"][op][k] for k in fields] == expected, "Journal does not match readback"
             assert steps and all(e["operation"] == op for e in steps)
+        if votes and votes[0]["selected"].startswith("fact_"):
+            check_fact_vote(votes[0], steps, objective["pending"], expected)
         check_turn(turn, steps, objective, state["operations"], previous=previous, change=explicit.get(change, change),
                    expected=expected, explicit=change in explicit)
         previous = objective["pending"]
