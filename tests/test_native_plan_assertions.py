@@ -2748,3 +2748,35 @@ def test_citation_closure_counts_distinct_evidence_across_reads(monkeypatch):
     completion.native_assertion_citations[0].read_event_id = "unadmitted-read"
     with pytest.raises(ValueError, match="lacks exact included support"):
         owner.validate_citation_records(completion, None, None, reads)
+
+
+def test_relationship_grounding_uses_exact_admitted_names_and_support():
+    from application_state.agent_conversation.native_corpus import NativeBodySupport
+    from application_state.agent_conversation.native_plan_assertions import NativeAssertionLocationV1
+    from application_state.agent_conversation.surface_evidence_answer import _ground_relationship
+
+    pin = NativeAssertionLocationV1(evidence_ref_id="pin", source_artifact_id="doc",
+        source_revision_id="rev", body_sha256="a"*64, start_byte=10, end_byte=20, span_sha256="b"*64)
+    def record(subject, predicate, value):
+        return None, SimpleNamespace(spans=[pin], assertion=SimpleNamespace(
+            subject_entity_id=subject, predicate=predicate, value=value, assertion_id=subject + predicate))
+
+    def name(subject):
+        return record(subject, "dnd5e:name", SimpleNamespace(kind="literal", value=subject))
+
+    def excerpt(start, revision="rev"):
+        source = SimpleNamespace(artifact=SimpleNamespace(source_artifact_id="doc"),
+            revision=SimpleNamespace(source_revision_id=revision, content_sha256="a"*64))
+        section = SimpleNamespace(byte_start=start, byte_end=start+10)
+        read = SimpleNamespace(excerpt=SimpleNamespace(section=section, text="0123456789"))
+        return NativeBodySupport("body0", read, SimpleNamespace(source=source))
+
+    edge = record("A", "leads", SimpleNamespace(kind="entity_ref", entity_id="B"))
+    available = [edge, name("B"), name("C")]
+    claimed = "C leads B."
+    gap = _ground_relationship(claimed, available, selected={"Aleads"})
+    assert "can’t verify" in gap and claimed not in gap
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(10)]) == gap
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(0)]) == claimed
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(10, "old")]) == claimed
+    assert _ground_relationship("A leads B.", available + [name("A")], selected={"Aleads"}) == "A leads B."
