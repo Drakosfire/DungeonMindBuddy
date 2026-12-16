@@ -2,6 +2,17 @@ import { useEffect, useState } from "react";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import type { NativeGraphDemoApi, UnresolvedGraphMention } from "./nativeGraphDemoApi";
 
+// The mention endpoint counts Unicode code points. Local object search keeps the full query.
+function mentionTerm(query: string) {
+  const trimmed = query.trim();
+  let end = 0, count = 0;
+  for (const character of trimmed) {
+    end += character.length;
+    if (++count === 120) break;
+  }
+  return count < 2 ? "" : trimmed.slice(0, end);
+}
+
 export function GraphUnresolvedMentions({ query, search, buildHref }: {
   query: string;
   search: NonNullable<NativeGraphDemoApi["searchMentions"]>;
@@ -12,9 +23,10 @@ export function GraphUnresolvedMentions({ query, search, buildHref }: {
     search: typeof search;
     mentions?: readonly UnresolvedGraphMention[];
   }>();
-  const term = query.trim().slice(0, 120);
+  const term = mentionTerm(query);
   useEffect(() => {
-    if (term.length < 2) return;
+    setResult(undefined);
+    if (!term) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void search(term, controller.signal).then(mentions => {
@@ -26,7 +38,7 @@ export function GraphUnresolvedMentions({ query, search, buildHref }: {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [term, search]);
 
-  if (term.length < 2 || result?.query !== term || result.search !== search) return null;
+  if (!term || result?.query !== term || result.search !== search) return null;
   if (!result.mentions) return <p role="status">Document mentions are unavailable.</p>;
   if (!result.mentions.length) return null;
   return <section aria-label="Unresolved document mentions">

@@ -4,6 +4,7 @@ import { Blob as NodeBlob } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import * as explorer from "./graphNodeExplorerModel";
 import * as presentation from "./nativeGraphPresentation";
 import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
@@ -72,6 +73,34 @@ it("finds unresolved document mentions without presenting them as Graph objects"
   expect(link).toHaveAttribute("href", `/build?world=pilot&documentId=${documentId}`);
   expect(searchMentions).toHaveBeenCalledWith("Élodie", expect.any(AbortSignal));
   expect(screen.queryByRole("button", { name: /Explore Élodie/ })).toBeNull();
+});
+
+it("bounds document mentions by code point and discards stale links on retyping", async () => {
+  vi.useFakeTimers();
+  try {
+    const search = vi.fn(async (_query: string, _signal: AbortSignal) => [
+      { document_id: "page", label: "Mill", title: "Notes" },
+    ]);
+    const mentions = (query: string) => <GraphUnresolvedMentions query={query} search={search} buildHref="/build" />;
+    const { rerender } = render(mentions(" 🌿 "));
+    const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    await debounce();
+    expect(search).not.toHaveBeenCalled();
+    const term = "a".repeat(119) + "🌿";
+    rerender(mentions(term + "extra"));
+    await debounce();
+    expect(search).toHaveBeenCalledWith(term, expect.any(AbortSignal));
+    expect(screen.getByRole("link", { name: "Mill Notes" })).toBeVisible();
+    rerender(mentions("other"));
+    expect(search.mock.calls[0][1].aborted).toBe(true);
+    rerender(mentions(term));
+    expect(screen.queryByRole("link", { name: "Mill Notes" })).toBeNull();
+    await debounce();
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: "Mill Notes" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const initialCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
