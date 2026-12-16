@@ -2,7 +2,7 @@ import {createGraphObjectSearch} from '../worldGraph/graphObjectSearch';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {getNativeSourceCatalog,readNativeSource} from '../api/liveApi';
 import {sameInspectionPin} from '../api/nativeGraphInspection';
-import {isNativeSourceSections,type NativeSourceSection} from '../api/nativeSourceInspection';
+import {indexNativeSourceSections,type IndexedSourceSection} from '../api/nativeSourceInspection';
 import type {AuthoredSourceReferenceV1} from '../api/types';
 import type {AuthoredRecapPassage,NativeSourceCatalog,NativeSourceMetadata} from '../api/nativeSourceInspection';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
@@ -27,7 +27,7 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
  const [catalog,setCatalog]=useState<NativeSourceCatalog|null>(null),[failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0),[query,setQuery]=useState(''),[kind,setKind]=useState<string>(initialKind),[campaign,setCampaign]=useState(''),[session,setSession]=useState('');
  const [readAttempt,setReadAttempt]=useState(0);
- const [sections,setSections]=useState<NativeSourceSection[]>([]),[passage,setPassage]=useState('');
+ const [sections,setSections]=useState<IndexedSourceSection[]>([]),[passage,setPassage]=useState('');
  const [recapPassages,setRecapPassages]=useState<AuthoredRecapPassage[]>([]);
  const [selected,setSelected]=useState<NativeSourceMetadata|null>(null),[body,setBody]=useState<string|null>(null),[readFailure,setReadFailure]=useState<string|null>(null);
  const attachingRecap=Boolean(onChoose)&&selected?.source_artifact.source_classification==='dungeonbuddy.source:session_recap';
@@ -54,19 +54,19 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
    ...(attachingRecap?{include_recap_passages:true}:{})},abort.signal)
    .then(packet=>{if(!active)return;
     if(packet.schema!=='dmb_native_source_body_v1'||!sameInspectionPin(packet.scope,current.scope)||packet.source.status!=='available'||typeof packet.source.body_text!=='string'||packet.source.source_artifact_id!==selected.source_artifact.source_artifact_id||packet.source.source_revision_id!==selected.source_revision.source_revision_id||packet.source.body_sha256!==selected.source_revision.content_sha256||packet.source.evidence_ref_id!==evidence)throw new Error('The exact source is unavailable. Refresh sources and choose it again.');
-    if(packet.section_catalog!==null&&!isNativeSourceSections(packet.section_catalog,packet.source.body_text))throw new Error('The exact source passages are unavailable. Refresh sources and choose it again.');
+    const indexed=packet.section_catalog===null?[]:indexNativeSourceSections(packet.section_catalog,packet.source.body_text);
+    if(!indexed)throw new Error('The exact source passages are unavailable. Refresh sources and choose it again.');
     if(attachingRecap)setRecapPassages(packet.authored_recap_passages??[]);
-    setSections(packet.section_catalog?.sections??[]);setBody(packet.source.body_text);
+    setSections(indexed);setBody(packet.source.body_text);
    }).catch(e=>{if(active&&!abort.signal.aborted)setReadFailure(failureText(e));});
   return()=>{active=false;abort.abort();};
  },[current,selected,readAttempt,attachingRecap]);
- const characters=useMemo(()=>body===null?[]:Array.from(body),[body]);
  const selectedSection=sections.find(section=>section.section_id===passage);
- const passages=sections.filter(section=>section.char_start!==0||section.char_end!==characters.length);
+ const passages=sections.length>1?sections:[];
  const selectedRecapPassage=recapPassages.find(section=>section.section_id===passage);
- const visibleBody=selectedRecapPassage&&body!==null
+ const visibleBody=useMemo(()=>selectedRecapPassage&&body!==null
   ?new TextDecoder('utf-8',{ignoreBOM:true}).decode(new TextEncoder().encode(body).subarray(selectedRecapPassage.byte_start,selectedRecapPassage.byte_end))
-  :selectedSection?characters.slice(selectedSection.char_start,selectedSection.char_end).join(''):body;
+  :selectedSection?body?.slice(selectedSection.startUtf16,selectedSection.endUtf16):body,[body,selectedSection,selectedRecapPassage]);
  const sources=useMemo(()=>current?.catalogue.sources??[],[current]);
  const campaigns=useMemo(()=>[...new Set(sources.flatMap(s=>s.navigation.campaign_id?[s.navigation.campaign_id]:[]))].sort(),[sources]);
  const sessions=useMemo(()=>[...new Set(sources.filter(s=>!campaign||s.navigation.campaign_id===campaign)
