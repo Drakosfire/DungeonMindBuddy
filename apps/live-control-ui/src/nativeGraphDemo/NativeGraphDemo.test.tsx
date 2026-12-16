@@ -492,8 +492,10 @@ describe("NativeGraphDemo", () => {
 
     const mara = await screen.findByRole("button", { name: /Mara, npc/i });
     const canvas = document.getElementById("loaded-native-graph-canvas");
-    expect(canvas).toHaveAttribute("tabindex", "-1");
     const svg = screen.getByRole("group", { name: "DungeonMind native graph world graph" });
+    expect(canvas).toBe(svg);
+    canvas?.focus();
+    expect(svg).toHaveFocus();
     let svgWidth = 640;
     vi.spyOn(svg, "getBoundingClientRect").mockImplementation(() => ({ width: svgWidth, height: 360, x: 0, y: 0, top: 0, right: svgWidth, bottom: 360, left: 0, toJSON: () => ({}) }));
     act(() => notifySvgResize([{ contentRect: { width: 640, height: 360 } } as ResizeObserverEntry], {} as ResizeObserver));

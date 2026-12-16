@@ -1530,7 +1530,7 @@ export function WorldGraphCanvas({
   </div>;
 
   return (
-    <section id={canvasId} tabIndex={canvasId ? -1 : undefined} className={`world-graph-canvas${externalControls ? " world-graph-canvas--external-controls" : ""}${fullCorpus ? " world-graph-canvas--full" : ""}`} aria-label="Local World graph canvas" aria-busy={busy}
+    <section className={`world-graph-canvas${externalControls ? " world-graph-canvas--external-controls" : ""}${fullCorpus ? " world-graph-canvas--full" : ""}`} aria-label="Local World graph canvas" aria-busy={busy}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         if (!palette && !gestureRef.current) return;
@@ -1580,6 +1580,7 @@ export function WorldGraphCanvas({
       <div className="world-graph-canvas__viewport">
         {inspectedEdgeId && projection.edges.some(edge => edge.id === inspectedEdgeId) ? <div className="world-graph-canvas__edge-disclosure" role="tooltip">{accessibleRelationshipLabel(projection.edges.find(edge => edge.id === inspectedEdgeId)!, nodeNames)}</div> : null}
         <svg
+          id={canvasId}
           ref={svgRef}
           className={`world-graph-canvas__svg${isPanning ? " is-panning" : ""}`}
           data-drag-mode={fullCorpus && !moveNodesMode ? "pan" : "move"}

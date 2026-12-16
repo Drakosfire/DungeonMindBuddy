@@ -2199,3 +2199,7 @@ The full graph used a 17-unit name baseline below center even on 18-unit circles
 ### Graph fit threshold at dd5458cc9537
 
 Reviewed worldGraphCanvas/WorldGraphCanvas.tsx 736–751 and 1625 and WorldGraphCanvas.test.tsx 1683–1698. Live #7440 widened the band but reduced median diameter from 32.24 to 29.70 CSS px. When only the geometry fits above the relationship threshold, keep names just below that threshold. Focused layouts render relationships at every zoom and need detail bounds. Regression initially fit at 85.25% and now approaches 90% with manual zoom revealing relationships. 18 focused checks and TypeScript passed. Excluded the unrelated palette test after jsdom rejected the existing dialog:modal selector at line 941.
+
+### Graph keyboard target at e6df631570d1
+
+10,092 paths, 2,773,264 text lines, 116 binary candidates. Reviewed AppChromeWorldGraphStatus.tsx 20–30 and its tests 61–90, NativeGraphDemo.tsx 735–748, 1723 and 2146 and its test 475–515, WorldGraphCanvas.tsx 1533–1623. Header focus landed on the section, bypassing SVG keyboard handling. Move the existing ID to the interactive SVG, retaining node lookup and selection return. Two focused checks and TypeScript passed.
