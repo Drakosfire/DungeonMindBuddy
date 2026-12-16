@@ -1706,6 +1706,10 @@ function admittedReadResponse(response: Response, assertCurrent: () => void): Re
 }
 
 const nativeGraphQueries = new Set([
+  "/api/live/native-source-inspection/catalog",
+  "/api/live/native-source-inspection/read",
+  "/api/live/native-source-inspection/published-recap",
+  "/api/live/native-source-inspection/published-recap/objects",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-inspection/catalog",
   "/api/live/native-graph-inspection/read",
