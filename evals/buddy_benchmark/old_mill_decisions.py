@@ -293,6 +293,7 @@ def check_run(result, state, audit, changes):
         openings = [m for m in menus if "requested_work" in m]
         assert len(openings) == int(previous is None), "Repeated or missing workflow menu"
         if previous is None:
+            assert calls and "requested_work" in audit["offers"][next(iter(calls))][0], "Late workflow decision"
             assert any("requested_work" in audit["offers"][a["provider_attempt_id"]][0]
                        for a in attempts[0].get("decision_actions") or []
                        if a["action"] in {"scope_recorded", "opening_validated"}), "Wrong workflow provider"
@@ -318,8 +319,14 @@ def check_run(result, state, audit, changes):
             selected = votes[0]["selected"]
             assert selected in menus[-1]["action"]
             assert selected != "unknown", "Executed despite an unresolved fact"
+            sequence = list(calls.values())
+            index, = [i for i, call in enumerate(sequence)
+                      if call["provider"] == "typesafe" and "action" in audit["offers"][call["provider_attempt_id"]][0]]
+            assert all(c.get("connect_resolution") == "search" for c in sequence[1:index])
             if selected.startswith("fact_"):
-                assert not any(c.get("connect_resolution") for c in calls.values()), "Reinterpreted settled fact"
+                assert index == len(sequence) - 1, "Reinterpreted settled fact"
+            else:
+                assert sequence[index + 1:] and sequence[index + 1].get("connect_resolution"), "Missing interpretation"
         expected = None
         if turn["saved"].get("graph_write_receipt"):
             # The original fixture has already checked this edge against its independent gold.

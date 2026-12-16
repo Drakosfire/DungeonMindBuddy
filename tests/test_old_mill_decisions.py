@@ -146,7 +146,18 @@ def test_duplicate_workflow_vote_even_if_both_agree():
     audit["votes"]["answer"][0]["selected"] = "fact_1"
     with pytest.raises(AssertionError, match="Ignored selected"):
         check_run(result, state, audit, ["open"])
+    audit["votes"]["answer"][0]["selected"] = "interpret"
+    with pytest.raises(AssertionError, match="Missing interpretation"):
+        check_run(result, state, audit, ["open"])
     audit["votes"]["answer"][0]["selected"] = "fact_0"
+    attempt["observations"].insert(1, search)
+    event = case["events"][0]
+    case["events"].insert(0, redundant)
+    event.update(tool="search_graph", offered=dict(name="search_graph", choices={}), revision="pin", query="Vale")
+    assert check_run(result, state, audit, ["open"]) == 3
+    attempt["observations"].pop(1)
+    case["events"].pop(0)
+    event.update(tool="inspect_graph", offered=dict(name="inspect_graph", choices={}))
     assert check_run(result, state, audit, ["open"]) == 2
     attempt["observations"].append(dict(call, provider="openai", provider_attempt_id="three",
                                         connect_resolution="connect"))
