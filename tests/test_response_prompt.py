@@ -23,7 +23,7 @@ def test_component_manifest_is_host_only_and_binds_actual_instructions():
     prompt = compose_response_prompt()
     manifest = prompt.manifest()
     assert manifest["instructions_sha256"] == sha256(prompt.instructions.encode()).hexdigest()
-    assert [c["version"] for c in manifest["components"]] == ["1", "1", "3", "1"]
+    assert [c["version"] for c in manifest["components"]] == ["1", "1", "4", "1"]
     assert "\n\n".join(c["text"] for c in manifest["components"]) == prompt.instructions
     assert all(c["sha256"] == sha256(c["text"].encode()).hexdigest() for c in manifest["components"])
     assert "sha256" not in prompt.instructions and "buddy_response_v1" not in prompt.instructions

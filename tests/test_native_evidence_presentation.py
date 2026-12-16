@@ -193,7 +193,17 @@ def test_relationship_names_follow_the_directed_aliases_and_admitted_support():
     for item in (incoming, outgoing):
         del item["assertion"]["directed_relationship"]
     assert expected_semantic_frame(host, frame) == frame
+    rows[0]["assertion"]["predicate"] = "custom:mentor_of"
+    retained = semantic_frame(host, role_labels=False)
+    assert expected_semantic_frame(host, retained) == retained
+    roles = semantic_frame(host)
+    role_fact = roles["native_assertions"]["assertions"][0]["assertion"]
+    assert role_fact["role_relationship"] == '[assertion0] "Jory" is mentor of "Dara" (names: assertion3, assertion2)'
+    assert "directed_relationship" not in role_fact
+    assert expected_semantic_frame(host, roles) == roles
+    role_fact["role_relationship"] = '[assertion0] "Dara" is mentor of "Jory" (names: assertion3, assertion2)'
+    assert expected_semantic_frame(host, roles) != roles
     rows.append(name("a", "Another name"))
     rows.pop(3)
     projected = semantic_frame(host)["native_assertions"]["assertions"]
-    assert all("directed_relationship" not in item["assertion"] for item in projected)
+    assert all(not {"directed_relationship", "role_relationship"}.intersection(item["assertion"]) for item in projected)

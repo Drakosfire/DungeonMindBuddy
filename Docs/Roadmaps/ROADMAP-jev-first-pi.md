@@ -134,6 +134,10 @@ A publication during a successful hint lookup previously retired the whole quest
 
 Keep the distinction between permission and topic. The opening records Jev’s guidance choice as discussion with no write authority. The shared writer consumes the recorded topic without another vote, inference from user wording or diagnostic lookup. [Graph guidance](../../evals/old-mill.md#om03-graph-guidance) improved from 0/4 to 4/4 usable instructions locally, with four hypothetical controls. Verify live and retain the independent recovery gate.
 
+### J01d relationship perspective
+
+[#7407](https://github.com/Drakosfire/DungeonMindBuddy/pull/7407) and [#7408](https://github.com/Drakosfire/DungeonMindBuddy/pull/7408) deployed together at `b4fd4046540`. [Signed-in guidance passed, but a lookup cited the inverse relationship](../../evals/old-mill.md#om03-relationship-perspective). The full mounted repeat passed 64/65 effects and 56/57 Connect audits. Keep the saved Build split reversal, hosted direction, device recovery and cleanup gates open.
+
 ### J01 decision checks
 
 Extend the [Old Mill OM03 runner](../../evals/buddy_benchmark/old_mill_access.py) and [interruption control](../../evals/buddy_benchmark/old_mill_connect.py). Define allowed changes and forbidden calls per turn in the offline scorer. Keep gold and host metadata out of model inputs. Join actual provider dispatches, Pi tools and owner receipts by attempt. Count each dispatch once. Record each decision’s purpose, offered choices, objective revision before and after, settled fields, invalidation evidence and remaining gap. Fail on missing evidence, a redundant offer or vote, unexpected field changes or a duplicate read without a new gap. Include negative tests where a second vote agrees with the first and the edge is correct, and where an invalidation is fabricated or stale.

@@ -386,9 +386,9 @@ def exercise(out, bundle, surface, variant, changes):
                        FROM application_state.native_graph_explorer_operations
                        WHERE request_json::jsonb->>'kind' = 'connect'"""
                 ))
-            if variant == "dense-patron":
+            if variant in old_mill_access.PRIOR_FACTS:
                 state = json.loads((out / "state.json").read_text())
-                assert len(state["seeded"]) == 6
+                assert len(state["seeded"]) == len(old_mill_access.PRIOR_FACTS[variant])
                 audit["seeded"] = {key: audit["journal"].pop(key) for key in state["seeded"]}
             (out / "decisions.json").write_text(json.dumps(audit))
     result = json.loads((out / "result.json").read_text())
@@ -414,7 +414,7 @@ def check_patron_question(result, audit, *, namesakes):
 # These expectations describe only Connect turns. Incidental chat and the fresh
 # readback are checked by the existing fixture and never receive this mapping.
 CASES = {
-    **dict.fromkeys(("command", "dense-patron", "role", "long-role", "reverse", "reports", "natural", "patron",
+    **dict.fromkeys(("command", "dense-patron", "network-incoming", "network-outgoing", "role", "long-role", "reverse", "reports", "natural", "patron",
                      "guard", "ownership", "context", "loaded-retry", "frozen-ack", "frozen-retry",
                      "ambiguous", "shepherd"), ("open",)),
     **dict.fromkeys(("resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",

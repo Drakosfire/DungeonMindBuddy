@@ -577,7 +577,7 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
     lane = published_lane
     runtime = transport.runtime(lane.repo, dungeonbuddy_world_domain_contract(),
         dungeonbuddy_dnd5e_custom_predicate_profile(), now=NOW, operation_id="plan-relationship")
-    link = wk.CreateRelationship("tie", wk.DurableObjectRef(lane.ids["B"]), "dungeonbuddy.custom:knows",
+    link = wk.CreateRelationship("tie", wk.DurableObjectRef(lane.ids["B"]), "dungeonbuddy.custom:mentor_of",
         wk.DurableObjectRef(lane.ids["A"]), replace(lane.meta, domain_metadata=()))
     runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(
         lane.world.world_id, "fixture", (link,))), confirmed_by=GM.subject)
@@ -589,17 +589,21 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
     events = [e.model_copy(update={"execution_policy_sha256": root.execution_policy_sha256})
               if hasattr(e, "execution_policy_sha256") else e for e in record.events]
     record = execution(context.context_receipt_sha256, policy, events)
-    current = semantic_frame(model_frame(context, record, passages_only=True))
-    prior = deepcopy(current)
+    host = model_frame(context, record, passages_only=True)
+    current = semantic_frame(host)
+    directed = semantic_frame(host, role_labels=False)
+    prior = deepcopy(directed)
     for row in prior["native_assertions"]["assertions"]:
         row["assertion"].pop("directed_relationship", None)
-    assert prior != current
+    assert prior != directed != current
     work = work_submission(context, record)
     view = plan_work(model_work_frame(context, record, **work), record)
-    for frame in (prior, current):
+    for frame in (prior, directed, current):
         prose = render_plan_evidence(frame, view)
         if frame is current:
-            assert '"B" → knows → "A" (names: assertion' in prose
+            assert '"B" is mentor of "A" (names: assertion' in prose
+        if frame is directed:
+            assert '"B" → mentor of → "A" (names: assertion' in prose
         request = json.loads(asyncio.run(actual_sdk_request(frame)))
         request["input"] = [{"role": "user", "content": prose}]
         raw = json.dumps(request)
