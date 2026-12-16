@@ -13,6 +13,7 @@ from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
+from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import _repository
 from fastapi.encoders import jsonable_encoder
@@ -72,18 +73,24 @@ def _pinned(
         revision = head.head_revision_id
     if mark:
         mark("graph_binding" if revision is None else "graph_head")
-    read, access, _, profile = native.read_context(
-        repo,
-        space,
-        revision,
-        scope.campaign_id,
-        principal.role,
-        scope_mode=scope.scope_mode,
-        parsed_cache=parsed_cache,
-        prefer_verified_source_rows=verification_cache is not None,
-        **({"overview_facts": True} if reuse_graph_proof else {}),
-        **({"measure": measure} if measure is not None else {}),
-    )
+    try:
+        read, access, _, profile = native.read_context(
+            repo,
+            space,
+            revision,
+            scope.campaign_id,
+            principal.role,
+            scope_mode=scope.scope_mode,
+            parsed_cache=parsed_cache,
+            prefer_verified_source_rows=verification_cache is not None,
+            **({"overview_facts": True} if reuse_graph_proof else {}),
+            **({"measure": measure} if measure is not None else {}),
+        )
+    except KnowledgeReadContextIntegrityError as exc:
+        # The combined read also fails for corrupt revisions. Only translate an absent head.
+        if isinstance(scope, ObjectIndexRequest) and repo.get_head(space) is None:
+            raise InspectionUnavailable("native_inspection_head_unavailable") from exc
+        raise
     if mark:
         mark("core_context")
     pin = InspectionPin(
@@ -588,8 +595,6 @@ def open_neighborhood_anchor(request, principal, *, include_receipt=False, autho
         scope_mode=request.scope_mode,
         campaign_id=request.campaign_id if request.scope_mode == "campaign" else None,
     )
-    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
-
     try:
         packet = inspect(InspectionRead(
             scope=pin,

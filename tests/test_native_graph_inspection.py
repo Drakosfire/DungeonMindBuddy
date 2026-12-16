@@ -484,6 +484,22 @@ def test_historical_valid_support_survives_later_source_epoch(inspection):
     )
 
 
+@pytest.mark.parametrize("missing_head", [True, False])
+def test_object_index_distinguishes_missing_head_from_unavailable_revision(inspection, monkeypatch, missing_head):
+    repo = inspection.lane.repo
+    monkeypatch.setattr(repo, "get_head_revision_for_native_read", lambda *_: (None, None), raising=False)
+    if missing_head:
+        monkeypatch.setattr(repo, "get_head", lambda *_: None)
+    response = inspection.client.post(
+        "/api/live/native-graph-inspection/catalog",
+        json={"managed_world_id": "managed", "view": "named-classes"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == (
+        "native_inspection_head_unavailable" if missing_head else "knowledge_read_context_integrity_error"
+    )
+
+
 @pytest.mark.parametrize("view", [{}, {"view": "objects"}])
 def test_missing_head_is_not_a_successful_empty_catalogue(inspection, monkeypatch, view):
     monkeypatch.setattr(inspection.lane.repo, "get_head", lambda *_: None)
