@@ -332,9 +332,11 @@ class GraphConnect(GraphAction):
     def offer(self):
         if self.question:
             pending = self.question.pending
+            fields = dict(gap=[pending.missing + "_identity"])
+            if pending.alternatives:
+                fields["choices"] = [f"candidate_{i}" for i in range(len(pending.alternatives))]
             return dict(name="ask_user", description="Ask which existing record fills the open identity.",
-                        choices=dict(gap=[pending.missing + "_identity"],
-                                     choices=[f"candidate_{i}" for i in range(len(pending.alternatives))]))
+                        choices=fields)
         if self.binding:
             return dict(name=self.name, description="Save this directed fact.",
                         choices=dict(source=["a"], target=["b"], predicate=[self.binding.predicate]))
@@ -362,7 +364,8 @@ class GraphConnect(GraphAction):
             return "awaiting_user", self.question
         if self.binding:
             return await super().invoke(call)
-        if self.command.continuation and self.command.continuation.change == "unresolved":
+        decision = self.command.continuation
+        if decision and decision.change in {"unresolved", "reject"}:
             return self.stop(await answer_identity(self.command, self))
         world = self.identity.managed_world_id
         hits = None
@@ -370,6 +373,8 @@ class GraphConnect(GraphAction):
             result = search(self.envelope, world, self.principal, self.query)
             hits = {n.node_id: n.label for n in result.nodes if n.node_id in result.matched_node_ids}
             if result.outcome != "enough" or not hits or set(hits) != set(result.matched_node_ids):
+                if decision and decision.change == "search":
+                    return self.stop(ask_identity(self.command.pending.searched(self.command.turn_id, self.query, ())))
                 return self.stop("Which existing objects should I use? I couldn't verify both references.")
         command = self.command
         participants = (*command.pending.alternatives, command.pending.fixed) if command.pending else ()
@@ -380,7 +385,20 @@ class GraphConnect(GraphAction):
                 or any(current[k] != self.envelope[k] for k in ("native_world_id", "binding_version"))):
             return self.stop("The Graph changed during lookup. Nothing was saved.")
         self.envelope = current
-        result = await answer_identity(command, self) if command.continuation else await resolve(self, command, hits)
+        if decision and decision.change == "search":
+            pending = command.pending
+            if (current["native_world_id"] != pending.native_world_id
+                    or current["binding_version"] != pending.binding_version
+                    or explorer.incomplete_identity_lookup(current["graph"])
+                    or not any(node["id"] == pending.fixed.object_id
+                               and pending.fixed.name in node["presentation"]["recorded_names"]
+                               for node in current["graph"]["nodes"])):
+                return self.stop("The Graph changed and I couldn't verify the original choices. Nothing changed.")
+            if hits is not None:
+                return self.stop(refresh_choices(command, current["graph"], hits))
+            result = Search(command.message)
+        else:
+            result = await answer_identity(command, self) if decision else await resolve(self, command, hits)
         if isinstance(result, Search):
             if self.query or not result.query.strip() or len(result.query) > 256:
                 raise ValueError("Invalid repeated query")
@@ -418,9 +436,30 @@ class Clarification:
     pending: PendingIdentity | None
 
 
+def refresh_choices(command, graph, hits):
+    """A search suggests records for inspection. Even one hit is not permission to choose it."""
+    pending = command.pending
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    choices = []
+    for key, label in hits.items():
+        if key == pending.fixed.object_id or key in pending.rejected:
+            continue
+        node = nodes.get(key)
+        if not node or label not in node["presentation"]["recorded_names"]:
+            return ask_identity(pending.searched(command.turn_id, command.message, ()))
+        choices.append(Participant(object_id=key, name=label, kind=node.get("kind", "object"),
+                                   detail=node["presentation"].get("detail", "")))
+    return ask_identity(pending.searched(command.turn_id, command.message, tuple(choices)))
+
+
 def ask_identity(pending):
     options = " or ".join(pending.display(person) for person in pending.alternatives)
     left, right = ("…", pending.fixed.name) if pending.missing == "source" else (pending.fixed.name, "…")
+    if not options:
+        question = "What other name or detail should I search for?"
+        if pending.no_match:
+            question = "I couldn’t verify a new match. " + question
+        return Clarification(f"{question}\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}", pending)
     return Clarification(f"Did you mean {options}?\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}",
                          pending)
 
@@ -458,6 +497,9 @@ async def classify_continuation(action, pending, turn_id, message):
             selections[key] = item, change
     if not people:
         del choices["role"]
+    if not pending.alternatives and 0 < len(message.strip()) <= 256:
+        if pending.search_key(message) not in pending.searches:
+            choices["search"] = "The user provides a new name or search hint for the missing identity."
     key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which reply matches the user? A name, contrast or distinguishing description can choose one record. "
@@ -485,6 +527,8 @@ async def answer_identity(command, action):
     decision = command.continuation
     decision.validate_for(pending, command.turn_id)
     change = decision.change
+    if change == "reject":
+        return ask_identity(pending.reject(command.turn_id))
     if change == "unresolved":
         return ask_identity(pending.model_copy(update={"question_turn": command.turn_id}))
     item = next(p for p in pending.alternatives if p.object_id == decision.participant)

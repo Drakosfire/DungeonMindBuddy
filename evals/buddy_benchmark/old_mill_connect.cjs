@@ -49,9 +49,10 @@ async function run() {
     const before = (result.before = await graph());
     if (env.DMB_ACCESS && JSON.parse(env.DMB_ACCESS).shepherd) {
       // The three admitted descriptions are deliberately outside the node/edge canvas.
+      const extra = JSON.parse(env.DMB_ACCESS).answer === "hint";
       assert.deepEqual(before.completeness, {
-        status: "partial", listed_entities: 6, omitted_entities: 0, unexamined_entities: 0,
-        listed_assertions: 11, omitted_assertions: 3, unexamined_assertions: 0, reasons: ["non_graph_assertions"]
+        status: "partial", listed_entities: extra ? 7 : 6, omitted_entities: 0, unexamined_entities: 0,
+        listed_assertions: extra ? 13 : 11, omitted_assertions: 3, unexamined_assertions: 0, reasons: ["non_graph_assertions"]
       });
     } else assert.equal(before.completeness.status, "complete");
     assert.equal(before.capabilities.allows_custom_predicates, true);

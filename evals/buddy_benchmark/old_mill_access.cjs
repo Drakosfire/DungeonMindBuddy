@@ -96,9 +96,9 @@ module.exports = async function access({page, origin, world, result, graph, fres
     const card = page.getByRole("group", {name:"Which Shepherd do you mean?", exact:true});
     await card.waitFor();
     assert.equal(await card.count(), 1);
-    const question = async () => {
+    const question = async (id=question_turn) => {
       const history = await read("/api/live/agent/worlds/" + world + "/conversations/active/messages?limit=50&retry_lineage=true");
-      return history.messages.find(m => m.turn_id === question_turn).connect_question;
+      return history.messages.find(m => m.turn_id === id).connect_question;
     };
     result.question = await question();
     assert.ok(result.question);
@@ -137,7 +137,39 @@ module.exports = async function access({page, origin, world, result, graph, fres
     if (answer === "keyboard") await page.setViewportSize({width:390,height:844});
     await card.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".png"});
     assert.equal(posts.length, 1);
-    if (answer) {
+    if (answer === "hint") {
+      result.cardAnswers = {};
+      for (const [index,action] of ["reject","search","search","select"].entries()) {
+        const i = index + 1;
+        const active = await question(saved.turn_id);
+        assert.equal(active.question_turn, saved.turn_id);
+        const reply = result.cardAnswers[i] = {question_turn:saved.turn_id, action};
+        if (action === "select") {
+          assert.equal(active.choices.length,1);
+          const [match] = active.choices;
+          assert.equal([match.name,match.kind,match.detail].filter(Boolean).join(" · "),prompts[i]);
+          reply.key = match.key;
+          result.newMatch = match.node_id;
+        }
+        saved = await send(prompts[i],i,"send",async()=>{
+          if (action === "reject") return button("None of these").click();
+          if (action === "select") return button(active.choices[0].name+" "+active.choices[0].kind).click();
+          assert.deepEqual(active.choices,[]);
+          assert.equal(!!active.no_match, i === 3);
+          const hint = page.getByRole("textbox",{name:"Search hint"});
+          await hint.fill(prompts[i]);
+          await page.screenshot({path:env.DMB_BENCHMARK_BROWSER_RESULT + ".hint" + i + ".png"});
+          await button("Search again").click();
+        });
+        assert.equal(await question(reply.question_turn),undefined);
+        if (action !== "select") {
+          assert.deepEqual(turns[i].after, result.before);
+          await page.reload();
+          if (!await composer.isVisible()) await button("Open").click();
+          await button("Cancel request").waitFor();
+        }
+      }
+    } else if (answer) {
       await composer.fill("Keep this unsent message");
       const target = result.question.choices.find(c => prompts[1] === [c.name,c.kind,c.detail].join(" · "));
       result.cardAnswer = target ? {question_turn, action:"select", key:target.key} : {question_turn, action:answer};

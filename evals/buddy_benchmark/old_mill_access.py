@@ -186,9 +186,10 @@ def check_admissions(result, admissions, world, subject, first_send):
             "expected_pointer_revision": owner["revision"] - int(first),
             "observed_reply_id": reply,
         }
-        if i == 1 and result.get("cardAnswer"):
-            expected["connect_answer"] = result["cardAnswer"]
-            assert owner["question"] == reply == result["cardAnswer"]["question_turn"]
+        answer = result.get("cardAnswer") if i == 1 and "cardAnswer" in result else result.get("cardAnswers", {}).get(str(i))
+        if answer:
+            expected["connect_answer"] = answer
+            assert owner["question"] == reply == answer["question_turn"]
         assert post["baseline"] == expected
         if first_send:
             assert result["reloaded"]
@@ -272,6 +273,8 @@ SHEPHERD_ANSWERS = {
 for key, (_, answer) in SHEPHERD_ANSWERS.items():
     CASES[key] = [*CASES["shepherd"], answer]
 NO_GRAPH_WRITE.add("shepherd-cancel")
+SHEPHERD_ANSWERS["shepherd-hint"] = ("hint", "None of these")
+CASES["shepherd-hint"] = [*CASES["shepherd"], "None of these", "Zzxywv", "Westbridge", "Mara Westbridge · person"]
 
 
 def seed_shepherds(space, *, variant):
@@ -389,10 +392,14 @@ def exercise(out, bundle, surface, variant):
     if variant == "replace-pair":
         label, target = "sibling", "Elira Reed"
         lookup = "What does the Graph record about Elira Vale and Elira Reed?"
+    from apps.live_control_server.services import pi_connect_evidence
+    hint = variant == "shepherd-hint"
+    if hint:
+        names.append(("Mara Westbridge", "person"))
     principal = seed_graph(world, space, names)
     shepherd = variant == "shepherd" or variant in SHEPHERD_ANSWERS
     if shepherd:
-        source = "Shepherd"
+        source = "Mara Westbridge" if hint else "Shepherd"
         shepherds = seed_shepherds(space, variant=variant)
         names.extend((name, "person" if name == "Shepherd" else "object") for name, _ in SHEPHERDS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
@@ -460,6 +467,7 @@ def exercise(out, bundle, surface, variant):
         patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
         observe_retry() if retry else nullcontext() as witness,
         observe_admissions() as admissions,
+        patch.object(pi_connect_evidence, "search", wraps=pi_connect_evidence.search) if hint else nullcontext() as searches,
         mount(bundle, sock, world, principal),
         drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
     ):
@@ -482,6 +490,8 @@ def exercise(out, bundle, surface, variant):
     assert report["protected"] and code == 0
     result = json.loads((out / "result.json").read_text())
     check_admissions(result, admissions, world, principal.subject, spec["firstSend"])
+    if hint:
+        assert [c.args[3] for c in searches.call_args_list] == spec["prompts"][2:4]
     observed = result["turns"]
     assert len(observed) == len(result["posts"]) == len(turns)
     if retry:
@@ -512,7 +522,7 @@ def exercise(out, bundle, surface, variant):
     )
     assert all(
         (p.get("work") is None and p["state"] == ("none" if surface in {"prep", "saved"} else "new_unsaved"))
-        if variant in SHEPHERD_ANSWERS and i == 1 else
+        if variant in SHEPHERD_ANSWERS and i >= 1 else
         p.get("work") == {"prep": pid, "saved": doc}.get(surface)
         and p["state"]
         == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
@@ -549,7 +559,10 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if shepherd and index == 1:
+            if hint and 0 < index < write_index:
+                assert turn["after"] == result["before"]
+                assert not turn["saved"].get("graph_write_receipt")
+            elif shepherd and index == 1:
                 assert variant == "shepherd-cancel" and turn["saved"]["assistant_text"] == "Cancelled. Nothing changed."
             elif shepherd and index == 0:
                 assert_connect_owner([turn])
@@ -588,6 +601,8 @@ def exercise(out, bundle, surface, variant):
             )
     if shepherd or variant in NAMESAKES or variant in PATRON_IDENTITIES:
         questions = observed if variant in {"patron-repeat", "patron-unresolved"} else observed[:1]
+        if hint:
+            questions = observed[:write_index]
         for turn in questions:
             assert [o["tool"] for a in turn["trace"]["attempts"] for o in a["observations"]
                     if o["kind"] == "pi_action" and o["stage"] == "clarify"] == ["ask_user"]
@@ -595,8 +610,9 @@ def exercise(out, bundle, surface, variant):
         if variant == "shepherd-text":
             assert_connect_owner(observed[:2], expected_change="select")
         else:
-            assert not any(a.get("decision_actions") for a in observed[1]["trace"]["attempts"])
-            assert not any(o["kind"] == "provider_call" for a in observed[1]["trace"]["attempts"]
+            attempts = [a for t in observed[1:len(spec["prompts"])] for a in t["trace"]["attempts"]]
+            assert not any(a.get("decision_actions") for a in attempts)
+            assert not any(o["kind"] == "provider_call" for a in attempts
                            for o in a["observations"]), "Reinterpreted an explicit choice"
     else:
         check_workflow(observed, variant, write_index)
@@ -616,7 +632,9 @@ def exercise(out, bundle, surface, variant):
     assert write["after"] == result["after"] == observed[-1]["after"]
     (edge,) = result["after"]["edges"]
     ids = {n["name"]: n["id"] for n in result["before"]["nodes"]}
-    if shepherd:
+    if hint:
+        assert result["newMatch"] == ids[source]
+    elif shepherd:
         selected = SHEPHERDS[0 if variant == "shepherd-flock" else 1]
         ids[source], = [key for key, record in shepherds.items() if record == selected]
     assert edge == dict(

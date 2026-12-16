@@ -6085,7 +6085,9 @@ export function WorldPlanAgentConversation({
     } catch (reason) {
       if (!current()) return;
       if (reply && reason instanceof LiveApiError && reason.status === 409 && reason.code === "connect_answer_stale") {
-        setConversationNotice("That Graph question changed. Check the latest reply.");
+        setConversationNotice(reply.answer.action === "search"
+          ? "Check the latest question and try a different search hint."
+          : "That Graph question changed. Check the latest reply.");
         refreshWorldHistory();
         return;
       }

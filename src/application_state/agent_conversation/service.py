@@ -1025,6 +1025,11 @@ class AgentConversationService:
                     chosen = next((p for p in pending.alternatives if pending.choice_key(p) == str(answer.key)), None)
                     if chosen is None or message != " · ".join(filter(None, (chosen.name, chosen.kind or "object", chosen.detail))):
                         raise ConversationBaselineConflict("That answer does not match the offered identity")
+                elif answer.action == "reject" and (not pending.alternatives or message != "None of these"):
+                    raise ConversationBaselineConflict("Those choices are no longer active")
+                elif answer.action == "search" and (pending.alternatives or not message or len(message) > 256
+                                                     or pending.search_key(message) in pending.searches):
+                    raise ConversationBaselineConflict("Use a new hint for the current question")
                 elif answer.action == "cancel" and message != "Cancel request":
                     raise ConversationBaselineConflict("That answer does not match the cancellation")
             return ConversationAdmission(world_id, actor, client_turn_id, active, revision,

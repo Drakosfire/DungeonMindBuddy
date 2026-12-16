@@ -38,14 +38,37 @@ class PendingIdentity(BaseModel):
     missing: Literal["source", "target"]
     fixed: Participant
     predicate: str = Field(min_length=1, max_length=64)
-    alternatives: tuple[Participant, ...] = Field(min_length=2)
+    alternatives: tuple[Participant, ...]
+    rejected: tuple[str, ...] = ()
+    searches: tuple[str, ...] = ()
+    no_match: bool = False
 
     @model_validator(mode="after")
     def distinct_participants(self):
         ids = {item.object_id for item in self.alternatives}
+        if self.no_match and (ids or not self.searches):
+            raise ValueError("Only an empty search can have no match")
+        if (not self.rejected and len(ids) < 2) or ids.intersection(self.rejected):
+            raise ValueError("Invalid set of Connect choices")
         if len(ids) != len(self.alternatives) or self.fixed.object_id in ids:
             raise ValueError("Connect alternatives must identify distinct objects")
         return self
+
+    def reject(self, turn_id):
+        if not self.alternatives:
+            raise ValueError("No choices to reject")
+        return self.model_copy(update=dict(question_turn=turn_id, alternatives=(), no_match=False,
+            rejected=(*self.rejected, *(p.object_id for p in self.alternatives))))
+
+    def search_key(self, hint):
+        return sha256(" ".join(hint.casefold().split()).encode()).hexdigest()
+
+    def searched(self, turn_id, hint, choices):
+        key = self.search_key(hint)
+        if self.alternatives or not self.rejected or key in self.searches or not 0 < len(hint.strip()) <= 256:
+            raise ValueError("A new hint is required")
+        return PendingIdentity.model_validate({**self.model_dump(), "question_turn": turn_id,
+            "alternatives": choices, "no_match": not choices, "searches": (*self.searches, key)})
 
     def display(self, person):
         if person.detail or sum(p.name.casefold() == person.name.casefold() for p in self.alternatives) > 1:
@@ -67,6 +90,7 @@ class PendingIdentity(BaseModel):
     def card(self):
         return dict(question_turn=str(self.question_turn), missing=self.missing,
                     fixed=self.fixed.name, predicate=self.predicate,
+                    **({"no_match": True} if self.no_match else {}),
                     choices=[dict(key=self.choice_key(person), name=person.name, kind=person.kind or "object",
                                   detail=person.detail, node_id=person.object_id)
                              for person in self.alternatives])
@@ -87,7 +111,7 @@ class Continuation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     question_turn: UUID
     turn_id: UUID
-    change: Literal["select", "reverse", "role", "unresolved", "cancel"]
+    change: Literal["select", "reverse", "role", "unresolved", "cancel", "reject", "search"]
     participant: str | None = None
     replacement: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
 
@@ -96,7 +120,9 @@ class Continuation(BaseModel):
             raise ValueError("Stale Connect continuation")
         if (self.change == "role") != (self.replacement is not None):
             raise ValueError("Only a role correction supplies a new relationship")
-        if self.change in {"cancel", "unresolved"}:
+        if (self.change == "reject" and not pending.alternatives) or (self.change == "search" and pending.alternatives):
+            raise ValueError("Wrong Connect question state")
+        if self.change in {"cancel", "unresolved", "reject", "search"}:
             if self.participant is not None:
                 raise ValueError("No identity may be selected")
         elif self.change in {"select", "reverse", "role"}:
@@ -210,7 +236,17 @@ def append_transition(conn, turn, change: Transition):
                     (turn.turn_id, previous.origin_turn if previous else turn.turn_id)):
         raise ApplicationStateConflictError("Wrong Connect question owner")
     if pending and previous and pending.origin_turn == previous.origin_turn:
-        if pending != previous.model_copy(update={"question_turn": turn.turn_id}):
+        # Only a recorded rejection or search may change the offered set.
+        row = conn.execute(
+            "SELECT opening #>> '{continuation,change}' FROM agent.turn_graph_write WHERE turn_id=%s AND answer_to=%s",
+            (turn.turn_id, previous.question_turn),
+        ).fetchone()
+        expected = previous.model_copy(update={"question_turn": turn.turn_id})
+        if row and row[0] == "reject":
+            expected = previous.reject(turn.turn_id)
+        elif row and row[0] == "search":
+            expected = previous.searched(turn.turn_id, turn.user_text, pending.alternatives)
+        if pending != expected:
             raise ApplicationStateConflictError("A repeated question cannot change a settled fact")
     conn.execute(
         """INSERT INTO agent.connect_transition

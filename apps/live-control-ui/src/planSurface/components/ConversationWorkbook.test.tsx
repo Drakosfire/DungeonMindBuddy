@@ -136,3 +136,17 @@ it('keeps inspection separate from selecting, answering or cancelling the exact 
   fireEvent.click(screen.getByRole('button',{name:'Cancel request'}))
   expect(send).toHaveBeenLastCalledWith('Cancel request',{action:'cancel',question_turn:'pending'})
 })
+
+it('asks for a new hint after rejecting all choices or finding no verified matches',()=>{
+  const send=vi.fn()
+  const question={question_turn:'new',choices:[],missing:'source',fixed:'Watch',predicate:'leads',no_match:true}
+  mount(vi.fn(),{connect:{question,world:'world',send}})
+  expect(screen.getByText(/couldn’t verify a new match/)).toBeInTheDocument()
+  expect(screen.queryByText('None of these')).toBeNull()
+  const search=screen.getByRole('button',{name:'Search again'})
+  expect(search).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Search hint'),{target:{value:'Westbridge'}})
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(search)
+  expect(send).toHaveBeenCalledWith('Westbridge',{action:'search',question_turn:'new'})
+})
