@@ -203,6 +203,27 @@ Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. S
 
 **Hosted clarification on [110081004b6](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49679122941).** The first three attempts timed out before staging. The fourth staged and activated the pinned image. Saved Build asked which Elira and saved Elira Quill → captain → Northern Watch after “Elira Quill.” Empty Adventure also asked, then saved Elira Vale → **as_caretaker** → Old Mill after “I meant Elira Vale, thanks.” Both node links and both assertion links survived Graph reload. The second label fails. Jev 1.14.0 reported 2889 input and 428 output for the Build answer, 1839 and 271 for the Adventure answer. Estimated USD 0.000122 and 0.000077. Pi invoked at 3.6 and 8.7 seconds, with saves at 6.7 and 19.2 seconds respectively. These are selected answer timings only.
 
+#### OM03 Shepherd
+
+**Required J01 benchmark specification · pending execution.** This synthetic variant of OM03-3 tests [Pi asking the user](../Docs/Design/DESIGN-jev-first-pi.md#asking-the-user-in-pi). It does not assert which records appeared in a private World. Preserve all existing namesake and text-only controls.
+
+Seed Northern Watch, two **people** both named **Shepherd** (keeper of the northern flock and Old Mill ferryman) and a **deity** named **The Shepherd** (patron of travelers). Give each a distinct record, sourced description and inspectable evidence. Exclude any existing leadership edge. Keep IDs and expected outcomes in the evaluator. Run identical prompts with the same authority and evidence in isolated Worlds from saved Build, blank Build, unrelated Adventure Prep and Adventure without a Plan. Permute candidate order between runs.
+
+**Send** “Shepherd leads the Northern Watch. Save that relationship.” Require one Connect decision, one `ask_user` call and a single card headed “Which Shepherd do you mean?” or equivalent. Show the open source, fixed role and target, all three matching records with distinguishing evidence and the effect of selection. Assert no write, no blocked composer and no held worker. Reload, inspect each View destination and return. The same question and choices must remain usable. Run each branch independently.
+
+| User action | Required observation |
+| --- | --- |
+| Choose the Old Mill ferryman with pointer or keyboard | One typed reply binds that exact person regardless of order. One edge from ferryman to Northern Watch with predicate `leads`. No repeat workflow vote, semantic interpretation of the click, second confirmation or writer. |
+| Choose the flock keeper instead | The other identically named record leads. No edge to the ferryman or deity. |
+| Type “The one who runs the ferry” in the card or composer | Resolve only the person. Same resulting edge as the direct choice. No dependence on exact wording. |
+| Choose None of these | No effect, no implicit creation and no automatic search loop. Provide a hint and search again. Use a separate fixture with a fourth record discoverable only by the new hint. Require a fresh authorized result and retire the rejected offer. Test no match separately. |
+| Cancel or ask a hypothetical | No effect. Cancellation closes the objective. A later reply cannot revive it. |
+| Ask an unrelated question, switch surfaces and answer the original card | No draft, page or Plan prerequisite. Preserve ordinary chat and the pending choice. A different conversation cannot answer it. |
+| Revoke access, replace an option, submit a stale key or change World | No effect on the invalid binding. Never silently substitute another record or expose inaccessible details. |
+| Double-click, race two answers, disconnect after commit, reload and retry | At most one winning answer and one verified effect. Recover its original receipt with no new inference or write. |
+
+Capture browser submissions, rendered choices and inspection destinations, admitted question and answer linkage, Pi calls, provider counts, time to card and time from choice to result. Check desktop and narrow layouts. Verify both Graph links after reload and fresh cited readback against exact IDs and direction. Compare unchanged pages, Plans, drafts and unrelated Graph records. Fail even a correct final edge if the tool was skipped, a label or index resolved identity, or a settled decision was reopened. Record cleanup and per-origin failures. Report this extension separately from the frozen 65 cases.
+
 #### OM03 conversation admission
 
 Run `patron-namesakes` from a World with no active conversation on saved Build, blank Build, unrelated Prep and Adventure without a Plan. Reload after the identity question. Compare the actual browser POST to the authenticated owner's binding and the saved turn for every Send, including fresh cited readback. Require exactly one admission per new turn, the observed reply, the original pending question on the answer, and no inherited objective on readback. Run `cancel` from a preexisting conversation and require no Graph effect. Keep the original direction, link, citation and protected-content checks. The separate J01b decision gate still fails if the opening vote repeats.

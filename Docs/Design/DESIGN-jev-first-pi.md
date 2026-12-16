@@ -72,6 +72,7 @@ Register each operation once with its domain owner. Project the same description
 | --- | --- | --- |
 | Inspect Graph | Authorized reference or search terms | Return distinguishable candidate aliases and coverage. Resolve, narrow the search or ask about a remaining ambiguity. |
 | Retrieve evidence | Specific information gap and query or existing reference | Return relevant evidence with source descriptions, coverage and unmet gap. Preserve citations through the host. Reconsider only unsettled facts. |
+| `ask_user` | One unresolved gap and authorized candidate aliases | Save the question and its current choices. Finish this turn. A later answer resumes just that gap. |
 | `graph_connect` | One directed tuple of offered source, predicate and target | Resolve references against the current offer. Invoke the same Graph transaction as the UI. Return the verified fact or a specific non-success outcome. |
 
 For example, the following arguments are valid only when those aliases and that predicate were offered together.
@@ -89,6 +90,53 @@ For each tool result, expose an outcome and only the relevant evidence, candidat
 ~~~
 
 A single candidate here is insufficient. Pi can offer a narrower inspection or request additional evidence. A complete result with one matching identity can instead unlock Connect. This difference is a required test of continuation.
+
+### Asking the user in Pi
+
+**Design decision · J01.** Register `ask_user` as an ordinary Pi `AgentTool`. Use it when the user must choose between plausible interpretations. If another authorized read can settle a factual gap, do that first. A complete request goes straight to its existing operation. No routine confirmation.
+
+**One card contains the question.** In the assistant message, render the question once as the legend, followed by the intended action with the missing part visible, the matches Buddy actually found and ways out. Here is a synthetic [Shepherd case](../../evals/old-mill.md#om03-shepherd).
+
+~~~text
+Which Shepherd do you mean?
+Choosing a match will save this connection.
+[Shepherd] → leads → Northern Watch
+
+3 matches
+  Shepherd       Person · Keeps the northern flock    View
+  The Shepherd   Deity · Patron of travelers          View
+  Shepherd       Person · Ferryman at Old Mill        View
+
+  None of these                         Cancel request
+  Or write your own answer…                Send answer
+~~~
+
+- **Choose** by clicking the candidate or pressing Enter on its button. One selection sends one answer. If it fills the last gap, perform the previously requested operation immediately. **View** opens the supporting record independently, preserving the question, typed answer and editor. Show a short discriminator and source when available. If the evidence cannot distinguish two matches, say so. Label partial coverage and never imply the list is exhaustive.
+- **None of these** rejects this set and keeps the other constraints. Offer a hint field and **Search again**. A new search must have a changed query or evidence basis. Never repeat the same search automatically. When there is no match, offer a new hint or cancellation. Creating an object requires a separate explicit request to its owning operation and is outside J01.
+- **Type an answer** in the card or ordinary composer. Accept a description, correction, different target or change of direction. Reopen only what changed. **Cancel request** retires this objective without writing. Inspection, typing and leaving the card alone have no effect. Keep the composer and New conversation available.
+- **Reuse** [ConversationWorkbook and ChoiceQuestion](../../apps/live-control-ui/src/planSurface/components/ConversationWorkbook.tsx#L114) in the shared transcript for saved Build, blank Build, unrelated Adventure Prep and Adventure without a Plan. Extract the single-question renderer from its Build-specific reply handling. Keep the existing multi-question workbook and editor checks for actual edits. Supply stable choice keys, descriptions, separate inspection links and callbacks. Never parse a prose list into buttons. Stack choices at narrow widths, wrap text, distinguish keyboard focus and announce updates. Resolved cards show the chosen name and discriminator or cancellation as read-only history.
+
+**The tool ends a turn, not the objective.** Buddy uses Pi core. The [Pi question extension](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/examples/extensions/question.ts) illustrates the interaction. Use Buddy’s browser renderer and durable turn service. No terminal UI dependency, waiting worker, second conversation store or surface-specific question route.
+
+1. Python builds a scoped offer from authorized evidence. Jev can select a predefined gap in structured JSON. It never writes labels, questions or queries. For identity, the host renders the question and preview from the unresolved fact. Keep raw IDs, authority and revisions out of model inputs.
+2. Pi calls e.g. `ask_user({"gap":"source_identity","choices":["person_1","deity_1","person_2"]})`. Validate the whole offer against the open gap. The host persists the question, allowed responses and option-to-object bindings with the existing pending objective and completed question turn in one transaction. Return `{"outcome":"awaiting_user"}` and release the lease. Recover the same card on reload without regenerating it.
+3. An answer is a new admitted World turn tied to the exact question revision. Send a typed selection, free answer, rejection or cancellation. The browser supplies an opaque choice key, never an authoritative object ID, display label or list index. Recheck actor, World, conversation, current question, membership and evidence at the owner. Use [PendingIdentity.resolve](../../src/application_state/agent_conversation/connect_objective.py) for a valid selection. It settles identity directly, with zero Jev or writer calls to reinterpret the click.
+4. Resume Pi with the verified choice or remaining gap. Unrelated discussion leaves the card usable. An invalidated offer gets refreshed only when needed. Old, forged and competing answers cannot commit. Replay retrieves the original result. Once the Graph owner confirms a write, show the saved direction and both record links.
+
+~~~mermaid
+flowchart LR
+  G[Unresolved gap] -->|Evidence can answer| R[Shared retrieval]
+  R -->|Still needs user judgment| A[Pi ask_user]
+  G -->|User preference| A
+  A --> Q[Persist card and release worker]
+  Q -->|Pick| V[Validate bound choice]
+  Q -->|Own words| D[Resolve only the changed gap]
+  Q -->|None plus new hint| R
+  Q -->|Cancel| C[Retire objective]
+  V -->|Complete| T[Existing Graph transaction]
+  D -->|Complete| T
+  D -->|Needs evidence| R
+~~~
 
 ### State transitions
 
@@ -117,7 +165,9 @@ The host binds the actor, World, conversation, originating request, objective, a
 flowchart TD
   U[Send or clarification] --> H[Python restores authorized objective and receipt]
   H -->|Uncertain write| V[Reconcile original operation]
-  H -->|Open work| J
+  H -->|New objective| J
+  H -->|Verified selection completes fact| T
+  H -->|Remaining gap| P
   H -->|Verified receipt| F
   subgraph Pi
     J[Jev selects workflow and evidence needs]
@@ -136,7 +186,7 @@ flowchart TD
     O -->|Only the GM can decide| Q
     O -->|No useful step| B1[Report remaining gap]
     L -->|Complete directed fact| T
-    L -->|Only the GM can decide| Q[Save objective and ask once]
+    L -->|Only the GM can decide| Q[ask_user saves the question and ends the turn]
   end
   Q -->|Later answer| U
   T --> X[Python validates and commits atomically]
@@ -155,7 +205,7 @@ flowchart TD
 | Existing primitive | J01 responsibility |
 | --- | --- |
 | Pi `runAgentLoop`, `prepareRequest`, `prepareNextTurn` | Project relevant dialogue, pending facts, evidence and permitted tools. Change what is available as observations arrive. |
-| `streamFn` and `AgentTool` | Adapt bounded decisions or genuine reasoning calls. Expose inspection, shared retrieval and Connect. Allow a deterministic continuation when all arguments and intent are settled. |
+| `streamFn` and `AgentTool` | Adapt bounded decisions or genuine reasoning calls. Expose inspection, shared retrieval, `ask_user` and Connect. Allow a deterministic continuation when all arguments and intent are settled. |
 | Tool results and `finishTurn` | Reconsider gaps using scoped observations. Stop on a verified receipt, cancellation, a necessary question or the existing attempt limits. Never repeat unchanged reads. |
 | Buddy attempt and Graph services | Own durable state, alias binding, authority, revision, operation key and recovery. Reconstruct after interruption without retaining a worker lease. |
 
