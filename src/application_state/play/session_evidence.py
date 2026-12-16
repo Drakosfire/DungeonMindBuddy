@@ -71,43 +71,46 @@ def read_session_evidence_batch(*, world_id, pins):
             for run_id, revision in requested.items()]
 
 
-def recent_session_evidence(*,world_id,limit=3):
-    world_id=_require_world_id(world_id)
-    if type(limit) is not int or not 1<=limit<=20:raise ApplicationStateValidationError("Evidence limit must be 1 to20")
-    with checked_unit_of_work() as conn:
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("""SELECT run_id,revision_n,payload FROM (
-              SELECT DISTINCT ON (e.run_id) e.run_id,e.revision_n,e.payload
-              FROM play.session_review_revision e JOIN play.run r USING(run_id)
-              WHERE r.world_id=%s AND r.lifecycle_status='active' ORDER BY e.run_id,e.revision_n DESC
-            ) heads WHERE payload->>'status'='ended' ORDER BY payload->'checkpoint'->>'captured_at' DESC,run_id LIMIT %s""",(world_id,limit))
-            return [evidence(row["payload"],world_id,row["run_id"],row["revision_n"]) for row in cur.fetchall()]
+# Check status after choosing each head so reopening hides older ended revisions.
+_RECENT_ENDED_REVIEWS = """
+    FROM (
+        SELECT DISTINCT ON (e.run_id) e.run_id, e.revision_n, e.payload
+        FROM play.session_review_revision e JOIN play.run r USING (run_id)
+        WHERE r.world_id = %s AND r.lifecycle_status = 'active'
+        ORDER BY e.run_id, e.revision_n DESC
+    ) heads
+    WHERE heads.payload->>'status' = 'ended'
+    ORDER BY heads.payload->'checkpoint'->>'captured_at' DESC, heads.run_id
+    LIMIT %s
+"""
 
 
-def recent_session_evidence_index(*,world_id,limit=20):
-    """Return bounded session metadata without reading note/reflection bodies into Python."""
+def _recent_reviews(world_id, limit, projection):
     world_id = _require_world_id(world_id)
     if type(limit) is not int or not 1 <= limit <= 20:
-        raise ApplicationStateValidationError("Evidence limit must be 1 to20")
+        raise ApplicationStateValidationError("Evidence limit must be 1 to 20")
     with checked_unit_of_work() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(r"""SELECT heads.run_id,heads.revision_n,
-              COALESCE(NULLIF(btrim(substring(heads.payload->'checkpoint'->'content'->>'markdown' FROM '(?m)^# (.+)')),''),'Played session') AS title,
-              heads.payload->'checkpoint'->>'captured_at' AS ended_at,
-              COALESCE((SELECT count(*) FROM jsonb_each_text(
-                COALESCE(heads.payload->'checkpoint'->'progress'->'notes_by_element_id','{}'::jsonb)
-              ) AS note(element_id,note_text) WHERE btrim(note.note_text)<>''),0)
-              + CASE WHEN btrim(COALESCE(heads.payload->>'final_thoughts',''))<>'' THEN 1 ELSE 0 END AS source_count
-              FROM (
-                SELECT DISTINCT ON (e.run_id) e.run_id,e.revision_n,e.payload
-                FROM play.session_review_revision e JOIN play.run r USING(run_id)
-                WHERE r.world_id=%s AND r.lifecycle_status='active'
-                ORDER BY e.run_id,e.revision_n DESC
-              ) heads
-              WHERE heads.payload->>'status'='ended'
-              ORDER BY heads.payload->'checkpoint'->>'captured_at' DESC,heads.run_id LIMIT %s""",
-              (world_id, limit))
-            rows = cur.fetchall()
+            cur.execute(projection + _RECENT_ENDED_REVIEWS, (world_id, limit))
+            return cur.fetchall()
+
+
+def recent_session_evidence(*, world_id, limit=3):
+    rows = _recent_reviews(world_id, limit, "SELECT run_id, revision_n, payload")
+    return [evidence(row["payload"], world_id, row["run_id"], row["revision_n"]) for row in rows]
+
+
+def recent_session_evidence_index(*, world_id, limit=20):
+    """Return bounded session metadata without reading note/reflection bodies into Python."""
+    rows = _recent_reviews(world_id, limit, """
+        SELECT heads.run_id, heads.revision_n,
+          COALESCE(NULLIF(btrim(substring(heads.payload->'checkpoint'->'content'->>'markdown' FROM '(?m)^# (.+)')),''),'Played session') AS title,
+          heads.payload->'checkpoint'->>'captured_at' AS ended_at,
+          (SELECT count(*) FROM jsonb_each_text(
+            COALESCE(heads.payload->'checkpoint'->'progress'->'notes_by_element_id','{}'::jsonb)
+          ) AS note(element_id,note_text) WHERE btrim(note.note_text)<>'')
+          + CASE WHEN btrim(COALESCE(heads.payload->>'final_thoughts',''))<>'' THEN 1 ELSE 0 END AS source_count
+    """)
     result = []
     for row in rows:
         run_id = str(row["run_id"])
