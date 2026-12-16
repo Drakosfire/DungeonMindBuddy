@@ -22,13 +22,13 @@ export function GraphCircleGlyph({ center, radius, kind, name, showLabels, fullC
       <text className="world-graph-canvas__node-kind" textAnchor="middle"
         style={fullCorpus ? { fontSize: Math.min(11, Math.max(8, radius * 0.25)) } : undefined}
         x={center} y={center - (compact ? 4 : 5)}
-        textLength={compact && radius < 24 && kind.length >= 6 ? radius * 1.45 : undefined} lengthAdjust="spacingAndGlyphs">
+        textLength={compact && radius < 24 && kind.length >= 5 ? radius * 1.45 : undefined} lengthAdjust="spacingAndGlyphs">
         {shortLabel(kind, kindLimit)}
       </text>
       <text className="world-graph-canvas__node-name" textAnchor="middle"
         style={fullCorpus ? { fontSize: Math.min(15, Math.max(9, radius * 0.35)) } : undefined}
         x={center} y={center + nameOffset}
-        textLength={compact && name.length >= 6 ? Math.min(36, radius * 1.55) : undefined} lengthAdjust="spacingAndGlyphs">
+        textLength={compact && name.length >= 5 ? Math.min(36, radius * 1.55) : undefined} lengthAdjust="spacingAndGlyphs">
         {shortLabel(name, nameLimit)}
       </text>
     </>}

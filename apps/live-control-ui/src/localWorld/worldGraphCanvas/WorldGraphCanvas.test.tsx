@@ -1273,12 +1273,12 @@ describe("full loaded SVG overview", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("keeps small circle labels inside the rim and exposes the full name", async () => {
+  it.each([["Copper Lantern", "Copper…"], ["WWWWW", "WWWWW"]])("keeps small circle labels inside the rim for %s", async (label, displayed) => {
     const { record } = await graphRecord();
-    const object = { ...record.snapshot.objects[0], name: "Copper Lantern", kind: "location" };
+    const object = { ...record.snapshot.objects[0], name: label, kind: "location" };
     render(<WorldGraphCanvas record={{ ...record, snapshot: { ...record.snapshot, objects: [object], relationships: [] } }}
       nodeShape="circle" projectionOptions={{ fullCorpus: true, showUnconnected: true }} />);
-    const node = screen.getByRole("button", { name: "Copper Lantern, location" });
+    const node = screen.getByRole("button", { name: `${label}, location` });
     fireEvent.focus(node);
     const circle = node.querySelector("circle")!;
     const center = Number(circle.getAttribute("cy"));
@@ -1288,7 +1288,7 @@ describe("full loaded SVG overview", () => {
     expect(node.querySelector("title")).toHaveTextContent(object.name);
     expect(Number(name.getAttribute("textLength"))).toBeGreaterThan(radius);
     expect(Number(name.getAttribute("textLength"))).toBeLessThan(radius * 2);
-    expect(name.textContent).toBe("Copper…");
+    expect(name.textContent).toBe(displayed);
   });
 
   it("keeps revealed kind labels at readable contrast on each bubble palette color", async () => {
