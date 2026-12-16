@@ -79,12 +79,27 @@ class PendingIdentity(ObjectiveGap):
                                     change="select", participant=person.object_id)
         raise ValueError("Identity was not offered")
 
+    @property
+    def gap(self):
+        return self.missing + "_identity"
+
     def card(self):
-        return dict(question_turn=str(self.question_turn), missing=self.missing,
-                    fixed=self.fixed.name, predicate=self.predicate,
+        names = [p.name for p in self.alternatives]
+        shared = next((name for name in names if all(n in (name, "The " + name) for n in names)), None)
+        if not names:
+            prompt = "Who or what should I look for?"
+        elif len(names) == 1:
+            prompt = f"Did you mean {names[0]}?"
+        else:
+            prompt = f"Which {shared or 'record'} do you mean?"
+        left, right = ("…", self.fixed.name) if self.missing == "source" else (self.fixed.name, "…")
+        return dict(question_turn=str(self.question_turn), prompt=prompt,
+                    preview=f"{left} → {self.predicate.replace('_', ' ')} → {right}",
+                    consequence="Choose a match to save this connection." if names else "",
+                    mode="choose" if names else "search",
                     **({"no_match": True} if self.no_match else {}),
                     choices=[dict(key=self.choice_key(person), name=person.name, kind=person.kind or "object",
-                                  detail=person.detail, node_id=person.object_id)
+                                  detail=person.detail, view=dict(path="/graph", parameter="node", id=person.object_id))
                              for person in self.alternatives])
 
     def resolve(self, *, question_turn: UUID, object_id: str) -> tuple[str, str, str]:

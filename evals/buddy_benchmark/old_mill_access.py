@@ -267,7 +267,7 @@ def check_admissions(result, admissions, world, subject, first_send):
         }
         answer = result.get("cardAnswer") if i == 1 and "cardAnswer" in result else result.get("cardAnswers", {}).get(str(i))
         if answer:
-            expected["connect_answer"] = answer
+            expected["question_answer"] = answer
             assert owner["question"] == reply == answer["question_turn"]
         assert post["baseline"] == expected
         if first_send:
@@ -777,9 +777,9 @@ def exercise(out, bundle, surface, variant):
                 assert_connect_owner([turn])
                 card = result["question"]
                 assert card["question_turn"] == turn["saved"]["turn_id"]
-                assert (card["missing"], card["predicate"], card["fixed"]) == ("source", "leads", "Northern Watch")
+                assert card["preview"] == "… → leads → Northern Watch" and card["mode"] == "choose"
                 assert len(card["choices"]) == len({c["key"] for c in card["choices"]}) == 3
-                assert {c["node_id"]: (c["name"], c["detail"]) for c in card["choices"]} == shepherds
+                assert {c["view"]["id"]: (c["name"], c["detail"]) for c in card["choices"]} == shepherds
                 assert "?" in turn["visibleReply"] and all(detail in turn["visibleReply"] for _, detail in SHEPHERDS)
             elif (variant in PATRON_IDENTITIES or variant in NAMESAKES) and (index == 0 or variant in NO_GRAPH_WRITE):
                 question = turn["visibleReply"].casefold()

@@ -7759,14 +7759,13 @@ def execute_agent_turn(
     # A question-only retry stays under ordinary Build retry validation,
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
-    answer = request.conversation_baseline and request.conversation_baseline.connect_answer
+    answer = request.conversation_baseline and request.conversation_baseline.question_answer
     if answer and (not authoring or request.surface.surface_id not in {"build", "plan"}
-                   or not conversation_graph_write.can_connect(request, native_principal)
                    or request.retry_of or request.primary_work or request.working_text
                    or getattr(request.graph_request, "mode", None) != "world" or request.graph_selection
                    or request.build_draft_context or request.plan_authoring_capture
                    or request.build_write_capability or request.build_image_move_capture):
-        raise AgentTurnServiceError("Graph answers require an authorized World conversation.",
+        raise AgentTurnServiceError("Answers require an authorized World conversation.",
                                     code="conversation_graph_write_denied", status_code=403, provider_dispatched=False)
     continuation = getattr(conversation_service, "continuation", None)
     graph_command = None
@@ -7927,6 +7926,12 @@ def execute_agent_turn(
                 request.conversation_baseline, accepted=durable_turn, message=request.message,
                 requires_reservation=bool(captures),
             )
+            if answer:
+                from .conversation_opening import bindings
+                if not any(b.capability.key == admission.question_capability
+                           and b.eligible(request, native_principal) for b in bindings()):
+                    raise AgentTurnServiceError("This question is unavailable.", code="question_denied",
+                                                status_code=403, provider_dispatched=False)
             for capture in captures:
                 if (capture.conversation_id != admission.conversation.conversation_id
                         or capture.expected_pointer_revision != admission.pointer_revision):
@@ -7949,7 +7954,7 @@ def execute_agent_turn(
                 if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
                     return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
                 if winner is None and answer:
-                    raise AgentTurnServiceError(str(exc), code="connect_answer_stale", status_code=409,
+                    raise AgentTurnServiceError(str(exc), code="question_answer_stale", status_code=409,
                                                 provider_dispatched=False) from exc
             raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
                                         provider_dispatched=False) from exc

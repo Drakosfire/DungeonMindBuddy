@@ -183,6 +183,27 @@ class ToolObservation:
     offers: tuple[dict, ...]
 
 
+@dataclass(frozen=True)
+class AskUser:
+    """End this turn with a bound offer. No worker waits for a human answer."""
+    text: str
+    pending: object
+
+    @property
+    def offer(self):
+        card = self.pending.card()
+        fields = dict(gap=[self.pending.gap])
+        if card["choices"]:
+            fields["choices"] = [f"candidate_{i}" for i in range(len(card["choices"]))]
+        return dict(name="ask_user", description="Ask for the missing fact.", choices=fields)
+
+    def observation(self):
+        card = self.pending.card()
+        return ToolObservation(dict(preview=card["preview"], candidates=[
+            " · ".join(filter(None, (c["name"], c["kind"], c["detail"]))) for c in card["choices"]
+        ]), (self.offer,))
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)

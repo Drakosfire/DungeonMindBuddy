@@ -339,12 +339,7 @@ class GraphConnect(GraphAction):
     @property
     def offer(self):
         if self.question:
-            pending = self.question.pending
-            fields = dict(gap=[pending.missing + "_identity"])
-            if pending.alternatives:
-                fields["choices"] = [f"candidate_{i}" for i in range(len(pending.alternatives))]
-            return dict(name="ask_user", description="Ask which existing record fills the open identity.",
-                        choices=fields)
+            return self.question.offer
         if self.binding:
             return dict(name=self.name, description=CONNECT.tool_description,
                         choices=dict(source=["a"], target=["b"], predicate=[self.binding.predicate]))
@@ -456,14 +451,10 @@ class GraphConnect(GraphAction):
         return pi_world_loop.ToolObservation(evidence, (self.offer,))
 
     def stop(self, result):
-        if isinstance(result, Clarification) and result.pending:
+        if isinstance(result, pi_world_loop.AskUser):
             self.question = result
-            pending = result.pending
-            return pi_world_loop.ToolObservation(
-                dict(fixed=pending.fixed.name, predicate=pending.predicate,
-                     candidates=[p.label() for p in pending.alternatives]), (self.offer,))
-        record_action(self.observe, self.identity, "clarify" if isinstance(result, Clarification)
-                      or result == self.declined else "unbound")
+            return result.observation()
+        record_action(self.observe, self.identity, "clarify" if result == self.declined else "unbound")
         return "unbound", result
 
     def request(self, arguments, **common):
@@ -472,12 +463,6 @@ class GraphConnect(GraphAction):
         return NativeGraphExplorerConnectRequest(**common, kind="connect",
             source_id=self.binding.source.object_id, target_id=self.binding.target.object_id,
             predicate=self.binding.predicate)
-
-
-@dataclass(frozen=True)
-class Clarification:
-    text: str
-    pending: PendingIdentity | None
 
 
 def refresh_choices(command, graph, hits):
@@ -503,8 +488,8 @@ def ask_identity(pending):
         question = "What other name or detail should I search for?"
         if pending.no_match:
             question = "I couldn’t verify a new match. " + question
-        return Clarification(f"{question}\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}", pending)
-    return Clarification(f"Did you mean {options}?\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}",
+        return pi_world_loop.AskUser(f"{question}\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}", pending)
+    return pi_world_loop.AskUser(f"Did you mean {options}?\n\n{left} → {pending.predicate.replace('_', ' ')} → {right}",
                          pending)
 
 
@@ -546,7 +531,9 @@ async def classify_continuation(action, pending, turn_id, message):
         choices["reject"] = "The user rules out the entire offered set and still wants another match."
     elif 0 < len(message.strip()) <= 256:
         choices["search"] = "The user provides a name or search hint for the missing identity."
-    key = await identity_decision(action, dict(request=message, fixed_object=pending.fixed.name,
+    card = pending.card()
+    key = await identity_decision(action, dict(request=message, question=card["prompt"],
+        candidates=[p.label() for p in pending.alternatives], fixed_object=pending.fixed.name,
         missing=pending.missing, relationship=pending.predicate), choices,
         "Which complete change does the reply request? If it gives a different role for a named person, "
         "choose role. Select a person alone only when no other change is requested. An explicit reversal "

@@ -15,6 +15,16 @@ def actor_key(subject: str) -> str:
     return sha256(subject.encode()).hexdigest()
 
 
+class UnavailableQuestion(BaseModel):
+    """Keep only the pointer needed to supersede an unavailable operation."""
+
+    origin_turn: UUID
+    question_turn: UUID
+
+    def accepts(self, answer, message):
+        return False
+
+
 class Transition(BaseModel):
     """An append-only change. The conversation turn owns the triggering instruction."""
 
@@ -55,7 +65,7 @@ def current_question(conn, world_id, conversation_id, actor_key, *, accepted_at=
         raise ApplicationStateConflictError("Missing originating instruction")
     capability = CAPABILITIES.get(row[3])
     if not capability:
-        raise ApplicationStateConflictError("The owner of this question is unavailable")
+        return UnavailableQuestion(origin_turn=row[4], question_turn=row[5]), row[2]
     payload = capability.pending_type.model_validate(row[0])
     if (payload.origin_turn, payload.question_turn) != (row[4], row[5]):
         raise ApplicationStateConflictError("Question revision differs from its objective")
@@ -141,6 +151,8 @@ def append_transition(conn, turn, change: Transition):
                     (turn.turn_id, previous.origin_turn if previous else turn.turn_id)):
         raise ApplicationStateConflictError("Wrong pending question owner")
     if pending and previous and pending.origin_turn == previous.origin_turn:
+        if type(previous) is not owner.pending_type:
+            raise ApplicationStateConflictError("Wrong question owner")
         expected = previous.successor(turn, claim[1], pending)
         if pending != expected:
             raise ApplicationStateConflictError("A repeated question cannot change a settled fact")

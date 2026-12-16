@@ -15,6 +15,22 @@ class ObjectiveGap(BaseModel):
     revision_id: str = Field(min_length=1)
     searches: tuple[str, ...] = ()
 
+    def accepts(self, answer, message):
+        """Validate the submitted display text against the same projection as history."""
+        card = self.card()
+        if answer.question_turn != self.question_turn:
+            return False
+        if answer.action == "select":
+            return any(c["key"] == str(answer.key) and message == " · ".join(
+                filter(None, (c["name"], c["kind"], c["detail"]))) for c in card["choices"])
+        if answer.action == "cancel":
+            return message == "Cancel request"
+        if answer.action == "reject":
+            return card["mode"] == "choose" and message == "None of these"
+        if answer.action == "search":
+            return card["mode"] == "search" and 0 < len(message.strip()) <= 256
+        return answer.action == "text" and card["mode"] == "choose" and bool(message.strip())
+
     def successor(self, turn, change, pending):
         """By default a new question changes only its answer binding."""
         return self.model_copy(update={"question_turn": turn.turn_id})

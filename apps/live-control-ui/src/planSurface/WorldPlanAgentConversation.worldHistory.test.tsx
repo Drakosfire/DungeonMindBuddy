@@ -7098,10 +7098,10 @@ it('restores a pending Graph question without blocking the composer or requiring
   const api = setupApi(page, false);
   api.getMessages.mockImplementation(async () => {
     const light = api.messages(page);
-    return {...light, messages: light.messages.map(row => ({...row, connect_question: {
-      question_turn: id, missing: 'source' as const, fixed: 'Northern Watch', predicate: 'leads',
+    return {...light, messages: light.messages.map(row => ({...row, user_question: {
+      question_turn: id, mode:'choose' as const, prompt:'Which Shepherd do you mean?', preview:'… → leads → Northern Watch', consequence:'Choose a match to save this connection.',
       choices: ['Ferryman', 'Keeps the flock'].map((detail, i) => ({
-        name: 'Shepherd', kind: 'person', detail, key: id.slice(0, -1) + i, node_id: 'node-' + i
+        name: 'Shepherd', kind: 'person', detail, key: id.slice(0, -1) + i, view: {path:'/graph', parameter:'node', id:'node-' + i}
       }))
     }}))};
   });
@@ -7113,7 +7113,7 @@ it('restores a pending Graph question without blocking the composer or requiring
   expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
   expect(api.getHistory).not.toHaveBeenCalled();
   const post = vi.spyOn(turnApi, 'postWorldQuestion').mockRejectedValueOnce(
-    new liveApi.LiveApiError('Changed', 409, {code:'connect_answer_stale'}));
+    new liveApi.LiveApiError('Changed', 409, {code:'question_answer_stale'}));
   api.getMessages.mockResolvedValue(api.messages(page));
   fireEvent.click(screen.getByRole('button', {name:/Shepherd.*Ferryman/}));
   await waitFor(()=>expect(post).toHaveBeenCalledOnce());

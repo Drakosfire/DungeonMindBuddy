@@ -85,6 +85,12 @@ The conversation owner locks the pointer, conversation and current turn in that 
 
 [ObjectiveGap](../../src/application_state/agent_conversation/objective_evidence.py) scopes exhausted hints to one unresolved fact in that claim. Repeating a question rotates its answer key. The conversation owner compares the entire successor against the change allowed by the retained opening. Rejecting candidates retires their identities. A changed authoritative revision invalidates the previous search results, never the initiating instruction, direction or rejected set. Verify access and the binding before reusing evidence. With an unchanged pin, skip both name enumeration and retrieval for a repeated hint. A new question about a different fact starts with empty search history.
 
+### Shared question projection
+
+Pi [AskUser](../../apps/live_control_server/services/pi_world_loop.py) exposes the gap and bounded candidate aliases. The registered payload projects the prompt, consequence, proposed change, choices and inspection destinations into `user_question`. The shared workbook sends `question_answer` with the question revision, action and opaque key for a selection. History and admission use the same projection. Keep identifiers out of inference. Send the question and the distinguishing descriptions with the free answer. Do not infer an identity from display text when a key was supplied.
+
+When a registration is withheld, preserve the historical reply and withhold its interactive controls. Reject stale answers. Only the prior revision pointer may be used to supersede that question with a separate authorized instruction.
+
 ### One route for both capabilities
 
 ~~~mermaid

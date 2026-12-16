@@ -94,6 +94,17 @@ async def resolve_question(adapter, calls, transport):
         raise ApplicationStateConflictError("The pending question changed before classification")
     if type(pending) is not owner.capability.pending_type:
         raise ApplicationStateConflictError("Wrong question owner")
+    answer = request.conversation_baseline.question_answer
+    reply = owner.capability.reply_type
+    if answer:
+        if answer.question_turn != pending.question_turn:
+            raise ApplicationStateConflictError("The question has changed")
+        if answer.action == "select":
+            return pending.selection(question_turn=answer.question_turn, key=str(answer.key), turn_id=turn.turn_id)
+        if answer.action in {"cancel", "reject", "search"}:
+            return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change=answer.action)
+    if turn.user_text == instruction:
+        return reply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     return await owner.resolve(adapter, calls, transport, pending, instruction)
 
 

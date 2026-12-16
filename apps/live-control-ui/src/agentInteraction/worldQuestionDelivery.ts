@@ -165,8 +165,8 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
     } catch (error) {
       // Only the owner can prove this exact answer was never admitted. An
       // interrupted stream or an ordinary conflict still needs reconciliation.
-      if (baseline.connect_answer && error instanceof LiveApiError && error.status === 409
-          && error.code === 'connect_answer_stale') {
+      if (baseline.question_answer && error instanceof LiveApiError && error.status === 409
+          && error.code === 'question_answer_stale') {
         await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
       }
       throw error;

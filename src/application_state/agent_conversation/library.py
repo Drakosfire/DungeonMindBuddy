@@ -333,10 +333,11 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
-        (SELECT q.pending FROM agent.objective_transition q
+        (SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending)
+           FROM agent.objective_transition q
            WHERE t.turn_id=q.turn_id AND q.outcome='question'
              AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
-        ) AS pending_identity,
+        ) AS pending_question,
         CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
             THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,
         CASE WHEN t.status='completed' AND t.assistant_text=%s
@@ -427,10 +428,12 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 message["saved_passage"] = SavedPassageLink.from_receipt(
                     saved, row["turn_id"], row["assistant_text"]
                 ).model_dump(mode="json")
-            if row.get("pending_identity") and row["status"] == "completed":
-                from .connect_objective import PendingIdentity
-                pending = PendingIdentity.model_validate(row["pending_identity"])
-                message["connect_question"] = pending.card()
+            if row.get("pending_question") and row["status"] == "completed":
+                from .surface_action_catalog import CAPABILITIES
+                question = row["pending_question"]
+                owner = CAPABILITIES.get(question["capability"])
+                if owner is not None:
+                    message["user_question"] = owner.pending_type.model_validate(question["payload"]).card()
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])

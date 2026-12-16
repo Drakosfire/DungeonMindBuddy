@@ -1016,22 +1016,14 @@ class AgentConversationService:
                     raise ConversationBaselineConflict("The accepted conversation is unavailable")
             question, question_capability = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
                                         before_sequence=accepted.sequence if accepted else None)
-            answer = baseline.connect_answer
+            answer = baseline.question_answer
             if answer:
                 from .conversation_objective import current_question
                 pending, _ = current_question(conn, world_id, target, actor)
                 if not pending or pending.question_turn != question or answer.question_turn != question:
-                    raise ConversationBaselineConflict("That Graph question is no longer active")
-                if answer.action == "select":
-                    chosen = next((p for p in pending.alternatives if pending.choice_key(p) == str(answer.key)), None)
-                    if chosen is None or message != " · ".join(filter(None, (chosen.name, chosen.kind or "object", chosen.detail))):
-                        raise ConversationBaselineConflict("That answer does not match the offered identity")
-                elif answer.action == "reject" and (not pending.alternatives or message != "None of these"):
-                    raise ConversationBaselineConflict("Those choices are no longer active")
-                elif answer.action == "search" and (pending.alternatives or not message or len(message) > 256):
-                    raise ConversationBaselineConflict("Use a new hint for the current question")
-                elif answer.action == "cancel" and message != "Cancel request":
-                    raise ConversationBaselineConflict("That answer does not match the cancellation")
+                    raise ConversationBaselineConflict("That question is no longer active")
+                if not pending.accepts(answer, message):
+                    raise ConversationBaselineConflict("The answer does not match the current question")
             return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
                                          baseline.observed_reply_id, question, question_capability)
 
