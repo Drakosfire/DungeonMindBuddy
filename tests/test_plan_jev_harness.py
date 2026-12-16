@@ -1057,6 +1057,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 def complete(step=command, subject="test"):
                     return adapter.service.complete_objective_turn(result, transition, command=step, subject=subject)
 
+                if current.attempt != claimed.attempt:
+                    stale = dispatch.model_copy(update={"attempt": claimed.attempt})
+                    with pytest.raises(ApplicationStateConflictError, match="different claim"):
+                        complete(Change(stale, result.assistant_text))
                 with pytest.raises(ApplicationStateValidationError):
                     complete(None)
                 for invalid in (object(), Change(dispatch.model_copy(update={"turn_id": uuid4()}), "Changed."),
