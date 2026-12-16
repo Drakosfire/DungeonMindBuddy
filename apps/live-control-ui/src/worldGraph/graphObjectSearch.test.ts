@@ -30,3 +30,14 @@ it("only searches hidden IDs when the picker includes them", () => {
   expect(search(false)("mill")).toEqual(["Old Mill"]);
   expect(search(true)("mill")).toEqual(["House", "Old Mill"]);
 });
+
+it.each([false, true])("preserves catalog order across narrowing, edits and clearing (prefixes %s)", rank => {
+  const rows = ["Old Mill", "Mi / West Mill", "Millstone", "Hill", "House", "Mill"];
+  const fields = (text: string) => ({
+    text, names: text.split(" / "), exactId: text === "House" ? "id:mill" : undefined,
+  });
+  const search = createGraphObjectSearch(rows, fields, rank);
+  for (const query of ["mi", " MIL ", "mill", "id:mill", "id:mill-x", "id:mill-xy", "ill", "hill", "", "old", "mi"]) {
+    expect(search(query)).toEqual(createGraphObjectSearch(rows, fields, rank)(query));
+  }
+});
