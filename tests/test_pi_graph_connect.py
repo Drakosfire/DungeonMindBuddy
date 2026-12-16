@@ -290,9 +290,11 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
         return
     assert binding.ids == (expected, "Northern Watch")
     assert "elira" not in binding.predicates
-    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [], previous_user_messages=(prior,))
 
     async def decide(request):
+        assert request.state["previous_user_messages"] == []
+        assert request.state["request"] == prior
         question, = request.questions
         options = question.option_descriptions
         assert not any("→ elira →" in text for text in options.values())

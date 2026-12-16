@@ -201,7 +201,6 @@ class ConnectionOptions:
     names: tuple[str, ...]
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
-    label_request: str | None = None
     competing_question: str | None = None
     original_pairs: frozenset[tuple[str, str]] = frozenset()
 
@@ -291,7 +290,7 @@ def resolve_identity(mentions, graph, prior, original):
     text = prior.casefold()
     resolved = bind(text[:start] + alias + text[end:], graph)
     if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
-        return replace(resolved, label_request=prior)
+        return replace(resolved, original_pairs=frozenset(resolved.pairs))
     return original.question
 
 
@@ -513,7 +512,7 @@ class GraphConnect(GraphAction):
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
-            if (left, right) in self.binding.original_pairs:
+            if self.binding.competing_question and (left, right) in self.binding.original_pairs:
                 options[key] = f"Complete the earlier request with {names[left]} and {names[right]}. Exclude other alternatives."
             elif self.binding.competing_question:
                 options[key] = f"Replace the earlier request with a new relationship between {names[left]} and {names[right]} themselves."
@@ -545,7 +544,7 @@ class GraphConnect(GraphAction):
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        label_request = self.previous_user_messages[-1] if completing else self.binding.label_request or message
+        label_request = self.previous_user_messages[-1] if completing else message
         literal = "_".join(label_request.casefold().split())
         for label in self.binding.pairs[endpoints]:
             if answers["wording"] == "literal" and not re.search(
@@ -557,13 +556,14 @@ class GraphConnect(GraphAction):
                 facts[key] = dict(source=subject, target=target, predicate=label)
         if not facts or len(facts) > 2 * 96:
             return None
-        decision = self.question(label_request if completing else message, options,
+        decision = self.question(label_request, options,
             "Which single directed relationship should be recorded? " + (
-                "Preserve an explicit label verbatim. Use inferred wording only to translate a described fact into a directed relationship. "
-                "Keep internal modifiers. Exclude introductory words and the instructions from the label."
+                "Choose the standalone role title or verb phrase. Omit any preposition introducing the label. "
+                "Preserve all modifiers and any trailing preposition that belongs to the relationship. "
+                "Keep the direction requested by the user."
                 if answers["wording"] == "literal" else
                 "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."),
-            selected_pair=pair if self.binding.competing_question else None)
+            selected_pair=pair if completing or self.binding.competing_question else None)
         return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):
