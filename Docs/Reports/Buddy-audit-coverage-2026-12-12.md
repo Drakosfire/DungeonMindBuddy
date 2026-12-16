@@ -2121,3 +2121,9 @@ Move pending object reads from a World-only picker map to the existing access-sc
 The new regression caught a separate head fetch before the change. All three queries now use one parsed overview with three fresh combined reads when supported. 11 focused tests passed including World and campaign comparisons against the full catalog, unavailable revisions and source withdrawal at an unchanged revision.
 
 Independent review caught a changed missing-head error. On failure alone, distinguish an absent head from an unreadable revision. Both inspection and explorer files passed (187 tests) after building the local Pi worker required by the existing simulated conversation-write recovery test.
+
+### Selected Graph detail work at 66502c7256a4
+
+10,088 paths, 2,771,904 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/graphLens/nativeObjectEvidence.ts 1–35, nativeObjectProjection.ts 1–18, NativeGraphObjectDetails.tsx 1–38, NodeDossier.tsx 1–125, NativeGraphObjectPreview.tsx 22–72, nodeExplorerModel.ts 77–124, nativeGraphDemo/GraphNodeExplorer.tsx 14–82, managedNativeGraphApi.ts 590–625 and apps/live_control_server/services/native_graph_inspection.py 329–372.
+
+Build the supporting ID set once per loaded detail and access mode. Keep per-statement deduplication, exact source loaders and revision checks. For 12 assertions, the same evidence row was visited 12 times by the inspector and 15 by the dossier. Both now visit it once, and restricted views skip it. Keep the inspector stable during list filtering and only build grouped relationships when requested by the visualizer. Independent review caught that an open or pending overview excerpt survived the switch to a restricted view. Include excerpt availability in citation identity. Both transition tests failed before and pass after. 129 focused tests and TypeScript passed. Group accumulation in nodeExplorerModel still copies growing arrays and warrants a separate pass.

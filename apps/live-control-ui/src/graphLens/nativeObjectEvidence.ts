@@ -3,9 +3,15 @@ import {inspectNativeGraph} from '../api/liveApi';
 import type {CitationChoice} from '../planSurface/components/SourceCitationEvidence';
 
 /** One source may support several records; that is not independent corroboration. */
-export function nativeObjectEvidenceChoices(detail:NativeGraphEntity, records:readonly NativeAssertion[], entityOnly:boolean):CitationChoice[] {
- if(entityOnly) return [];
+export type EvidenceChoices = (records: readonly NativeAssertion[]) => CitationChoice[];
+
+export function createEvidenceChoices(detail: NativeGraphEntity, entityOnly: boolean): EvidenceChoices {
+ if (entityOnly) return () => [];
  const supporting=new Set(detail.entity.evidence.filter(e=>e.evidence_role==='support').map(e=>e.evidence_ref_id));
+ return records => evidenceForRecords(detail, supporting, records);
+}
+
+function evidenceForRecords(detail: NativeGraphEntity, supporting: ReadonlySet<string>, records: readonly NativeAssertion[]) {
  const seen=new Set<string>();
  const choices:CitationChoice[]=[];
  for(const assertion of records) for(const id of assertion.metadata.evidence_ref_ids) {

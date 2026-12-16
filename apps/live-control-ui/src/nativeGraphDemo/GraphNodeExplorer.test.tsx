@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NativeGraphNodeExplorer as GraphNodeExplorer } from "./GraphNodeExplorer";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -130,4 +130,43 @@ describe("GraphNodeExplorer", () => {
     expect(screen.getByText(/Source excerpts and linked statblocks are not available/)).toBeInTheDocument();
     expect(inspect).not.toHaveBeenCalled();
   });
+});
+
+it("shares one supporting source index across dossier sections and respects source access changes", () => {
+  const role = vi.fn(() => "support");
+  const selected = { ...detail, entity: { ...detail.entity,
+    evidence: [{ evidence_ref_id: "e", get evidence_role() { return role(); } }],
+    assertions: Array.from({ length: 12 }, (_, i) => ({ ...detail.entity.assertions[0]!, assertion_id: String(i) })),
+  } };
+  const props = { detail: selected, node: { id: "lysandra", name: "Lysandra", kind: "person" as const },
+    revision: "rev", labels: new Map([["stafl", "Stafl"]]), onFocus: vi.fn(), onClose: vi.fn(), onExplore: vi.fn() };
+  const { rerender } = render(<GraphNodeExplorer {...props} entityOnly />);
+  expect(role).not.toHaveBeenCalled();
+  rerender(<GraphNodeExplorer {...props} entityOnly sourceReads />);
+  expect(role).toHaveBeenCalledTimes(1);
+  rerender(<GraphNodeExplorer {...props} entityOnly sourceReads navigationDisabled />);
+  expect(role).toHaveBeenCalledTimes(1);
+  rerender(<GraphNodeExplorer {...props} entityOnly />);
+  expect(screen.queryByText(/1 supporting source/)).toBeNull();
+});
+
+it.each(["pending", "ready"])("drops a %s overview passage when source access ends", async phase => {
+  let finish!: (value: unknown) => void;
+  inspect.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const source = { schema: "dmb_native_graph_source_v1", scope: detail.scope, source: { text: "Only while admitted" } };
+  const props = { detail, node: { id: "lysandra", name: "Lysandra", kind: "person" as const },
+    revision: "rev", labels: new Map([["stafl", "Stafl"]]), onFocus: vi.fn(), onClose: vi.fn(), onExplore: vi.fn() };
+  const { rerender } = render(<GraphNodeExplorer {...props} entityOnly sourceReads />);
+  const overview = within(screen.getByRole("region", { name: "Overview" }));
+  fireEvent.click(overview.getByRole("button", { name: "Read supporting source" }));
+  expect(screen.getByText("Opening passage…")).toBeInTheDocument();
+  if (phase === "ready") {
+    await act(async () => finish(source));
+    expect(screen.getByText(source.source.text)).toBeInTheDocument();
+  }
+  rerender(<GraphNodeExplorer {...props} entityOnly />);
+  if (phase === "pending") await act(async () => finish(source));
+  expect(screen.queryByText(source.source.text)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Opened source passage" })).not.toBeInTheDocument();
+  expect(overview.getByRole("button", { name: "Read exact graph record" })).toBeInTheDocument();
 });
