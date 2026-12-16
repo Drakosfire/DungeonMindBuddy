@@ -95,7 +95,7 @@ def _domain_meaning(entries):
 
 def _label_relationships(rows):
     """Join only unambiguous, equally qualified names already in this evidence."""
-    names, owners = {}, {}
+    names = {}
     for row in rows:
         claim = row["assertion"]
         value = claim["value"]
@@ -103,7 +103,6 @@ def _label_relationships(rows):
             continue
         name = value["value"]
         if isinstance(name, str) and name.strip():
-            owners.setdefault(" ".join(name.casefold().split()), set()).add(claim["subject"])
             names.setdefault(claim["subject"], {}).setdefault(name, {})[claim["qualification"]] = row["assertion_handle"]
 
     def endpoint(alias, qualification):
@@ -114,8 +113,6 @@ def _label_relationships(rows):
                 return json.dumps(name, ensure_ascii=False), handle
         return alias, None
 
-    ambiguous = {alias for group in owners.values() if len(group) > 1 for alias in group}
-    candidates, sources, targets = [], set(), set()
     for row in rows:
         claim = row["assertion"]
         if claim["value"]["kind"] != "entity_ref":
@@ -129,54 +126,6 @@ def _label_relationships(rows):
             claim["directed_relationship"] = (
                 f"[{row['assertion_handle']}] {source} → {predicate} → {target} (names: {proof})"
             )
-        if left and right and subject != obj and not ambiguous.intersection((subject, obj)):
-            key = claim["predicate"], claim["qualification"]
-            sources.add((subject, key))
-            targets.add((obj, key))
-            candidates.append((row["assertion_handle"], (subject, key), (obj, key),
-                               dict(source=source, relationship=predicate, target=target, names=[left, right])))
-
-    competing = sources & targets
-    facts = {}
-    for handle, start, end, fact in candidates:
-        if start not in competing and end not in competing:
-            continue
-        facts[handle] = fact
-        # Describe the two blanks in an admitted relation. No request text
-        # participates in constructing, filtering or resolving these offers.
-        source, predicate, target = fact["source"], fact["relationship"], fact["target"]
-        role = predicate.removesuffix(" of")
-        if role != predicate and role.strip():
-            fact["lookups"] = [f"{target}’s {role} is who?", f"Whose {role} is {source}?"]
-        else:
-            fact["lookups"] = [f"? → {predicate} → {target}", f"{source} → {predicate} → ?"]
-    return facts
-
-
-def relationship_choices(facts):
-    """Bind the selected question directly, even for several answers with the same wording."""
-    # Strict schema literals cannot carry JSON quotes or escapes. Keep the
-    # exact data in the admitted frame and always resolve by the full option.
-    choices = {}
-    for handle, fact in facts.items():
-        for position, question in enumerate(fact["lookups"]):
-            label = "".join(c if c.isalnum() or c in "?’→" else " " for c in question)
-            label = " ".join(label.split())
-            choices[f"{label} [{handle}.{position}]"] = handle
-    return choices
-
-
-def selected_relationship(frame, row):
-    """A verified selector binds both words and citation to the same directed edge."""
-    facts = (frame.get("native_assertions") or {}).get("relationship_facts", {})
-    lookup = row.get("lookup")
-    choices = relationship_choices(facts)
-    if set(row) != {"kind", "lookup"} or not isinstance(lookup, str) or lookup not in choices:
-        raise ValueError("Expected one offered relationship")
-    handle = choices[lookup]
-    fact = facts[handle]
-    return dict(kind="native_assertion_claim", assertion_handles=[handle, *fact["names"]],
-                text=f"{fact['source']} → {fact['relationship']} → {fact['target']}")
 
 
 def semantic_frame(host, *, project_managed_images=False):
@@ -265,7 +214,7 @@ def semantic_frame(host, *, project_managed_images=False):
             qualification_aliases[key] = alias
             qualifications[alias] = metadata
         presented['qualification'] = qualification_aliases[key]
-    facts = _label_relationships(assertions)
+    _label_relationships(assertions)
     statements = []
     for i, row in enumerate(statement_rows):
         payload = row["payload"]
@@ -375,7 +324,6 @@ def semantic_frame(host, *, project_managed_images=False):
         else dict(
             status=host["native_assertions"]["status"],
             assertions=assertions,
-            **({"relationship_facts": facts} if facts else {}),
             qualifications=qualifications,
             universal_absence_claimed=False,
         ),
@@ -488,8 +436,6 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False):
     expected = semantic_frame(host, project_managed_images=project_managed_images)
     representation = world_context_representation(actual)
     actual_collection = actual.get('native_assertions')
-    if "relationship_facts" not in (actual_collection or {}) and expected["native_assertions"]:
-        expected["native_assertions"].pop("relationship_facts", None)
     # Retained requests predating the name join have no directed relationship labels.
     # Reconstruct the whole presentation, never trust a supplied label or handle.
     if actual_collection is not None and expected["native_assertions"] is not None and not any(
@@ -512,17 +458,13 @@ PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
 
 
 _DIRECTED = "Relationships show source → predicate → target with supporting names."
-_FACTS = "Select a lookup to quote its complete directed fact."
 
 
 def plan_frame_for_prose(host, prose):
     """Retained Plan prose has no JSON frame. Its fixed header identifies the projection."""
     frame = semantic_frame(host)
-    if not prose.startswith(PLAN_EVIDENCE_HEADING + _FACTS + "\n\n"):
-        if frame["native_assertions"]:
-            frame["native_assertions"].pop("relationship_facts", None)
-        if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
-            _remove_relationship_labels(frame)
+    if not prose.startswith(PLAN_EVIDENCE_HEADING + _DIRECTED + "\n\n"):
+        _remove_relationship_labels(frame)
     return frame
 
 
@@ -555,10 +497,7 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         return str(value)
 
     parts = [PLAN_EVIDENCE_HEADING.rstrip()]
-    facts = (frame["native_assertions"] or {}).get("relationship_facts")
-    if facts:
-        parts.append(_FACTS)
-    elif any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
+    if any("directed_relationship" in row["assertion"] for row in (frame["native_assertions"] or {}).get("assertions", ())):
         parts.append(_DIRECTED)
     if frame["input_status"] == "partial":
         parts.append("Some evidence was unavailable.")
@@ -620,8 +559,6 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
                 })
                 parts.append(claim.get("directed_relationship",
                     f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}"))
-                if facts and (fact := facts.get(row["assertion_handle"])):
-                    parts.append("Lookups: " + " / ".join(fact["lookups"]))
     def blocks(rows):
         for row in rows:
             handle = row.get("selection_id")

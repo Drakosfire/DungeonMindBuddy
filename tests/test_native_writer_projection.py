@@ -592,17 +592,16 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
               if hasattr(e, "execution_policy_sha256") else e for e in record.events]
     record = execution(context.context_receipt_sha256, policy, events)
     current = semantic_frame(model_frame(context, record, passages_only=True))
-    labeled = deepcopy(current)
-    assert labeled["native_assertions"].pop("relationship_facts")
-    prior = deepcopy(labeled)
+    assert "relationship_facts" not in current["native_assertions"]
+    prior = deepcopy(current)
     for row in prior["native_assertions"]["assertions"]:
         row["assertion"].pop("directed_relationship", None)
     assert prior != current
     work = work_submission(context, record)
     view = plan_work(model_work_frame(context, record, **work), record)
-    for frame in (prior, labeled, current):
+    for frame in (prior, current):
         prose = render_plan_evidence(frame, view)
-        assert ("Select a lookup" in prose) == (frame is current)
+        assert "Select a lookup" not in prose and "Lookups:" not in prose
         if frame is not prior:
             assert '"B" → knows → "A" (names: assertion' in prose
         request = json.loads(asyncio.run(actual_sdk_request(frame)))
@@ -619,15 +618,22 @@ def test_plan_prose_preserves_retained_frame_and_renders_directed_names(publishe
 
     verified = verify_input_records(context, stored, auth, raw, **work)
     schema = native_output_format(verified.frame, rules(), verified.output_work_frame)["schema"]
-    facts = verified.frame["native_assertions"]["relationship_facts"]
-    edge = next(h for h, fact in facts.items() if fact["source"] == '"B"')
-    from application_state.agent_conversation.native_evidence_view import relationship_choices
-    lookup = next(option for option, handle in relationship_choices(facts).items() if handle == edge)
-    candidate = answer([dict(kind="relationship_fact", lookup=lookup)])
+    assert "relationship_fact" not in json.dumps(schema)
+    fabricated = answer([dict(kind="relationship_fact", lookup="untrusted")])
+    assert not Draft202012Validator(schema).is_valid(fabricated)
+    with pytest.raises(ValueError, match="invalid segment"):
+        normalize_candidate(fabricated, context, stored, auth, verified)
+
+    # The ordinary assertion contract still accepts a supported directed claim.
+    rows = verified.frame["native_assertions"]["assertions"]
+    edge, = [r for r in rows if '"B" → knows → "A"' in r["assertion"].get("directed_relationship", "")]
+    names = [r["assertion_handle"] for r in rows if r["assertion"]["predicate"] == "dnd5e:name"
+             and r["assertion"]["value"]["value"] in ("A", "B")]
+    assert len(names) == 2
+    handles = [edge["assertion_handle"], *names]
+    candidate = answer([dict(kind="native_assertion_claim", text="B knows A.", assertion_handles=handles)])
     Draft202012Validator(schema).validate(candidate)
-    completion = normalize_candidate(candidate, context, stored, auth, verified)
-    claim = completion.answer_segments[0]
-    assert claim.text.endswith('"B" → knows → "A"')
-    expected = {edge, *facts[edge]["names"]}
+    claim = normalize_candidate(candidate, context, stored, auth, verified).answer_segments[0]
+    assert claim.text.endswith("B knows A.")
     assert set(claim.assertion_ids) == {read.assertion.assertion_id for handle, _, read
-                                        in verified.native_assertions if handle in expected}
+                                        in verified.native_assertions if handle in handles}
