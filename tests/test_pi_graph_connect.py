@@ -1536,7 +1536,8 @@ def test_contextual_name_can_only_propose_a_question(monkeypatch):
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     command = connect.ConnectRequest(message, turn_id=uuid4())
     refs = facts.references(view, message)
-    decision = dict(action="resolve", source="a", target="b", setting="c", predicate="mentors")
+    decision = dict(action="resolve", source="a", target="b", setting="c", predicate="mentors",
+                    context_phrase="At the Orchard")
 
     async def interpret(action, state):
         assert set(state["possible_settings"]) == {"b", "c"}
@@ -1548,22 +1549,36 @@ def test_contextual_name_can_only_propose_a_question(monkeypatch):
     assert result.pending.fixed.name == "Leon"
     assert {p.name for p in result.pending.alternatives} == {"Dara Reed", "Dara Holt"}
     for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a"),
-                    dict(predicate="absent")):
+                    dict(predicate="absent"), dict(context_phrase="Orchard"), dict(context_phrase=message)):
         assert isinstance(facts.directed(command, envelope, refs, decision | invalid), str)
 
 
-def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling():
-    message = "Add a connection between the Weaver and Mira that Myra is the Weaver’s patron."
+@pytest.mark.parametrize("message", [
+    "Add a connection between the Weaver and Mira that Myra is the Weaver’s patron.",
+    "Connect Myra and the Weaver because Mira is the Weaver’s patron.",
+])
+def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling(message):
     view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
                 for name in ("Mira Vale", "Mira Quill", "Myra", "Weaver")], completeness={},
                 capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     command = connect.ConnectRequest(message, turn_id=uuid4())
     refs = facts.references(view, message)
-    for decision in (dict(source="a", target="c", setting="b"),
+    for decision in (dict(source="a", target="c", setting="b", context_phrase="Myra"),
                      dict(source="b", target="c")):
         rejected = facts.directed(command, envelope, refs, dict(action="resolve", predicate="patron_of", **decision))
         assert isinstance(rejected, str)
     result = facts.directed(command, envelope, refs, dict(action="identify", predicate="patron_of",
         alternatives=["a", "b"], common="c", missing="source"))
     assert {p.name for p in result.pending.alternatives} == {"Mira Vale", "Mira Quill", "Myra"}
+
+def test_shared_prefix_before_a_full_reference_is_not_a_required_third_party():
+    command = connect.ConnectRequest("Connect Dara to the Orchard as caretaker.", turn_id=uuid4())
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Dara", "Orchard", "The Inn", "The Queen")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    refs = facts.references(view, command.message)
+    assert len(refs.competing) == 2
+    fact = facts.directed(command, dict(graph=view), refs,
+                          dict(action="resolve", source="a", target="b", predicate="caretaker"))
+    assert fact.source.name == "Dara" and fact.target.name == "Orchard"

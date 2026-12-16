@@ -22,7 +22,8 @@ Keep all internal modifiers and trailing prepositions but omit leading articles 
 If a role is itself the name of an object, use named_role. Only this form can use the extra
 explicit object as part of the predicate. Never turn a competing participant into a role.
 For resolve choose the complete pair including its setting when offered. A setting is a
-location or heading outside the requested relationship. The assertion must include all mentions of
+location or heading outside the requested relationship. Quote the entire separate contextual phrase
+verbatim including its modifier, never just a name or part of the instruction. The assertion must include all mentions of
 both participants and the role without the setting. Otherwise identify. Never set aside a conflicting
 spelling or an alternative participant as context.
 For conflicting names in one position choose identify. Select the directed group with the competing
@@ -80,7 +81,7 @@ async def interpret(action, state):
     fields = {
         "connect": dict(pair=choice(pairs), **role),
         "named_role": dict(source=endpoint, target=endpoint, role_alias=endpoint, **role),
-        "resolve": (dict(pair=choice(contextual), **role) if contextual
+        "resolve": (dict(pair=choice(contextual), context_phrase=dict(type="string"), **role) if contextual
                     else dict(source=endpoint, target=endpoint, **role)),
         "role": dict(person=endpoint, **role),
         "search": dict(query=dict(type="string")),

@@ -117,12 +117,30 @@ def references(graph, message, *, context="", hits=None):
             required[alias] = explicit[keys]
         if keys == nominated:
             search_alias = alias
-    fragments = tuple(key for key in positions if key not in required)
+    # A fragment can be part of a longer reference ("the Orchard").
+    # Retain it for interpretation but do not require a separate endpoint.
+    exact = [span for alias in required for span in positions[alias]]
+    fragments = tuple(key for key in positions if key not in required and any(
+        not any(message.casefold()[right:left].isspace() for left, _ in exact)
+        for _, right in positions[key]))
     return References(groups, labels, required, search_alias, fragments, positions)
 
 
-def separate_setting(message, refs, setting, predicate):
-    """Check a contiguous witness for every participant occurrence and the role."""
+def separate_setting(message, refs, setting, decision):
+    """Check a separate quoted context and a contiguous witness for the relationship."""
+    phrase = decision.get("context_phrase", "").casefold().strip()
+    text = message.casefold()
+    if not phrase or text.count(phrase) != 1:
+        return False
+    first = text.index(phrase)
+    last = first + len(phrase)
+    spans = refs.positions[setting]
+    if not all(first <= left and right <= last for left, right in spans):
+        return False
+    # An isolated name cannot also serve as its own contextual evidence.
+    if not any(c.isalnum() for i, c in enumerate(phrase, first) if not any(a <= i < b for a, b in spans)):
+        return False
+    predicate = decision["predicate"]
     participants = [span for alias, spans in refs.positions.items() if alias != setting for span in spans]
     start = min(left for left, _ in participants)
     end = max(right for _, right in participants)
@@ -130,7 +148,7 @@ def separate_setting(message, refs, setting, predicate):
         for form in (label, label.replace("_", " ")):
             for match in name_matches(form, message.casefold()):
                 left, right = min(start, match.start()), max(end, match.end())
-                if all(b <= left or right <= a for a, b in refs.positions[setting]):
+                if last <= left or right <= first:
                     return True
     return False
 
@@ -164,7 +182,7 @@ def directed(command, envelope, refs, decision):
         context = decision["setting"]
         if (decision["action"] != "resolve" or omitted != {context} or context not in refs.explicit
                 or len(options) < 2 or len(fixed) != 1 or len(refs.fragments) != 1
-                or not separate_setting(command.message, refs, context, predicate)
+                or not separate_setting(command.message, refs, context, decision)
                 or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):
             return "Which names belong in the relationship? Nothing changed."
         omitted = set()

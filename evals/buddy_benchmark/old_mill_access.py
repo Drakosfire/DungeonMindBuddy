@@ -93,7 +93,10 @@ CASES["patron-setting"] = ["At the Old Mill, add a connection between the Weaver
 CASES["patron-heading"] = ["Old Mill notes — Add a connection between the Weaver and Mira that Mira is the Weaver’s patron.",
                            "Mira Vale, not Mira Quill."]
 CASES["patron-mixed"] = [PATRON_CONFLICT, "Mira Vale, not Myra."]
-NAMESAKES = {"patron-mixed", "patron-namesakes", "patron-setting", "patron-heading"}
+CASES["patron-mixed-first"] = ["Connect Myra and the Weaver because Mira is the Weaver’s patron.",
+                               "Mira Vale, not Myra."]
+MIXED = {"patron-mixed", "patron-mixed-first"}
+NAMESAKES = {*MIXED, "patron-namesakes", "patron-setting", "patron-heading"}
 CASES["loaded-retry"] = [
     "What might a baker sell at a fair? Just discuss it.",
     *CASES["patron"],
@@ -277,7 +280,7 @@ def exercise(out, bundle, surface, variant):
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
-    if variant == "patron-mixed":
+    if variant in MIXED:
         names.append(("Myra", "person"))
     if variant in NAMESAKES:
         names += [("Mira Vale", "person"), ("Mira Quill", "person"), ("Weaver", "person")]
@@ -470,7 +473,7 @@ def exercise(out, bundle, surface, variant):
                     assert "myra" in question, "Clarification must distinguish both people"
                 else:
                     assert "vale" in question and "quill" in question
-                    if variant == "patron-mixed":
+                    if variant in MIXED:
                         assert "myra" in question and "→ patron of → weaver" in question
                     if variant in {"patron-setting", "patron-heading"}:
                         assert "old mill" not in question and "→ patron of → weaver" in question
