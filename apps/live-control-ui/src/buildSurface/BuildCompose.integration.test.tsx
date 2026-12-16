@@ -44,8 +44,8 @@ async function proposalSave() {
 function Controls() {
   session = useMarkdownCanvasSession();
   const registry = useWorldAgentConversationState()!;
-  const compose = useBuildCompose({ worldId: 'elderwyld', pageDocumentId:session.documentId, history,
-    bridge: registry.build?.value.composeBridge ?? null, enabled: true, onHistory: () => undefined });
+  const compose = useBuildCompose({ reserveConversation:vi.fn(), worldId: 'elderwyld', pageDocumentId:session.documentId, history,
+    bridge: registry.build?.value.composeBridge ?? null, enabled: true });
   return <><button onClick={() => { void compose.submit('Create NPCs and jobs as a table and add them to the page.'); }}>Request table</button>
     <button disabled={session.saveDisabled} onClick={() => { void session.saveMarkdown(); }}>Save test page</button>
     <span data-testid="dirty">{String(session.dirty)}</span>{compose.pageElement}{compose.items.map(item => item.element)}{compose.error && <p role="alert">{compose.error}</p>}</>;
@@ -188,6 +188,7 @@ it.each(['click', 'enter'])('holds a new Harness request by %s while preserving 
   const pending = JSON.stringify({ schema: 'dmb_world_play_pending_turn_v1', request: {
     schema: 'dmb_agent_turn_request_v1', client_thread_id: '33333333-3333-4333-8333-333333333333',
     turn_id: turnId, surface: { surface_id: 'build', instance_id: `build:${DOC}` },
+    conversation_baseline: {expected_active_conversation_id: history.conversation_id, expected_pointer_revision: history.pointer_revision, observed_reply_id: null},
     owner_scope: { kind: 'world', world_id: 'elderwyld' },
     primary_work: { kind: 'build', object_id: DOC, expected_revision: 1, expected_content_sha256: 'a'.repeat(64) },
     client_work_state: 'saved_clean', graph_request: { mode: 'none' }, graph_selection: null,

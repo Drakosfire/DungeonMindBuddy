@@ -111,19 +111,12 @@ def wire_questions(intent: DecisionIntent) -> dict:
 
 def freeze_interaction(adapter):
     capability = adapter.request.build_write_capability
-    pointer = adapter.service.get_world_pointer(adapter.world_id)
+    pointer = adapter.request._admission.pointer
     pending = getattr(adapter, 'pending_build_source_observation', None) is not None
     if pending:
         from application_state.agent_conversation.build_source_free import capture_pending_conversation
         if pointer.active_conversation_id is None:
-            if (getattr(adapter, 'pending_build_conversation_observation', None) is not None
-                    or adapter.turn is not None or adapter.expected_conversation_id is not None
-                    or any(getattr(adapter.request, name, None) is not None for name in (
-                        'build_draft_context', 'build_write_capability', 'build_image_move_capture'))):
-                raise ValueError('Captured pending Build lost its active conversation; cannot create a replacement')
-            from .agent_turn_service import _active_or_create_conversation
-            _active_or_create_conversation(adapter.service, world_id=adapter.world_id, turn_id=adapter.request.turn_id)
-            pointer = adapter.service.get_world_pointer(adapter.world_id)
+            raise ValueError("Pending Build requires its admitted conversation")
         captured = capture_pending_conversation(pointer, world_id=adapter.world_id,
             conversation_id=pointer.active_conversation_id)
         observed = getattr(adapter, 'pending_build_conversation_observation', None)

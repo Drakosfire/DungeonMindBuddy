@@ -647,7 +647,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     def capture_pointer():
         pointer = service.get_world_pointer(world)
         return dict(expected_active_conversation_id=str(pointer.active_conversation_id) if pointer.active_conversation_id else None,
-                    expected_pointer_revision=pointer.revision)
+                    expected_pointer_revision=pointer.revision, observed_reply_id=None)
 
     baseline = capture_pointer()
     async def post(*, stream=False, continuation=None):

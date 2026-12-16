@@ -761,14 +761,20 @@ export interface WorldPlanGraphContextFailureV1 {
   automatic_downgrade: false;
 }
 
-/** Accepted generic turn route, bound to one saved Plan in a verified World. */
-export interface WorldQuestionRequest {
-  observed_reply_id?: string;
+/** Host-only identity shared by World conversation turns, independent of editable work. */
+export interface WorldConversationSubmission {
+  conversation_baseline: {
+    expected_active_conversation_id: string | null;
+    expected_pointer_revision: number;
+    observed_reply_id: string | null;
+  };
+}
+
+export interface WorldQuestionRequest extends WorldConversationSubmission {
   working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append" | "section" | "branch"; title: string; text: string; selection: string; truncated: boolean};
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
   turn_id: string;
-  conversation_baseline: {expected_active_conversation_id: string | null; expected_pointer_revision: number};
   surface: {surface_id: "build" | "plan"; instance_id: string};
   owner_scope: {kind: "world"; world_id: string};
   primary_work: null;
@@ -778,9 +784,7 @@ export interface WorldQuestionRequest {
   message: string;
 }
 
-export interface WorldPlanAgentTurnRequestV1 {
-  observed_reply_id?: string;
-  conversation_baseline?: WorldQuestionRequest["conversation_baseline"];
+export interface WorldPlanAgentTurnRequestV1 extends WorldConversationSubmission {
   plan_requested_operation?: "discuss" | "write_current_page";
   authored_references?: AuthoredReferencesV2;
   plan_authoring_capture?: import("./planAuthoringReviewApi").PlanOpeningCapture | null;
@@ -846,8 +850,7 @@ export type ReviewedStepReference = {conversation_id:string;source_turn_id:strin
 export type BuildQuestionReply = {option_index: number} | {answers: (string | null)[]};
 
 /** Build retains a verified saved basis and separately captured authored working context. */
-export interface WorldBuildAgentTurnRequestV1 {
-  observed_reply_id?: string;
+export interface WorldBuildAgentTurnRequestV1 extends WorldConversationSubmission {
   clarification_choice?: {turn_id: string; pointer_revision: number} & BuildQuestionReply;
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;

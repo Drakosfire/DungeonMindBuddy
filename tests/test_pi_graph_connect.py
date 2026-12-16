@@ -387,10 +387,32 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
     def next_message(message):
         current = service.get_world_pointer(session.world)
-        payload.update(turn_id=str(uuid4()), observed_reply_id=str(service.pending_connect(scope, actor).question_turn),
-                       message=message, conversation_baseline={
+        payload.update(turn_id=str(uuid4()), message=message, conversation_baseline={
+            "observed_reply_id": str(service.pending_connect(scope, actor).question_turn),
             "expected_pointer_revision": current.revision, "expected_active_conversation_id": str(scope.conversation_id)})
 
+    if scenario == "answer":
+        from application_state.errors import ApplicationStateConflictError
+        from application_state.agent_conversation.types import ConversationBaseline
+
+        next_message("Choose Elira Vale")
+        baseline = ConversationBaseline.model_validate(payload["conversation_baseline"])
+        admission = service.admit_conversation(session.world, actor, payload["turn_id"], baseline)
+        assert admission.question_turn == pending.question_turn
+        other_actor = sha256(b"someone-else").hexdigest()
+        assert service.admit_conversation(session.world, other_actor, payload["turn_id"], baseline).question_turn is None
+        for field, value in (("expected_pointer_revision", pointer.revision + 1),
+                             ("expected_active_conversation_id", uuid4()), ("observed_reply_id", uuid4())):
+            with pytest.raises(ApplicationStateConflictError):
+                service.admit_conversation(session.world, actor, payload["turn_id"],
+                                           baseline.model_copy(update={field: value}))
+        with pytest.raises(ApplicationStateConflictError):
+            service.admit_conversation("wrong-world", actor, payload["turn_id"], baseline)
+        for bad in (None, baseline.model_dump(mode="json", exclude={"observed_reply_id"})):
+            rejected = session.client.post(TURN_URL, json={**payload, "conversation_baseline": bad})
+            assert rejected.status_code == 422, rejected.text[:250]
+        assert session.client.post(TURN_URL, json={**payload, "observed_reply_id": saved["turn_id"]}).status_code == 422
+        assert service.pending_connect(scope, actor) == pending and len(offers) == 1
     if scenario == "restart":
         next_message("What is a good name for a bakery?")
         with monkeypatch.context() as ordinary:
@@ -452,7 +474,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         kill_worker_at(lose_handoff)
         assert service.pending_connect(scope, actor) is None
     if scenario == "restart":
-        payload["observed_reply_id"] = intervening
+        payload["conversation_baseline"]["observed_reply_id"] = intervening
     for _ in range(2):
         response = session.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
@@ -474,7 +496,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         with service._transaction() as conn:
             with pytest.raises(ApplicationStateConflictError, match="does not belong"):
                 claim_question(conn, late, actor, pending.question_turn)
-            assert claim_question(conn, late, actor, saved["turn_id"]) == (None, None)
+            assert claim_question(conn, late, actor, None) == (None, None)
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
@@ -642,7 +664,7 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
     active = a.service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
         expected_pointer_revision=0, expected_active_conversation_id=None))
     baseline = ConversationBaseline(expected_active_conversation_id=active.conversation_id,
-                                    expected_pointer_revision=active.pointer_revision)
+                                    expected_pointer_revision=active.pointer_revision, observed_reply_id=None)
     request = a.request.model_copy(update=dict(message=SAVE, conversation_baseline=baseline,
         plan_context_policy=PlanContextPolicyV2(policy="auto_plan_world", graph_source="reviewed_native_graph"),
         owner_scope=a.request.owner_scope.model_copy(update={"world_id": world})))
@@ -656,7 +678,7 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
     from apps.live_control_server.services.hermes_session_store import HermesSessionPointerStore
 
     def send():
-        return execute_agent_turn(request, runtime=PlanJevHarness(decision_transport=wire), root=tmp_path, pointer_store=HermesSessionPointerStore(tmp_path / "pointers"), native_principal=principal,
+        return execute_agent_turn(request, runtime=PlanJevHarness(decision_transport=wire), root=tmp_path, pointer_store=HermesSessionPointerStore(tmp_path / "pointers"), native_principal=principal, operator_subject=principal.subject,
             owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=resolve,
             native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"),
             graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
@@ -688,7 +710,7 @@ def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved, i
     from application_state.agent_conversation.native_plan_opening import prior_graph_save
 
     harness, _, capture, kwargs = route_case(adapter, tmp_path)
-    kwargs.update(native_principal=principal, conversation_service=adapter.service,
+    kwargs.update(native_principal=principal, operator_subject=principal.subject, conversation_service=adapter.service,
                   native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"))
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare",
                         lambda *_a, **_kw: pytest.fail("unexpected source preparation"))
@@ -893,7 +915,8 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
 
         service = AgentConversationService()
         world = request.owner_scope.world_id
-        active = agent_turn_service._active_or_create_conversation(service, world_id=world, turn_id=request.turn_id)
+        active = service.new_conversation(t.ConversationCommand(
+            world_id=world, command_id=uuid4(), expected_active_conversation_id=None, expected_pointer_revision=0))
         snapshot = BuildDraftSnapshotV1(world_id=world, document_id=source.record.document_id,
             registry_revision=source.loaded_revision, content_sha256=source.content_sha256, visibility="internal",
             draft_markdown="Unrelated", draft_sha256=sha256(b"Unrelated").hexdigest(), editor_sha256="c"*64, draft_generation=1)
@@ -907,12 +930,17 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
             t.NativePlanQueryUnavailableV1(managed_world_id=world, reason="native_graph_head_unavailable"))
         monkeypatch.setattr(build_related_pages, "discover", lambda _: [dict(world_id=world,
             document_id=str(uuid4()), registry_revision=1, title="Other page", visibility="internal")])
+    from application_state.agent_conversation import AgentConversationService, types as t
+    pointer = AgentConversationService().get_world_pointer(request.owner_scope.world_id)
+    request = request.model_copy(update=dict(conversation_baseline=t.ConversationBaseline(
+        expected_active_conversation_id=pointer.active_conversation_id,
+        expected_pointer_revision=pointer.revision, observed_reply_id=None)))
     wire = Wire()
     for _ in range(2):
         from apps.live_control_server.services.build_jev_harness import BuildJevHarness
         from tests.test_build_jev_estimated_continuations import counter
         response = execute((source, request, bootstrap), tmp_path, BuildJevHarness(decision_transport=wire, accounting=counter(), world_context=True, named_citations=True, related_pages=True),
-                           authorize_build_world=lambda *_: None, native_principal=principal, native_statement_transport=wire, **options)
+                           authorize_build_world=lambda *_: None, native_principal=principal, operator_subject=principal.subject, native_statement_transport=wire, **options)
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 3

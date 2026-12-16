@@ -37,6 +37,7 @@ from application_state.agent_conversation.types import (
     CompletedPlanAskPair,
     CompletionBindingEventV1,
     Conversation,
+    world_turn_key,
     ConversationBaseline,
     ConversationCommand,
     ConversationCommandReceipt,
@@ -258,6 +259,23 @@ def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None
         raise ApplicationStateConflictError(
             "World active conversation changed; refresh before retrying"
         )
+
+
+@dataclass(frozen=True)
+class ConversationAdmission:
+    """Server-only binding. No draft, Plan, transcript or model can choose the conversation."""
+    world_id: str
+    actor: str
+    client_turn_id: str
+    conversation: Conversation
+    pointer_revision: int
+    observed_reply_id: UUID | None
+    question_turn: UUID | None
+
+    @property
+    def pointer(self) -> WorldPointer:
+        return WorldPointer(world_id=self.world_id, active_conversation_id=self.conversation.conversation_id,
+                            revision=self.pointer_revision)
 
 
 class ConversationBaselineConflict(ApplicationStateConflictError):
@@ -963,6 +981,42 @@ class AgentConversationService:
         return found or WorldPointer(
             world_id=world_id, active_conversation_id=None, revision=0
         )
+
+    def admit_conversation(self, world_id: str, actor: str, client_turn_id: str,
+                           baseline: ConversationBaseline, *, accepted=None,
+                           requires_reservation=False) -> ConversationAdmission:
+        """Bind the submitted pointer once. accept_turn rechecks it under the World lock."""
+        from .connect_objective import visible_question
+
+        world_id = _world_id(world_id)
+        target, revision = baseline.expected_active_conversation_id, baseline.expected_pointer_revision
+        if target is None:
+            command = baseline.first_send_command(world_id, client_turn_id)
+            if requires_reservation or accepted is not None:
+                receipt = self.get_new_conversation_receipt(command)
+                if receipt is None:
+                    raise ConversationBaselineConflict("Missing first-send reservation")
+            else:
+                receipt = self.new_conversation(command)
+            target, revision = receipt.conversation_id, receipt.pointer_revision
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            if accepted is None:
+                pointer, active = repo.get_active_conversation_snapshot(conn, world_id)
+                active = self._checked_active(pointer, active)
+                if not active or active.conversation_id != target or pointer.revision != revision:
+                    raise ConversationBaselineConflict("The submitted World conversation pointer changed")
+            else:
+                # reconcile_turn already verified the immutable submitted intent and baseline.
+                if (accepted.world_id != world_id or accepted.conversation_id != target
+                        or accepted.idempotency_key != world_turn_key(world_id, client_turn_id)):
+                    raise ConversationBaselineConflict("Wrong accepted conversation")
+                active = repo.get_conversation(conn, world_id, target)
+                if active is None:
+                    raise ConversationBaselineConflict("The accepted conversation is unavailable")
+            question = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
+                                        before_sequence=accepted.sequence if accepted else None)
+            return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
+                                         baseline.observed_reply_id, question)
 
     def get_active_conversation(self, world_id: str) -> Conversation | None:
         world_id = _world_id(world_id)
@@ -2353,13 +2407,18 @@ class AgentConversationService:
         return self._complete_turn(result, prepared_recovery=False, connect_transition=transition)
 
     def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor, observed_reply_id):
+                              expected_revision, expected_attempt, observation_id, actor, admission):
         """Transfer an unopened source request to the Graph owner under the same live claim."""
         from .retry import require_leaf
         from .surface_action_catalog import CANCEL_CONNECT, require_connect_selection
         from .connect_objective import Transition, append_transition, claim_question
 
         with self._transaction(_ready_dsn()) as conn:
+            pointer = _lock_pointer(conn, world_id)
+            if (not isinstance(admission, ConversationAdmission) or admission.actor != actor
+                    or admission.world_id != world_id or admission.conversation.conversation_id != conversation_id
+                    or pointer.active_conversation_id != conversation_id or pointer.revision != admission.pointer_revision):
+                raise ApplicationStateConflictError("Wrong conversation admission for Graph transfer")
             repo.lock_conversation(conn, world_id, conversation_id)
             turn = _ordinary_mutation_turn(repo.lock_turn(conn, _world_id(world_id), turn_id), conversation_id)
             if (turn is None or turn.conversation_id != conversation_id or turn.status != "running"
@@ -2367,7 +2426,9 @@ class AgentConversationService:
                 raise ApplicationStateConflictError("The Graph request lost its claim")
             require_leaf(conn, turn)
             choice = require_connect_selection(turn, observation_id)
-            pending, seen = claim_question(conn, turn, actor, observed_reply_id)
+            if world_turn_key(world_id, admission.client_turn_id) != turn.idempotency_key:
+                raise ApplicationStateConflictError("The admission belongs to another turn")
+            pending, seen = claim_question(conn, turn, actor, admission.question_turn)
             claimed = repo.claim_opening_connect(conn, turn, seen)
             if choice == CANCEL_CONNECT:
                 # A no-write decision must never expose a resumable Graph command.

@@ -26,7 +26,7 @@ QUERY_CHOICE = "rules_query"
 
 class RulesBuildRuntime:
     def __init__(self, adapter, capability: RulesCapabilityV1):
-        from .agent_turn_service import _active_or_create_conversation, _turn_idempotency_key
+        from .agent_turn_service import _turn_idempotency_key
         capability = RulesCapabilityV1.model_validate(capability)
         if capability != rules_capability(graph=True) or not adapter._is_build_turn():
             raise ValueError("Build Rules requires its exact Graph+Rules capability")
@@ -34,7 +34,7 @@ class RulesBuildRuntime:
             raise ValueError("Rules capability must be frozen before first preparation")
         if (adapter.budget.get("buildJevActions") or {}).get("source_writer_output_policy") != "cited_facts_host_limitations_v1":
             raise ValueError("Build Rules requires the current cited writer profile")
-        active = _active_or_create_conversation(adapter.service, world_id=adapter.world_id, turn_id=adapter.request.turn_id)
+        active = adapter.request._admission.conversation
         expected = adapter.expected_conversation_id
         if expected is not None and expected != active.conversation_id:
             raise ValueError("Rules conversation changed before first preparation")

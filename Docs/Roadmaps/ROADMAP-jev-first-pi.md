@@ -42,6 +42,8 @@ The conversation owner now records the question and partially bound relationship
 
 **Contract.** One composer path sends the observed World conversation baseline (active conversation ID or explicit first send and expected pointer revision), observed completed reply or explicit absence, and stable request identity. The authenticated conversation owner verifies actor, World, pointer and reply membership and resolves the exact pending objective revision. Bind that result to the admitted turn under the existing transaction and claim rules. Revalidate changes before an effect. Downstream callers consume that result. No caller may select an ID from a list of possible fields or infer it from a document, Plan, assistant text or trace. Replay recovers the admitted turn even after navigation. Keep document generation, target, save and playable authority local to the operations that need them.
 
+**Implementation in verification.** One submission captures the reply with its pointer. The shared owner resolves the pending question. Build no longer keeps a separate first-conversation command, and the Build driver and Rules runtime no longer open conversations. [OM03 admission](../../evals/old-mill.md#om03-conversation-admission) checks the submission, owner and durable record. Keep J01b on hold through exact-head review, deployment, signed-in checks and cleanup.
+
 **Required proof before resuming J01b**
 
 - Compare actual browser submissions and owner evidence for matched first sends, existing chats and answers after reload across all four origins. Require the same required fields, validation, owner and pending revision semantics. Hold World authority and prompts constant. Show which code paths were removed. A correct edge from a divergent path fails.

@@ -902,8 +902,9 @@ def test_admitted_editor_context_mismatch_never_claims_no_dispatch():
     from apps.live_control_server.services.build_jev_driver import freeze_interaction
     current = SimpleNamespace(active_conversation_id=uuid4(), revision=2)
     adapter = SimpleNamespace(world_id="synthetic", turn=object(),
-        request=SimpleNamespace(build_write_capability=SimpleNamespace(conversation_id=uuid4(), expected_pointer_revision=1)),
-        service=SimpleNamespace(get_world_pointer=lambda _: current))
+        request=SimpleNamespace(_admission=SimpleNamespace(pointer=current),
+            build_write_capability=SimpleNamespace(conversation_id=uuid4(), expected_pointer_revision=1)),
+        service=SimpleNamespace())
     with pytest.raises(ValueError, match="admitted turn"):
         freeze_interaction(adapter)
 

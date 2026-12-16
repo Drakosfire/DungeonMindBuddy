@@ -137,6 +137,52 @@ def observe_retry():
         yield calls
 
 
+@contextmanager
+def observe_admissions():
+    from application_state.agent_conversation import AgentConversationService
+
+    owner = AgentConversationService.admit_conversation
+    admissions = []
+
+    def record(*args, **kwargs):
+        bound = owner(*args, **kwargs)
+        admissions.append(dict(
+            world=bound.world_id, client=bound.client_turn_id, actor=bound.actor,
+            conversation=str(bound.conversation.conversation_id), revision=bound.pointer_revision,
+            reply=str(bound.observed_reply_id) if bound.observed_reply_id else None,
+            question=str(bound.question_turn) if bound.question_turn else None,
+        ))
+        return bound
+
+    with patch.object(AgentConversationService, "admit_conversation", record):
+        yield admissions
+
+
+def check_admissions(result, admissions, world, subject, first_send):
+    from application_state.agent_conversation.connect_objective import actor_key
+
+    assert len(admissions) == len(result["posts"]) == len(result["turns"])
+    latest = {}
+    for i, (post, turn, owner) in enumerate(zip(result["posts"], result["turns"], admissions, strict=True)):
+        saved = turn["saved"]
+        conversation = saved["conversation_id"]
+        reply = latest.get(conversation)
+        first = i == 0 and first_send
+        assert owner["world"] == world and owner["actor"] == actor_key(subject)
+        assert owner["client"] == post["id"] == saved["client_turn_id"]
+        assert owner["conversation"] == conversation and owner["reply"] == reply
+        assert post["baseline"] == {
+            "expected_active_conversation_id": None if first else conversation,
+            "expected_pointer_revision": owner["revision"] - int(first),
+            "observed_reply_id": reply,
+        }
+        if first_send:
+            assert result["reloaded"]
+            assert owner["question"] == (result["turns"][0]["saved"]["turn_id"] if i == 1 else None)
+        if saved["status"] == "completed":
+            latest[conversation] = saved["turn_id"]
+
+
 def exercise(out, bundle, surface, variant):
     retry = variant == "loaded-retry"
     if retry and surface != "saved":
@@ -259,12 +305,13 @@ def exercise(out, bundle, surface, variant):
     initial = protected()
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         before = operations(conn)
-    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry)
+    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup, retry=retry, firstSend=variant == "patron-namesakes")
     with (
         # This fixture saves unrelated prose immediately before Send. Keep
         # automatic ingestion from racing the pinned World during the check.
         patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
         observe_retry() if retry else nullcontext() as witness,
+        observe_admissions() as admissions,
         mount(bundle, sock, world, principal),
         drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
     ):
@@ -278,6 +325,7 @@ def exercise(out, bundle, surface, variant):
         surface=surface,
         variant=variant,
         retry_witness=witness,
+        admissions=admissions,
         protected=initial == protected(),
         turns=turns,
         operations={k: v for k, v in after.items() if k not in before},
@@ -285,6 +333,7 @@ def exercise(out, bundle, surface, variant):
     (out / "state.json").write_text(json.dumps(report))
     assert report["protected"] and code == 0
     result = json.loads((out / "result.json").read_text())
+    check_admissions(result, admissions, world, principal.subject, spec["firstSend"])
     observed = result["turns"]
     assert len(observed) == len(result["posts"]) == len(turns)
     if retry:

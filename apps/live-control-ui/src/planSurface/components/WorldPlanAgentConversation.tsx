@@ -1,3 +1,4 @@
+import { conversationSubmission, isConversationBaseline } from "../../agentInteraction/conversationAdmission";
 import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
 import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
@@ -416,7 +417,7 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
     || !hasExactKeys(value.request, ["schema", "client_thread_id", "turn_id", "surface", "owner_scope",
       "primary_work", "client_work_state", "graph_request", "graph_selection", "message",
       ...(isRecord(value.request) && isRecord(value.request.surface) && value.request.surface.surface_id === "play" ? ["play_target"] : []),
-      ...(isRecord(value.request) && commandUuid(value.request.observed_reply_id) ? ["observed_reply_id"] : []),
+      ...(isRecord(value.request) && isConversationBaseline(value.request.conversation_baseline) ? ["conversation_baseline"] : []),
       ...(isRecord(value.request) && "build_write_capability" in value.request ? ["build_write_capability"] : []),
       ...(isRecord(value.request) && "build_draft_context" in value.request ? ["build_draft_context"] : []),
       ...(isRecord(value.request) && "build_image_move_capture" in value.request ? ["build_image_move_capture"] : []),
@@ -437,7 +438,8 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
     || value.request.primary_work.kind !== (value.request.surface.surface_id === "build" ? "build" : "run") || typeof value.request.primary_work.object_id !== "string"
     || !value.request.primary_work.object_id.trim() || !isPositiveRevision(value.request.primary_work.expected_revision)
     || !["saved_clean", ...(value.request.surface.surface_id === "build" ? ["saved_dirty"] : [])].includes(String(value.request.client_work_state))
-    || (value.request.surface.surface_id === "build" && (!isRecord(value.request.primary_work)
+    || (value.request.surface.surface_id === "build" && (!isConversationBaseline(value.request.conversation_baseline)
+      || !isRecord(value.request.primary_work)
       || typeof value.request.primary_work.expected_content_sha256 !== "string"
       || !/^[0-9a-f]{64}$/.test(value.request.primary_work.expected_content_sha256)))
     || (value.request.surface.surface_id === "play" && (!isSavedPlayContentBasis(value.request.primary_work.play_content_basis) || !isRecord(value.request.graph_request) || !["none", "world"].includes(String(value.request.graph_request.mode))))
@@ -747,7 +749,7 @@ function parsePendingAsk(
       || typeof request.client_thread_id !== "string"
       || typeof request.turn_id !== "string"
       || !isRecord(request.surface) || request.surface.surface_id !== "plan"
-      || ("observed_reply_id" in request && !commandUuid(request.observed_reply_id))
+
       || !isRecord(request.owner_scope) || request.owner_scope.kind !== "world"
       || request.owner_scope.world_id !== worldId
       || !isRecord(primary) || primary.kind !== "plan"
@@ -769,10 +771,8 @@ function parsePendingAsk(
         ||request.plan_authoring_capture.base_content_sha256!==primary.expected_content_sha256
         ||request.plan_authoring_capture.conversation_id!==origin.conversationId
         ||request.plan_authoring_capture.expected_pointer_revision!==origin.pointerRevision))
-      || (Object.hasOwn(request, "conversation_baseline")
-        && (!isRecord(request.conversation_baseline)
-          || request.conversation_baseline.expected_pointer_revision !== origin.pointerRevision
-          || request.conversation_baseline.expected_active_conversation_id !== origin.conversationId))
+      || !isConversationBaseline(request.conversation_baseline)
+      || !matchesConversationOrigin(request.conversation_baseline, origin.conversationId, origin.pointerRevision)
       || origin.worldId !== worldId || origin.documentId !== documentId
       || !Number.isSafeInteger(origin.objectRevision)
       || typeof origin.workRevisionId !== "string"
@@ -910,6 +910,12 @@ function readPendingNewConversations(worldId: string, keys?: readonly string[]):
 
 type HistoryPointer = Pick<WorldAgentConversationHistoryResponse,
   "world_id" | "pointer_revision" | "active_conversation_id" | "conversation_id">;
+
+function matchesConversationOrigin(baseline: WorldBuildAgentTurnRequestV1["conversation_baseline"], conversation: unknown, revision: unknown) {
+  return baseline.expected_active_conversation_id === conversation && baseline.expected_pointer_revision === revision
+    || baseline.expected_active_conversation_id === null && typeof conversation === "string"
+      && baseline.expected_pointer_revision + 1 === revision;
+}
 
 function sameHistoryPointer(
   left: HistoryPointer | null,
@@ -2353,11 +2359,11 @@ async function pendingPlanAskIdempotencyKey(stored: StoredPendingAsk): Promise<s
   return worldTurnIdempotencyKey(worldId, turnId);
 }
 
-async function worldTurnIdempotencyKey(worldId: string, turnId: string): Promise<string | null> {
+async function worldTurnIdempotencyKey(worldId: string, turnId: string, kind: "turn" | "new" = "turn"): Promise<string | null> {
   try {
     const namespace = uuidBytes(URL_NAMESPACE_UUID);
     if (namespace.length !== 16) return null;
-    const name = new TextEncoder().encode(`dmb-agent-turn:${worldId}:${turnId}`);
+    const name = new TextEncoder().encode(`dmb-agent-${kind}:${worldId}:${turnId}`);
     const input = new Uint8Array(namespace.length + name.length);
     input.set(namespace);
     input.set(name, namespace.length);
@@ -2931,12 +2937,6 @@ export function WorldPlanAgentConversation({
     const displayHistory = { ...messageHistory, turns: ordered as WorldAgentConversationHistoryResponseV3["turns"] };
     return { displayHistory, savedMessages, fullTurns };
   }, [history, messageHistory, messagePage]);
-
-  // Freeze what was visible at Send. A later history refresh cannot retarget an answer.
-  const observedReply = displayHistory?.turns.reduce<WorldAgentConversationHistoryTurn | undefined>(
-    (latest, turn) => turn.lifecycle_status === "completed" && (!latest || latest.sequence < turn.sequence) ? turn : latest, undefined);
-  const replyBasis = observedReply && commandUuid(observedReply.turn_id)
-    ? {observed_reply_id: observedReply.turn_id} : {};
 
   const setHistory = sharedConversation?.worldId === worldId ? sharedConversation.setHistory : setLocalHistory;
   const askSlot = useAskPluginSlotOptional();
@@ -3572,14 +3572,47 @@ export function WorldPlanAgentConversation({
   const [playEditMode, setPlayEditMode] = useState(false);
   const playCompose = usePlaySceneEdits({ worldId, runId: playMode?.admittedRun?.runId ?? null,
     bridge: playMode?.sceneEditBridge ?? null });
-  const buildCompose = useBuildCompose({ worldId, history,
+  // A capture that needs an ID may reserve the very same first-send command
+  // the conversation owner will verify. The original baseline stays unchanged.
+  async function reserveConversation(pointer: WorldAgentConversationHistoryResponse, turnId: string) {
+    if (pointer.conversation_id || pointer.active_conversation_id || pointer.world_id !== verifiedWorldId
+      || !sameHistoryPointer(historySnapshotRef.current, pointer)) throw new Error("The conversation changed before sending.");
+    const command_id = await worldTurnIdempotencyKey(pointer.world_id, turnId, "new");
+    if (!command_id) throw new Error("Could not identify the first message.");
+    const request:WorldAgentNewConversationRequestV1={schema:'dmb_agent_new_conversation_v1',command_id,
+      expected_pointer_revision:pointer.pointer_revision,expected_active_conversation_id:null};
+    const envelope:WorldPlanPendingNewConversation={schema:'dmb_world_pending_new_conversation_v1',
+      account:account??undefined,worldId:pointer.world_id,documentId,request};
+    const storageKey=pendingNewConversationStorageKey(pointer.world_id,command_id);
+    const created=await sendNewConversationCommand({storageKey,envelope,error:null},true);
+    if(!created)throw new Error("The conversation could not be confirmed. Buddy will check the saved request.");
+    try {
+      const fresh=await getWorldAgentConversationHistory(pointer.world_id,{includeTurnCorrelation:true});
+      if(!isWorldConversationHistory(fresh) || fresh.world_id!==pointer.world_id || !await areHistoryReceiptDigestsBound(fresh)
+        || fresh.conversation_id!==created.conversation_id || fresh.active_conversation_id!==created.conversation_id
+        || fresh.pointer_revision!==pointer.pointer_revision+1 || fresh.pointer_revision!==created.pointer_revision
+        || fresh.turns.length || fresh.next_before_sequence!=null || !latestRef.current.mounted
+        || latestRef.current.verifiedWorldId!==pointer.world_id
+        || (historySnapshotRef.current && !sameHistoryPointer(historySnapshotRef.current,pointer)
+          && !sameHistoryPointer(historySnapshotRef.current,fresh))) throw new Error("The conversation changed before sending.");
+      historySnapshotRef.current=fresh;
+      setHistory(fresh);
+      setHistoryLoading(false);
+      return fresh;
+    } catch (error) {
+      setHistoryRefreshNonce(current=>current+1);
+      throw error;
+    }
+  }
+
+  const buildCompose = useBuildCompose({ worldId, history, reserveConversation,
     bridge: buildMode?.composeBridge ?? null, enabled: visible && isBuild, readHistory: visible && (!guestBuildActive() || import.meta.env.VITE_HOSTED_GUEST_BUILD_PROPOSALS === "1"),
     onReviewOnPage:()=>agent.setPaneOpen(false),
     onConstructionVisible:()=>{
       if(!(composerDraftsRef.current[composerDraftKey]??'').trim())agent.setPaneOpen(false);
     },
     pageDocumentId: buildMode?.savedSource?.documentId ?? null, sourceKey: JSON.stringify([buildMode?.savedSource?.worldId, buildMode?.savedSource?.documentId, buildMode?.savedSource?.revision, buildMode?.savedSource?.contentSha256]),
-    onHistory: next => { historySnapshotRef.current = next; setHistory(next); } });
+  });
 
   const conversationDisplay = useMemo(
     () => buildWorldConversationDisplayEvents(
@@ -3902,8 +3935,7 @@ export function WorldPlanAgentConversation({
       setPendingPlayLoadedWorldId(verifiedWorldId);
       if (stored?.replySend) resumeReplyTiming(stored.request.surface.surface_id, verifiedWorldId, [{
         turnId: stored.request.turn_id, checkpoint: stored.replySend,
-        conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
-          ? stored.request.build_draft_context?.conversation_id ?? null : null),
+        conversationId: stored.originConversationId ?? null,
       }], pendingReadStartedAt);
       const retained = refreshKeptTurns(verifiedWorldId, true, keys);
       retainedRead = true;
@@ -4534,7 +4566,7 @@ export function WorldPlanAgentConversation({
         && historySnapshotRef.current?.conversation_id !== response.conversation_id;
       confirmedResetRef.current = { commandId: envelope.request.command_id, worldId: envelope.worldId, conversationId: response.conversation_id,
         pointerRevision: response.pointer_revision };
-      if (freshReset) {
+      if (freshReset && !callerVerifiesHistory) {
         historyGenerationRef.current += 1;
         historySnapshotRef.current = null;
         setHistory(null);
@@ -4964,45 +4996,16 @@ export function WorldPlanAgentConversation({
       const readRevision = () => getWorldOwnedPlanCommittedRevision(
         documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
       );
-      let committedRevision: unknown;
-      if(useWorldGraphForAsk&&editBridge?.sealAuthoring&&!pointerSnapshot.conversation_id){
+      const submission = conversationSubmission(pointerSnapshot, displayHistory);
+      if(useWorldGraphForAsk && editBridge?.sealAuthoring && !pointerSnapshot.conversation_id){
         const conversationReady = timing?.startSendWork("conversation-start");
-        const request:WorldAgentNewConversationRequestV1={schema:'dmb_agent_new_conversation_v1',command_id:crypto.randomUUID(),
-          expected_pointer_revision:pointerSnapshot.pointer_revision,expected_active_conversation_id:pointerSnapshot.active_conversation_id};
-        const envelope:WorldPlanPendingNewConversation={schema:'dmb_world_pending_new_conversation_v1',account:account??undefined,worldId,documentId,request};
-        const storageKey=pendingNewConversationStorageKey(worldId,request.command_id);
-        const created=await sendNewConversationCommand({storageKey,envelope,error:null}, true);
-        if(!created)throw new Error('The conversation could not be confirmed. Your message is retained; Buddy will check the saved request automatically.');
-        // Start both reads together. Handle rejection even if history invalidates this Send.
-        const revisionRead = readRevision().then(value => ({value}), error => ({error}));
-        // A verified empty conversation needs no separate display read. Recover the
-        // active transcript on failed verification, or if another tab already posted.
-        let refreshTranscript = true;
-        try {
-          const fresh = await getWorldAgentConversationHistory(worldId, {includeTurnCorrelation: true});
-          if(!isWorldConversationHistory(fresh)||fresh.world_id!==worldId||!await areHistoryReceiptDigestsBound(fresh)
-            ||fresh.conversation_id!==created.conversation_id||fresh.active_conversation_id!==created.conversation_id
-            ||fresh.pointer_revision!==created.pointer_revision)throw new Error('The prepared World conversation changed. Refresh history before sending.');
-          if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
-            ||!requestOwner.owns(preparationToken)) return;
-          const existing=historySnapshotRef.current;
-          if(existing&&existing.conversation_id!==null&&!sameHistoryPointer(existing,fresh))throw new Error('Another conversation became active while preparing this request.');
-          pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
-          setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:fresh.conversation_id,pointerRevision:fresh.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
-          refreshTranscript = fresh.turns.length > 0 || fresh.next_before_sequence != null;
-        } finally {
-          if (refreshTranscript && latestRef.current.mounted && latestRef.current.verifiedWorldId === worldId) {
-            setHistoryRefreshNonce(current => current + 1);
-          }
-        }
+        pointerSnapshot = await reserveConversation(pointerSnapshot, submittedTurnId);
+        if(!latestRef.current.mounted || latestRef.current.documentId!==documentId || latestRef.current.fenceKey!==startingFenceKey
+          || !requestOwner.owns(preparationToken)) return;
+        setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:pointerSnapshot.conversation_id,pointerRevision:pointerSnapshot.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
         conversationReady?.();
-        const revisionResult = await revisionRead;
-        if (!stillPreparing()) return;
-        if ("error" in revisionResult) throw revisionResult.error;
-        committedRevision = revisionResult.value;
-      } else {
-        committedRevision = await readRevision();
       }
+      const committedRevision = await readRevision();
       if (!stillPreparing()) return;
       const finishVerification = timing?.startSendWork("committed-revision-verification");
       let contentBasis: ReturnType<typeof readCommittedPlanBasis>;
@@ -5044,11 +5047,7 @@ export function WorldPlanAgentConversation({
         authoringReady?.();
       }
       const request: WorldPlanAgentTurnRequestV1 = {
-        ...replyBasis,
-        conversation_baseline: {
-          expected_active_conversation_id: pointerSnapshot.active_conversation_id,
-          expected_pointer_revision: pointerSnapshot.pointer_revision,
-        },
+        ...submission,
         ...(planOperation?{plan_requested_operation:planOperation}:{}),
         ...(planReferenceInput?{authored_references:planReferenceInput}:{}),
         schema: "dmb_agent_turn_request_v1",
@@ -5660,6 +5659,7 @@ export function WorldPlanAgentConversation({
         ||historySnapshotRef.current?.pointer_revision!==original.pointer_revision)throw new Error('The conversation changed while preparing this retry. Nothing was sent.');
       const snapshot=original.snapshot;
       const request:WorldBuildAgentTurnRequestV1={
+        ...conversationSubmission(originalHistory!, displayHistory),
         schema:'dmb_agent_turn_request_v1',client_thread_id:crypto.randomUUID(),turn_id:crypto.randomUUID(),
         surface:{surface_id:'build',instance_id:original.surface_instance_id},owner_scope:{kind:'world',world_id:world},
         primary_work:{kind:'build',object_id:snapshot.document_id,expected_revision:snapshot.registry_revision,expected_content_sha256:snapshot.content_sha256},
@@ -5765,7 +5765,7 @@ export function WorldPlanAgentConversation({
       if(referenceInput&&!useWorldGraphForAsk){setError('Enable World context to read the selected references. Nothing was sent.');return;}
       const referenceDraftAtSubmit=composerReferenceState.draft;
       const request: WorldBuildAgentTurnRequestV1 = {
-        ...replyBasis,
+        ...conversationSubmission(historySnapshotRef.current, displayHistory),
         ...(referenceInput?{build_authored_references:referenceInput}:{}),
         ...(clarificationChoice ? {clarification_choice: clarificationChoice} : {}),
         ...(explicitRequest?.reviewedStep?{reviewed_step:explicitRequest.reviewedStep}:{}),
@@ -6046,9 +6046,8 @@ export function WorldPlanAgentConversation({
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
-        ...replyBasis,
+        ...conversationSubmission(pointer, displayHistory),
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
-        conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
         owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:worldOnly ? "new_unsaved" : "none",

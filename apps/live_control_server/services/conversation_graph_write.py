@@ -47,7 +47,7 @@ def connect_from_opening(adapter, observed, dialogue, calls, transport):
     fence = adapter.fence
     transfer = fence.commit("claim_opening_connect", observation_id=observed.event_id,
                             actor=actor_key(adapter.native_principal.subject),
-                            observed_reply_id=adapter.request.observed_reply_id)
+                            admission=adapter.request._admission)
     turn = _require_fresh_execution_append(transfer[:2])
     try:
         if turn.status == "completed":

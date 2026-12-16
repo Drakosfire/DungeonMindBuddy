@@ -78,6 +78,7 @@ def world_chat(monkeypatch, tmp_path, application_state_dsn):
         "conversation_baseline": {
             "expected_active_conversation_id": None,
             "expected_pointer_revision": 0,
+            "observed_reply_id": None,
         },
     }
     return SimpleNamespace(app=app, client=client, world=world, payload=payload,

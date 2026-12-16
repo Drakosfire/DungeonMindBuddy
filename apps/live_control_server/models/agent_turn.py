@@ -13,14 +13,14 @@ from application_state.agent_conversation.identifier_limits import (
 )
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TYPE_CHECKING
 from uuid import UUID
 
 from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
 from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphClarificationCompletionV1
 from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from application_state.agent_conversation.context_trace import TurnContextTraceV1, TraceHistoricalSourceReferenceV1, TraceSourcePassage
 from graph_memory.ingestion.selection_context import AgentKnowledgeSelection
 from .build_document_proposal import BuildWriteCapability
@@ -260,6 +260,10 @@ from application_state.agent_conversation.plan_placement import PlanPlacementCat
 from application_state.agent_conversation.plan_authoring import PlanAuthoringComposedSnapshotV1, PlanAuthoringOpeningCapture
 from application_state.agent_conversation.plan_composed_targeting import ComposedPlanPlacementCatalogV1
 
+if TYPE_CHECKING:
+    from application_state.agent_conversation.service import ConversationAdmission
+
+
 class TurnContinuationReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: UUID
@@ -273,7 +277,7 @@ class AgentTurnRequest(BaseModel):
     schema_: Literal["dmb_agent_turn_request_v1"] = Field(alias="schema")
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
-    observed_reply_id: UUID | None = Field(default=None, exclude=True)
+    _admission: ConversationAdmission | None = PrivateAttr(default=None)
     conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
     continuation: TurnContinuationReference | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface

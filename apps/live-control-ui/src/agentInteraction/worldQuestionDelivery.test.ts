@@ -24,8 +24,8 @@ const world = 'managed';
 const conversation = '8e9cf234-c229-446a-896b-1bdc485399bd';
 const id = 'a64d29cb-cc81-422c-a907-4cb8c9310771';
 const request: WorldQuestionRequest = {
-  schema:'dmb_agent_turn_request_v1', client_thread_id:'thread', turn_id:'turn', observed_reply_id: id,
-  conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:1},
+  schema:'dmb_agent_turn_request_v1', client_thread_id:'thread', turn_id:'turn',
+  conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:1,observed_reply_id:id},
   surface:{surface_id:'build',instance_id:'empty'},owner_scope:{kind:'world',world_id:world},
   primary_work:null, client_work_state:'new_unsaved', graph_selection:null, message:'Who lives here?',
   graph_request:{mode:'world', world_id:world, campaign_id:null,revision_pin:null,
@@ -168,7 +168,7 @@ it('recovers an acknowledged Graph operation by its turn identity and refuses a 
 
 it('never replays an unconfirmed Graph change', async () => {
   const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id},
-    conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0}};
+    conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0,observed_reply_id:null}};
   vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
   await expect(deliverWorldQuestion('gm',command,vi.fn())).rejects.toThrow('offline');
   const saved = {
@@ -291,7 +291,7 @@ it('leaves a peer live stream alone and ignores a late dismissal failure after s
 
 it('keeps separate conversations ordered and releases only the abandoned question',async()=>{
   const other='33333333-3333-4333-8333-333333333333';
-  const second={...request,turn_id:'second',conversation_baseline:{expected_active_conversation_id:other,expected_pointer_revision:2}};
+  const second={...request,turn_id:'second',conversation_baseline:{expected_active_conversation_id:other,expected_pointer_revision:2,observed_reply_id:null}};
   vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
   await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('lost');
   await expect(deliverWorldQuestion('gm',second,vi.fn())).rejects.toThrow('lost');
@@ -316,7 +316,7 @@ it('keeps separate conversations ordered and releases only the abandoned questio
 });
 
 it('recognizes a first turn by its original empty pointer or its assigned history instance',async()=>{
-  const first={...request,conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:3}};
+  const first={...request,conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:3,observed_reply_id:null}};
   vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
   await expect(deliverWorldQuestion('gm',first,vi.fn())).rejects.toThrow('lost');
   expect(storedQuestion('gm',world,{conversation:null,revision:3})).toMatchObject({request:first});

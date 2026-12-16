@@ -3,15 +3,15 @@ const assert = require("node:assert/strict");
 
 module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace, read}) {
   const env = process.env;
-  const {entry, prompts, lookup, retry} = JSON.parse(env.DMB_ACCESS);
+  const {entry, prompts, lookup, retry, firstSend} = JSON.parse(env.DMB_ACCESS);
   const button = name => page.getByRole("button", {name, exact:true});
   const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
   const turns = result.turns = [];
   const posts = result.posts = [];
   page.on("request", req => {
     if (req.url() !== origin + "/api/live/agent/turn") return;
-    const {turn_id, primary_work, surface, client_work_state, retry_of} = req.postDataJSON();
-    posts.push({id:turn_id, retry:retry_of?.turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
+    const {turn_id, primary_work, surface, client_work_state, retry_of, conversation_baseline} = req.postDataJSON();
+    posts.push({id:turn_id, baseline:conversation_baseline, retry:retry_of?.turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
   });
   async function open() {
     await page.goto(origin + entry);
@@ -65,8 +65,22 @@ module.exports = async function access({page, origin, world, result, graph, fres
   }
 
   await open();
-  await fresh("[TEST] Old Mill access");
+  if (!firstSend) await fresh("[TEST] Old Mill access");
   for (const [i, prompt] of prompts.entries()) {
+    if (firstSend && i === 1) {
+      await button("Conversation history").click();
+      await page.getByRole("button", {name:/Current · 1 turn/}).click();
+      await page.getByLabel("Conversation actions").click();
+      await button("Rename conversation").click();
+      await page.getByLabel("Conversation name").fill("[TEST] Old Mill access");
+      await button("Save name").click();
+      await page.getByLabel("Select [TEST] Old Mill access").waitFor();
+      await button("Close conversations").click();
+      await page.reload();
+      if (!await composer.isVisible()) await button("Open").click();
+      await page.getByText("Trace", {exact:true}).first().waitFor();
+      result.reloaded = true;
+    }
     if (retry && i === prompts.length - 1) {
       await send(prompt, i, "interrupt");
       assert.deepEqual(turns[i].after, result.before);
