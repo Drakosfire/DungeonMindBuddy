@@ -49,6 +49,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
+| [Party NPC participation across a sequence](#idea-track-party-npc-participation-across-a-sequence--captured-2026-12-16) | Track what companions know, feel, and might do at each relevant beat so the GM can bring them into play. |
 | [Turn a hand-drawn map into a polished map in chat](#idea-turn-a-hand-drawn-map-into-a-polished-map-in-chat--captured-2026-12-14) | Attach a sketch, brainstorm with Buddy, and generate a polished version from the same conversation. |
 | [Layered map editor](Docs/Backlog/IDEA-layered-map-editor.md) | One durable map with editable overlays. Share coordinates where justified, not a single UI with page layout. |
 | [App-wide theming](#idea-app-wide-theme-system) | Build on shipped presets with advanced palette customization and reviewed agent proposals. |
@@ -66,6 +67,16 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Background relationship suggestions](#deferred-background-suggestions-for-missing-world-graph-relationships) | One opt-in, source-backed suggested relationship with duplicate suppression. |
 | [Create a campaign inside an existing World](#deferred-create-a-campaign-inside-an-existing-world) | Define membership ownership and prove ordinary scoped creation. |
 | [Propose edits to a related page](#deferred-propose-edits-to-an-existing-related-page-from-the-current-workspace) | Target one existing passage without leaving or corrupting the current draft. |
+
+## [IDEA] Track party NPC participation across a sequence — captured 2026-12-16
+
+**Context:** When preparing a sequence, the GM wants NPCs traveling with the party to participate as characters, not disappear into the background. A static NPC profile does not tell the GM what that NPC knows, wants, or feels at this point in the sequence.
+
+**Action:** For one Adventure sequence, let the GM link the NPCs accompanying the party and keep a short GM-only cue for each relevant scene or beat: what the NPC knows or believes, what they want or feel, what might prompt a reaction, and one optional way to speak or act. Carry prior state forward and show only what changed at the next beat. Leave room for an NPC to stay quiet. Surface the cue where the GM prepares or runs the current beat, without requiring a trip to the NPC's Graph page. Keep planned reactions separate from what actually happened; neither a cue nor a Buddy suggestion speaks for the NPC or changes canon on its own.
+
+**First useful proof:** In a three-beat sequence, one of two accompanying NPCs learns something that changes how they might join the next scene. After saving and reopening, the GM can find that cue on the right beat, see the other NPC's state unchanged, and distinguish the planned reaction from what played out. Player-facing views do not expose the notes.
+
+**Surfaces when:** Designing Adventure Prep or Play support for recurring companions; not a commitment to a new roster or automatic NPC simulation.
 
 ## [IDEA] Turn a hand-drawn map into a polished map in chat — captured 2026-12-14
 
