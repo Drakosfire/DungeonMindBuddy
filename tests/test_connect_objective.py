@@ -39,7 +39,7 @@ def test_alternatives_are_distinct_from_each_other_and_fixed_participant():
     question = pending()
     for item in (question.fixed, question.alternatives[0]):
         with pytest.raises(ValueError, match="distinct"):
-            PendingIdentity(**{**question.model_dump(), "alternatives": (question.alternatives[0], item)})
+            PendingIdentity(**{**question.model_dump(), "alternatives": (*question.alternatives, item)})
 
 
 def test_surname_in_a_longer_fixed_name_does_not_reopen_that_endpoint(monkeypatch):
@@ -146,7 +146,7 @@ def test_old_cancellation_ballot_replays_without_offering_or_authorizing_it_toda
         NativeRetrievalDecisionInputV2, selected_world_action,
     )
     from application_state.agent_conversation.surface_action_catalog import (
-        CANCEL_CONNECT, CONNECT_ACTIONS, conversation_work, opening_action_menu,
+        CANCEL_CONNECT, CAPABILITIES, conversation_work, opening_action_menu,
     )
 
     probabilities = {CANCEL_CONNECT: share, "discuss": 1 - share}
@@ -154,11 +154,11 @@ def test_old_cancellation_ballot_replays_without_offering_or_authorizing_it_toda
     result = SimpleNamespace(answers={"requested_work": answer})
     assert conversation_work(CANCEL_CONNECT, probabilities) == (expected or "discuss")
     for menu, value in ((True, expected), ("scoped", None)):
-        request = NativeRetrievalDecisionInputV2.model_construct(offer_connect=menu, revision_objective=None)
+        request = NativeRetrievalDecisionInputV2.model_construct(recorded_menu=menu, revision_objective=None)
         assert selected_world_action(request, result) == value
     for surface in ("plan", "world", "build"):
-        assert CANCEL_CONNECT not in opening_action_menu(surface, offer_connect="scoped")
-    assert CANCEL_CONNECT not in CONNECT_ACTIONS
+        assert CANCEL_CONNECT not in opening_action_menu(surface, capabilities=tuple(CAPABILITIES))
+    assert CANCEL_CONNECT not in CAPABILITIES
 
 
 def test_split_cancellation_and_unclassified_replacement_cannot_pass():

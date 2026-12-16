@@ -47,7 +47,7 @@ class PlanJevHarness(GovernedConversationRuntime):
     def _observe_author_scope(self, dispatch, calls):
         try:
             from .conversation_opening import Opening
-            opening = Opening(dispatch.adapter, calls) if getattr(dispatch.parent.intent_opening, "offer_connect", False) else None
+            opening = Opening(dispatch.adapter, calls) if getattr(dispatch.parent.intent_opening, "capabilities", ()) else None
             asyncio.run(dispatch.run(transport=self.decision_transport, api_key=self.decision_api_key, opening=opening))
         finally:
             if dispatch.call is not None:
@@ -79,8 +79,8 @@ class PlanJevHarness(GovernedConversationRuntime):
         else:
             dispatch = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
             intent = self._observe_author_scope(dispatch, calls)
-        from application_state.agent_conversation.connect_objective import Continuation
-        if isinstance(intent, Continuation):
+        from .conversation_opening import selected
+        if selected(intent):
             return intent
         if intent.scope_observation.requested_work == "different_destination":
             raise _destination_unavailable()
@@ -168,11 +168,10 @@ class PlanJevHarness(GovernedConversationRuntime):
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
-                    from application_state.agent_conversation.surface_action_catalog import CONNECT_ACTIONS
-                    from application_state.agent_conversation.connect_objective import Continuation
-                    if isinstance(intent, Continuation) or intent.scope_observation.requested_work in CONNECT_ACTIONS:
-                        from .conversation_graph_write import connect_from_opening
-                        return connect_from_opening(adapter, intent, dialogue, author_scope_calls, self.decision_transport)
+                    from .conversation_opening import selected
+                    if selected(intent):
+                        from .conversation_opening import dispatch as dispatch_capability
+                        return dispatch_capability(adapter, intent, dialogue, author_scope_calls, self.decision_transport)
                     if prepare_retrieval_start(adapter) is not None:
                         adapter.turn = adapter.fence.turn
                         return run()

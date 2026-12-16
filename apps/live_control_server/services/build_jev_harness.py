@@ -282,8 +282,8 @@ class BuildJevHarness:
                 opening = asyncio.run(self._decide(adapter, driver))
                 if opening is not None:
                     from application_state.agent_conversation.dialogue_projection import dialogue_messages
-                    from .conversation_graph_write import connect_from_opening
-                    return connect_from_opening(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
+                    from .conversation_opening import dispatch as dispatch_capability
+                    return dispatch_capability(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
                                                 self.calls, self.decision_transport)
             if adapter.turn is not None and adapter.turn.status == "completed":
                 return adapter.turn
@@ -826,8 +826,8 @@ class BuildJevHarness:
                     max_transport_retries=0,
                 )
             )
-            from application_state.agent_conversation.connect_objective import Continuation
-            if isinstance(result, Continuation):
+            from .conversation_opening import selected
+            if selected(result):
                 return result
             observe_jev_sdk_result(trace, decision_attempt_id)
             with measure_storage("build_controller_usage"):
@@ -844,8 +844,7 @@ class BuildJevHarness:
                 intent = adapter._broker_execution().events[-1]
                 if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
                     raise ValueError("Build source handling requires its saved intent")
-                from application_state.agent_conversation.surface_action_catalog import CONNECT_ACTIONS
-                if intent.requested_work in CONNECT_ACTIONS:
+                if selected(intent):
                     return intent
                 from application_state.agent_conversation.revision_replay import recalled
                 if recalled(intent):

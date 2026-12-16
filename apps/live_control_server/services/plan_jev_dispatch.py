@@ -253,11 +253,10 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
-            from .conversation_graph_write import can_connect
+            from .conversation_opening import available
             from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
-            if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates
-                    and can_connect(adapter.request, getattr(adapter, "native_principal", None))):
-                fields["offer_connect"] = "scoped"
+            if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates):
+                fields["capabilities"] = available(adapter)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -386,8 +385,8 @@ class PlanJevDispatch:
                 and callable(getattr(adapter, "revision_access", None))
                 and type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1):
             objective = None
-        from .conversation_graph_write import can_connect
-        offer_connect = intent_opening and source_version and can_connect(adapter.request, adapter.native_principal)
+        from .conversation_opening import available
+        capabilities = available(adapter) if intent_opening and source_version else ()
         dispatch.parent = NativePlanAuthorScopeParentV1(
             question=turn.user_text, dialogue=tuple(dialogue), quote_context=prior_scope is not None,
             assess_page_edit=not review,
@@ -403,7 +402,7 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=source_version, offer_connect="scoped" if offer_connect else None) if intent_opening else None)
+                source_use_version=source_version, capabilities=capabilities) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
@@ -824,8 +823,8 @@ class PlanJevDispatch:
                 with self._sdk_preparation as preparation:
                     preparation.enter_context(measure("controller_sdk_preparation"))
                     result = await client.decide(request)
-                    from application_state.agent_conversation.connect_objective import Continuation
-                    if isinstance(result, Continuation):
+                    from .conversation_opening import selected
+                    if selected(result):
                         self.selection_event = result
                         return result, None
                     if trace is not None and self.prepared is not None:

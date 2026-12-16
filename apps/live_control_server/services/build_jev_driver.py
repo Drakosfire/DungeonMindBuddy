@@ -556,9 +556,9 @@ class BuildJevDriver:
         from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
 
         shared_explicit = a.budget.get("buildJevActions", {}).get("shared_saved_page_ballot") is True
-        from .conversation_graph_write import can_connect
+        from .conversation_opening import available
         has_access_owner = callable(getattr(a, "build_intent_access", None))
-        offer_connect = fresh and has_access_owner and can_connect(a.request, getattr(a, "native_principal", None))
+        capabilities = available(a) if fresh and has_access_owner else ()
         split_reference = (
             has_access_owner
             and self._boundary_catalog is not None
@@ -566,12 +566,10 @@ class BuildJevDriver:
         )
         split_image = capture is not None and has_access_owner
         focus = getattr(a, "revision_objective", None) if fresh else None
-        # Connect needs a retained intent even when Build already loaded its page catalog.
-        self.split_opening = fresh and (offer_connect or pending or split_reference or split_image or focus is not None)
-        from application_state.agent_conversation.build_intentional_response import WORLD_MENU
-        menu = SCOPED_BUILD_MENU_DIGEST if fresh else MENU_DIGEST
-        if offer_connect:
-            menu = WORLD_MENU
+        # Dispatch needs a retained intent even when Build already loaded its page catalog.
+        self.split_opening = fresh and (bool(capabilities) or pending or split_reference or split_image or focus is not None)
+        from application_state.agent_conversation.build_intentional_response import build_menu
+        menu = build_menu(capabilities)[0] if fresh else MENU_DIGEST
         work_question = opening_work_question(menu)
         state = dict(user_question=a.request.message, interaction=self._interaction,
             rules=work_question['instructions'], requested_work_policy=POLICY)

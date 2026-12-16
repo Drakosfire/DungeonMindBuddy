@@ -78,3 +78,71 @@ def test_preparation_error_propagates_without_a_continuation():
     client.client = SimpleNamespace(decide=failed)
     with pytest.raises(RuntimeError, match="SDK preparation failed"):
         asyncio.run(client.decide("unused"))
+
+
+def _adapter(surface, access):
+    principal = SimpleNamespace(role="gm" if access != "guest" else "guest", auth_method="hosted_owner")
+    request = SimpleNamespace(
+        surface=SimpleNamespace(surface_id=surface),
+        owner_scope=SimpleNamespace(kind="world", world_id="mill"),
+        graph_request=SimpleNamespace(world_id="elsewhere" if access == "foreign" else "mill"),
+        retry_of=SimpleNamespace(question_only=True) if access == "retry" else None,
+        plan_requested_operation=None, clarification_choice=None, reviewed_step=None,
+        native_statement_selection=None,
+    )
+    return SimpleNamespace(native_principal=principal, request=request)
+
+
+@pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld"])
+def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
+    from dataclasses import replace
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, opening_action_menu
+    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.pi_graph_connect import GraphConnect
+
+    adapter = _adapter(surface, access)
+    binding, = opening.bindings()
+    executed = []
+    binding = replace(binding, execute=lambda *args: executed.append(args))
+    monkeypatch.setattr(opening, "bindings", lambda: () if access == "withheld" else (binding,))
+    menu = opening_action_menu(origin, capabilities=opening.available(adapter))
+    assert "discuss" in menu
+    assert (CONNECT.key in menu) == (CONNECT.preview_key in menu) == (access == "owner")
+    assert binding.capability is CONNECT
+    assert GraphConnect.name == CONNECT.key
+    if origin == "world":
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+        observation = NativeRetrievalSelectedV1.model_construct(world_action=CONNECT.key)
+    elif origin == "plan":
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+        observation = NativePlanAuthorScopeObservedV1.model_construct(
+            scope_observation=SimpleNamespace(requested_work=CONNECT.key))
+    else:
+        observation = BuildOpeningIntentSelectedV1.model_construct(requested_work=CONNECT.key)
+    if access == "owner":
+        opening.dispatch(adapter, observation, [], [], None)
+        assert len(executed) == 1
+    else:
+        with pytest.raises(AgentTurnServiceError):
+            opening.dispatch(adapter, observation, [], [], None)
+        assert not executed
+
+
+def test_preview_never_grants_an_effect_and_run_has_no_connect():
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, conversation_work
+    assert not opening.available(_adapter("play", "owner"))
+    assert conversation_work(CONNECT.preview_key, {CONNECT.preview_key: 1.0}) == "discuss"
+
+
+def test_recorded_menu_is_history_only():
+    from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+    old = NativePlanIntentInputV1(question="What happened?", offer_connect="scoped", source_use_version="v5")
+    assert old.model_dump(by_alias=True)["offer_connect"] == "scoped"
+    assert not old.capabilities
+    assert CONNECT.preview_key not in old.prepare().questions[0].options
+    fresh = NativePlanIntentInputV1(question=old.question, capabilities=(CONNECT.key,), source_use_version="v5")
+    assert "offer_connect" not in fresh.model_dump(by_alias=True)
+    assert CONNECT.preview_key in fresh.prepare().questions[0].options
