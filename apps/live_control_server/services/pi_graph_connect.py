@@ -288,15 +288,18 @@ def competing_pairs(current, mentions, graph, prior, original):
     """Offer each valid completion alongside the independent replacement."""
     names = dict(zip(current.ids, current.names, strict=True))
     completions = {}
-    replacements = {frozenset(pair) for pair in current.pairs}
     for entity, alias in mentions.items():
         option = resolve_identity({entity: alias}, graph, prior, original)
-        if isinstance(option, ConnectionOptions) and frozenset(option.ids) not in replacements:
+        if isinstance(option, ConnectionOptions):
             names.update(zip(option.ids, option.names, strict=True))
             completions.update(option.pairs)
     if not current.pairs and not completions:
         return original.question
-    return ConnectionOptions(tuple(names.values()), tuple(names), current.pairs | completions,
+    # Repeating the fixed endpoint still completes the original pair, even
+    # under a different alias. A changed role comes from revised_labels.
+    completed = {frozenset(pair) for pair in completions}
+    replacements = {pair: labels for pair, labels in current.pairs.items() if frozenset(pair) not in completed}
+    return ConnectionOptions(tuple(names.values()), tuple(names), replacements | completions,
                              competing_question=original.question, original_pairs=frozenset(completions))
 
 
@@ -583,9 +586,9 @@ class GraphConnect(GraphAction):
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        # A replacement pair already owns its latest labels. A correction
-        # changes the label source only for a completion of the original pair.
-        revised = revised and completing
+        if revised and not completing:
+            self.declined = self.binding.competing_question or self.declined
+            return None
         label_request = self.previous_user_messages[-1] if completing and not revised else message
         labels = self.binding.revised_labels if revised else self.binding.pairs[endpoints]
         directions = ((a, b), (b, a))

@@ -66,12 +66,17 @@ CASES = {
     "correct-role": ["Connect Elira to Northern Watch as caretaker.", "Elira Vale, but as captain instead."],
     "caretaker": ["Connect Elira to Old Mill as caretaker.", "I meant Elira Vale, thanks."],
     "contrast": [IDENTITY, "Elira Vale rather than Elira Reed."],
+    "repeat-fixed": [IDENTITY, "Elira Vale, not Elira Reed, for Northern Watch."],
     "contrast-reverse": [IDENTITY, "Not Elira Vale. I meant Elira Reed."],
     "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
     "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous", "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short", "contrast-reverse", "replace-pair", "undecided", "cancel"}
+IDENTITY_CASES = {
+    "correct-inverse", "correct-collision", "correct-role", "caretaker", "ambiguous",
+    "resolve", "resolve-other", "resolve-natural", "contrast", "contrast-short",
+    "contrast-reverse", "repeat-fixed", "replace-pair", "undecided", "cancel",
+}
 NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 

@@ -365,7 +365,10 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
     assert offers == ([expected] if other else [])
 
 
-@pytest.mark.parametrize("answer", ["Elira Vale rather than Rowan Vale.", "Elira Vale, not Rowan Vale."])
+@pytest.mark.parametrize("answer", [
+    "Elira Vale rather than Rowan Vale.", "Elira Vale, not Rowan Vale.",
+    "Elira Vale, not Rowan Vale, for Nolan Vale.",
+])
 def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
     view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
                        for name in ("Rowan Vale", "Elira Vale", "Nolan Vale")],
@@ -378,6 +381,21 @@ def test_clarified_surname_can_also_belong_to_fixed_endpoint(answer):
     for pair in options.original_pairs:
         assert "sibling" in options.pairs[pair]
         assert "rather_than" not in options.pairs[pair]
+
+
+@pytest.mark.parametrize("answer", ["Elira Vale, for Northern Watch.", "Elira Vale, for Northern Watch as director."])
+def test_repeated_fixed_name_preserves_the_original_pair_and_label(answer):
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Reed", "Elira Vale", "Northern Watch")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Northern Watch to Elira as led by."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    options, _ = connect.bind_conversation(command, view, (prior,))
+    pair = ("Elira Vale", "Northern Watch")
+    assert options.original_pairs == set(options.pairs) == {pair}
+    assert "led_by" in options.pairs[pair] and "director" not in options.pairs[pair]
+    assert ("director" in options.revised_labels) == ("director" in answer)
 
 
 @pytest.mark.parametrize("collision", [False, True])
@@ -409,6 +427,11 @@ def test_clarification_can_replace_role_without_offering_the_superseded_label(mo
     names = opening["source"].option_descriptions
     assert names[source] == ("Old Mill" if inverse else "Elira Vale")
     answers = dict(action="revise", endpoints=pair, wording="literal")
+    if collision and not inverse:
+        replacement = next(key for key, ids in action.endpoint_choices().items() if "Captain" in ids)
+        for candidate in names:
+            assert asyncio.run(action.selection(answer, dict(answers, endpoints=replacement, source=candidate))) is None
+            assert action.declined == binding.competing_question
     for invalid in set(names) - set(pair):
         assert asyncio.run(action.selection(answer, dict(answers, source=invalid))) is None
 
