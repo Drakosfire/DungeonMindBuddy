@@ -216,3 +216,61 @@ def test_no_new_evidence_fails_on_repeated_decision_or_changed_question():
     turns[1]["saved"]["assistant_text"] = "What relationship?"
     with pytest.raises(AssertionError):
         check_workflow(turns, "patron-repeat", None)
+
+
+def test_identity_card_keys_bind_revision_and_record_independent_of_order():
+    question = pending()
+    current = question.card()
+    key = current["choices"][1]["key"]
+    turn = uuid4()
+    restored = PendingIdentity.model_validate_json(question.model_dump_json())
+    assert restored.card() == current
+    other = restored.model_copy(update=dict(alternatives=restored.alternatives[::-1]))
+    chosen = other.selection(question_turn=question.question_turn, key=key, turn_id=turn)
+    chosen.validate_for(other, turn)
+    assert chosen.participant == "quill"
+    for bad in ("quill", "Mira Quill", "1", str(uuid4())):
+        with pytest.raises(ValueError, match="not offered"):
+            question.selection(question_turn=question.question_turn, key=bad, turn_id=turn)
+    newer = restored.model_copy(update=dict(question_turn=uuid4()))
+    with pytest.raises(ValueError, match="not offered"):
+        newer.selection(question_turn=newer.question_turn, key=key, turn_id=turn)
+    with pytest.raises(ValueError, match="Stale"):
+        newer.selection(question_turn=question.question_turn, key=key, turn_id=turn)
+
+
+def test_shepherd_keeps_distinct_records_and_requires_disambiguation(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_evidence as facts, pi_graph_connect as connect
+
+    command = connect.ConnectRequest("Shepherd leads the Northern Watch. Save that relationship.", turn_id=uuid4())
+    records = (("a", "Shepherd", "Ferryman"), ("b", "Shepherd", "Keeps sheep"),
+               ("c", "The Shepherd", "Deity"), ("d", "Northern Watch", ""))
+    view = dict(revision_id="rev", completeness={},
+                nodes=[dict(id=k, kind="person" if k in {"a", "b"} else "object",
+                            presentation=dict(recorded_names=[name], detail=detail)) for k, name, detail in records],
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    action = SimpleNamespace(envelope=dict(graph=view, native_world_id="world", binding_version=1))
+    refs = facts.references(view, command.message)
+    result = facts.directed(command, action.envelope, refs,
+                            dict(action="connect", source="b", target="a", predicate="leads"))
+    question = result.pending
+    assert {(p.object_id, p.name, p.detail) for p in question.alternatives} == set(records[:3])
+
+    async def choose(*args):
+        return "select_0"
+
+    monkeypatch.setattr(connect, "identity_decision", choose)
+    repeated = asyncio.run(connect.classify_continuation(action, question, uuid4(), "Shepherd."))
+    assert repeated.change == "unresolved"
+    turn = uuid4()
+    chosen = question.selection(question_turn=question.question_turn, key=question.card()["choices"][0]["key"],
+                                turn_id=turn)
+    reply = SimpleNamespace(pending=question, continuation=chosen, turn_id=turn, answer_to=question.question_turn)
+    assert asyncio.run(connect.answer_identity(reply, action)).source.object_id == "a"
+    view["nodes"][0]["kind"] = "location"
+    assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))
+    view["nodes"][0]["kind"] = "person"
+    view["nodes"][0]["presentation"]["detail"] = "Changed"
+    assert "Nothing changed" in asyncio.run(connect.answer_identity(reply, action))

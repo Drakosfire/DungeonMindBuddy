@@ -7091,3 +7091,23 @@ it('keeps a newer draft and Send available if optional paging fails', async()=>{
   expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled();
   expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });
+
+it('restores a pending Graph question without blocking the composer or requiring full history', async () => {
+  const id = '33333333-3333-4333-8333-333333333331';
+  const page = history('conversation-a', 4, [makeTurn(1, id, 'Save the connection', 'Which Shepherd?')]);
+  const api = setupApi(page, false);
+  api.getMessages.mockImplementation(async () => {
+    const light = api.messages(page);
+    return {...light, messages: light.messages.map(row => ({...row, connect_question: {
+      question_turn: id, missing: 'source' as const, fixed: 'Northern Watch', predicate: 'leads',
+      choices: ['Ferryman', 'Keeps the flock'].map((detail, i) => ({
+        name: 'Shepherd', kind: 'person', detail, key: id.slice(0, -1) + i, node_id: 'node-' + i
+      }))
+    }}))};
+  });
+  render(conversationElement());
+  await waitForConversationReady(false);
+  expect(screen.getByText('Which Shepherd?')).toBeInTheDocument();
+  expect(screen.getByLabelText('Message DungeonBuddy')).toBeEnabled();
+  expect(api.getHistory).not.toHaveBeenCalled();
+});

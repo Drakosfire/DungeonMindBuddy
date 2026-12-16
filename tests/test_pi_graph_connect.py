@@ -373,6 +373,9 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert response.status_code == 200, response.text[:500]
     saved = _outcome(session.client, session.world, key).json()["saved_turn"]
     assert str(pending.question_turn) == saved["turn_id"]
+    from application_state.agent_conversation.library import read_active_messages
+    history = read_active_messages(session.world, limit=10, before_sequence=None)
+    assert history["messages"][-1]["connect_question"] == pending.card()
     assert pending.fixed.object_id == ids["tower"] and pending.predicate == "allied_with"
     assert service.pending_connect(scope, "another actor")[0] is None
     assert service.pending_connect(SimpleNamespace(world_id=session.world, conversation_id=uuid4()), actor)[0] is None
@@ -492,6 +495,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         assert service.pending_connect(scope, actor)[0] is None
+        history = read_active_messages(session.world, limit=10, before_sequence=None)
+        assert not any("connect_question" in m for m in history["messages"])
         assert opening_wire.calls == 1 - (scenario == "restart")
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"})
 
@@ -1359,8 +1364,10 @@ def test_pi_search_observation_controls_write_offer(monkeypatch, outcome):
             assert second.evidence == dict(source="Dara", predicate="advises", target="Lio")
             assert action.binding.target.object_id == "id-Lio"
         elif outcome == "multiple":
-            assert action.binding is None and second[0] == "unbound"
-            assert {p.name for p in second[1].pending.alternatives} == {"Lio", "Nia"}
+            assert action.binding is None and [o["name"] for o in second.offers] == ["ask_user"]
+            last = await action.invoke(await action.choose(action.command.message))
+            assert last[0] == "awaiting_user"
+            assert {p.name for p in last[1].pending.alternatives} == {"Lio", "Nia"}
         else:
             assert second[0] == "unbound" and action.binding is None
 

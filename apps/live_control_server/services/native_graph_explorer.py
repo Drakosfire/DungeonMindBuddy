@@ -587,7 +587,22 @@ def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: s
         terms = defaultdict(set)
         for row in admitted_rows(classes):
             terms[row.subject_entity_id].add(row.value.term)
-        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases)))
+        # Only namesakes need a discriminator. Use admitted direct facts at
+        # this same pin. Never send serialized source statements to a model.
+        matching = defaultdict(set)
+        for subject, aliases in names.items():
+            for alias in aliases:
+                matching[alias.casefold().removeprefix("the ")].add(subject)
+        tied = {subject for group in matching.values() if len(group) > 1 for subject in group}
+        summaries = [row.assertion_id for subject in tied for row in index.get_subject_assertions(subject)
+                     if row.predicate == "dnd5e:summary" and row.value.kind == "literal"]
+        details = defaultdict(set)
+        for row in admitted_rows(summaries):
+            value = row.value.value
+            if isinstance(value, str) and value.strip() and not value.lstrip().startswith(("{", "[")):
+                details[row.subject_entity_id].add(" ".join(value.split())[:200])
+        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases),
+                      **({"detail": next(iter(details[key]))} if len(details[key]) == 1 else {})))
                  for key, aliases in names.items()]
     except Exception as exc:
         raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc

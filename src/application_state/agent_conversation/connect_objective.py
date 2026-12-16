@@ -1,7 +1,7 @@
 """Host-only identity gap in a directed Graph Connect request."""
 from hashlib import sha256
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -18,6 +18,11 @@ class Participant(BaseModel):
 
     object_id: str = Field(min_length=1)
     name: str = Field(min_length=1)
+    kind: str = ""
+    detail: str = Field(default="", max_length=200)
+
+    def label(self):
+        return " · ".join(filter(None, (self.name, self.kind, self.detail)))
 
 
 class PendingIdentity(BaseModel):
@@ -41,6 +46,30 @@ class PendingIdentity(BaseModel):
         if len(ids) != len(self.alternatives) or self.fixed.object_id in ids:
             raise ValueError("Connect alternatives must identify distinct objects")
         return self
+
+    def display(self, person):
+        if person.detail or sum(p.name.casefold() == person.name.casefold() for p in self.alternatives) > 1:
+            return person.label()
+        return person.name
+
+    def choice_key(self, person):
+        return str(uuid5(self.question_turn, person.object_id))
+
+    def selection(self, *, question_turn, key, turn_id):
+        if question_turn != self.question_turn:
+            raise ValueError("Stale Connect answer")
+        for person in self.alternatives:
+            if self.choice_key(person) == key:
+                return Continuation(question_turn=question_turn, turn_id=turn_id,
+                                    change="select", participant=person.object_id)
+        raise ValueError("Identity was not offered")
+
+    def card(self):
+        return dict(question_turn=str(self.question_turn), missing=self.missing,
+                    fixed=self.fixed.name, predicate=self.predicate,
+                    choices=[dict(key=self.choice_key(person), name=person.name, kind=person.kind or "object",
+                                  detail=person.detail, node_id=person.object_id)
+                             for person in self.alternatives])
 
     def resolve(self, *, question_turn: UUID, object_id: str) -> tuple[str, str, str]:
         if question_turn != self.question_turn:
