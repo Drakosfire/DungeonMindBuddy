@@ -325,6 +325,7 @@ def check_membership(monkeypatch, world, campaign, application_state_dsn):
 def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
     world_lane, monkeypatch, edit,  # noqa: F811
 ):
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
     from apps.live_control_server.services.document_readiness import request_processing
 
     fixture = world_lane
@@ -333,7 +334,6 @@ def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
     draft = pages.create_page(
         world_id=world, title="Tower", campaign_id=world, require_processing_intent=True,
-        metadata=pages.PageMetadata(document_class="lore"),
     )
     document = str(draft.page.work_object_id)
 
@@ -346,11 +346,36 @@ def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
         )
 
     saved, revision = commit(fixture.text)
-    work = request_processing(
-        world_id=world, document_id=document, kind="worldbuilding", campaign_id=world,
-        expected_revision=saved.page.object_revision,
-        expected_content_sha256=revision.content_sha256,
-    )
+
+    def process(page):
+        return request_processing(
+            world_id=world, document_id=document, kind="worldbuilding", campaign_id=world,
+            expected_revision=page.page.object_revision,
+            expected_content_sha256=revision.content_sha256,
+        )
+
+    def classify(page, document_class):
+        return pages.update_page(
+            document, world_id=world, expected_revision=page.page.object_revision,
+            metadata=page.metadata.model_copy(update={"document_class": document_class}),
+        )
+
+    initial = inventory()
+    with pytest.raises(ApplicationStateValidationError, match="document class"):
+        process(saved)
+    unsupported = classify(saved, "unsupported")
+    with pytest.raises(ApplicationStateValidationError, match="document class"):
+        process(unsupported)
+    saved = classify(unsupported, "lore")
+    with pytest.raises(ApplicationStateConflictError):
+        process(unsupported)
+    assert inventory() == initial
+    with unit_of_work() as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM ingest.document_revision_work WHERE source_id = %s",
+            (draft.page.work_object_id,),
+        ).fetchone() == (0,)
+    work = process(saved)
     before = fixture.repo.get_head(SPACE_ID)
     epoch = fixture.repo.open_native_source_view(SPACE_ID).epoch
     provider = SyntheticReader()

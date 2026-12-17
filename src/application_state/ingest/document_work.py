@@ -204,6 +204,7 @@ def schedule_verified_page(
     *, world_id: str, document_id: UUID, expected_revision: int,
     expected_content_sha256: str, campaign_id: str | None, session: int | None,
     recap_binding: tuple[str, int] | None,
+    validate_worldbuilding_class: Callable[[str | None], None],
 ) -> DocumentRevisionWork:
     """Commit a pre-authorized, verified target and its work in one transaction."""
     from application_state.content.pages import lock_saved_page
@@ -230,6 +231,8 @@ def schedule_verified_page(
             or (session is not None and saved.page.campaign_id not in {None, world_id, campaign_id})
         ):
             raise ApplicationStateConflictError("Saved page or processing target changed")
+        if session is None:
+            validate_worldbuilding_class(saved.metadata.document_class)
         eligible = conn.execute(
             """UPDATE content.page_metadata m
                SET ready_object_revision = %s, ready_context_sha256 = i.target_sha256

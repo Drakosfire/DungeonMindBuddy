@@ -96,6 +96,7 @@ def test_recap_settings_replace_old_lore_support_without_a_body_edit(application
     world, page = _page(enrolled=enrolled)
     saved, revision = _save(world, page, "The party crossed the winter bridge.\n")
     if enrolled:
+        saved = _classify_lore(saved)
         _process(saved, revision)
     lore, = pending_document_work()
     previous_support, = pending_document_support_work()
@@ -603,6 +604,14 @@ def test_startup_reconciliation_retries_transient_database_failure(monkeypatch):
     assert len(attempts) == 2
 
 
+def _classify_lore(saved):
+    return pages.update_page(
+        str(saved.page.work_object_id), world_id=saved.page.world_id,
+        expected_revision=saved.page.object_revision,
+        metadata=saved.metadata.model_copy(update={"document_class": "lore"}),
+    )
+
+
 def _process(saved, revision, **overrides):
     from apps.live_control_server.services.document_readiness import request_processing
 
@@ -632,6 +641,8 @@ def test_enrolled_saves_and_restarts_require_fresh_intent(application_state_dsn)
         _process(saved, revision, expected_content_sha256="0" * 64)
     with pytest.raises(ApplicationStateConflictError):
         _process(saved, revision, expected_revision=saved.page.object_revision - 1)
+    assert pending_document_work() == []
+    saved = _classify_lore(saved)
     assert pending_document_work() == []
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, retry = pool.map(lambda _: _process(saved, revision), range(2))

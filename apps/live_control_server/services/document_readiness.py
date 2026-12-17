@@ -6,6 +6,14 @@ from uuid import UUID
 from application_state.errors import ApplicationStateValidationError
 from application_state.ingest.document_work import DocumentRevisionWork, schedule_verified_page
 from apps.live_control_server.services import recap_ingest_context
+from graph_memory.extraction.worldbuilding_extraction_profile import WORLDBUILDING_PROFILE
+
+
+def _validate_worldbuilding_class(document_class: str | None) -> None:
+    if WORLDBUILDING_PROFILE.admits(
+        source_domain="worldbuilding", document_class=document_class, session_id=None,
+    ):
+        raise ApplicationStateValidationError("Choose a supported Worldbuilding document class before processing")
 
 
 def request_processing(
@@ -33,5 +41,5 @@ def request_processing(
     return schedule_verified_page(
         world_id=world_id, document_id=UUID(document_id), expected_revision=expected_revision,
         expected_content_sha256=expected_content_sha256, campaign_id=campaign_id, session=session,
-        recap_binding=recap_binding,
+        recap_binding=recap_binding, validate_worldbuilding_class=_validate_worldbuilding_class,
     )
