@@ -850,6 +850,7 @@
 }
 .build-command-menu .surface-context-popover__panel { background-color: var(--ui-background-chrome); }
 .app-chrome-header .build-command-menu .surface-context-popover__body button.surface-navbar-icon {
+  order: 0;
   justify-content: start;
   width: 100%;
   min-height: 36px;

@@ -984,6 +984,8 @@ describe("BuildSurfacePage", () => {
     await user.click(await screen.findByRole("button", { name: "Toolbox" }));
     await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
     await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(toolbar.getByRole("button", {name:"Toolbox"})).toHaveFocus());
   });
 
   it("E5: Build Link node opens shared native inspection", async () => {

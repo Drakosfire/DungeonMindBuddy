@@ -151,10 +151,16 @@ export function BuildSurfaceContext({
   const savedPage = session?.snapshot;
   const renameAdmitted = Boolean(session?.lookupAdmission("editable").ok);
 
+  const toolbox = useRef<HTMLButtonElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(() => setToolsOpen(false), [documentWorldId, activeDocumentId]);
   const content = useMemo(
     () => {
+      function closeToolbox() {
+        // The projection host restores the launcher after its menu unmounts.
+        toolbox.current?.focus({preventScroll: true});
+        setToolsOpen(false);
+      }
       const rename = session?.settings && !guest ? (
         <input aria-label="Page title" className="build-starter-title" value={session.settings.fields.title}
           onChange={event => session.settings?.change({title:event.target.value})} />
@@ -270,17 +276,17 @@ export function BuildSurfaceContext({
           {(rulesAvailable || statblocksAvailable || activeDocumentId) &&
             <SurfaceContextPopover open={toolsOpen} onOpenChange={setToolsOpen}
               align="end" className="build-command-menu" title="Toolbox"
-              trigger={<SurfaceNavbarIconButton icon="toolbox" label="Toolbox" aria-haspopup="dialog"
+              trigger={<SurfaceNavbarIconButton ref={toolbox} icon="toolbox" label="Toolbox" aria-haspopup="dialog"
                 aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} />}>
               {rulesAvailable && <SurfaceNavbarIconButton icon="lookup" label={RULES_LOOKUP_TOOL.label} showLabel
-                onClick={() => { setToolsOpen(false); openReferenceTool?.(RULES_LOOKUP_TOOL.id); }} />}
+                onClick={() => { closeToolbox(); openReferenceTool?.(RULES_LOOKUP_TOOL.id); }} />}
               {statblocksAvailable && <SurfaceNavbarIconButton icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
-                onClick={() => { setToolsOpen(false); openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id); }} />}
+                onClick={() => { closeToolbox(); openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id); }} />}
               {activeDocumentId ? <>
                 <SurfaceNavbarIconButton icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
-                  onClick={() => { setToolsOpen(false); if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
+                  onClick={() => { closeToolbox(); if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
                 <SurfaceNavbarIconButton icon="image" label="Open Image Studio" visibleLabel="Images" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
-                  onClick={() => { setToolsOpen(false); requestBuildStudioAction("image"); }} />
+                  onClick={() => { closeToolbox(); requestBuildStudioAction("image"); }} />
               </> : null}
             </SurfaceContextPopover>}
           {!guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
