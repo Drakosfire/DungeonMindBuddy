@@ -1,32 +1,33 @@
 .app-nav-appearance .appearance-glyph {display:none}
 /* Keep both existing shell rows within one twelfth of the viewport.
    Recovery messages and expanded navigation may grow vertically. */
-.workspace-frame:has(.build-compact) {
+.workspace-frame[data-build-compact] {
   --build-row: clamp(26px, 4.12svh, 40px);
   --build-hit: max(24px, calc(var(--build-row) - 4px));
 }
-.workspace-frame:has(.build-compact) .app-chrome-header {
+.workspace-frame[data-build-compact] .app-chrome-header {
+  min-height:calc(2 * var(--build-row));
   top:0; margin: 0; padding: 0; gap: 0; width: 100%; max-width: none;
   border-radius: 0; border: 0;
 }
-.app-chrome-header:has(.build-compact) .app-site-nav--compact,
-.app-chrome-header .surface-context-host:has(.build-compact) {
+[data-build-compact] > .app-chrome-header .app-site-nav--compact,
+[data-build-compact] > .app-chrome-header .surface-context-host:has(.build-compact) {
   min-height: var(--build-row); padding: 0 .5rem; margin: 0;
   gap: .3rem; box-sizing: border-box; align-items:center;
   border:0; border-bottom:1px solid var(--ui-border, #394454);
 }
-.app-chrome-header:has(.build-compact) .app-site-nav--compact {
+[data-build-compact] > .app-chrome-header .app-site-nav--compact {
   flex-wrap:nowrap;
 }
-.app-chrome-header:has(.build-compact) .app-nav-utilities { gap:4px; flex:0 1 auto; flex-wrap:nowrap; }
-.app-chrome-header:has(.build-compact) .app-site-nav__routes:not([hidden]) {
+[data-build-compact] > .app-chrome-header .app-nav-utilities { gap:4px; flex:0 1 auto; flex-wrap:nowrap; }
+[data-build-compact] > .app-chrome-header .app-site-nav__routes:not([hidden]) {
   display:flex; padding:0; gap:4px; flex:1 1 auto; flex-wrap:wrap; overflow:visible;
 }
-.app-chrome-header:has(.build-compact) .app-site-nav--compact :is(.app-nav-compass,.app-site-nav__routes a,.app-nav-utilities button:not(dialog *,[role=dialog] *, .app-nav-account__menu *),.app-nav-account > summary) {
+[data-build-compact] > .app-chrome-header .app-site-nav--compact :is(.app-nav-compass,.app-site-nav__routes a,.app-nav-utilities button:not(dialog *,[role=dialog] *, .app-nav-account__menu *),.app-nav-account > summary) {
   min-height:var(--build-hit); height:var(--build-hit); padding-block:0; box-sizing:border-box;
 }
-.app-chrome-header:has(.build-compact) .app-nav-compass { flex-basis:var(--build-hit);width:var(--build-hit); }
-.app-chrome-header:has(.build-compact) .app-nav-compass svg { max-height:100%; }
+[data-build-compact] > .app-chrome-header .app-nav-compass { flex-basis:var(--build-hit);width:var(--build-hit); }
+[data-build-compact] > .app-chrome-header .app-nav-compass svg { max-height:100%; }
 .app-chrome-header .build-compact .build-surface-context__row {
   display:flex; align-items:center; flex-wrap:wrap; gap:5px; width:100%; min-width:0;
 }
@@ -67,8 +68,8 @@
 .build-command-notice {font-size:.85rem;white-space:normal;max-width:26rem}
 .build-selection-tools {position:fixed;z-index:105;max-width:calc(100vw - 12px);color:var(--ui-text-primary);background:var(--ui-background-chrome);border-radius:6px;padding:4px}
 .build-selection-tools button {color:var(--ui-text-primary);padding:.3rem .45rem}
-.workspace-frame:has(.build-compact) .build-surface-shell {margin-top:0}
-.workspace-frame:has(.build-compact) .build-surface-shell:not(.build-empty-landing) {min-height:calc(100svh - 2 * var(--build-row))}
+.workspace-frame[data-build-compact] .build-surface-shell {margin-top:0}
+.workspace-frame[data-build-compact] .build-surface-shell:not(.build-empty-landing) {min-height:calc(100svh - 2 * var(--build-row))}
 @media(max-width:1060px) {
  .build-compact .build-process-strip > .build-source-mode-toggle {display:none}
  .build-compact .build-inline-types,.build-compact .build-type-only {display:block}
@@ -76,7 +77,7 @@
  .app-chrome-header .build-compact [data-testid=build-document-create-open]{padding-inline:0;width:2rem}
 }
 @media(max-width:850px) {
- .app-chrome-header:has(.build-compact) .app-site-nav__routes a {padding-inline:.24rem;font-size:.75rem}
+ [data-build-compact] > .app-chrome-header .app-site-nav__routes a {padding-inline:.24rem;font-size:.75rem}
  .app-chrome-header .build-compact .build-title-slot {flex-basis:4rem}
 }
 @media(max-width:700px) {
@@ -86,39 +87,39 @@
  .app-chrome-header .build-compact .surface-navbar-icon:not([role=dialog] *) {width:26px;min-width:26px;flex-basis:26px;padding:0}
  .app-chrome-header .build-compact .build-source-actions > summary {padding:0 4px}
  .build-compact .build-process-strip .surface-context-popover > button span {max-width:22vw}
- .app-chrome-header:has(.build-compact) .app-nav-utilities {gap:2px}
- .app-chrome-header:has(.build-compact) .app-site-nav--compact .app-nav-utilities button:not([role=dialog] *,dialog *) {padding-inline:4px;min-width:24px}
+ [data-build-compact] > .app-chrome-header .app-nav-utilities {gap:2px}
+ [data-build-compact] > .app-chrome-header .app-site-nav--compact .app-nav-utilities button:not([role=dialog] *,dialog *) {padding-inline:4px;min-width:24px}
 }
 @media(max-width:600px) {
- .app-chrome-header:has(.build-compact) .app-site-nav--compact[data-expanded=true] {flex-wrap:wrap}
- .app-chrome-header:has(.build-compact) .app-nav-utilities {margin-left:auto}
- .app-chrome-header:has(.build-compact) .app-world-selector > button {max-width:21vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ [data-build-compact] > .app-chrome-header .app-site-nav--compact[data-expanded=true] {flex-wrap:wrap}
+ [data-build-compact] > .app-chrome-header .app-nav-utilities {margin-left:auto}
+ [data-build-compact] > .app-chrome-header .app-world-selector > button {max-width:21vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 
 .app-chrome-header .surface-context-host .build-compact .build-document-create--context > .surface-context-popover:first-child {order:0}
-.app-chrome-header:has(.build-compact) .app-nav-world-context {flex-wrap:nowrap;gap:3px}
-.app-chrome-header:has(.build-compact) .app-world-selector__prefix {display:none}
-.app-chrome-header:has(.build-compact) .app-nav-appearance svg {display:none}
+[data-build-compact] > .app-chrome-header .app-nav-world-context {flex-wrap:nowrap;gap:3px}
+[data-build-compact] > .app-chrome-header .app-world-selector__prefix {display:none}
+[data-build-compact] > .app-chrome-header .app-nav-appearance svg {display:none}
 .build-compact .build-process-strip > button .short-process {display:none}
-.workspace-frame:has(.build-compact) .conversation-dock.has-reader:not(.is-expanded) .conversation-dock__reader {margin:0;block-size:100%}
+.workspace-frame[data-build-compact] .conversation-dock.has-reader:not(.is-expanded) .conversation-dock__reader {margin:0;block-size:100%}
 @media(max-width:900px) {
- .app-chrome-header:has(.build-compact) .app-nav-appearance svg {display:block;width:16px;height:16px}
- .app-chrome-header:has(.build-compact) .app-nav-appearance span {display:none}
- .app-chrome-header:has(.build-compact) .app-nav-utilities button.app-nav-appearance {padding-inline:4px;flex-shrink:0}
- .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:14vw}
+ [data-build-compact] > .app-chrome-header .app-nav-appearance svg {display:block;width:16px;height:16px}
+ [data-build-compact] > .app-chrome-header .app-nav-appearance span {display:none}
+ [data-build-compact] > .app-chrome-header .app-nav-utilities button.app-nav-appearance {padding-inline:4px;flex-shrink:0}
+ [data-build-compact] > .app-chrome-header .app-nav-world-context .app-world-selector > button {max-width:14vw}
 }
 @media(min-width:601px) and (max-width:760px) {
- .app-chrome-header:has(.build-compact) .app-site-nav__routes:not([hidden]) {gap:1px}
- .app-chrome-header:has(.build-compact) .app-site-nav__routes a {padding-inline:2px}
- .app-chrome-header:has(.build-compact) .app-nav-utilities,.app-chrome-header:has(.build-compact) .app-nav-world-context {gap:1px}
- .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:10vw}
+ [data-build-compact] > .app-chrome-header .app-site-nav__routes:not([hidden]) {gap:1px}
+ [data-build-compact] > .app-chrome-header .app-site-nav__routes a {padding-inline:2px}
+ [data-build-compact] > .app-chrome-header .app-nav-utilities,[data-build-compact] > .app-chrome-header .app-nav-world-context {gap:1px}
+ [data-build-compact] > .app-chrome-header .app-nav-world-context .app-world-selector > button {max-width:10vw}
 }
 @media(max-width:600px){
- .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:22vw}
+ [data-build-compact] > .app-chrome-header .app-nav-world-context .app-world-selector > button {max-width:22vw}
  .build-compact .build-process-strip > button .short-process {display:inline}
  .build-compact .build-process-strip > button .full-process {display:none}
- .app-chrome-header:has(.build-compact) .app-site-nav--compact,
- .app-chrome-header .surface-context-host:has(.build-compact){padding-inline:3px;gap:2px}
+ [data-build-compact] > .app-chrome-header .app-site-nav--compact,
+ [data-build-compact] > .app-chrome-header .surface-context-host:has(.build-compact){padding-inline:3px;gap:2px}
  .app-chrome-header .build-compact .build-process-strip {gap:2px}
  .app-chrome-header .build-compact .build-process-strip .surface-context-action {padding-inline:4px}
  .app-chrome-header .build-compact .build-source-actions > summary {min-width:24px}
@@ -129,12 +130,12 @@
 }
 
 
-.workspace-frame:has(.build-compact) .build-workspace-projection .conversation-dock__launcher {
+.workspace-frame[data-build-compact] .build-workspace-projection .conversation-dock__launcher {
   position:absolute;
   margin:0;
 }
-.workspace-frame:has(.build-compact) .conversation-dock__reader {scroll-padding-bottom:6rem}
-.workspace-frame:has(.build-compact) .ProseMirror {padding-bottom:6rem}
+.workspace-frame[data-build-compact] .conversation-dock__reader {scroll-padding-bottom:6rem}
+.workspace-frame[data-build-compact] .ProseMirror {padding-bottom:6rem}
 
 .build-compact .build-history-short {display:none}
 @media(max-width:700px) {
@@ -147,30 +148,30 @@
 }
 
 /* The World Remembers — keep two quiet rows above the reading surface. */
-.app-chrome-header:has(.build-compact) {
+[data-build-compact] > .app-chrome-header {
   --build-highlight: color-mix(in srgb, var(--ui-accent-action) 72%, white);
   --build-title-font: var(--ui-font-document, Georgia, serif);
   background: var(--ui-background-chrome);
   box-shadow: none;
 }
-.app-chrome-header:has(.build-compact) :is(.app-site-nav--compact, .surface-context-host) {
+[data-build-compact] > .app-chrome-header :is(.app-site-nav--compact, .surface-context-host) {
   background: var(--ui-background-chrome);
   border-color: var(--ui-border-subtle);
   box-shadow: none;
   border-radius: 0;
 }
-.app-chrome-header:has(.build-compact) .app-site-nav__routes a {
+[data-build-compact] > .app-chrome-header .app-site-nav__routes a {
   display: inline-flex;
   align-items: center;
   font-weight: 400;
   border-radius: 0;
   color: var(--ui-text-secondary);
 }
-.app-chrome-header:has(.build-compact) .app-site-nav__routes a.active {
+[data-build-compact] > .app-chrome-header .app-site-nav__routes a.active {
   color: var(--ui-text-primary);
   box-shadow: inset 0 -2px var(--build-highlight);
 }
-.app-chrome-header:has(.build-compact) :is(.app-site-nav__routes a, .app-nav-compass,
+[data-build-compact] > .app-chrome-header :is(.app-site-nav__routes a, .app-nav-compass,
   .app-world-selector__switch, .app-nav-account > summary, .app-nav-appearance,
   .document-window-open, .app-world-graph-status__trigger, .app-nav-utilities > button, .app-nav-world-context > button,
   .build-compact .surface-navbar-icon, .build-compact .build-document-selector--context button
@@ -178,7 +179,7 @@
   border-color: transparent;
   background: transparent;
 }
-.app-chrome-header:has(.build-compact) .app-site-nav__routes a:hover {
+[data-build-compact] > .app-chrome-header .app-site-nav__routes a:hover {
   background: var(--ui-border-subtle);
   color: var(--ui-text-primary);
 }
@@ -251,12 +252,57 @@
 .build-compact .build-processing-receipt li strong {color: var(--ui-text-primary)}
 .build-compact .build-processing-receipt time {font-size: .8rem}
 
-.workspace-frame:has(.build-compact) .build-workspace-projection .build-surface-shell {
+.workspace-frame[data-build-compact] .build-workspace-projection .build-surface-shell {
   border-color: color-mix(in srgb, var(--ui-border-paper) 55%, var(--ui-background-paper));
   border-radius: var(--ui-radius-sm);
   box-shadow: inset 0 0 1.5rem color-mix(in srgb, var(--ui-border-paper) 10%, transparent);
 }
-.workspace-frame:has(.build-compact) .build-surface-editor .ProseMirror > p:not([data-md-theme], [data-md-theme] *) {
+.workspace-frame[data-build-compact] .build-surface-editor .ProseMirror > p:not([data-md-theme], [data-md-theme] *) {
   line-height: 1.59;
   margin-block-end: .94em;
+}
+
+
+/* The shell owns both rows before the lazy editor and its portals mount. */
+[data-build-compact] > .app-chrome-header .workspace-loading-status__message {
+  line-height:var(--build-row);
+  margin:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  pointer-events:none;
+}
+[data-build-compact] > .app-chrome-header:has(.surface-context-host) .workspace-loading-status__message {
+  position:absolute;
+  clip-path:inset(50%);
+}
+[data-build-compact] > .app-chrome-header .app-nav-document:empty {
+  display:block;
+  width:32px;
+}
+[data-build-compact] > .app-chrome-header .app-world-selector > button {
+  width:9rem;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+[data-build-compact] > .app-chrome-header .app-nav-world-context:has(.app-world-selector) {
+  display:grid;
+  grid-template-columns:minmax(0,auto) 32px 32px;
+}
+[data-build-compact] > .app-chrome-header .app-nav-world-context > button {
+  width:32px;
+  min-width:0;
+  padding-inline:0;
+}
+@media(max-height:655px) {
+  .workspace-frame[data-build-compact] { --build-row:26.5px; }
+  .workspace-frame[data-build-compact] > .app-chrome-header {min-height:54px}
+}
+
+/* The lazy World library announces loading without occupying a grid cell. */
+[data-build-compact] .app-nav-world-context > span[role=status] {
+  position:absolute;
+  inset-block-start:100%;
+  background:var(--ui-background-chrome);
 }

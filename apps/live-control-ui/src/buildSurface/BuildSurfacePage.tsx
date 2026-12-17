@@ -24,7 +24,6 @@ import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocument
 import { buildDraftKey, buildDraftScope, buildPageStorage, buildUnsavedStarterPrefix } from "./buildStudioActions";
 import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
-import "./buildAuthoring.css";
 
 export function BuildSurfacePage() {
   const auth = useHostedAuthStatus();

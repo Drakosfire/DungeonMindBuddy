@@ -1,3 +1,5 @@
+import { compactBuild } from "../buildSurface/buildAuthoring";
+import "../buildSurface/buildAuthoring.css";
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CompactAppNavigation } from "./CompactAppNavigation";
@@ -181,7 +183,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         navigatePrimaryAppHref(adventureHref("plan"));
       },
     }}>
-      <div className="workspace-frame">
+      <div className="workspace-frame" data-build-compact={route === "build" && compactBuild() || undefined}>
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
