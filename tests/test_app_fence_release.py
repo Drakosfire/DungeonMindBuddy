@@ -1114,7 +1114,12 @@ def test_routine_activation_reuses_locked_deploy_and_requires_operator_pins():
     assert activation['needs'] == 'publish'
     assert activation['if'] == "inputs.activate && needs.publish.result == 'success'"
     assert activation['uses'] == './.github/workflows/deploy-buddy.yml'
-    assert activation['permissions'] == {} and 'secrets' not in activation
+    assert activation['permissions'] == {}
+    key = '${{ secrets.BUDDY_DEPLOY_KEY }}'
+    assert activation['secrets'] == {'BUDDY_DEPLOY_KEY': key}
+    assert deploy['on']['workflow_call']['secrets'] == {'BUDDY_DEPLOY_KEY': {'required': 'true'}}
+    assert deploy['jobs']['deploy']['steps'][0]['env']['DEPLOY_KEY'] == key
+    assert 'BUDDY_DEPLOY_KEY' not in str(publish['jobs']['publish'])
     assert deploy['jobs']['deploy']['environment'] == 'buddy-production'
     assert deploy['concurrency']['group'] == 'buddy-production-deploy'
     assert activation['with'].keys() == deploy['on']['workflow_call']['inputs'].keys()

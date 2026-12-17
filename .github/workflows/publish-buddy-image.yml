@@ -297,6 +297,8 @@ jobs:
     if: inputs.activate && needs.publish.result == 'success'
     permissions: {}
     uses: ./.github/workflows/deploy-buddy.yml
+    secrets:
+      BUDDY_DEPLOY_KEY: ${{ secrets.BUDDY_DEPLOY_KEY }}
     with:
       revision: ${{ inputs.revision }}
       registry_digest: ${{ needs.publish.outputs.registry_digest }}
