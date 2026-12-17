@@ -1068,3 +1068,33 @@ def test_inventory_frontend_scope(tmp_path):
     change(None, ".github/workflows/deploy-buddy-new.yml", False)
     change(None, ".github/workflows/deploy-buddy-app-fence.yml", True)
     change(None, ".github/workflows/deploy-buddy.yml", True)
+
+
+def test_rules_scope_retains_fixture_and_runtime_changes():
+    from fnmatch import fnmatchcase
+
+    workflow = local.ROOT / ".github/workflows/rules-only-runtime.yml"
+    paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["pull_request"]["paths"]
+
+    def selected(path):
+        matched = [pattern for pattern in paths if fnmatchcase(path, pattern.removeprefix("!"))]
+        return bool(matched) and not matched[-1].startswith("!")
+
+    excluded = [pattern[1:] for pattern in paths if pattern.startswith("!")]
+    assert "tests/application_state/test_play_runtime_demolition.py" in excluded
+    for path in excluded:
+        assert path.startswith("tests/application_state/test_") and (local.ROOT / path).is_file()
+        assert not selected(path)
+    for path in (
+        "tests/application_state/test_new_suite.py",
+        "scripts/ci_contract.py",
+        "ci/contracts.json",
+        "tests/application_state/database_fixture.py",
+        "tests/application_state/play_runtime_helpers.py",
+        "tests/application_state/session_encounter_helpers.py",
+        "tests/test_agent_turn_route.py",
+        "tests/test_rules_only_parent.py",
+        "apps/live_control_server/services/rules_only_runtime.py",
+        "src/application_state/agent_conversation/rules_authority_reads.py",
+    ):
+        assert selected(path)

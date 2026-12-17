@@ -14,8 +14,17 @@ on:
       - tests/__init__.py
       - tests/conftest.py
       - tests/application_state/**
+      # Independent suites only. Retain shared helpers, fixtures and new files.
+      - '!tests/application_state/test_session_evidence_consumers.py'
+      - '!tests/application_state/test_play_run_editions_postgres.py'
+      - '!tests/application_state/test_play_runtime_world_runs_migration.py'
+      - '!tests/application_state/test_play_runtime_demolition.py'
+      - '!tests/application_state/test_plan_work_object_postgres.py'
+      - '!tests/application_state/test_runbook_work_object_postgres.py'
       - tests/test_agent_turn_route.py
       - tests/test_rules_only_parent.py
+      - scripts/ci_contract.py
+      - ci/contracts.json
       - scripts/ci_app_postgres.sh
       - scripts/prepare_patched_hermes.py
       - patches/hermes-agent/**
