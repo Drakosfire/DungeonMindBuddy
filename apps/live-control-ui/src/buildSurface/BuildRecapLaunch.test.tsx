@@ -143,3 +143,50 @@ it('recovers the original v1 request after the default profile changes without g
  await act(async()=>view.result.current.recoverRecap());
  expect(api.launchBuildRecap).not.toHaveBeenCalled();expect(view.result.current.run?.profile_id).toBe('recap_category_v1@1.0');
 });
+
+// R0 characterization. R1 should replace both the parser error and the lookup label.
+it('retains the Session 31 request across HTML failure and labels a GET as a launch',async()=>{
+  vi.mocked(api.launchBuildRecap).mockRestore();
+  vi.mocked(api.recoverBuildRecap).mockRestore();
+  let reply!:(value:Response)=>void;
+  const lookup=new Promise<Response>(resolve=>{reply=resolve;});
+  const transport=vi.spyOn(live,'authenticatedApiFetch').mockImplementation(async (_path,init)=>{
+    if(_path.includes('automatic-markdown-reader')){
+      const response=Response.json({state:'complete',document_revision:2,run_document_revision:2,
+        source_content_sha256:hash,run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'});
+      return {response,csrf:null,requestEpoch:0};
+    }
+    const response=init?.method==='POST'
+      ? new Response('<html>gateway failure</html>',{status:502})
+      : await lookup;
+    return {response,csrf:null,requestEpoch:0};
+  });
+  const first=mount();
+  first.rerender({worldId:'managed-a',recap:{...settings,campaignId:'2',session:31}});
+  await waitFor(()=>expect(first.result.current.canLaunch).toBe(true));
+  await act(async()=>first.result.current.launch());
+  expect(first.result.current.statusLabel).toBe('Automatic extraction complete');
+  const saved=JSON.parse(localStorage.getItem(key)!);
+  expect(saved).toMatchObject({campaign_id:'2',session:31});
+  expect(first.result.current.error).toMatch(/JSON|Unexpected token/i);
+  first.unmount();
+
+  const next=mount();
+  await waitFor(()=>expect(next.result.current.pendingRecap).toBe(true));
+  let check!:Promise<void>;
+  act(()=>{check=next.result.current.recoverRecap();});
+  expect(next.result.current.statusLabel).toBe('Launching extraction…');
+  const prepared=status(saved);
+  prepared.run.status='prepared';
+  reply(Response.json(prepared));
+  await act(async()=>check);
+  expect(next.result.current.run?.run_id,next.result.current.error??"run").toBe(runId);
+  expect(next.result.current.pendingRecap).toBe(true);
+  vi.mocked(live.getExtractionRunStatus).mockResolvedValue(prepared);
+  await act(async()=>next.result.current.refresh());
+  expect(live.getExtractionRunStatus).toHaveBeenLastCalledWith(runId);
+  expect(next.result.current.statusLabel).toBe(`Run ${runId} · prepared`);
+  const calls=transport.mock.calls.filter(([path])=>path.includes('build-recap-launches'));
+  expect(calls.map(([,init])=>init?.method??'GET')).toEqual(['POST','GET']);
+  expect(calls[1][0]).toContain(saved.request_id);
+});

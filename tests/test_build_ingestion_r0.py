@@ -1,0 +1,300 @@
+"""R0: two Build interpretations of one synthetic document, before redesign."""
+
+import json
+import re
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from dungeonmind.application.vnext import open_admitted_native_text
+
+from application_state.content import pages
+from application_state.ingest.components import get_component_bytes
+from application_state.ingest.document_publication import read_publication_candidates
+from application_state.ingest.document_work import pending_document_work
+from apps.live_control_server import config
+from apps.live_control_server.integrations.dungeonmind.native_document_support import (
+    ORIGIN_NAMESPACE,
+    document_support_restrictions,
+)
+from apps.live_control_server.models.build_recap_launch import BuildRecapLaunchRequest
+from apps.live_control_server.services import (
+    automatic_markdown_publication as publication,
+)
+from apps.live_control_server.services import automatic_markdown_reader as reader
+from apps.live_control_server.services import build_recap_launch as manual
+from apps.live_control_server.services import graph_preview_runner as runner
+from apps.live_control_server.services import recap_ingest_context as context
+from apps.live_control_server.services.graph_run_registry import get_extraction_run
+from tests.test_native_recap_event_placement import _declare_campaign
+from tests.test_native_recap_preparation import (  # noqa: F401
+    SPACE_ID,
+    TOKEN,
+    lane,
+    world_lane,
+)
+
+
+class SyntheticReader:
+    def __init__(self):
+        self.calls = []
+
+    def run_pass(self, pass_name, **request):
+        self.calls.append(pass_name)
+        parsed = (
+            {"observation_edges": []}
+            if pass_name == "edge_pass"
+            else {"observation_nodes": []}
+        )
+        if pass_name == "location_pass":
+            handle = (
+                getattr(self, "span", None)
+                or re.search(r"\bS[0-9a-f]+_1\b", request["user_content"]).group()
+            )
+            parsed["observation_nodes"].append(
+                {
+                    "node_id": "tower",
+                    "label": "towér",
+                    "node_type": "location",
+                    "description": "Pippa is inside the towér.",
+                    "importance": "medium",
+                    "evidence_refs": [
+                        {
+                            "source_span_ref_id": handle,
+                            "anchor_quotes": ["Pippa is inside the towér"],
+                        }
+                    ],
+                }
+            )
+        return {
+            "parsed": parsed,
+            "elapsed_ms": 1,
+            "cost_usd": 0.0,
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+            "response_id": pass_name,
+            "returned_model_id": "synthetic",
+        }
+
+
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+@pytest.mark.parametrize("campaign", ["winter", "2"])
+def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn):  # noqa: F811
+    fixture = world_lane
+    world = fixture.world.world_id
+    root = fixture.tmp_path
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
+    _declare_campaign(fixture, 1, alternate_timeline=True, campaign_id="winter")
+    with monkeypatch.context() as patch:
+        check_membership(patch, world, campaign, application_state_dsn)
+    record = fixture.record
+    (work,) = pending_document_work(automatic_reader_only=True)
+    assert not work.is_recap
+    provider = SyntheticReader()
+    execute = runner.run_worldbuilding_production_extraction
+    monkeypatch.setattr(
+        runner,
+        "run_worldbuilding_production_extraction",
+        lambda **kwargs: execute(**kwargs, category_client=provider),
+    )
+    monkeypatch.setattr(
+        publication,
+        "initialize_empty_world_graph",
+        lambda w, *, authorize_world: authorize_world(w),
+    )
+    monkeypatch.setattr(
+        publication,
+        "assess_markdown_claims",
+        lambda w, m, claims: ["entailed"] * len(claims),
+    )
+    assert reader.read_markdown_import(root, work)
+    status = reader.current_markdown_reader_status(world, work.source_id, root=root)
+    assert status["state"] == "complete"
+    auto = get_extraction_run(status["run_id"])
+    journal = read_publication_candidates(work.work_id)
+    assert len(journal) == 1
+    candidate = journal["node", "tower"]
+    assert candidate.state == "published" and candidate.run_id == auto.run_id
+    before = fixture.repo.get_head(SPACE_ID)
+    _, access = publication.native.access_context(fixture.repo, SPACE_ID)
+    ids = [
+        row["durable_assertion_id"]
+        for row in candidate.payload["result"]["assertion_results"]
+    ]
+    assertions = [access.parsed.get_assertion(key) for key in ids]
+    refs = {ref for a in assertions for ref in a.metadata.evidence_ref_ids}
+    (ref,) = refs
+    support = open_admitted_native_text(access, ref)
+    admissions = fixture.repo.list_native_origin_admissions(
+        space_id=SPACE_ID,
+        namespace=ORIGIN_NAMESPACE,
+        object_id=record.document_id,
+        through_epoch=fixture.repo.open_native_source_view(SPACE_ID).epoch,
+        after_epoch=0,
+    )
+    (origin,) = [
+        a.origin
+        for a in admissions
+        if a.source_revision_id == support.source_revision_id
+    ]
+    assert origin.revision_id == f"registry-revision:{record.revision}"
+    assert (
+        fixture.data.source_bytes[
+            support.span_start_byte : support.span_end_byte
+        ].decode()
+        == "Pippa is inside the towér"
+    )
+
+    def active():
+        (restriction,) = document_support_restrictions(
+            SPACE_ID, [(origin, work.content_sha256)]
+        )
+        return restriction is not False
+
+    assert active()
+    body = BuildRecapLaunchRequest(
+        request_id=uuid4(),
+        document_id=UUID(record.document_id),
+        expected_revision=record.revision,
+        expected_content_sha256=work.content_sha256,
+        managed_world_id=world,
+        campaign_id=campaign,
+        session=31,
+    )
+    recap = SyntheticReader()
+    from tests.test_graph_preview_runner import _first_paragraph_span_id
+
+    original = manual.run_recap_production_extraction
+
+    def dispatch(**kwargs):
+        recap.span = _first_paragraph_span_id(
+            runner._normalized_from_registered(root, kwargs["source_artifact_id"])
+        )
+        kwargs["category_client"] = recap
+        return original(**kwargs)
+
+    monkeypatch.setattr(manual, "run_recap_production_extraction", dispatch)
+    # Lose the POST result after the reservation and read it back from a new client.
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import build_extraction
+
+    app = FastAPI()
+    app.include_router(build_extraction.router)
+    monkeypatch.setattr(build_extraction, "repo_root", lambda: root)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with TestClient(app, client=("127.0.0.1", 50000), headers=headers) as client:
+        sent = client.post("/build-recap-launches", json=body.model_dump(mode="json"))
+        assert sent.status_code == 200, sent.text
+    with TestClient(app, client=("127.0.0.1", 50001), headers=headers) as client:
+        found = client.get(
+            f"/build-recap-launches/{body.request_id}",
+            params={"document_id": record.document_id, "managed_world_id": world},
+        )
+        assert found.status_code == 200, found.text
+        assert found.json() == sent.json()
+    run = get_extraction_run(found.json()["run"]["run_id"])
+    assert (
+        run.status == "reviewable"
+        and run.campaign_id == campaign
+        and run.session_id == "session-31"
+    )
+    assert (
+        run.run_id != auto.run_id and run.source_artifact_id != auto.source_artifact_id
+    )
+    assert before == fixture.repo.get_head(SPACE_ID)
+    assert read_publication_candidates(work.work_id) == journal
+    candidates = {}
+    for item in (auto, run):
+        ref = item.components["candidate_graph"]
+        graph = json.loads(
+            get_component_bytes(
+                run_id=item.run_id, kind=ref.kind, content_sha256=ref.sha256
+            )
+        )
+        (node,) = graph["nodes"]
+        assert node["evidence_refs"] and node["label"] == "towér"
+        candidates[item.source_domain] = {
+            "nodes": len(graph["nodes"]),
+            "edges": len(graph["edges"]),
+        }
+
+    assert manual.launch_build_recap(root, body, category_client=recap) == run
+    assert len(recap.calls) == 7
+    assert active()
+    receipt = {
+        "worldbuilding_passes": provider.calls,
+        "recap_passes": recap.calls,
+        "source_revision": record.revision,
+        "candidates": candidates,
+        "recap_status": run.status.value,
+        "work_after_manual": len(pending_document_work(automatic_reader_only=True)),
+        "content_sha256": work.content_sha256,
+        "run_count": len({auto.run_id, run.run_id}),
+        "source_artifacts": len({auto.source_artifact_id, run.source_artifact_id}),
+        "automatic_journal": [c.state for c in journal.values()],
+        "graph_predicates": sorted(a.predicate for a in assertions),
+        "distinct_support_refs": len(refs),
+    }
+    baseline = json.loads(
+        (
+            Path(__file__).parents[1] / "Docs/Reports/evidence/build-ingestion-r0.json"
+        ).read_text()
+    )
+    assert receipt == baseline["observed_per_case"]
+    if campaign == "2":
+        return
+    updated = pages.update_page(
+        record.document_id,
+        world_id=world,
+        expected_revision=record.revision,
+        recap_campaign_id="winter",
+        recap_session=31,
+    )
+    (new,) = pending_document_work(automatic_reader_only=True)
+    assert new.is_recap and new.work_id != work.work_id
+    assert updated.page.object_revision == record.revision + 1
+    assert new.content_sha256 == work.content_sha256
+    assert not active()
+    assert read_publication_candidates(work.work_id) == journal
+
+
+def check_membership(monkeypatch, world, campaign, application_state_dsn):
+    # Exercise the same membership SQL as the automatic reader on disposable state.
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        context,
+        "resolve_managed_world_binding",
+        lambda w: SimpleNamespace(native_world_id=SPACE_ID, binding_version=3),
+    )
+    monkeypatch.setenv(
+        config.WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV, application_state_dsn
+    )
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("CREATE SCHEMA dungeonmind")
+        conn.execute(
+            "CREATE TABLE dungeonmind.campaigns (world_id text, campaign_id text)"
+        )
+        conn.execute(
+            "INSERT INTO dungeonmind.campaigns VALUES (%s, 'winter')", (SPACE_ID,)
+        )
+    try:
+        if campaign == "2":
+            with pytest.raises(context.RecapIngestContextError) as error:
+                context.resolve_verified_recap_campaign(
+                    managed_world_id=world, campaign_id=campaign
+                )
+            assert error.value.code == "world_campaign_membership_not_found"
+        else:
+            assert (
+                context.resolve_verified_recap_campaign(
+                    managed_world_id=world, campaign_id=campaign
+                ).native_world_id
+                == SPACE_ID
+            )
+    finally:
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("DROP TABLE dungeonmind.campaigns")
+            conn.execute("DROP SCHEMA dungeonmind")
