@@ -217,7 +217,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
     {prior && !showReceipt && <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
       digest={snapshot.content_sha256} dirty={!!changes} label="Earlier result"/>}
     {intent || sending ? process : showReceipt ?
-      <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
+      <ReceiptMenu result={result} worldId={worldId} readingDocumentId={documentId} revision={snapshot.loaded_revision}
         digest={snapshot.content_sha256} dirty={!!changes}
         label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}>
         {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}

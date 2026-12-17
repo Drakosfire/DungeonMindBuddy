@@ -294,7 +294,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   if (/^\/api\/live\/world-play-runs\/v2\/[^/]+\/content(?:\/revisions\/\d+|\/commands\/[^/]+|\/proposals(?:\/[^/]+)?)?$/.test(pathname)) return true;
   if (pathname === "/api/live/graph-preview/document-processing") return true;
   if (/^\/api\/live\/graph-preview\/build-(?:recap|worldbuilding)-launches(?:\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/i.test(pathname)) return true;
-  if (pathname === "/api/live/graph-preview/document-receipts") return true;
+  if (pathname === "/api/live/graph-preview/document-receipts" || pathname === "/api/live/graph-preview/document-findings") return true;
   if (pathname === "/api/live/graph-preview/extraction-runs") return true;
   if (/^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/usage$/.test(pathname)) return true;
   if (/^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/recap-inspection$/.test(pathname)) return true;
@@ -1078,6 +1078,22 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "POST" && typeof body?.document_id === "string" && uuid.test(body.document_id)
       && typeof body.request_id === "string" && uuid.test(body.request_id)
       && typeof body.managed_world_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(body.managed_world_id);
+  }
+  const findings = "/api/live/graph-preview/document-findings?";
+  if (path.startsWith(findings)) {
+    const query = new URLSearchParams(path.slice(findings.length));
+    const world = query.get("managed_world_id");
+    const documentId = query.get("document_id");
+    const operation = query.get("operation_id");
+    const revision = query.get("revision");
+    const run = query.get("run_id");
+    const key = query.get("finding_key");
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+    if (method !== "GET" || init?.body != null || !world || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(world)
+        || !documentId || !uuid.test(documentId) || !operation || !uuid.test(operation) || !run || !uuid.test(run)
+        || !revision || !/^[1-9][0-9]*$/.test(revision) || (key !== null && !/^[a-f0-9]{64}$/.test(key))) return false;
+    return path === findings + new URLSearchParams({managed_world_id: world, document_id: documentId,
+      operation_id: operation, revision, run_id: run, ...(key ? {finding_key: key} : {})});
   }
   const recapRecovery = /^\/api\/live\/graph-preview\/(?:build-(?:recap|worldbuilding)-launches\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|automatic-markdown-reader|document-receipts)\?([^#]+)$/.exec(path);
   if (recapRecovery) {
