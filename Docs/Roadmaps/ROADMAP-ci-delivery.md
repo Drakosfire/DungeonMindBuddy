@@ -127,3 +127,11 @@ requests through Buddy's Responses client, retaining parent authorization and
 capture for Rules, scoped history and saved selection bounds. Verify the HTTP
 route and Plan and Play replay before retiring the worker checkout, patch,
 package registration and installation steps. Keep historical receipts readable.
+
+[Runtime cutover #7522](https://github.com/Drakosfire/DungeonMindBuddy/pull/7522)
+passed 69 hosted Rules checks including direct lookup and Play replay. A clean
+production install exposed one hidden requirement. Graph preview imports YAML,
+so Buddy now declares PyYAML directly. The production app registered 452 routes
+without run_agent. The locked install no longer checks out or patches an agent.
+Remove the layer-specific retirement step without widening Docker pruning.
+The activation fixture covers image retention and rollback independently.
