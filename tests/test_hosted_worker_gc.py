@@ -91,3 +91,30 @@ def test_hosted_build_enrollment_default(monkeypatch, environment, supplied, exp
         assert hosted_worker.os.environ.get("DMB_BUILD_AUTOSAVE") == expected
 
     asyncio.run(hosted_worker.with_startup_gc(app)({"type": "lifespan"}, None, None))
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("fails", [True, False])
+def test_import_restores_worker_collection(monkeypatch, enabled, fails):
+    import builtins
+
+    state = [enabled]
+    monkeypatch.setattr(hosted_worker.gc, "isenabled", lambda: state[-1])
+    monkeypatch.setattr(hosted_worker.gc, "disable", lambda: state.append(False))
+    monkeypatch.setattr(hosted_worker.gc, "enable", lambda: state.append(True))
+    original = builtins.__import__
+
+    def importing(name, *args, **kwargs):
+        if name == "main":
+            assert state[-1] is False
+            if fails:
+                raise ImportError("startup fixture")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", importing)
+    if fails:
+        with pytest.raises(ImportError, match="startup fixture"):
+            hosted_worker._load_application()
+    else:
+        assert callable(hosted_worker._load_application())
+    assert state[-1] is enabled

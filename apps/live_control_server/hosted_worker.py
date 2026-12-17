@@ -6,8 +6,18 @@ import os
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .main import app as application
-from .services.build_construction_stream import drain_turns
+
+def _load_application() -> ASGIApp:
+    # The hosted worker imports routes before accepting traffic. Avoid scanning
+    # partially constructed schema graphs repeatedly. Lifespan collects once.
+    enabled = gc.isenabled()
+    try:
+        gc.disable()
+        from .main import app
+        return app
+    finally:
+        if enabled:
+            gc.enable()
 
 
 def with_startup_gc(app: ASGIApp) -> ASGIApp:
@@ -32,6 +42,8 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
         async def receive_lifecycle():
             message = await receive()
             if message["type"] == "lifespan.shutdown":
+                from .services.build_construction_stream import drain_turns
+
                 pending = await drain_turns()
                 if pending:
                     logging.getLogger(__name__).warning("Shutdown deadline reached with %d unfinished turns", pending)
@@ -42,4 +54,4 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
     return worker
 
 
-app = with_startup_gc(application)
+app = with_startup_gc(_load_application())
