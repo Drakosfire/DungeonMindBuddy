@@ -55,6 +55,18 @@ def test_browser(world_lane, monkeypatch):
     )
     for m in (live, workspace_documents, build_extraction):
         monkeypatch.setattr(m, "repo_root", lambda: root)
+    if os.getenv("EARLIER") == "1":
+        from tests.application_state.test_document_ingest_work_postgres import _save
+
+        prior = pages.create_page(world_id=world, title="Session 29")
+        prior, _ = _save(world, prior, "Pippa saw the Bridge before dawn.")
+        pages.update_page(
+            str(prior.page.work_object_id),
+            world_id=world,
+            expected_revision=prior.page.object_revision,
+            recap_campaign_id="winter",
+            recap_session=29,
+        )
     provider = SyntheticReader()
     first = provider.run_pass
 
@@ -104,22 +116,26 @@ def test_browser(world_lane, monkeypatch):
         "initialize_empty_world_graph",
         lambda w, *, authorize_world: authorize_world(w),
     )
-    monkeypatch.setattr(
-        publication,
-        "assess_markdown_claims",
-        lambda w, m, claims: [
+
+    def assess(w, m, claims):
+        time.sleep(float(os.getenv("GROUND_SECONDS", "0")))
+        return [
             "contradicted" if "Market" in str(c["assertion"]) else "entailed"
             for c in claims
-        ],
-    )
+        ]
+
+    monkeypatch.setattr(publication, "assess_markdown_claims", assess)
     from apps.live_control_server.routes import document_receipts
 
     monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
     from apps.live_control_server.services import document_receipts as receipt_service
+
     support = receipt_service._current_support
+
     def slow_support(*args):
-        time.sleep(float(os.environ.get("SUPPORT_SECONDS","0")))
+        time.sleep(float(os.environ.get("SUPPORT_SECONDS", "0")))
         return support(*args)
+
     monkeypatch.setattr(receipt_service, "_current_support", slow_support)
     initial = inventory()
     monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
@@ -212,7 +228,9 @@ def test_browser(world_lane, monkeypatch):
         app.state.reader_wake = automatic_markdown_reader.ReaderWake()
         tasks.append(
             asyncio.create_task(
-                automatic_markdown_reader.run_markdown_import_reader(root, stop, wake=app.state.reader_wake)
+                automatic_markdown_reader.run_markdown_import_reader(
+                    root, stop, wake=app.state.reader_wake
+                )
             )
         )
 
