@@ -1051,6 +1051,8 @@ describe("canonical local guest entry", () => {
   });
 
   it("keeps the shared header through page admission, World checks and route changes", async () => {
+    vi.stubEnv("VITE_BUILD_AUTHORING", "1");
+    vi.stubEnv("VITE_BUILD_RECEIPTS", "1");
     window.history.replaceState({}, "", "/build?world=world-a");
     const backend = managedServerFetch({ authStatus: "authenticated" });
     const documentId = "792026bc-6600-4c2d-ae55-05c045d1502f";
@@ -1078,6 +1080,7 @@ describe("canonical local guest entry", () => {
     };
     navigate(`/build?world=world-a&documentId=${documentId}`);
     const opening = await within(header).findByText("Opening page…");
+    expect(header.parentElement).toHaveAttribute("data-build-compact", "true");
     expect(opening).toHaveAttribute("role", "status");
     expect(screen.getAllByText("Opening page…")).toHaveLength(1);
     assertStable();
@@ -1089,6 +1092,7 @@ describe("canonical local guest entry", () => {
 
     navigate("/graph?world=world-b");
     expect(await screen.findByText("Verifying World selection…")).toBeInTheDocument();
+    expect(header.parentElement).not.toHaveAttribute("data-build-compact");
     assertStable();
     await act(async () => finishWorld(Response.json(managedWorldRecord("world-b", "World B"))));
     expect(await screen.findByText("World · World B", {}, { timeout: 4000 })).toBeInTheDocument();
