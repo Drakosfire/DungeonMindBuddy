@@ -313,6 +313,8 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     assert journal.state == "deferred"
     assert resumed == []
     head["source_epoch"] += 1
+    assert automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True, settle_holds=True)
+    assert resumed == []
     with pytest.raises(RuntimeError, match="fresh pin"):
         automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
     assert resumed == [True]
