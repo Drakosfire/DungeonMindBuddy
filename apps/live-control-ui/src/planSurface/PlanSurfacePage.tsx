@@ -217,7 +217,14 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
   throw new Error('The exact bound Plan version is unavailable. Your current Plan and draft were retained.');
 }
 
+class RejectedAdventure extends Error {
+  constructor() {
+    super("This Adventure is unavailable in the selected World. Choose another Adventure or start a new one. Any unsaved new Adventure will reopen first.");
+  }
+}
+
 export function PlanWorkspace() {
+  const [recoveryVisit, setRecoveryVisit] = useState(0);
   const selectedWorld = useSelectedWorld();
   const auth = useHostedAuthStatus();
   const draftScope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
@@ -241,7 +248,11 @@ export function PlanWorkspace() {
   if (selectedWorld.kind === "managed" && managedWorldId) {
     const { entry, visit } = historyDraft;
     const draftId = entry?.worldId === managedWorldId && entry.scope === draftScope ? entry.id : null;
-    return <WorldOwnedPlanPage key={JSON.stringify([draftScope, managedWorldId, draftId, draftId ? visit : null])} worldId={managedWorldId}
+    return <WorldOwnedPlanPage key={JSON.stringify([recoveryVisit, draftScope, managedWorldId, draftId, draftId ? visit : null])} worldId={managedWorldId}
+      onRecover={entry => {
+        setHistoryDraft(previous => ({ entry, visit: previous.visit + 1 }));
+        setRecoveryVisit(value => value + 1);
+      }}
       worldName={selectedWorld.name} historyDraftId={draftId} draftScope={draftScope} />;
   }
 
@@ -596,7 +607,8 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
  return <WorldPlanCardProjection {...props} onActivateGraphNode={activateNode}/>;
 }
 
-function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: {
+function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, onRecover }: {
+  onRecover: (entry: PlanDraftHistoryEntry | null) => void;
   worldId: string; worldName: string; historyDraftId: string | null; draftScope: string;
 }) {
   const contextRailId = useId();
@@ -656,6 +668,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return { runId, forkId };
   });
   const initialLocalDraft = localDraft?.document_id === initialDocumentId ? localDraft : null;
+  const [rejected, setRejected] = useState(false);
   const [records, setRecords] = useState<WorldPlanOption[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const inventoryRequest = useRef<Map<string, WorldPlanOption> | null>(null);
@@ -1308,7 +1321,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           const snapshot = await snapshotRead;
           if (cancelled) return;
           if (!matchesActivePlan(snapshot, worldId, initialDocumentId)) {
-            throw new Error("This Plan does not belong to the selected World.");
+            throw new RejectedAdventure();
           }
           assertDestinationCurrent();
           const requestedPin=destination?.pin;
@@ -1345,6 +1358,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (!cancelled) {
           setError(reason instanceof Error ? reason.message : "World Plan could not be loaded.");
           setRetryTarget({ kind: "initial" });
+          setRejected(reason instanceof RejectedAdventure);
           setStatus("error");
         }
       }
@@ -1444,7 +1458,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     try {
       const snapshot = await getWorldOwnedPlanSnapshot(nextDocumentId);
       if (!matchesActivePlan(snapshot, worldId, nextDocumentId)) {
-        throw new Error("This Plan does not belong to the selected World.");
+        throw new RejectedAdventure();
       }
       if (!selectedViewIsCurrent(epoch, priorDocumentId)) return;
       if(expectedPin&&isCurrent())await verifyGuidedPlanSelection(snapshot,expectedPin);
@@ -1471,7 +1485,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     } catch (reason) {
       if (!selectedViewIsCurrent(epoch, priorDocumentId)) return;
       setError(expectedPin&&!isCurrent()?"Guided selection canceled. Your current Plan and draft were retained.":reason instanceof Error ? reason.message : "Plan could not be opened.");
-      if(expectedPin){switchingDocumentRef.current=false;setSavedBasis(priorSavedBasis);setStatus('ready');setEditorGeneration(value=>value+1);}else setStatus("error");
+      if(expectedPin){switchingDocumentRef.current=false;setSavedBasis(priorSavedBasis);setStatus('ready');setEditorGeneration(value=>value+1);} else {
+        setRejected(reason instanceof RejectedAdventure);
+        setStatus("error");
+      }
     }
   };
 
@@ -2276,7 +2293,26 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const saveRef = useRef(save);
   saveRef.current = save;
 
+  const canRecover = status === "error" && rejected;
   const requestPlanSwitch = async (nextId: string | null) => {
+    if (canRecover && !savingRef.current) {
+      // Remount through normal World and snapshot validation. Never save a rejected selection.
+      tourNavigation?.discardDestination("plan");
+      const url = new URL(window.location.href);
+      url.searchParams.set("world", worldId);
+      for (const key of ["documentId", "view", "card", "fromRun", "keepFork"]) url.searchParams.delete(key);
+      // A deep link can mask the only copy of a blank draft from another visit.
+      // Resume it through normal first-save recovery before replacing the selection.
+      const prior = readWorldPlanLocalDraft(worldId, draftScope);
+      const resume = prior?.document_id === null && Boolean(prior.title || prior.markdown
+        || prior.first_save || prior.create_uncertain || prior.uncertain_create_draft || prior.pending_write);
+      if (nextId && !resume) url.searchParams.set("documentId", nextId);
+      const entry = resume || nextId ? null : { id: createWorldPlanLocalDraftId(worldId), worldId, scope: draftScope };
+      pushAppHistoryEntry(url.pathname + url.search);
+      if (entry) window.history.replaceState({ ...window.history.state, prepDraft: entry }, "");
+      onRecover(entry);
+      return;
+    }
     if (savingRef.current || statusRef.current !== "ready" || protectLayoutRecovery()) return;
     if (hasUnsavedPlan() && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
       const epoch = selectionEpochRef.current;
@@ -2905,7 +2941,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         records={records}
         inventoryStatus={inventoryStatus}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
-        disabled={saving || status !== "ready"}
+        rejected={canRecover}
+        disabled={saving || (status !== "ready" && !canRecover)}
         onSelect={(nextId) => { void requestPlanSwitch(nextId); }}
         onNewPlan={() => { void requestPlanSwitch(null); }}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Adventure controls">
@@ -2921,8 +2958,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             onSave={canRetrySave
               ? () => { setAutoSavePaused(false); void saveRef.current(); } : documentActions.onSave} />}
           <span className={durableSaveState === "saved" ? "sr-only" : "world-plan-context-toolbar__save"}>
-            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
-              focusable={durableSaveState !== "saved"} />
+            {status === "error" ? <span role="status">Couldn’t load Adventure</span> : <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
+              focusable={durableSaveState !== "saved"} />}
           </span>
           {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
             <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
