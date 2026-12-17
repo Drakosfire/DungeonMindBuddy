@@ -70,7 +70,7 @@ def transition(work_id, state, run_id=None, conn=None):
     conn.execute("""
         UPDATE ingest.processing_operation SET state=%s, run_id=COALESCE(%s,run_id),
             updated_at=clock_timestamp() WHERE work_id=%s AND
-            (state='reading' OR (state='unknown' AND %s='publishing')
+            (state='reading' OR (state='unknown' AND %s IN ('publishing','failed'))
              OR (state='publishing' AND %s IN ('finished','unknown')))
     """, (state, run_id, work_id, state, state))
 

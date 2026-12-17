@@ -545,6 +545,19 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
                 assert calls == [1] and len(provider.calls) == 7
             else:
                 assert provider.calls == ["lost"]
+                # A late terminal result resolves uncertainty without authorizing a retry.
+                from apps.live_control_server.services.graph_run_registry import update_extraction_run_status
+                from graph_memory.ingestion.extraction_run import ExtractionRunStatus
+                (retained_id,) = inventory()[0] - initial[0]
+                retained = get_extraction_run(retained_id)
+                update_extraction_run_status(
+                    root, retained_id, status=ExtractionRunStatus.FAILED, expected_revision=retained.revision,
+                    lineage={**retained.lineage, "failure_kind": "model"},
+                )
+                assert not reader.read_markdown_import(root, work)
+                assert status()["state"] == "failed" and status()["run_id"] == retained_id
+                assert not reader.read_markdown_import(root, work)
+                assert provider.calls == ["lost"]
         else:
             assert reader.read_markdown_import(root, work)
             assert status()["state"] == "finished"
