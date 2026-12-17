@@ -411,7 +411,7 @@ def test_workflow_uses_same_queue_and_pinned_receipts():
     assert 'BUDDY_LIVE $REVISION $CANDIDATE_ID' in run
     assert 'BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID' in run
     assert 'Buddy is live, but image retention did not complete' in run
-    assert 'status" == 401' in job['steps'][2]['run']
+    assert 'check_public /api/auth/current-user 401' in job['steps'][2]['run']
 
 
 def test_ordinary_image_dispatch_keeps_existing_protocol(tmp_path):
@@ -1045,3 +1045,56 @@ def test_apply_does_not_drain_after_preflight_failure(tmp_path, monkeypatch, fai
     with pytest.raises((RuntimeError, AssertionError), match=expected):
         operator.apply()
     assert calls == ["preflight"]
+
+
+@pytest.mark.parametrize('lane', ['deploy-buddy', 'deploy-buddy-app-fence'])
+def test_workflow_transport_diagnostics(tmp_path, lane):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / f'.github/workflows/{lane}.yml').read_text())
+    deploy, public = workflow['jobs']['deploy']['steps'][-2:]
+    script = deploy['run']
+    transport = script[script.index('echo "Buddy SSH start'):script.index('echo "Buddy SSH completed')]
+    (tmp_path / 'release.json').write_text('{}')
+    env = dict(os.environ, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='3', ssh_dir=str(tmp_path),
+               DEPLOY_HOST='fixture', request='test')
+    for message, phase in [
+        ('ssh: connect to host private port 22: Connection timed out', 'connect-timeout'),
+        ('Host key verification failed.', 'host-key-rejected'),
+        ('Permission denied (publickey).', 'authentication-rejected'),
+        ('Connection to private closed by remote host', 'outcome-unknown'),
+    ]:
+        stub = """set -euo pipefail
+ssh() {
+    [[ "$2" == -E ]] || return 1
+    echo "$MESSAGE" > "$3"
+    echo called >> "$ssh_dir/calls"
+    return 255
+}
+"""
+        result = subprocess.run(['bash', '-c', stub + transport], env=dict(env, MESSAGE=message),
+                                text=True, capture_output=True, timeout=5)
+        assert result.returncode == 255 and f'phase={phase} ' in result.stdout
+        assert 'private' not in result.stdout + result.stderr
+        assert (tmp_path / 'calls').read_text() == 'called\n'
+        (tmp_path / 'calls').unlink()
+
+    for ready, auth, expected in [('200', '401', 0), ('502', '401', 1), ('200', '502', 1),
+                                  ('000', '401', 1), ('302', '401', 1)]:
+        stub = """curl() {
+    if [[ "${!#}" == */health/ready ]]; then
+        echo "$READY"
+        [[ "$READY" != 000 ]] || return 28
+    else
+        echo "$AUTH"
+    fi
+}
+"""
+        result = subprocess.run(['bash', '-c', stub + public['run']], env=dict(env, READY=ready, AUTH=auth),
+                                text=True, capture_output=True, timeout=5)
+        assert result.returncode == expected
+        assert f'path=/health/ready HTTP={ready}' in result.stdout
+        assert ('path=/api/auth/current-user' in result.stdout) == (ready == '200')
+        assert 'run=42 attempt=3 utc=' in result.stdout
+        if ready == '000':
+            assert 'curl=28' in result.stdout

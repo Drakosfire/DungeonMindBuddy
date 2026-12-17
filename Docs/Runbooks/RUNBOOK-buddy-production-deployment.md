@@ -11,6 +11,18 @@ can try twice to establish the connection with a 15-second timeout per attempt.
 It does not replay the deployment command. If a session drops after connecting,
 check the live revision and deployment receipts before deciding whether to rerun.
 
+Match the SSH start UTC, run and attempt to host admission logs. A
+`connect-timeout` reports a TCP connection timeout. For `host-key-rejected`
+or `authentication-rejected`, reconcile the pinned host or account with the
+operator. Other SSH failures remain `outcome-unknown`. Client diagnostics stay
+inside the temporary SSH directory until cleanup. Never replay based on the
+label alone. Verify the serving revision and receipts first.
+
+Public checks log path, UTC, run, attempt, HTTP status and curl exit code.
+Require readiness 200 and signed-out current-user 401. A public 502 after
+activation calls for checking upstream readiness and Nginx logs. A failure
+reading the GitHub run has no bearing on those checks. Retry only the read.
+
 Routine image staging and App-fence image pulls refuse to start when the Docker
 storage filesystem has less than 8 GiB available, and check again after a pull.
 Routine retries can reuse an already-staged exact image even below the floor;
