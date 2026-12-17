@@ -53,6 +53,7 @@ const list = {
     receipts = [],
     calls = [];
   const confirmed = new Map();
+  const reservation = Promise.withResolvers();
   let peerReceipt = null;
   const wire = async (page) => {
     page.setDefaultTimeout(8500);
@@ -100,6 +101,12 @@ const list = {
         at,
         Date.now(),
       ]);
+      if (
+        path.endsWith("document-processing") &&
+        req.method() === "POST" &&
+        res.ok
+      )
+        reservation.resolve();
       if (!res.ok) console.log("error", res.status);
       if (options.method !== "GET")
         requests.push([path, res.status, req.postDataJSON()]);
@@ -218,6 +225,17 @@ const list = {
     });
     const button = p.getByTestId("build-receipt-button");
     await p.getByRole("button", { name: "Process recap", exact: true }).click();
+    if (process.env.SECOND_TAB === "1") {
+      await Promise.race([
+        reservation.promise,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("Reservation missing")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+    }
     const peer =
       process.env.SECOND_TAB === "1" ? await p.context().newPage() : null;
     if (peer) {
@@ -369,6 +387,12 @@ const list = {
       assert.equal(await bridge.getAttribute("data-disposition"), "held");
       await p.getByTestId("build-history-open").click();
       await history.waitFor();
+      assert.match(
+        await p.getByTestId("build-finding-quote").innerText(),
+        /Pippa saw the Bridge/,
+      );
+      assert.match(await history.innerText(), /Session 29/);
+      assert.match(await history.innerText(), /Bridge before dawn/);
       await capture("reopened");
     }
     const after = await api("/results");
