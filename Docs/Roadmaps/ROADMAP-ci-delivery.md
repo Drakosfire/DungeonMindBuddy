@@ -145,3 +145,48 @@ from Docker. Historical receipts, session pointer fields and tool schemas
 remain readable. They do not require the SDK. Historical SDK experiments and
 worker integration tests outside the serving build cannot run on this lock.
 Use the original revision for historical reproduction.
+
+### Verified compatible activation · 17 December 2026 UTC
+
+[Run 50157606990](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50157606990)
+advanced bd7b9c011472 to 5141e9cba540 with one publish and one activation.
+The range included #7519, #7520, #7521 (superseded by #7523), #7522, #7523 and
+#7524. AWS published in 99 s. Azure authenticated on attempt one and the
+activation job took 92 s after a 5 s handoff. Stage and live receipts agreed on
+image 61a94d00f624. The final probes returned 200 for readiness and 401 for
+anonymous current-user. The SSH credential handoff is verified. This does
+not explain the earlier connection timeouts. The active host helper was
+not replaced by the image release.
+
+| Measurement | Previous run 50144036640 | This release |
+| --- | ---: | ---: |
+| Build and image checks | 59 s | 52 s |
+| Publish and registry verification | 22 s | 26 s |
+| Entire publish job | 98 s | 99 s |
+
+Locked Python setup took 7 s in 50155062815 and 3 s in 50156489842.
+These individual observations do not establish a sustained speedup.
+
+A separate public readiness client recorded 147 attempts at two-second
+intervals with a four-second timeout. Of these 127 returned 200 and 17
+returned 502. Three later requests timed out without an HTTP status.
+Compose began recreating the single container at 21:08:40. The last good
+sample started at 21:08:39.584, the 502s ran from 21:08:41.584 through
+21:09:13.585 and the next successful request started at 21:09:15.585.
+The container started at 21:08:44 and reported healthy at 21:09:17.
+The GitHub observer reported no 502. The timing implicates single-container
+replacement in this public outage. Proxy logs are still needed to diagnose
+the later client timeouts and any separate API polling failures.
+
+Signed-in Build and Adventure opened. Two saved Prep turns with World facts
+disabled completed and reappeared in history. The follow-up matched the scene.
+The first reply misidentified whether the title contained a location and the
+Prompt panel lacked an execution trace. Reproduce title delivery and trace
+capture with a synthetic saved Plan. Retain the labeled disposable chat until
+that comparison is complete, then remove just that record.
+
+Next measure cold API imports and lifespan separately before adding a second
+serving slot. Reduce the time between process start and readiness first.
+Compare a read-only warm standby with the measured interruption only if a
+single writer and in-flight requests remain protected. Keep hosted cache
+transfer and the 50-release cohort open.
