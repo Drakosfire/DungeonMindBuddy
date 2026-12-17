@@ -3,12 +3,14 @@ import * as live from './liveApi';
 import {assertRecapLaunchBinding,launchBuildRecap,recoverBuildRecap,validRecapRequest,type BuildRecapLaunchRequest} from './buildRecapApi';
 const request:BuildRecapLaunchRequest={request_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',document_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   expected_revision:2,expected_content_sha256:'a'.repeat(64),managed_world_id:'managed-a',campaign_id:'longmont-c2',session:30,session_evidence:[]};
+const prepared={run:{run_id:'saved',status:'prepared'},source_content_sha256:request.expected_content_sha256,
+  graph_review_handoff:{href:'/build?extractionRunId=saved'}};
 afterEach(()=>vi.restoreAllMocks());
 it('sends one authenticated exact request and recovers it with an authenticated read',async()=>{
- const fetch=vi.spyOn(live,'authenticatedApiFetch').mockResolvedValue({response:Response.json({run:{run_id:'run-a',status:'prepared'}})} as any);
+ const fetch=vi.spyOn(live,'authenticatedApiFetch').mockResolvedValue({response:Response.json(prepared)} as any);
  await launchBuildRecap(request);
  expect(fetch).toHaveBeenCalledWith('/api/live/graph-preview/build-recap-launches',expect.objectContaining({method:'POST',body:JSON.stringify(request),cache:'no-store'}));
- fetch.mockResolvedValue({response:Response.json({run:{run_id:'run-a',status:'prepared'}})} as any);
+ fetch.mockResolvedValue({response:Response.json(prepared)} as any);
  await recoverBuildRecap(request);
  const path=fetch.mock.calls[1][0] as string;
  expect(path).toContain(`/build-recap-launches/${request.request_id}?`);
@@ -63,7 +65,7 @@ it('preserves a safe request ID and hides network diagnostics',async()=>{
 
 it('bounds new sessions while retaining read-only recovery for legacy IDs',async()=>{
   const fetch=vi.spyOn(live,'authenticatedApiFetch').mockResolvedValue({
-    response:Response.json({run:{run_id:'saved',status:'prepared'}}),csrf:null,requestEpoch:0});
+    response:Response.json(prepared),csrf:null,requestEpoch:0});
   const legacy={...request,session:2147483648};
   await expect(launchBuildRecap(legacy)).rejects.toThrow(/valid recap session/);
   expect(fetch).not.toHaveBeenCalled();

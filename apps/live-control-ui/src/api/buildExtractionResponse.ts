@@ -47,5 +47,10 @@ export async function readExtraction<T>(path: string, init: RequestInit, valid: 
 
 export function readRun(path: string, init?: RequestInit) {
   return readExtraction<ExtractionRunStatusResponse>(path, {...init, headers: {"Content-Type":"application/json"}},
-    data => typeof data?.run?.run_id === "string" && typeof data.run.status === "string");
+    data => {
+      const handoff = data?.graph_review_handoff;
+      return typeof data?.run?.run_id === "string" && typeof data.run.status === "string"
+        && typeof data.source_content_sha256 === "string" && !!data.source_content_sha256.trim()
+        && typeof handoff?.href === "string" && !!handoff.href.trim();
+    });
 }

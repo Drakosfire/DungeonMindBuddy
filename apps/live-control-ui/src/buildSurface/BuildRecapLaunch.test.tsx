@@ -214,3 +214,39 @@ it('keeps an interrupted request through a failed lookup and a subsequent succes
   expect(view.result.current.statusLabel).toContain('Recap extraction complete');
   expect(localStorage.getItem(key)).toBeNull();
 });
+
+it('marks completed automatic recap work as previous after session or campaign changes',async()=>{
+  const request={request_id:runId,document_id:doc,expected_revision:2,expected_content_sha256:hash,
+    managed_world_id:'managed-a',campaign_id:settings.campaignId,session:settings.session,session_evidence:[]};
+  vi.spyOn(live,'authenticatedApiFetch').mockResolvedValue({
+    response:Response.json({state:'complete',document_revision:2,run_document_revision:2,
+      source_content_sha256:hash,run_id:runId}),csrf:null,requestEpoch:0});
+  vi.mocked(live.getExtractionRunStatus).mockResolvedValue(status(request));
+  const view=mount();
+  await waitFor(()=>expect(view.result.current.statusLabel).toBe('Recap processing complete'));
+  for(const change of [{session:31},{campaignId:'winter'}]){
+    view.rerender({worldId:'managed-a',recap:{...settings,...change}});
+    expect(view.result.current.statusLabel).toMatch(/^Previous recap/);
+  }
+  expect(api.launchBuildRecap).not.toHaveBeenCalled();
+});
+
+it.each(['href','digest'])('retains the request and reports safe HTTP status on malformed %s',async field=>{
+  const request={request_id:runId,document_id:doc,expected_revision:2,expected_content_sha256:hash,
+    managed_world_id:'managed-a',campaign_id:settings.campaignId,session:settings.session,session_evidence:[]};
+  localStorage.setItem(key,JSON.stringify(request));
+  const body=status(request);
+  const malformed=field==='href' ? {...body,graph_review_handoff:{...body.graph_review_handoff,href:42}}
+    : {...body,source_content_sha256:42};
+  vi.mocked(api.recoverBuildRecap).mockRestore();
+  vi.spyOn(live,'authenticatedApiFetch').mockImplementation(async path=>({
+    response:Response.json(path.includes('automatic-markdown-reader')?{state:'none'}:malformed),
+    csrf:null,requestEpoch:0}));
+  const view=mount();
+  await act(async()=>view.result.current.recoverRecap());
+  expect(view.result.current.error).toContain('HTTP 200');
+  expect(view.result.current.error).not.toMatch(/trim|TypeError|function/);
+  expect(view.result.current.statusLabel).toContain('unknown');
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(request));
+  expect(api.launchBuildRecap).not.toHaveBeenCalled();
+});

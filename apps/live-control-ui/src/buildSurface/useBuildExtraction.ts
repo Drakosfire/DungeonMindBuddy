@@ -94,7 +94,7 @@ function singleQueryValue(params: URLSearchParams, key: string): string | null {
 
 /** Require handoff.href query identities to equal the handoff payload fields. */
 export function validateHandoffHref(handoff: GraphReviewHandoffPayload): ExactRunIdentityValidation {
-  if (!handoff.href?.trim()) {
+  if (typeof handoff.href !== "string" || !handoff.href.trim()) {
     return { ok: false, reason: "Handoff href is missing." };
   }
   if (/\blatest\b/i.test(handoff.href)) {
@@ -174,7 +174,7 @@ export function validateExactRunIdentity(args: {
   if (handoff.document_revision !== response.document_revision) {
     return { ok: false, reason: "Handoff revision does not match server-resolved source revision." };
   }
-  if (!response.source_content_sha256?.trim()) {
+  if (typeof response.source_content_sha256 !== "string" || !response.source_content_sha256.trim()) {
     return { ok: false, reason: "Exact-run response is missing source_content_sha256." };
   }
   if (
@@ -758,6 +758,10 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const sameRequest = (validRecapRequest(saved) || validWorldbuildingRequest(saved))
     && request?.request_id === saved.request_id;
   const selectedRecap = Boolean(recap || document?.recap_session != null);
+  const selectedCampaign = recap?.campaignId ?? document?.recap_campaign_id;
+  const selectedSession = recap?.session ?? document?.recap_session;
+  const previousRecap = run?.source_domain === "recap" && (!selectedRecap ||
+    run.campaign_id !== selectedCampaign || run.session_id !== "session-" + selectedSession);
   if (operation === "check") statusLabel = "Checking saved request… No new extraction started.";
   else if (operation === "retry") statusLabel = "Retrying the original request…";
   else if (operation === "launch") statusLabel = "Launching extraction…";
@@ -780,15 +784,15 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     statusLabel = document?.recap_session == null ? "Automatic extraction failed" : "Automatic recap processing failed";
   } else if (!manualRun && currentAutomatic?.phase === "complete") {
     const automaticRecap = run?.source_domain === "recap";
-    statusLabel = automaticRecap ? "Recap processing complete"
+    statusLabel = previousRecap ? "Previous recap complete. The current selection is separate."
+      : automaticRecap ? "Recap processing complete"
       : selectedRecap ? "Worldbuilding complete. Recap processing is separate." : "Automatic extraction complete";
   }
   else if (run && !handoff && error) statusLabel = `Run ${run.run_id} · identity unresolved`;
   else if (run) {
     const kind = run.source_domain === "recap" ? "Recap" : "Worldbuilding";
     const historical = handoff?.document_revision !== documentRevision ||
-      (run.source_domain === "recap") !== selectedRecap ||
-      (recap && (run.campaign_id !== recap.campaignId || run.session_id !== "session-" + recap.session));
+      (run.source_domain === "recap") !== selectedRecap || previousRecap;
     const subject = historical ? "Previous " + kind + " run" : kind;
     switch (run.status) {
       case "prepared": statusLabel = subject + " prepared. Processing is unconfirmed."; break;

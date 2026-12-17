@@ -13,6 +13,6 @@ flock /tmp/dungeonmind-frontend-verification-$(id -u).lock node_modules/.bin/vit
 flock /tmp/dungeonmind-frontend-verification-$(id -u).lock npm run typecheck
 ```
 
-The five suites passed 123 tests. TypeScript passed. In isolated Chromium at 1280 and 390 pixels, the rendered toolbar with a synthetic saved request showed a read-only lookup while a delayed response was pending. A simulated HTML gateway failure showed an unknown recap outcome and HTTP 502. Each lookup issued one GET and zero POSTs. The component harness supplied the selected World and synthetic HTTP responses. It did not measure server dispatches or test a hosted campaign. Use the R0 backend checks for execution and publication evidence.
+The five suites passed 126 tests, including changed campaign and session selections and malformed handoff and digest fields. TypeScript passed. In isolated Chromium at 1280 and 390 pixels, the rendered toolbar with a synthetic saved request showed a read-only lookup while a delayed response was pending. A simulated HTML gateway failure showed an unknown recap outcome and HTTP 502. Each lookup issued one GET and zero POSTs. The component harness supplied the selected World and synthetic HTTP responses. It did not measure server dispatches or test a hosted campaign. Use the R0 backend checks for execution and publication evidence.
 
 Rollback can revert this frontend change independently. No recovery key, stored request format, server schema or dispatch policy changed.
