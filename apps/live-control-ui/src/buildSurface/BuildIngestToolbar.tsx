@@ -48,7 +48,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const [menuOpen, setMenuOpen] = useState(false);
   const {
     automaticComplete, routineLaunchAllowed, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
-    statusLabel,
+    statusLabel, busyLabel,
     error,
     canLaunch,
     canRefresh,
@@ -215,7 +215,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       ) : null}
       </>}
       <div className="build-ingest-toolbar-row">
-        <p data-testid="build-extraction-status">{statusLabel}</p>
+        <p role="status" data-testid="build-extraction-status">{statusLabel}</p>
         <div className="build-ingest-toolbar-actions">
           {automaticText && <button type="button" disabled={!canLaunch || reviewBusy}
             onClick={() => void launch("gazetteer")}>
@@ -229,7 +229,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             }}
             disabled={!canLaunch || reviewBusy || (mode==="recap"&&(!worldId||!campaignId.trim()||!Number.isInteger(Number(session))||Number(session)<1))}
           >
-            {launching ? "Extracting…" : "Extract"}
+            {busyLabel ?? "Extract"}
           </button>}
           <button
             type="button"

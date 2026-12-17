@@ -1,3 +1,4 @@
+import { extractionReadError } from "../api/buildExtractionResponse";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -22,7 +23,7 @@ import {
   BUILD_EXTRACT_COMMAND_ID,
 } from "./buildDocumentCommands";
 
-import {assertRecapLaunchBinding, launchBuildRecap, recoverBuildRecap, recapRecoveryKey, recapHistoryKey, validRecapRequest,
+import {assertRecapLaunchBinding, launchBuildRecap, recoverBuildRecap, recapRecoveryKey, recapHistoryKey, validRecapRequest, validNewRecapRequest,
   type BuildRecapLaunchRequest, type BuildRecapSettings} from "../api/buildRecapApi";
 
 import {assertWorldbuildingLaunchBinding, launchBuildWorldbuilding, readAutomaticMarkdownStatus, recoverBuildWorldbuilding, validWorldbuildingRequest, worldbuildingRecoveryKey, type BuildWorldbuildingLaunchRequest} from "../api/buildWorldbuildingApi";
@@ -217,6 +218,7 @@ export interface BuildExtractionState {
   statusLabel: string;
   error: string | null;
   launching: boolean;
+  busyLabel?: string;
   canLaunch: boolean;
   canRefresh: boolean;
   canOpenGraphReview: boolean;
@@ -285,7 +287,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const automaticKey = JSON.stringify([worldId, documentId, documentRevision]);
   const [automatic, setAutomatic] = useState<{
     key: string;
-    phase: "none" | "pending" | "failed" | "complete" | "held";
+    phase: "none" | "pending" | "failed" | "complete" | "held" | "unavailable";
+    problem?: string;
     result?: ExtractionRunStatusResponse;
     handoff?: GraphReviewHandoffPayload;
   } | null>(null);
@@ -297,7 +300,9 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const currentRunRef = useRef(run);
   currentRunRef.current = run;
   const [error, setError] = useState<string | null>(null);
-  const [launching, setLaunching] = useState(false);
+  const [operation, setOperation] = useState<"launch" | "check" | "retry" | null>(null);
+  const [checkingRun, setCheckingRun] = useState(false);
+  const launching = operation !== null;
 
   // Separate generations so Refresh cannot cancel an in-flight Extract adoption.
   const launchGenerationRef = useRef(0);
@@ -323,9 +328,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
           setAutomatic({key:automaticKey, phase:"none"});
           return;
         }
-        if (status.document_revision !== documentRevision) return;
+        if (status.document_revision !== documentRevision) throw new Error();
         if (status.state === "complete" && status.run_id && status.run_document_revision != null) {
-          setAutomatic({key:automaticKey, phase:"complete"});
           const result = await getExtractionRunStatus(status.run_id);
           if (controller.signal.aborted) return;
           const validation = validateExactRunIdentity({
@@ -337,12 +341,13 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
             setAutomatic({key:automaticKey, phase:"complete", result, handoff:validation.handoff});
             return;
           }
-        } else if (status.state !== "complete") {
-          setAutomatic({key:automaticKey, phase:status.state});
-          if (status.state === "failed") return;
         }
-      } catch {
-        // The saved page remains available while status reads retry.
+        if (status.state === "complete") throw new Error();
+        setAutomatic({key:automaticKey, phase:status.state});
+        if (status.state === "failed") return;
+      } catch (reason) {
+        if (controller.signal.aborted) return;
+        setAutomatic({key:automaticKey, phase:"unavailable", problem:extractionReadError(reason)});
       }
       if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 5000);
     }
@@ -356,7 +361,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     setSourceContentSha256(null);
     setError(null);
     launchingRef.current = false;
-    setLaunching(false);
+    setOperation(null);
+    setCheckingRun(false);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -387,6 +393,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
         return;
       }
 
+      setCheckingRun(true);
       const status: ExtractionRunStatusResponse = await getExtractionRunStatus(exactRunId);
       if (generation !== refreshGenerationRef.current) return;
       if (launchingRef.current) return;
@@ -415,11 +422,13 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
       if (launchingRef.current) return;
       if (documentIdFromLocation() !== selectedDocumentId || scopeRef.current!==operationScope) return;
       setHandoff(null);
-      setError(loadError instanceof Error ? loadError.message : "Failed to load extraction state");
+      setError(extractionReadError(loadError));
       setRun((current) => {
         if (current) return current;
         return exactRunId ? diagnosticRun(exactRunId) : null;
       });
+    } finally {
+      if (generation === refreshGenerationRef.current) setCheckingRun(false);
     }
   }, [clearAdoptedRunState, documentId, worldId, operationScope]);
 
@@ -450,7 +459,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     refreshGenerationRef.current += 1;
     const generation = ++launchGenerationRef.current;
     launchingRef.current = true;
-    setLaunching(true);
+    setOperation("launch");
+    setCheckingRun(false);
     setError(null);
     setHandoff(null);
 
@@ -478,7 +488,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
               expected_revision:envelope.revision,expected_content_sha256:envelope.contentSha256.replace(/^sha256:/,""),
               managed_world_id:recap.worldId,campaign_id:recap.campaignId,session:recap.session,
               session_evidence:structuredClone(recap.evidence)};
-            if(recap.worldId!==worldId||!validRecapRequest(savedRecapRequest))throw new Error("Choose a verified World, source campaign and session for this Recap.");
+            if(recap.worldId!==worldId||!validNewRecapRequest(savedRecapRequest))throw new Error("Choose a verified World, source campaign and session for this Recap.");
             localStorage.setItem(pendingKey,JSON.stringify(savedRecapRequest));
             setPendingState({key:pendingKey,value:savedRecapRequest});
             const status=await launchBuildRecap(savedRecapRequest);
@@ -501,7 +511,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
             expected_content_sha256: envelope.contentSha256,
             profile_id: launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_ID : BUILD_WORLDBUILDING_PROFILE_ID,
             profile_version: launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_VERSION : BUILD_WORLDBUILDING_PROFILE_VERSION,
-          });
+          }).catch(reason => { throw new Error(extractionReadError(reason)); });
           if (signal.aborted) {
             throw new Error("Extraction launch aborted.");
           }
@@ -551,7 +561,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
       setRunIdInLocationForDocument(selectedDocumentId, response.run.run_id);
       writeStoredRunId(selectedDocumentId, response.run.run_id);
       if (response.failure_kind) {
-        setError(response.diagnostics.join("; ") || `Extraction ${response.failure_kind}`);
+        setError("Extraction failed. Check the saved run before retrying.");
       }
     } catch (launchError) {
       if (generation !== launchGenerationRef.current) return;
@@ -561,7 +571,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     } finally {
       if (generation === launchGenerationRef.current) {
         launchingRef.current = false;
-        setLaunching(false);
+        setOperation(null);
       }
     }
   }, [routineLaunchAllowed, canvas, documentId, profile, recap, worldId, pending, pendingKey, worldPending, worldPendingKey, operationScope]);
@@ -571,7 +581,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     if(!validWorldbuildingRequest(worldPending)||worldPending.document_id!==documentId||worldPending.managed_world_id!==worldId){
       setError("The saved Worldbuilding request is unavailable or belongs to another document/World.");return;
     }
-    launchingRef.current=true;setLaunching(true);setError(null);
+    launchingRef.current=true;setOperation(retry ? "retry" : "check");setCheckingRun(false);setError(null);
     const generation=++launchGenerationRef.current;refreshGenerationRef.current+=1;
     try{
       const status=await (retry?launchBuildWorldbuilding(worldPending):recoverBuildWorldbuilding(worldPending));
@@ -586,7 +596,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
         localStorage.removeItem(worldPendingKey);setWorldPendingState({key:worldPendingKey,value:null});
       }
     }catch(reason){if(scopeRef.current===operationScope)setError(reason instanceof Error?reason.message:"Worldbuilding recovery unavailable");}
-    finally{if(generation===launchGenerationRef.current){launchingRef.current=false;setLaunching(false);}}
+    finally{if(generation===launchGenerationRef.current){launchingRef.current=false;setOperation(null);}}
   },[documentId,worldId,worldPending,worldPendingKey,operationScope]);
 
   const setAsideWorldbuilding=useCallback(()=>{
@@ -617,7 +627,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     if(!validRecapRequest(pending)||pending.document_id!==documentId||pending.managed_world_id!==worldId){
       setError("The saved Recap request is unavailable or belongs to another document/World.");return;
     }
-    launchingRef.current=true;setLaunching(true);setError(null);
+    launchingRef.current=true;setOperation(retry ? "retry" : "check");setCheckingRun(false);setError(null);
     const generation=++launchGenerationRef.current;refreshGenerationRef.current+=1;
     try{
       const status=await (retry?launchBuildRecap(pending):recoverBuildRecap(pending));
@@ -632,7 +642,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
         localStorage.removeItem(pendingKey);setPendingState({key:pendingKey,value:null});
       }
     }catch(reason){if(scopeRef.current===operationScope)setError(reason instanceof Error?reason.message:"Recap recovery unavailable");}
-    finally{if(generation===launchGenerationRef.current){launchingRef.current=false;setLaunching(false);}}
+    finally{if(generation===launchGenerationRef.current){launchingRef.current=false;setOperation(null);}}
   },[documentId,worldId,pending,pendingKey,operationScope]);
 
   // GET404 is not cancellation: an earlier POST may still be validating.
@@ -741,7 +751,24 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   );
 
   let statusLabel = "No extraction run";
-  if (launching) statusLabel = "Launching extraction…";
+  const busyLabel = operation === "check" ? "Checking…"
+    : operation === "retry" ? "Retrying…" : operation === "launch" ? "Extracting…" : undefined;
+  const saved = pending ?? worldPending;
+  const request = (manualRun?.lineage?.build_launch as {request?: {request_id?: string}} | undefined)?.request;
+  const sameRequest = (validRecapRequest(saved) || validWorldbuildingRequest(saved))
+    && request?.request_id === saved.request_id;
+  const selectedRecap = Boolean(recap || document?.recap_session != null);
+  if (operation === "check") statusLabel = "Checking saved request… No new extraction started.";
+  else if (operation === "retry") statusLabel = "Retrying the original request…";
+  else if (operation === "launch") statusLabel = "Launching extraction…";
+  else if (checkingRun) statusLabel = "Checking existing run…";
+  else if (saved !== null && (!sameRequest || error || !manualHandoff)) {
+    const kind = pending !== null ? "Recap" : "Worldbuilding";
+    statusLabel = kind + " outcome unknown." + (error ? "" : " Check the saved request before retrying.");
+  }
+  else if (!manualRun && currentAutomatic?.phase === "unavailable") {
+    statusLabel = "Could not check automatic processing. Checking again shortly.";
+  }
   else if (!manualRun && !routineLaunchAllowed && !currentAutomatic && documentRevision != null) {
     statusLabel = "Checking automatic processing…";
   }
@@ -752,10 +779,29 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   } else if (!manualRun && currentAutomatic?.phase === "failed") {
     statusLabel = document?.recap_session == null ? "Automatic extraction failed" : "Automatic recap processing failed";
   } else if (!manualRun && currentAutomatic?.phase === "complete") {
-    statusLabel = document?.recap_session == null ? "Automatic extraction complete" : "Recap processing complete";
+    const automaticRecap = run?.source_domain === "recap";
+    statusLabel = automaticRecap ? "Recap processing complete"
+      : selectedRecap ? "Worldbuilding complete. Recap processing is separate." : "Automatic extraction complete";
   }
   else if (run && !handoff && error) statusLabel = `Run ${run.run_id} · identity unresolved`;
-  else if (run) statusLabel = `Run ${run.run_id} · ${run.status}`;
+  else if (run) {
+    const kind = run.source_domain === "recap" ? "Recap" : "Worldbuilding";
+    const historical = handoff?.document_revision !== documentRevision ||
+      (run.source_domain === "recap") !== selectedRecap ||
+      (recap && (run.campaign_id !== recap.campaignId || run.session_id !== "session-" + recap.session));
+    const subject = historical ? "Previous " + kind + " run" : kind;
+    switch (run.status) {
+      case "prepared": statusLabel = subject + " prepared. Processing is unconfirmed."; break;
+      case "incomplete": statusLabel = subject + " interrupted. Check the saved request."; break;
+      case "failed": statusLabel = subject + " extraction failed."; break;
+      case "reviewable": statusLabel = subject + " extraction complete." +
+        (canOpenGraphReview ? " Ready for review." : ""); break;
+      case "draft": case "extracted": case "validated":
+        statusLabel = subject + " processing is unconfirmed. Refresh the run."; break;
+      case "promoted": case "rejected": case "superseded": statusLabel = subject + " · " + run.status; break;
+      default: statusLabel = subject + " status unknown. Refresh the run.";
+    }
+  }
   else if (!localCleanMatch) statusLabel = "Commit a clean matching source to enable extraction";
   else if (document?.content_status !== "committed") statusLabel = "Commit source to enable extraction";
 
@@ -769,7 +815,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     sourceContentSha256,
     adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
-    error,
+    busyLabel,
+    error: error ?? (!manualRun && saved === null ? currentAutomatic?.problem ?? null : null),
     launching,
     pendingWorldbuilding:worldPending!==null, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests,
     pendingRecap:pending!==null, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,

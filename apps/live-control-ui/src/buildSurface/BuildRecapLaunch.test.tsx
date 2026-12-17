@@ -144,8 +144,8 @@ it('recovers the original v1 request after the default profile changes without g
  expect(api.launchBuildRecap).not.toHaveBeenCalled();expect(view.result.current.run?.profile_id).toBe('recap_category_v1@1.0');
 });
 
-// R0 characterization. R1 should replace both the parser error and the lookup label.
-it('retains the Session 31 request across HTML failure and labels a GET as a launch',async()=>{
+// R0 Session 31 regression.
+it('retains the Session 31 request across HTML failure and reports a read-only lookup',async()=>{
   vi.mocked(api.launchBuildRecap).mockRestore();
   vi.mocked(api.recoverBuildRecap).mockRestore();
   let reply!:(value:Response)=>void;
@@ -165,17 +165,18 @@ it('retains the Session 31 request across HTML failure and labels a GET as a lau
   first.rerender({worldId:'managed-a',recap:{...settings,campaignId:'2',session:31}});
   await waitFor(()=>expect(first.result.current.canLaunch).toBe(true));
   await act(async()=>first.result.current.launch());
-  expect(first.result.current.statusLabel).toBe('Automatic extraction complete');
+  expect(first.result.current.statusLabel).toMatch(/Recap outcome unknown/);
   const saved=JSON.parse(localStorage.getItem(key)!);
   expect(saved).toMatchObject({campaign_id:'2',session:31});
-  expect(first.result.current.error).toMatch(/JSON|Unexpected token/i);
+  expect(first.result.current.error).toMatch(/HTTP 502/);
+  expect(first.result.current.error).not.toMatch(/JSON|Unexpected token|html/i);
   first.unmount();
 
   const next=mount();
   await waitFor(()=>expect(next.result.current.pendingRecap).toBe(true));
   let check!:Promise<void>;
   act(()=>{check=next.result.current.recoverRecap();});
-  expect(next.result.current.statusLabel).toBe('Launching extraction…');
+  expect(next.result.current.statusLabel).toMatch(/Checking saved request/);
   const prepared=status(saved);
   prepared.run.status='prepared';
   reply(Response.json(prepared));
@@ -185,8 +186,31 @@ it('retains the Session 31 request across HTML failure and labels a GET as a lau
   vi.mocked(live.getExtractionRunStatus).mockResolvedValue(prepared);
   await act(async()=>next.result.current.refresh());
   expect(live.getExtractionRunStatus).toHaveBeenLastCalledWith(runId);
-  expect(next.result.current.statusLabel).toBe(`Run ${runId} · prepared`);
+  expect(next.result.current.statusLabel).toMatch(/Previous Recap run prepared/);
   const calls=transport.mock.calls.filter(([path])=>path.includes('build-recap-launches'));
   expect(calls.map(([,init])=>init?.method??'GET')).toEqual(['POST','GET']);
   expect(calls[1][0]).toContain(saved.request_id);
+});
+
+it('keeps an interrupted request through a failed lookup and a subsequent successful read',async()=>{
+  vi.mocked(api.launchBuildRecap).mockImplementationOnce(async request=>{
+    const interrupted=status(request);
+    interrupted.run.status='incomplete';
+    return interrupted;
+  });
+  const view=mount();
+  await waitFor(()=>expect(view.result.current.canLaunch).toBe(true));
+  await act(async()=>view.result.current.launch());
+  expect(view.result.current.statusLabel).toContain('interrupted');
+  const saved=localStorage.getItem(key);
+  expect(saved).toBeTruthy();
+  vi.mocked(api.recoverBuildRecap).mockRejectedValueOnce(new Error('Connection lost'));
+  await act(async()=>view.result.current.recoverRecap());
+  expect(view.result.current.statusLabel).toContain('unknown');
+  expect(localStorage.getItem(key)).toBe(saved);
+  await act(async()=>view.result.current.recoverRecap());
+  expect(api.launchBuildRecap).toHaveBeenCalledOnce();
+  expect(api.recoverBuildRecap).toHaveBeenLastCalledWith(JSON.parse(saved!));
+  expect(view.result.current.statusLabel).toContain('Recap extraction complete');
+  expect(localStorage.getItem(key)).toBeNull();
 });

@@ -372,7 +372,7 @@ describe("BuildIngestToolbar", () => {
     await user.click(screen.getByTestId("build-extract-button"));
     expect(await screen.findByTestId("build-extraction-run-id")).toHaveTextContent(RUN_ID);
     expect(await screen.findByTestId("build-extraction-error")).toHaveTextContent(
-      "OPENAI_API_KEY missing after loading server env",
+      "Extraction failed",
     );
     expect(screen.getByTestId("build-open-graph-review-disabled")).toBeInTheDocument();
   });
