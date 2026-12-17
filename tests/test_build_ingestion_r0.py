@@ -524,7 +524,10 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert response.status_code == 200, response.text
             return response.json()
 
-        assert receipt()["state"] == "queued"
+        queued = receipt()
+        assert queued["state"] == "queued"
+        clock = queued["current"]["progress"]
+        assert clock["version"] == 1 and clock["scheduled_at"] and clock["completed_at"] is None
         for key in keys:
             assert client.get(f"{path}/{key}", params=query).json() == ok.json()
         for change in ({"session": 32}, {"binding": "0"*64}, {"expected_revision": 1}):
@@ -615,6 +618,8 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert status()["state"] == "finished"
             settled = receipt()["current"]
             assert settled["state"] == "partial" and not settled["refresh_pending"]
+            assert settled["progress"]["scheduled_at"] == clock["scheduled_at"]
+            assert settled["progress"]["completed_at"] and settled == receipt()["current"]
             assert settled["counts"] == result["counts"] and settled["run_id"] == result["run_id"]
             assert not reader.read_markdown_import(root, work)
             assert read_publication_candidates(work.work_id, binding_version=3) == journal
