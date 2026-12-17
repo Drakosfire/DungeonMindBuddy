@@ -1065,3 +1065,6 @@ def test_inventory_frontend_scope(tmp_path):
     change(None, "ci/test-classification.json", False)
     change("ci/test-classification.json", "tests/test_server.py", False)
     change(None, "unknown", False)
+    change(None, ".github/workflows/deploy-buddy-new.yml", False)
+    change(None, ".github/workflows/deploy-buddy-app-fence.yml", True)
+    change(None, ".github/workflows/deploy-buddy.yml", True)

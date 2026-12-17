@@ -58,7 +58,7 @@ jobs:
                ':(exclude,glob)tests/**/*.py' ':(exclude,glob)src/**/*.py' \
                ':(exclude,glob)apps/live_control_server/**/*.py' \
                ':(exclude,glob)Docs/**/*.md' \
-               ':(exclude,glob).github/workflows/deploy-buddy*.yml' \
+               ':(exclude).github/workflows/deploy-buddy.yml' ':(exclude).github/workflows/deploy-buddy-app-fence.yml' \
                ':(exclude).github/workflows/publish-buddy-image.yml'; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Backend or release changes only. Python inventory still runs."
