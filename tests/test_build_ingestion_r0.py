@@ -594,7 +594,21 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             # before committing the operation and work completion together.
             from graph_memory.extraction.processing_timing import collect_processing
             events = []
+            publish = publication.publish_recap_run
+
+            def findings_query():
+                current = receipt()["current"]
+                return dict(**query, operation_id=current["operation_id"], run_id=current["run_id"],
+                            revision=current["revision"])
+
+            def preview_then_publish(*args, **kwargs):
+                result = client.get("/document-findings", params=findings_query())
+                assert result.status_code == 200, result.text
+                assert [f["disposition"] for f in result.json()["findings"]] == ["provisional"] * 3
+                return publish(*args, **kwargs)
+
             with collect_processing(events.append), monkeypatch.context() as crash:
+                crash.setattr(publication, "publish_recap_run", preview_then_publish)
                 def lose_completion(*_):
                     raise WorkerLost
                 crash.setattr(reader, "complete_document_work", lose_completion)
@@ -628,6 +642,84 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             from dataclasses import replace
             from unittest.mock import Mock
             from apps.live_control_server.services import document_receipts as service
+
+            request = findings_query()
+            response = client.get("/document-findings", params=request)
+            assert response.status_code == 200, response.text
+            assert response.headers["cache-control"] == "private, no-store"
+            findings = response.json()
+            assert findings["source_artifact_id"] == settled["source_artifact_id"]
+            assert findings["content_sha256"] == rev.content_sha256
+            by_name = {f["label"]: f for f in findings["findings"]}
+            assert {k: v["disposition"] for k, v in by_name.items()} == {
+                "Bridge": "held", "Market": "rejected", "towér": "published",
+            }
+            for name, item in by_name.items():
+                assert name in item["quote"]
+                assert rev.markdown.encode()[item["start_byte"]:item["end_byte"]].decode() == item["quote"]
+            for invalid in ({"revision": 1}, {"operation_id": str(uuid4())}, {"run_id": str(uuid4())},
+                            {"managed_world_id": "foreign"}, {"finding_key": "b"*64}):
+                response = client.get("/document-findings", params=request | invalid)
+                assert response.status_code in {404, 409} and "Pippa" not in response.text
+
+            for session, campaign, mention in ((29, "winter", "the Bridge before dawn"),
+                                               (28, "other", "the Bridge in a different campaign"),
+                                               (32, "winter", "a later Bridge")) + ((30, "winter", "Bridgeport"),) * 12:
+                prior = pages.create_page(world_id=world, title=f"Earlier {session}")
+                prior, _ = _save(world, prior, f"Pippa saw {mention}.")
+                prior_id = str(prior.page.work_object_id)
+                pages.update_page(prior_id, world_id=world, expected_revision=prior.page.object_revision,
+                                  recap_campaign_id=campaign, recap_session=session)
+                if session == 29:
+                    earlier_id = prior_id
+            target = request | {"finding_key": by_name["Bridge"]["key"]}
+            response = client.get("/document-findings", params=target)
+            assert response.status_code == 200, response.text
+            assert response.json()["history"] == [dict(
+                session=29, quote="Pippa saw the Bridge before dawn.",
+                href=f"/build?world={world}&documentId={earlier_id}&campaign={world}",
+            )]
+            with monkeypatch.context() as revoke:
+                revoke.setattr(service, "_campaign_ok", Mock(side_effect=[True, False]))
+                response = client.get("/document-findings", params=target)
+                assert response.status_code == 403 and "before dawn" not in response.text
+            with monkeypatch.context() as withdraw:
+                lookup = service.store.earlier_mentions
+
+                def discard_after_lookup(*args):
+                    rows = lookup(*args)
+                    old = pages.get_page(earlier_id, world_id=world)
+                    pages.update_page(earlier_id, world_id=world, expected_revision=old.page.object_revision,
+                                      status="discarded")
+                    return rows
+
+                withdraw.setattr(service.store, "earlier_mentions", discard_after_lookup)
+                response = client.get("/document-findings", params=target)
+                assert response.status_code == 409 and "before dawn" not in response.text
+            assert client.get("/document-findings", params=target).json()["history"] == []
+
+            from apps.live_control_server.services.document_readiness import request_processing
+            enrolled = pages.create_page(world_id=world, title="Session 27", require_processing_intent=True)
+            enrolled, earlier_rev = _save(world, enrolled, "Pippa crossed the Bridge.")
+            enrolled_id = str(enrolled.page.work_object_id)
+            enrolled = pages.update_page(enrolled_id, world_id=world, expected_revision=enrolled.page.object_revision,
+                                         recap_campaign_id="winter", recap_session=27)
+            token = context.recap_binding_token(binding)
+            request_processing(world_id=world, document_id=enrolled_id, expected_revision=enrolled.page.object_revision,
+                               expected_content_sha256=earlier_rev.content_sha256, kind="recap", campaign_id="winter",
+                               session=27, request_id=uuid4(), subject="owner", binding_token=token)
+
+            def earlier(subject, token):
+                return service.store.earlier_mentions(world, "winter", 31, "Bridge", subject, token)
+
+            assert [row["quote"] for row in earlier("owner", token)] == ["Pippa crossed the Bridge."]
+            assert not earlier("other", token)
+            assert not earlier("owner", "0"*64)
+            assert client.get("/document-findings", params=target).json()["history"] == []
+            _save(world, enrolled, "An unprocessed edit to the Bridge.")
+            assert not earlier("owner", token)
+            assert len(provider.calls) == 7 and fixture.repo.get_head(SPACE_ID) == head
+            assert read_publication_candidates(work.work_id, binding_version=3) == journal
 
             changed = replace(binding, binding_version=binding.binding_version + 1)
             monkeypatch.setattr(service, "resolve_managed_world_binding", Mock(side_effect=[binding, changed]))

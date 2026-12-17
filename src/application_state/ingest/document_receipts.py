@@ -1,4 +1,7 @@
 """Read committed document, operation, attempt and publication evidence without taking a worker lease."""
+from hashlib import sha256
+import re
+
 from psycopg.rows import dict_row
 
 from application_state.content.pages import page_read_snapshot
@@ -67,10 +70,51 @@ def evidence(world, document_id, subject, binding, token, reference):
         """, (world, str(document_id), world, binding.native_world_id, str(binding.binding_version),
               [w["run_id"] for w in jobs if w["run_id"]])).fetchall()
         rows = cur.execute("""
-            SELECT work_id,run_id,state,payload->>'reason' AS reason,payload->'result' AS result
+            SELECT work_id,run_id,kind,candidate_id,state,payload->>'reason' AS reason,payload->'result' AS result
             FROM ingest.document_publication_candidate
             WHERE binding_version=%s AND work_id=ANY(%s) AND (state <> 'published' OR
                 (payload#>>'{binding,native_world_id}'=%s AND
                  COALESCE(payload#>>'{binding,managed_world_id}',%s)=%s))
         """, (binding.binding_version, [w["work_id"] for w in jobs], binding.native_world_id, world, world)).fetchall()
     return jobs, runs, rows
+
+
+def earlier_mentions(world, campaign, session, label, subject, token):
+    """Read only committed earlier recaps in the selected campaign. Never open a draft."""
+    pattern = re.compile(r"(?<!\w)" + re.escape(label) + r"(?!\w)", re.IGNORECASE)
+    # Fetch in small batches. A substring hit or stale digest does not consume a result slot.
+    with page_read_snapshot() as conn, conn.cursor(name="earlier_mentions", row_factory=dict_row) as cur:
+        conn.execute("SET LOCAL statement_timeout = '5s'")
+        cur.itersize = 8
+        cur.execute("""
+            SELECT p.work_object_id, p.object_revision, m.recap_session, r.markdown, r.content_sha256
+            FROM content.work_object p JOIN content.page_metadata m USING(work_object_id)
+            JOIN content.work_revision r ON r.work_revision_id=p.current_revision_id
+                AND r.world_id=p.world_id AND r.work_object_id=p.work_object_id
+            JOIN ingest.current_document_ingest_input i ON i.source_id=p.work_object_id
+                AND i.world_id=p.world_id AND i.revision_id=r.work_revision_id
+            WHERE p.world_id=%s AND p.kind='worldbuilding_source' AND p.status='active'
+                AND m.visibility_state IN ('internal','player_safe')
+                AND m.recap_campaign_id=%s AND m.recap_session < %s
+                AND (p.campaign_id IS NULL OR p.campaign_id IN (p.world_id,m.recap_campaign_id))
+                AND (NOT m.require_processing_intent OR EXISTS (
+                    SELECT FROM ingest.document_revision_work w
+                    JOIN ingest.processing_operation o USING(work_id)
+                    WHERE (w.world_id,w.source_id,w.revision_id,w.context_sha256,w.reader_version)
+                        = (i.world_id,i.source_id,i.revision_id,i.context_sha256,i.reader_version)
+                        AND o.page_revision=p.object_revision AND o.session_number=m.recap_session
+                        AND o.subject IS NOT DISTINCT FROM %s AND o.binding=%s
+                ))
+                AND strpos(lower(r.markdown),lower(%s)) > 0
+            ORDER BY m.recap_session DESC,p.work_object_id
+        """, (world, campaign, session, subject, token, label))
+        results = []
+        for row in cur:
+            text = row.pop("markdown")
+            match = pattern.search(text)
+            if not match or sha256(text.encode()).hexdigest() != row["content_sha256"]:
+                continue
+            results.append(dict(row, quote=text[max(0, match.start()-90):match.end()+90]))
+            if len(results) == 12:
+                break
+        return results
