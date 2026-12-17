@@ -159,6 +159,39 @@ describe("BuildIngestToolbar", () => {
       return () => { world.mockRestore(); listing.mockRestore(); };
     });
 
+    it.each(["delay","retry","missing"])("preserves a session edit across campaign lookup (%s)", async scenario => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const record = {...saved.record,world_id:"eldyrwild",require_processing_intent:true,document_class:"recap",
+        recap_campaign_id:"winter-campaign",recap_session:8};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      let release!: (value:typeof catalog) => void;
+      const delayed = new Promise<typeof catalog>(resolve => {release = resolve;});
+      const list = vi.mocked(campaigns.listBuildCampaigns);
+      if (scenario === "retry") list.mockRejectedValueOnce(Error("failed"));
+      list.mockReturnValueOnce(delayed);
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValue({...record,revision:3,recap_session:31});
+      renderToolbar();
+      const input = await screen.findByLabelText("Session number");
+      await user.clear(input);
+      await user.type(input,"31");
+      if (scenario === "retry") await user.click(screen.getByRole("button",{name:"Refresh campaigns"}));
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      release(scenario === "missing" ? {...catalog,campaign_ids:["other"]} : catalog);
+      if (scenario === "missing") {
+        await screen.findByText(/Choose a verified campaign again/);
+        expect(screen.getByRole("button",{name:"Process recap"})).toBeDisabled();
+        expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledWith(DOC_ID,{
+          expected_revision:2,recap_campaign_id:"winter-campaign",recap_session:31,recap_binding:binding,
+        }));
+      }
+      expect(input).toHaveValue("31");
+      expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
     it.each([true, false])("flushes enrolled recap settings before an intentional R4 handoff, accepted=%s", async accepted => {
       sessionStorage.clear();
       const user = userEvent.setup();

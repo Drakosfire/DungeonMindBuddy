@@ -313,7 +313,10 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
     activeCommand && saveConflicts.includes(activeCommand.id),
   );
 
-  const settings = useBuildSettings({record:authoring.record, phase:authoring.phase, activeCommand, updateDocumentMetadata});
+  const settings = useBuildSettings({
+    record:authoring.record, phase:authoring.phase, error:authoring.error,
+    lastCommitReceipt:authoring.lastCommitReceipt, activeCommand, updateDocumentMetadata,
+  });
   const value = useMemo<MarkdownCanvasSessionValue>(
     () => ({
       documentId,

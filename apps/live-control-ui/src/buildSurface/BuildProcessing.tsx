@@ -44,6 +44,15 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
     return () => {editor.off("update", cancel);};
   }, [intent, canvas.editor, settings?.setFlush]);
 
+  // Session edits can precede the catalog. Complete only the exact saved
+  // campaign, and never replace a previous binding or infer a different ID.
+  useEffect(() => {
+    if (settings?.needsBinding && !settings.failed && listing && fields?.campaign &&
+        fields.campaign === page?.recap_campaign_id && listing.campaign_ids.includes(fields.campaign)) {
+      settings.change({binding:listing.binding});
+    }
+  }, [settings, fields, listing, page]);
+
   // A one-shot intent lives only in this mounted World/page. Never resume it
   // after a disconnect, failed save, different selection or page replacement.
   useEffect(() => {
@@ -105,7 +114,13 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
   if (!page || !settings || !fields) return null;
   const suggestion = suggestedSession(fields.title);
   const pinned = page.campaign_id !== worldId ? page.campaign_id : null;
-  const change = (campaign:string, session:string) => settings.change({mode:"recap", campaign, session, binding:listing?.binding ?? ""});
+  const reselect = !!listing && !!fields.campaign && (!campaigns.includes(fields.campaign) ||
+    (!!fields.binding && fields.binding !== listing.binding) ||
+    (settings.needsBinding && fields.campaign !== page.recap_campaign_id));
+  const change = (campaign:string, session:string, selected = false) => settings.change({
+    mode:"recap", campaign, session, binding:selected ? listing?.binding ?? "" : fields.binding ||
+      (campaign === page.recap_campaign_id ? listing?.binding ?? "" : ""),
+  });
   return <section className="build-ingest-toolbar" aria-label="Build source processing">
     <div role="group" className="build-source-mode-toggle" aria-label="Document type">
       <button type="button" className="build-source-mode-toggle__button" aria-pressed={fields.mode === "worldbuilding"}
@@ -114,18 +129,22 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
         onClick={() => change(fields.campaign || pinned || "",fields.session)}>Recap</button>
     </div>
     {recap && <fieldset className="build-recap-settings"><legend>Recap details</legend>
-      <label>Campaign<select aria-label="Campaign" value={fields.campaign} onChange={e => change(e.target.value,fields.session)}>
+      <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
         <option value="">Choose a campaign</option>
         {campaignLabels(campaigns).map(({id,label}) => <option key={id} value={id} disabled={!!pinned && id !== pinned}>{label}</option>)}
       </select></label>
       <label>Session number<input inputMode="numeric" value={fields.session} onChange={e => change(fields.campaign,e.target.value)} /></label>
       {suggestion && !fields.session && <button type="button" onClick={() => change(fields.campaign,suggestion)}>Use session {suggestion} from title</button>}
-      {(!valid && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
+      {reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
+        : (!valid && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
     </fieldset>}
     {catalog === "unavailable" && <button type="button" onClick={() => setAttempt(n => n+1)}>Refresh campaigns</button>}
     {(settings.failed || settings.invalid || settings.storageError) && <div role="alert">
       {settings.storageError ? "Browser recovery is unavailable." : settings.failed ? "Settings couldn’t be confirmed. Review your entries before retrying." : "Complete the page details. Prose can still save."}
-      {settings.failed && <button type="button" onClick={settings.retry}>Retry settings</button>}
+      {settings.failed && <p>Loaded settings · {page.title} · {page.recap_campaign_id
+        ? page.recap_campaign_id + " / Session " + page.recap_session : page.document_class ?? "No type"}</p>}
+      {settings.failed && <button type="button" disabled={!!canvas.activeCommand || canvas.phase === "conflict"}
+        onClick={settings.retry}>Apply my settings to this version</button>}
       {settings.pending && <button type="button" onClick={settings.discard}>Discard unsaved settings</button>}
     </div>}
     {fields.mode && <button type="button" className="surface-context-action"

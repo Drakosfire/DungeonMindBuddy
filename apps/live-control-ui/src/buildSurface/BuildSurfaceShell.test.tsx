@@ -1521,9 +1521,11 @@ describe("BuildSurfaceShell", () => {
     render(<BuildDocumentHarness documentId={DOC_ID} />);
 
     expect(await screen.findByTestId("build-source-reader")).toBeInTheDocument();
-    const status = await screen.findByTestId("build-source-reader-navigation-status");
-    expect(status).toHaveAttribute("data-navigation-status", "stale");
-    expect(status).toHaveTextContent(/source drift detected/i);
+    await waitFor(() => {
+      const status = screen.getByTestId("build-source-reader-navigation-status");
+      expect(status).toHaveAttribute("data-navigation-status", "stale");
+      expect(status).toHaveTextContent(/source drift detected/i);
+    });
     expect(document.querySelector("[data-source-block='true']")).toBeNull();
   });
 
@@ -1540,9 +1542,11 @@ describe("BuildSurfaceShell", () => {
     render(<BuildDocumentHarness documentId={DOC_ID} />);
 
     expect(await screen.findByTestId("build-source-reader")).toBeInTheDocument();
-    const status = await screen.findByTestId("build-source-reader-navigation-status");
-    expect(status).toHaveAttribute("data-navigation-status", "document_mismatch");
-    expect(status).toHaveTextContent(/evidence belongs elsewhere/i);
+    await waitFor(() => {
+      const status = screen.getByTestId("build-source-reader-navigation-status");
+      expect(status).toHaveAttribute("data-navigation-status", "document_mismatch");
+      expect(status).toHaveTextContent(/evidence belongs elsewhere/i);
+    });
     expect(document.querySelector("[data-source-block='true']")).toBeNull();
   });
 

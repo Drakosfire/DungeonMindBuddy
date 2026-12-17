@@ -6,7 +6,7 @@ import type { WorkspaceDocumentRecord } from "../api/types";
 type Mode = "recap" | "worldbuilding" | "";
 interface Fields { title: string; mode: Mode; campaign: string; session: string; binding: string }
 type Draft = Partial<Fields>;
-type Canvas = Pick<MarkdownCanvasSessionValue, "activeCommand" | "record" | "phase" | "updateDocumentMetadata">;
+type Canvas = Pick<MarkdownCanvasSessionValue, "activeCommand" | "record" | "phase" | "error" | "lastCommitReceipt" | "updateDocumentMetadata">;
 
 function savedFields(page: WorkspaceDocumentRecord): Fields {
   return { title: page.title, mode: page.recap_session ? "recap" : page.document_class === "lore" ? "worldbuilding" : "",
@@ -26,7 +26,8 @@ export function useBuildSettings(canvas: Canvas) {
     ? "build.settings." + JSON.stringify([status, subject, page.world_id, page.document_id]) : "";
   const [loaded, setLoaded] = useState("");
   const [draft, setDraft] = useState<Draft>({});
-  const [failed, setFailed] = useState(false);
+  const [basis, setBasis] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
   const [unreadable, setUnreadable] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -40,6 +41,9 @@ export function useBuildSettings(canvas: Canvas) {
   const pending = Object.keys(draft).length > 0;
   const ready = !!key && key === loaded;
   const busy = !!canvas.activeCommand;
+  const conflict = canvas.phase === "conflict";
+  const changed = pending && basis !== revision;
+  const failed = paused || conflict;
 
   useEffect(() => {
     if (!key) return;
@@ -57,7 +61,8 @@ export function useBuildSettings(canvas: Canvas) {
     if (!key || key === loaded) return;
     setDraft({});
     setUnreadable(false);
-    setFailed(false);
+    setPaused(false);
+    setBasis(null);
     try {
       const raw = sessionStorage.getItem(key);
       if (raw) {
@@ -66,32 +71,51 @@ export function useBuildSettings(canvas: Canvas) {
           !["title","mode","campaign","session","binding"].includes(k) || typeof v !== "string")) throw Error();
         setDraft(stored.draft);
         // Never replay stale selections over a newer remote revision.
-        setFailed(stored.revision !== revision);
+        setBasis(stored.revision);
+        setPaused(stored.paused === true || stored.revision !== revision);
       }
     } catch { setUnreadable(true); }
     setLoaded(key);
   }, [key, loaded, revision]);
 
   useEffect(() => {
+    if (!ready || !pending || paused) return;
+    if (conflict) {
+      setPaused(true);
+      return;
+    }
+    if (!changed || busy) return;
+    // Only this editor's verified body receipt can advance an unfinished
+    // selection. A freshly opened snapshot is never permission to rebase it.
+    const receipt = canvas.lastCommitReceipt;
+    if (receipt && basis !== null && revision === basis + 1 &&
+        receipt.document_id === page?.document_id && receipt.committed_record.world_id === page?.world_id &&
+        receipt.committed_revision === revision && !canvas.error &&
+        (canvas.phase === "ready_dirty" || canvas.phase === "ready_clean")) {
+      setBasis(revision);
+    } else setPaused(true);
+  }, [ready, pending, paused, conflict, busy, changed, basis, revision, canvas.phase, canvas.lastCommitReceipt, canvas.error, page]);
+
+  useEffect(() => {
     if (!ready || unreadable) return;
     try {
       if (!pending) sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, JSON.stringify({revision:failed ? null : revision, draft}));
+      else sessionStorage.setItem(key, JSON.stringify({revision:basis, draft, paused}));
       setStorageError(false);
     } catch { setStorageError(true); }
-  }, [ready, pending, key, revision, draft, failed, unreadable]);
+  }, [ready, pending, key, basis, draft, paused, unreadable]);
 
   const title = fields?.title.trim();
   const recap = fields?.mode === "recap";
   const invalid = !title || (recap && (!fields.campaign || !validSession(fields.session) ||
     (draft.mode !== undefined && !fields.binding)));
   useEffect(() => {
-    if (!ready || !pending || busy || offline || failed ||
+    if (!ready || !pending || changed || busy || offline || failed ||
         !["ready_clean", "ready_dirty", "save_error"].includes(canvas.phase)) return;
     const timer = window.setTimeout(async () => {
       const current = latest.current;
       const record = current.record;
-      if (current.activeCommand || !record || record.revision !== revision || !record.require_processing_intent) return;
+      if (current.activeCommand || !record || record.revision !== basis || !record.require_processing_intent) return;
       const values = {...savedFields(record), ...draft};
       const title = values.title.trim();
       const rename = draft.title !== undefined && title;
@@ -109,9 +133,10 @@ export function useBuildSettings(canvas: Canvas) {
         const result = await current.updateDocumentMetadata(patch);
         if (activeKey.current !== key) return;
         if (!result.ok) {
-          if (result.code !== "conflict" && result.code !== "duplicate_command") setFailed(true);
+          if (result.code !== "conflict" && result.code !== "duplicate_command") setPaused(true);
           return;
         }
+        setBasis(result.value.revision);
       }
       setDraft(next => {
         if (rename) {
@@ -124,13 +149,16 @@ export function useBuildSettings(canvas: Canvas) {
       });
     }, flush ? 0 : 650);
     return () => window.clearTimeout(timer);
-  }, [ready, pending, busy, offline, failed, canvas.phase, revision, key, draft, flush]);
+  }, [ready, pending, changed, busy, offline, failed, canvas.phase, key, draft, flush, basis]);
 
-  if (!ready || !fields) return undefined;
-  return { fields, pending, failed, storageError:storageError || unreadable, offline, invalid, setFlush,
-    change: (change: Draft) => setDraft(previous => ({...previous, ...change})),
-    discard: () => {setDraft({}); setFailed(false);},
-    retry: () => setFailed(false) };
+  if (!ready || !fields || revision === undefined) return undefined;
+  return { fields, pending, needsBinding: draft.mode === "recap" && !draft.binding, failed, storageError:storageError || unreadable, offline, invalid, setFlush,
+    change: (change: Draft) => {
+      if (!pending) setBasis(revision);
+      setDraft(previous => ({...previous, ...change}));
+    },
+    discard: () => {setDraft({}); setPaused(false);},
+    retry: () => {if (!conflict && !busy) {setBasis(revision); setPaused(false);}} };
 }
 
 export type BuildSettings = NonNullable<ReturnType<typeof useBuildSettings>>;
