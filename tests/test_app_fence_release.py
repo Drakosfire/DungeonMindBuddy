@@ -1098,3 +1098,80 @@ ssh() {
         assert 'run=42 attempt=3 utc=' in result.stdout
         if ready == '000':
             assert 'curl=28' in result.stdout
+
+
+def test_routine_activation_reuses_locked_deploy_and_requires_operator_pins():
+    import yaml
+
+    def workflow(name):
+        path = ROOT / f'.github/workflows/{name}.yml'
+        return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+    publish = workflow('publish-buddy-image')
+    deploy = workflow('deploy-buddy')
+    assert publish['on']['workflow_dispatch']['inputs']['activate']['default'] == 'false'
+    activation = publish['jobs']['activate']
+    assert activation['needs'] == 'publish'
+    assert activation['if'] == "inputs.activate && needs.publish.result == 'success'"
+    assert activation['uses'] == './.github/workflows/deploy-buddy.yml'
+    assert activation['permissions'] == {} and 'secrets' not in activation
+    assert deploy['jobs']['deploy']['environment'] == 'buddy-production'
+    assert deploy['concurrency']['group'] == 'buddy-production-deploy'
+    assert activation['with'].keys() == deploy['on']['workflow_call']['inputs'].keys()
+    assert activation['with']['forward_only'] == 'false'
+    for key in ('candidate_id', 'registry_digest'):
+        assert activation['with'][key] == '${{ needs.publish.outputs.' + key + ' }}'
+        assert publish['jobs']['publish']['outputs'][key] == '${{ steps.receipt.outputs.' + key + ' }}'
+    for key in ('revision', 'rollback_revision', 'rollback_id', 'release_mode', 'document_digest'):
+        assert activation['with'][key] == '${{ inputs.' + key + ' }}'
+
+    steps = publish['jobs']['publish']['steps']
+    check = next(step for step in steps if step.get('name') == 'Validate compatible activation pins')
+    assert check['if'] == 'inputs.activate'
+    env = dict(REVISION=REV, PARENT=OLD, ROLLBACK=OLD, IMAGE=OLD_IMAGE,
+               MODE='guest-build-proposals-documents-serving', DOCUMENT='5' * 64)
+    for change, valid in [
+        ({}, True), ({'ROLLBACK': REV}, False), ({'PARENT': REC}, False),
+        ({'IMAGE': ''}, False), ({'DOCUMENT': ''}, False), ({'MODE': 'default'}, False),
+        ({'MODE': 'default', 'DOCUMENT': '', 'PARENT': ''}, True),
+        ({'MODE': 'guest-build', 'DOCUMENT': ''}, False),
+        ({'MODE': 'guest-graph-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': ''}, True),
+    ]:
+        result = subprocess.run(['bash', '-c', check['run']], env=env | change, timeout=5)
+        assert (result.returncode == 0) == valid
+
+
+@pytest.mark.parametrize('manifest', [IMAGE, OLD_IMAGE, 'invalid'])
+def test_publish_receipt_matches_the_local_image(tmp_path, manifest):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / '.github/workflows/publish-buddy-image.yml').read_text())
+    steps = workflow['jobs']['publish']['steps']
+    script = next(step['run'] for step in steps if step.get('id') == 'receipt')
+    stub = """
+docker() {
+    case "$1 $2" in
+        "login ghcr.io") cat >/dev/null ;;
+        "image push") echo "tag: digest: $DIGEST size: 100" ;;
+        "buildx imagetools")
+            [[ "$4" == --raw && "$5" == "ghcr.io/drakosfire/dungeonmindbuddy@$DIGEST" ]] || return 1
+            printf '{"config":{"digest":"%s"}}' "$MANIFEST" ;;
+        "image inspect") echo "$LOCAL_IMAGE" ;;
+        *) return 1 ;;
+    esac
+}
+"""
+    output = tmp_path / 'output'
+    env = dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(tmp_path / 'summary'),
+               GITHUB_ACTOR='fixture', GITHUB_REPOSITORY='Drakosfire/DungeonMindBuddy',
+               DIGEST=REGISTRY, LOCAL_IMAGE=IMAGE, MANIFEST=manifest, REVISION=REV,
+               REGISTRY_TOKEN='fixture')
+    env.update({key: '0' for key in steps[-1]['env'] if key.startswith('GUEST_')})
+    result = subprocess.run(['bash', '-c', stub + script], env=env, timeout=5)
+    assert (result.returncode == 0) == (manifest == IMAGE)
+    if manifest == IMAGE:
+        assert output.read_text().splitlines() == [f'registry_digest={REGISTRY}', f'candidate_id={IMAGE}']
+    else:
+        assert not output.exists()

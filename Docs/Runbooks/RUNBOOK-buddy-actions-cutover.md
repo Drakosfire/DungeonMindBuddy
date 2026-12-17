@@ -22,6 +22,34 @@ state, dependencies that affect deployment, permissions, proxy, or recovery
 compatibility. Record pending evidence and its owner at the delivery gate
 where it applies.
 
+## Publish and activate in one run
+
+For an approved compatible image-only change, dispatch the publisher on main
+with `activate=true`. Keep the current guest settings and authorized document
+digest. Use the exact healthy predecessor from its receipt. This example is
+for the full guest Build proposals mode only. Verify the intended guest mode,
+serving revision, image, schema compatibility and release holds before dispatch.
+
+```bash
+gh workflow run publish-buddy-image.yml --ref main \
+  -f revision="${revision:?}" -f serving_parent="${rollback_revision:?}" \
+  -f hosted_guest_graph=true -f hosted_guest_build=true -f hosted_guest_plan=true \
+  -f hosted_guest_play=true -f hosted_guest_media=true -f hosted_guest_buddy=true \
+  -f hosted_guest_play_buddy=true -f hosted_guest_build_proposals=true \
+  -f activate=true -f rollback_revision="$rollback_revision" \
+  -f rollback_id="${rollback_image_id:?}" -f document_digest="${document_digest:?}" \
+  -f release_mode=guest-build-proposals-documents-serving
+```
+
+Publication still defaults to build and publish only. The publisher records
+the manifest digest and verifies its config digest against the local image ID.
+Activation uses these outputs in the existing protected production queue.
+Require a successful activation job, staged and live receipts, public checks
+and the affected signed-in smoke check. If activation fails, reconcile receipts
+and the healthy serving identity before using the separate deployment dispatch
+below with the published digest and candidate ID. Do not rebuild just to retry.
+Use the existing separate procedures for forward-only changes and App fences.
+
 ## Observe an Actions run
 
 Use one observer for each run. Run `python3 scripts/watch_buddy_run.py RUN_ID`

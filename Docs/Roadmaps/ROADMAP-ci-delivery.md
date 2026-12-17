@@ -34,3 +34,10 @@ label public check failures. Host correlation and live verification remain open.
 verified on Actions run 49984294436. Simulated gateway recovery retained the
 attempt and age. No live agent-side 502 has been attributed yet. Host-side
 readiness can also fail before the runner's public checks execute.
+
+## One routine dispatch
+
+[Opt-in compatible activation](../Runbooks/RUNBOOK-buddy-actions-cutover.md#publish-and-activate-in-one-run)
+passes the verified registry and image digests to the protected deploy workflow.
+Check the first approved release for elapsed handoff time, unchanged guest
+configuration and receipts. The independent digest retry remains available.
