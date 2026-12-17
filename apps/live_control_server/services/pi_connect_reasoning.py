@@ -64,10 +64,19 @@ def directed_options(objects, required):
     choices = {}
     for fixed in required:
         alternatives = [key for key in required if key != fixed]
-        group = "(" + " or ".join(label(key) for key in alternatives)[:300] + ")"
-        for missing, left, right in (("source", group, label(fixed)), ("target", label(fixed), group)):
-            choices[f"{left} → {right} (fixed {fixed}, choose {missing})"] = dict(
-                alternatives=alternatives, common=fixed, missing=missing)
+        # Each choice says the same fact in edge and role notation. Keep
+        # both orientations even if one participant was mentioned more often.
+        group = "(" + " or ".join(label(key) for key in alternatives)[:135] + ")"
+        known = label(fixed)[:90]
+        if known == group:
+            # A real object can be named exactly like the displayed group.
+            known = f"{known} [{fixed}]"
+        for missing, subject, counterpart in (
+            ("source", group, known),
+            ("target", known, group),
+        ):
+            key = f"{subject} → {counterpart} ({subject} is {counterpart}’s ROLE, fixed {fixed})"
+            choices[key] = dict(alternatives=alternatives, common=fixed, missing=missing)
     return choices
 
 

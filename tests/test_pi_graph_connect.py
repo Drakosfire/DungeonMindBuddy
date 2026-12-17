@@ -2006,8 +2006,30 @@ def test_whole_group_offer_never_loses_a_competing_name():
     for key, fact in options.items():
         assert {fact["common"], *fact["alternatives"]} == set(objects)
         assert len(fact["alternatives"]) == 2
-    assert options["(Tessa or Tisa) → Warden (fixed c, choose source)"] == dict(
+    assert options["(Tessa or Tisa) → Warden ((Tessa or Tisa) is Warden’s ROLE, fixed c)"] == dict(
         common="c", missing="source", alternatives=["a", "b"])
+    assert options["Warden → (Tessa or Tisa) (Warden is (Tessa or Tisa)’s ROLE, fixed c)"] == dict(
+        common="c", missing="target", alternatives=["a", "b"])
+
+
+def test_group_orientation_survives_equal_and_truncated_display_names():
+    from apps.live_control_server.services.pi_connect_reasoning import directed_options
+    objects = {key: "N" * 161 for key in "abcdefgh"}
+    options = directed_options(objects, list(objects))
+    assert len(options) == 2 * len(objects)
+    for key, fact in options.items():
+        fixed = fact["common"]
+        assert key.endswith(f", fixed {fixed})") and len(key) <= 512
+        assert key.startswith("(") == (fact["missing"] == "source")
+        assert set(fact["alternatives"]) == set(objects) - {fixed}
+
+
+def test_literal_group_label_cannot_collapse_opposite_choices():
+    from apps.live_control_server.services.pi_connect_reasoning import directed_options
+    objects = {"a": "Lark", "b": "Finch", "c": "(Lark or Finch)"}
+    options = directed_options(objects, list(objects))
+    assert len(options) == 6
+    assert {p["missing"] for p in options.values() if p["common"] == "c"} == {"source", "target"}
 
 
 def test_overlapping_names_in_group_have_one_option_per_record():
