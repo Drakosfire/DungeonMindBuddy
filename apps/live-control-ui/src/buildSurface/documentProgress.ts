@@ -23,17 +23,17 @@ export function documentProgress(data: DocumentReceipts | undefined, basis: Basi
     if (end !== null) return "unknown";
     if (item.state === "queued" && item.attempt_state === "queued") return "queued";
     if (item.state === "processing" && item.attempt_state === "reading") return "reading";
-    if (item.state === "reconciling" && item.extraction === "reviewable") return "publishing";
+    if (item.state === "reconciling" && item.extraction === "reviewable") return item.attempt_state === "publishing" ? "publishing" : "reconciling";
     if (item.state === "interrupted") return "interrupted";
     return "unknown";
   })();
   const evidence = item.extraction === "reviewable" && item.run_id && item.source_artifact_id
-    && item.session && item.campaign_id && ["settled","publishing"].includes(phase)
+    && item.session && item.campaign_id && ["settled","publishing","reconciling"].includes(phase)
     ? {run: item.run_id, source: item.source_artifact_id, campaign: item.campaign_id, session: item.session}
     : null;
   return {operation: item.operation_id, phase, start, end, evidence,
     elapsedMs: (now: number) => {
-      const until = end ?? (["queued","reading","publishing"].includes(phase) ? now : NaN);
+      const until = end ?? (["queued","reading","publishing","reconciling"].includes(phase) ? now : NaN);
       return Number.isFinite(until) && until >= start ? until - start : null;
     }};
 }

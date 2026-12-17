@@ -35,3 +35,12 @@ it("drops wrong scopes, old edits and invalid times",()=>{
   expect(documentProgress(snapshot({progress:{version:1,scheduled_at:start,completed_at:"invalid"}}),basis)).toBeNull();
   expect(documentProgress(snapshot({state:"interrupted"}),basis)?.elapsedMs(Date.now())).toBeNull();
 });
+it("exposes a verified preview before publication starts without implying a write",()=>{
+  const preview = {state:"reconciling",extraction:"reviewable",run_id:"run",source_artifact_id:"source"} as const;
+  const early = documentProgress(snapshot(preview),basis)!;
+  expect(early.phase).toBe("reconciling");
+  expect(early.evidence?.run).toBe("run");
+  const publishing = documentProgress(snapshot({...preview,attempt_state:"publishing"}),basis)!;
+  expect(publishing.phase).toBe("publishing");
+  expect(publishing.evidence).toEqual(early.evidence);
+});
