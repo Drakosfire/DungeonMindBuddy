@@ -154,7 +154,6 @@ def prepare(repo_root: Path, *, upstream_repository: str = UPSTREAM_REPOSITORY) 
                 "protocol.file.allow=always",
                 "fetch",
                 "--depth=1",
-                "--filter=blob:none",
                 "origin",
                 UPSTREAM_COMMIT,
             ],

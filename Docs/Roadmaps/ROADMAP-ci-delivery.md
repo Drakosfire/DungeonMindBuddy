@@ -108,3 +108,14 @@ The first live cohort and final measurements are outstanding.
   were 66bf7f5d0c8, d9af4dcba97, ee188c5620f, c4ea1810786, 1d524a9bf54,
   3a4cb23f154 and 60d9f088119. Triggering on the command definition and runner
   added 4ac03c918a4 and 40bcbb48c8d. This estimates paths, not elapsed savings.
+
+### Pinned source preparation
+
+[Rules run 50145854681](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50145854681)
+took about 160 s between tool setup and the patched Hermes receipt. A shallow
+blobless fetch was followed immediately by a full checkout. Two concurrent
+fresh local preparations on 885fd9c76f3 compared the original (two HTTPS Git
+helpers, 7.68 s) with a shallow fetch including blobs (one helper, 4.12 s).
+The manifests matched byte for byte, including patched Git tree
+273cf1275e98dee76410b8802e3eb297f4893d96. The installed import test passed.
+This removes a network round trip. One pair cannot explain hosted variance.
