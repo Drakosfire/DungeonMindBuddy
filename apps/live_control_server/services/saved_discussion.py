@@ -2,6 +2,7 @@
 
 import json
 import os
+from dataclasses import replace
 from hashlib import sha256
 from time import time
 from uuid import uuid4
@@ -48,6 +49,17 @@ def _question(invocation):
                      "Annotations are operator input. No edits are available.\n" + data + "\nUser question:")
     parts.append(invocation.message)
     return "\n\n".join(part for part in parts if part)
+
+
+def _usage(raw):
+    if not isinstance(raw, dict):
+        return None
+    inputs = raw.get("input_tokens_details")
+    outputs = raw.get("output_tokens_details")
+    return dict(prompt_tokens=raw.get("input_tokens"), output_tokens=raw.get("output_tokens"),
+                cached_input_tokens=inputs.get("cached_tokens") if isinstance(inputs, dict) else None,
+                reasoning_tokens=outputs.get("reasoning_tokens") if isinstance(outputs, dict) else None,
+                total_tokens=raw.get("total_tokens"))
 
 
 def _parse(response, *, allow_lookup, seen):
@@ -112,8 +124,12 @@ class SavedDiscussion:
         if (provider, model, url, budget["apiMode"]) != (
                 budget["provider"], budget["model"], "https://api.openai.com/v1", "codex_responses"):
             raise ValueError("Provider policy mismatch")
+        surface = packet.surface_context
+        if (invocation.input_kind == "server_assembled_saved_work" and surface is not None
+                and surface.surface_id == "play" and surface.current_play is not None):
+            surface = replace(surface, current_play=None)
         instructions = [BUDDY_SYSTEM_PROMPT, "World facts are disabled. No graph reads or edits are available.",
-                        render_agent_surface_context(packet.surface_context)]
+                        render_agent_surface_context(surface)]
         messages = list(invocation.conversation_history or ())
         messages.append({"role": "user", "content": _question(invocation)})
         if rules:
@@ -152,12 +168,13 @@ class SavedDiscussion:
                 except Exception:
                     if rules:
                         lifecycle({"transition": "outcome_unknown"})
-                    raise
+                    return AgentRuntimeResult(status="error", error_code="provider_response_unavailable",
+                                              model_calls=calls, observed_model_call_count=index + 1)
                 request_id = str(uuid4())
                 calls.append(map_hermes_observer_to_model_call(dict(
                     api_request_id=request_id, model=model, response_model=data.get("model"),
                     provider=provider, api_mode=budget["apiMode"], started_at=started,
-                    ended_at=time(), usage=data.get("usage")), status="ok", sequence=index+1))
+                    ended_at=time(), usage=_usage(data.get("usage"))), status="ok", sequence=index+1))
                 if rules:
                     encoded = text.encode() if text else b""
                     reply = NativeProviderReply("parent", request_id, provider, model, budget["apiMode"],

@@ -300,17 +300,6 @@ def test_rules_only_play_forged_or_changed_source_refuses_before_provider(
         assert service.list_turns(request.owner_scope.world_id,pointer.active_conversation_id) == []
 
 
-def test_large_saved_play_source_crosses_actual_ipc_without_truncation(application_state_dsn, tmp_path, monkeypatch):
-    note = "Retain this exact saved scene detail. " * 400
-    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, 'play', note=note)
-    runtime = RulesOnlyProvider('unused')
-    response = execute(runtime)
-    assert response.answer.status == 'ok'
-    assert len(runtime.mapped.question) > 8000 and note in runtime.mapped.question
-    assert note not in (runtime.mapped.surface_context_block or "")
-    assert read_retained() == retained
-
-
 # Envelope tests exercise this owner's real guard before its durable delegate;
 # the existing parent cases above exercise the actual delegate, claim and capture.
 def _authorization_probe(budget, body):
@@ -416,7 +405,8 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
     import httpx
     from apps.live_control_server.services.saved_discussion import SavedDiscussion
 
-    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, surface)
+    note = "Retain this exact saved scene detail. " * 400
+    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, surface, note=note)
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     calls = []
 
@@ -425,13 +415,68 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
         calls.append(body)
         assert [tool["name"] for tool in body["tools"]] == ["lookup_rules"]
         assert body["store"] is False
+        if surface == "play":
+            assert body["input"][0]["content"].count(note) == 1
+            assert note not in body["instructions"]
+        if surface == "plan" and len(calls) == 1:
+            return httpx.Response(200, json={"status": "completed", "output": [{
+                "type": "function_call", "call_id": "call_1", "name": "lookup_rules",
+                "arguments": json.dumps({"question": "Can I end my move in a prone ally space?",
+                                         "ruleset_id": "dnd_2024_srd_5_2_1"})}]})
+        text = "Let's discuss your note."
+        if surface == "plan":
+            capsule = json.loads(body["input"][-1]["output"])["support_capsules"][0]
+            text = json.dumps({"schema": "dmb_rules_mixed_answer_v1", "base_output": None,
+                "rules_segments": [{"kind": "rules_claim", "text": capsule["excerpt_text"],
+                                    "support_ids": [capsule["support_id"]]}],
+                "ordered_refs": [{"domain": "rules", "segment_index": 0}]})
         return httpx.Response(200, json={"status": "completed", "output": [{
             "type": "message", "role": "assistant",
-            "content": [{"type": "output_text", "text": "Let's discuss your note."}]}]})
+            "content": [{"type": "output_text", "text": text}]}]})
 
     runtime = SavedDiscussion(transport=httpx.MockTransport(respond))
     response = execute(runtime)
-    assert response.answer.text == "Let's discuss your note."
+    assert response.answer.status == "ok"
     assert execute(runtime, replay=True).answer.text == response.answer.text
-    assert len(calls) == 1
+    assert len(calls) == (2 if surface == "plan" else 1)
     assert read_retained() == retained
+
+
+def test_invalid_tool_response_is_private_and_never_retried(monkeypatch):
+    import httpx
+    from apps.live_control_server.services.agent_context_assembler import assemble_agent_conversation_context
+    from apps.live_control_server.services.agent_turn_service import _policy_request_budget
+    from apps.live_control_server.services.saved_discussion import SavedDiscussion, rules_capability
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    invocation = assemble_agent_conversation_context(question="Can I move?").invocation
+    capability = rules_capability(graph=False)
+    invocation = replace(invocation,
+        context_packet=replace(invocation.context_packet, rules_capability=capability),
+        capability_policy=replace(invocation.capability_policy, policy_id=capability.policy_id))
+    events = []
+
+    def respond(request):
+        events.append("sent")
+        return httpx.Response(200, json={"status": "completed", "output": [{
+            "type": "function_call", "call_id": "call_1", "name": "lookup_rules",
+            "arguments": '{"private":"sentinel"}'}]})
+
+    result = SavedDiscussion(transport=httpx.MockTransport(respond)).run_with_provider_authorization(
+        invocation, lambda view: True, request_budget=_policy_request_budget(),
+        on_provider_lifecycle=lambda event: events.append(event["transition"]) or True,
+        on_graph_operation=lambda _: pytest.fail("unauthorized lookup"),
+        on_native_provider_reply=lambda _: pytest.fail("invalid capture"),
+        native_rules_capture_required=True)
+    assert events == ["sdk_entered", "sent", "outcome_unknown"]
+    assert result.status == "error" and "sentinel" not in repr(result)
+
+
+def test_response_usage_counts_cached_subset_once():
+    from apps.live_control_server.services.saved_discussion import _usage
+    from apps.live_control_server.services.agent_turn_trace import normalize_model_call_usage
+
+    usage = normalize_model_call_usage(_usage({"input_tokens": 100, "output_tokens": 30,
+        "input_tokens_details": {"cached_tokens": 80}, "output_tokens_details": {"reasoning_tokens": 10}}))
+    assert usage["uncached_input_tokens"] == 20 and usage["total_tokens"] == 130
+    assert usage["reasoning_tokens"] == 10
