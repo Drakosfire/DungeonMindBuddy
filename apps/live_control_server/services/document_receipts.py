@@ -98,6 +98,8 @@ def _work_receipt(job, run, rows, page):
         source="requested" if operation else "automatic", revision=revision,
         content_sha256=job["content_sha256"], session=job["session_number"] or request.get("session"),
         campaign_id=job["campaign_id"], state=state, operation_id=operation,
+        progress=dict(version=1, scheduled_at=job["scheduled_at"], completed_at=job["completed_at"])
+        if operation else None,
         profile=job["profile"] or (run and run["profile_id"]), reader_version=job["reader_version"],
         attempt_id=job["attempt_id"] or request.get("request_id"), attempt_state=raw,
         source_artifact_id=run["source_artifact_id"] if run else None,

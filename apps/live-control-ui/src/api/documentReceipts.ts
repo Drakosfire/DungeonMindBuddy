@@ -20,6 +20,8 @@ export type Receipt = {
   counts: Record<typeof categories[number], number> | null;
   refresh_pending?: boolean;
   attempt_state?: string | null;
+  operation_id?: string | null;
+  progress?: {version: 1; scheduled_at: string; completed_at: string | null} | null;
   publication: string;
   extraction: string;
   updated_at: string;
