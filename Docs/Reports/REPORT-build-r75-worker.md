@@ -21,3 +21,8 @@ the client measurement and can include retries. No response text is retained.
 Exercise the mixed interruption case in tests/test_build_ingestion_r0.py
 and tests/test_processing_timing.py. A second lease must recover without
 another provider pass. Disable collection to roll back measurement.
+
+Use the bounded execution ledger's attempt_counts for transport retries,
+conformance corrections and provider attempts, joined by the authorized
+receipt's exact run. A reader event is one logical invocation. Preserve
+missing totals as unknown. Cached tokens are a subset of input tokens.

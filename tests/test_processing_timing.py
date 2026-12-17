@@ -46,3 +46,12 @@ def test_failed_collector_cannot_change_worker_outcome():
         with pytest.raises(ValueError, match="original"), timing.worker_attempt(operation()):
             raise ValueError("original")
     unrelated_work()
+
+
+@pytest.mark.parametrize("cached", [None, 0, 4])
+def test_cached_tokens(cached):
+    events = []
+    with timing.collect_processing(events.append), timing.worker_attempt(operation()):
+        with timing.span("reader", reader_pass="actor_pass") as metrics:
+            metrics["usage"] = {} if cached is None else {"cached_tokens": cached}
+    assert events[0]["cached_tokens"] == cached

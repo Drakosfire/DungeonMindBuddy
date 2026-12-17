@@ -71,6 +71,7 @@ def span(stage, *, reader_pass=None):
                 usage = result.get("usage") or {}
                 event.update(reader_pass=reader_pass if reader_pass in _passes else "other",
                              input_tokens=_number(usage.get("input_tokens")),
+                             cached_tokens=_number(usage.get("cached_tokens")),
                              output_tokens=_number(usage.get("output_tokens")),
                              cost_usd=_number(result.get("cost_usd")),
                              provider_ms=_number(result.get("elapsed_ms")),
