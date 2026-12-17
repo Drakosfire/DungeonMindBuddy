@@ -2,6 +2,7 @@
 
 import gc
 import logging
+import os
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -14,6 +15,11 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
         if scope["type"] != "lifespan":
             await app(scope, receive, send)
             return
+
+        # App cutover preserves Docker's serving environment exactly. Set
+        # enrollment in the hosted process and honor an explicit operator opt-out.
+        if os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") == "production":
+            os.environ.setdefault("DMB_BUILD_AUTOSAVE", "1")
 
         async def report(message):
             if message["type"] == "lifespan.startup.complete":

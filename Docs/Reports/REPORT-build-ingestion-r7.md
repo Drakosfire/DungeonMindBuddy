@@ -37,4 +37,4 @@ R8 should consume authorized receipt and evidence identities, open the exact sou
 
 ## Hosted activation
 
-Dockerfile.production enables all four settings above for the hosted release after App 0252. For a UI rollback build with VITE_BUILD_AUTHORING=0. To stop new enrollment separately, set the build argument VITE_BUILD_AUTOSAVE=false and follow the allocation drain procedure above. Preserve the migrated database and use a compatible forward recovery image.
+Dockerfile.production enables the three frontend settings. After App 0252 the production ASGI worker defaults DMB_BUILD_AUTOSAVE to 1 at startup. An explicit 0 disables new enrollment. Keep container environment keys unchanged during App cutover. For a UI rollback build with VITE_BUILD_AUTHORING=0. To stop new enrollment separately, set the build argument VITE_BUILD_AUTOSAVE=false and follow the allocation drain procedure above. Preserve the migrated database and use a compatible forward recovery image.
