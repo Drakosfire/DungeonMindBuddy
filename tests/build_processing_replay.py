@@ -59,7 +59,7 @@ def test_browser(world_lane, monkeypatch):
     first = provider.run_pass
 
     def mixed(pass_name, **kwargs):
-        time.sleep(0.1)
+        time.sleep(float(os.getenv("PASS_SECONDS", "0.1")))
         data = first(pass_name, **kwargs)
         if pass_name == "location_pass":
             for name in ("Bridge", "Market"):
