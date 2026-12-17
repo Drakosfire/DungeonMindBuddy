@@ -3,6 +3,9 @@ run-name: Deploy Buddy ${{ inputs.revision }}
 
 on:
   workflow_call:
+    secrets:
+      BUDDY_DEPLOY_KEY:
+        required: true
     inputs:
       revision:
         type: string

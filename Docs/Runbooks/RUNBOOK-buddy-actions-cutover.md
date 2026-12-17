@@ -44,6 +44,10 @@ gh workflow run publish-buddy-image.yml --ref main \
 Publication still defaults to build and publish only. The publisher records
 the manifest digest and verifies its config digest against the local image ID.
 Activation uses these outputs in the existing protected production queue.
+Keep BUDDY_DEPLOY_KEY in buddy-production only. The activation call explicitly
+passes that secret by name and the called job binds the production environment.
+Omitting the mapping left the key empty in run 50090694198. Never put the key
+in the build environment or inherit unrelated secrets.
 Require a successful activation job, staged and live receipts, public checks
 and the affected signed-in smoke check. If activation fails, reconcile receipts
 and the healthy serving identity before using the separate deployment dispatch
