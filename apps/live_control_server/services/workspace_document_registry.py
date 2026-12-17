@@ -242,6 +242,7 @@ class CreateWorldOwnedRunbookRequestV2(BaseModel):
 
 class UpdateWorkspaceDocumentMetadataRequest(BaseModel):
     recap_campaign_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    recap_binding: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     register_recap_campaign: Literal[True] | None = None
     recap_session: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     title: str | None = None

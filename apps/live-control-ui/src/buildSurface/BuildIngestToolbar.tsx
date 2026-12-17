@@ -4,7 +4,7 @@ import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSessio
 import { useBuildExtraction } from "./useBuildExtraction";
 import {useSelectedWorld} from "../selectedWorld/SelectedWorldContext";
 import type {SessionEvidenceRef} from "../playSurface/review/sessionEvidenceApi";
-import {BuildRecapConfiguration} from "./BuildRecapConfiguration";
+import {BuildRecapConfiguration, RegisteredRecap, validSession} from "./BuildRecapConfiguration";
 import { useBuildNativeWorldSourceEvidence } from "./useBuildNativeWorldSourceEvidence";
 
 import { deferredComponent } from "../ui/deferredComponent";
@@ -17,21 +17,29 @@ interface BuildIngestToolbarProps {
   reviewTarget?: HTMLElement | null;
 }
 
-export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIngestToolbarProps) {
+export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
+  const selected = useSelectedWorld();
+  const worldId = selected.kind === "managed" ? selected.worldId : null;
+  return <ScopedToolbar key={JSON.stringify([props.documentId, worldId])} {...props} worldId={worldId} />;
+}
+
+function ScopedToolbar({ documentId, target, reviewTarget, worldId }: BuildIngestToolbarProps & { worldId: string | null }) {
   const menuRef=useRef<HTMLDetailsElement>(null);
   const reviewPanelId=useId();
   const reviewOpener=useRef<HTMLButtonElement>(null);
   const reviewPanel=useRef<HTMLDivElement>(null);
   const canvas = useMarkdownCanvasSession();
-  const selectedWorld=useSelectedWorld();
-  const worldId=selectedWorld.kind==="managed"?selectedWorld.worldId:null;
-  const [mode,setMode]=useState<"worldbuilding"|"recap">("worldbuilding");
+  const [draftMode, setDraftMode] = useState<"worldbuilding" | "recap">("worldbuilding");
+  const page = canvas.documentId === documentId ? canvas.record : null;
+  const savedRecapSession = page?.recap_session;
+  const mode = savedRecapSession != null ? "recap" : draftMode;
+  const [external, setExternal] = useState(false);
+  const externalMode = external && savedRecapSession == null;
+  const [registered, setRegistered] = useState<{ campaignId: string; session: number } | null>(null);
   const [campaignId,setCampaignId]=useState("");
   const [session,setSession]=useState("");
   const [savingRecapSession, setSavingRecapSession] = useState(false);
-  const [recapSessionError, setRecapSessionError] = useState<string | null>(null);
   const [evidence,setEvidence]=useState<SessionEvidenceRef[]>([]);
-  useEffect(()=>{setMode("worldbuilding");setCampaignId("");setSession("");setEvidence([]);setRecapSessionError(null);},[documentId,worldId]);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewMounted, setReviewMounted] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -46,6 +54,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   if (selection.documentId !== documentId) setSelection({ documentId, profile: "pilot" });
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const {
     automaticComplete, routineLaunchAllowed, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
@@ -58,47 +67,22 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     run,
     launch,
     refresh, pendingWorldbuilding, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests, pendingRecap, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,
-  } = useBuildExtraction({ documentId, profile, worldId, recap:mode==="recap"?{worldId:worldId??"",campaignId,session:Number(session),evidence}:null });
+  } = useBuildExtraction({
+    documentId, profile, worldId,
+    recap: mode === "recap" ? {
+      worldId: worldId ?? "",
+      campaignId: externalMode ? campaignId : registered?.campaignId ?? page?.recap_campaign_id ?? "",
+      session: externalMode ? Number(session) : registered?.session ?? savedRecapSession ?? 0,
+      evidence: externalMode ? evidence : [],
+    } : null,
+  });
 
   const sourceVisible = target === undefined || (target !== null && menuOpen);
   const sourceRevision = document?.status === "active" && document.content_status === "committed"
     ? document.revision : null;
   const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible, automaticComplete);
-  const savedRecapSession = document?.recap_session;
-  const savedRecapCampaign = document?.recap_campaign_id;
-  const documentCampaign = document?.campaign_id;
-  const documentWorld = document?.world_id;
-  useEffect(() => {
-    if (savedRecapSession != null && savedRecapCampaign) {
-      setMode("recap");
-      setCampaignId(savedRecapCampaign);
-      setSession(String(savedRecapSession));
-    }
-  }, [documentId, savedRecapCampaign, savedRecapSession]);
-
-  const canSaveRecapSession = document?.status === "active"
-    && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(campaignId)
-    && (!documentCampaign || documentCampaign === documentWorld || campaignId === documentCampaign)
-    && Number.isInteger(Number(session)) && Number(session) >= 1 && Number(session) <= 2147483647
-    && (Number(session) !== savedRecapSession || campaignId !== savedRecapCampaign) && !pendingRecap;
-
-  async function saveRecapSession(registerCampaign = false) {
-    if (!document || !canSaveRecapSession) return;
-    setSavingRecapSession(true);
-    setRecapSessionError(null);
-    try {
-      const result = await canvas.updateDocumentMetadata({
-        recap_campaign_id: campaignId,
-        recap_session: Number(session),
-        ...(registerCampaign ? { register_recap_campaign: true } : {}),
-      });
-      if (!result.ok) setRecapSessionError(result.reason);
-    } catch (error) {
-      setRecapSessionError(error instanceof Error ? error.message : "Could not save the recap session.");
-    } finally {
-      setSavingRecapSession(false);
-    }
-  }
+  const settingsBusy = launching || reviewBusy || pendingRecap || savingRecapSession;
+  const worldMatches = worldId && document?.world_id === worldId;
 
   const reviewAction = canOpenGraphReview && handoff ? (
     <button ref={reviewOpener} type="button" className="surface-context-action"
@@ -120,18 +104,26 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const automaticText = !routineLaunchAllowed && mode === "worldbuilding";
   const content = (
     <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build source processing">
-      <label>Run mode<select aria-label="Run mode" value={mode} disabled={launching||reviewBusy}
-        onChange={e => {
-          const next = e.target.value === "recap" ? "recap" : "worldbuilding";
-          setMode(next);
-          if (next === "recap" && !campaignId && documentCampaign !== documentWorld) {
-            setCampaignId(documentCampaign ?? "");
-          }
-        }}>
-        <option value="worldbuilding" disabled={savedRecapSession != null}>Worldbuilding</option><option value="recap">Recap</option></select></label>
-      <p>Configuration changes apply to the next extraction. The current run keeps its original source and mode.</p>
-      {mode==="recap"?<BuildRecapConfiguration documentId={documentId} worldId={worldId} campaignId={campaignId} session={session} evidence={evidence}
-        onCampaign={(value)=>{setRecapSessionError(null);setCampaignId(value);}} onSession={setSession} onEvidence={setEvidence} disabled={launching||reviewBusy||pendingRecap||savingRecapSession}/>:!automaticText && <label>
+      <div role="group" aria-label="Document type" className="build-source-mode-toggle">
+        <button type="button" className="build-source-mode-toggle__button" aria-pressed={mode === "worldbuilding"}
+          disabled={settingsBusy || savedRecapSession != null}
+          onClick={() => { setDraftMode("worldbuilding"); setExternal(false); }}>Worldbuilding</button>
+        <button type="button" className="build-source-mode-toggle__button" aria-pressed={mode === "recap"}
+          disabled={settingsBusy} onClick={() => setDraftMode("recap")}>Recap</button>
+      </div>
+      {mode === "recap" ? <>
+        {worldMatches && document?.status === "active" && worldId ? <>
+          {externalMode ? <BuildRecapConfiguration documentId={documentId} worldId={worldId}
+            campaignId={campaignId} session={session} evidence={evidence}
+            onCampaign={setCampaignId} onSession={setSession} onEvidence={setEvidence} disabled={settingsBusy}/>
+          : (sourceVisible || hasOpened) && <RegisteredRecap page={document} worldId={worldId} disabled={settingsBusy}
+              key={JSON.stringify([document.recap_campaign_id, savedRecapSession])} onSaving={setSavingRecapSession} onSelection={setRegistered}/>}
+          {savedRecapSession == null && <button type="button" disabled={settingsBusy} aria-pressed={externalMode}
+            onClick={() => setExternal(!externalMode)}>
+            {externalMode ? "Use a registered campaign" : "Use an external group"}
+          </button>}
+        </> : <p>Select this page’s World to configure a recap.</p>}
+      </> : !automaticText && <label>
         Extraction approach
         <select aria-label="Extraction approach" value={profile} disabled={launching}
           onChange={(event) => setSelection({ documentId, profile: event.target.value === "gazetteer" ? "gazetteer" : "pilot" })}>
@@ -139,20 +131,6 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
           <option value="gazetteer">Gazetteer — places, people and setting details</option>
         </select>
       </label>}
-      {mode === "recap" && (
-        <div>
-          <button type="button" disabled={!canSaveRecapSession || savingRecapSession || launching || reviewBusy}
-            onClick={() => void saveRecapSession()}>
-            {savingRecapSession ? "Saving session…" : "Save recap session"}
-          </button>
-          {recapSessionError === "Campaign is absent from this World." && (
-            <button type="button" disabled={!canSaveRecapSession || campaignId.length > 128 || savingRecapSession || launching || reviewBusy}
-              onClick={() => void saveRecapSession(true)}>Create campaign and save recap session</button>
-          )}
-          {savedRecapSession != null && <p role="status">Saved for session {savedRecapSession}.</p>}
-          {recapSessionError && <p role="alert">{recapSessionError}</p>}
-        </div>
-      )}
       {pendingWorldbuilding&&<div role="status"><p>A saved Worldbuilding extraction needs recovery. Checking its status does not start another extraction.</p>
         <button disabled={launching||reviewBusy} onClick={()=>void recoverWorldbuilding()}>Check saved Worldbuilding extraction</button>
         <button disabled={launching||reviewBusy} onClick={()=>void recoverWorldbuilding(true)}>Retry saved Worldbuilding request</button>
@@ -221,13 +199,13 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             onClick={() => void launch("gazetteer")}>
             <span aria-hidden="true">↗ </span>Run gazetteer extraction
           </button>}
-          {!automaticText && savedRecapSession == null && <button
+          {!automaticText && savedRecapSession == null && (mode === "worldbuilding" || externalMode) && <button
             type="button"
             data-testid="build-extract-button"
             onClick={() => {
               void launch();
             }}
-            disabled={!canLaunch || reviewBusy || (mode==="recap"&&(!worldId||!campaignId.trim()||!Number.isInteger(Number(session))||Number(session)<1))}
+            disabled={!canLaunch || reviewBusy || (mode === "recap" && (!worldMatches || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(campaignId) || !validSession(session)))}
           >
             {launching ? "Extracting…" : "Extract"}
           </button>}
@@ -261,7 +239,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   // Keeping content mounted while collapsed also preserves the selected profile.
   const toolbar = target === undefined ? content : target ? createPortal(
     <div className="build-extraction-entry">
-      <details ref={menuRef} className="build-extraction-menu" onToggle={event => setMenuOpen(event.currentTarget.open)}><summary>Extraction</summary>{content}</details>
+      <details ref={menuRef} className="build-extraction-menu" onToggle={event => { setMenuOpen(event.currentTarget.open); if (event.currentTarget.open) setHasOpened(true); }}><summary>Extraction</summary>{content}</details>
       {reviewAction}
     </div>, target,
   ) : null;

@@ -581,6 +581,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page,
             ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_metadata,
             ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): access.resolve_hosted_build_page,
+            ("GET", "/api/live/workspace-documents/{document_id}/recap-campaigns"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("GET", "/api/live/threat-drafts"): access.resolve_hosted_statblock_inventory,
@@ -3006,6 +3007,24 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
 
     binding = SimpleNamespace(managed_world_id="managed", native_world_id="managed-native", binding_version=1)
 
+    listing = f"{document}/recap-campaigns"
+    calls = []
+    token = recap_ingest_context.recap_binding_token(binding)
+
+    def campaigns(world):
+        calls.append(world)
+        return token, ["winter-campaign"]
+
+    monkeypatch.setattr(recap_ingest_context, "list_recap_campaigns", campaigns)
+    assert hosted.client.request("GET", listing, session="other-session").status_code == 403
+    assert hosted.client.request("GET", listing + "?world_id=elsewhere").status_code == 403
+    assert calls == []
+    listed = hosted.client.request("GET", listing)
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == {"world_id": "managed", "binding": token, "campaign_ids": ["winter-campaign"], "can_create": True}
+    assert calls == ["managed"]
+    recap["recap_binding"] = token
+
     def verified_recap_context(*, managed_world_id, campaign_id):
         assert managed_world_id == "managed"
         if campaign_id != "winter-campaign":
@@ -3036,6 +3055,9 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
             lambda _: SimpleNamespace(managed_world_id="managed", native_world_id="new-native", binding_version=2),
         )
         assert hosted.client.request("PATCH", document, json=recap).status_code == 409
+    for registration in ({}, {"register_recap_campaign": True}):
+        stale = {**recap, **registration, "recap_binding": "0" * 64}
+        assert hosted.client.request("PATCH", document, json=stale).status_code == 409
     saved_recap = hosted.client.request("PATCH", document, json=recap)
     assert saved_recap.status_code == 200, saved_recap.text
     assert hosted.client.request("PATCH", document, json=recap).status_code == 409

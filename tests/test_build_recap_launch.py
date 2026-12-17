@@ -145,7 +145,7 @@ def test_unauthenticated_launch_and_recovery_never_touch_source(tmp_path,request
             'document_id':str(request_body.document_id),'managed_world_id':'managed-a'}).status_code==503
 
 
-@pytest.mark.parametrize('field,value',[('session',True),('expected_revision',True),('mode','worldbuilding'),('raw_text','foreign source'),('model_id','unapproved')])
+@pytest.mark.parametrize('field,value',[('session',True),('session',2147483648),('expected_revision',True),('mode','worldbuilding'),('raw_text','foreign source'),('model_id','unapproved')])
 def test_launch_body_refuses_implicit_reinterpretation(request_body,field,value):
     with pytest.raises(ValidationError):BuildRecapLaunchRequest.model_validate({**request_body.model_dump(mode='json'),field:value})
 
