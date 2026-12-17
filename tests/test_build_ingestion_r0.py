@@ -664,7 +664,7 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
 
             for session, campaign, mention in ((29, "winter", "the Bridge before dawn"),
                                                (28, "other", "the Bridge in a different campaign"),
-                                               (30, "winter", "Bridgeport"), (32, "winter", "a later Bridge")):
+                                               (32, "winter", "a later Bridge")) + ((30, "winter", "Bridgeport"),) * 12:
                 prior = pages.create_page(world_id=world, title=f"Earlier {session}")
                 prior, _ = _save(world, prior, f"Pippa saw {mention}.")
                 prior_id = str(prior.page.work_object_id)
@@ -697,6 +697,27 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
                 response = client.get("/document-findings", params=target)
                 assert response.status_code == 409 and "before dawn" not in response.text
             assert client.get("/document-findings", params=target).json()["history"] == []
+
+            from apps.live_control_server.services.document_readiness import request_processing
+            enrolled = pages.create_page(world_id=world, title="Session 27", require_processing_intent=True)
+            enrolled, earlier_rev = _save(world, enrolled, "Pippa crossed the Bridge.")
+            enrolled_id = str(enrolled.page.work_object_id)
+            enrolled = pages.update_page(enrolled_id, world_id=world, expected_revision=enrolled.page.object_revision,
+                                         recap_campaign_id="winter", recap_session=27)
+            token = context.recap_binding_token(binding)
+            request_processing(world_id=world, document_id=enrolled_id, expected_revision=enrolled.page.object_revision,
+                               expected_content_sha256=earlier_rev.content_sha256, kind="recap", campaign_id="winter",
+                               session=27, request_id=uuid4(), subject="owner", binding_token=token)
+
+            def earlier(subject, token):
+                return service.store.earlier_mentions(world, "winter", 31, "Bridge", subject, token)
+
+            assert [row["quote"] for row in earlier("owner", token)] == ["Pippa crossed the Bridge."]
+            assert not earlier("other", token)
+            assert not earlier("owner", "0"*64)
+            assert client.get("/document-findings", params=target).json()["history"] == []
+            _save(world, enrolled, "An unprocessed edit to the Bridge.")
+            assert not earlier("owner", token)
             assert len(provider.calls) == 7 and fixture.repo.get_head(SPACE_ID) == head
             assert read_publication_candidates(work.work_id, binding_version=3) == journal
 

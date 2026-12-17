@@ -1,7 +1,6 @@
 """Read verified recap passages without opening a new operation or publishing claims."""
 
 from hashlib import sha256
-import re
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
@@ -92,19 +91,13 @@ def _findings(data, decisions, provisional, finding_key):
 def _history(world, page, label, subject, binding):
     if not label.strip() or len(label) > 200:
         return [], {}
-    pattern = re.compile(r"(?<!\w)" + re.escape(label) + r"(?!\w)", re.IGNORECASE)
     rows = store.earlier_mentions(world, page["campaign_id"], page["session"], label,
                                   subject, recap_binding_token(binding))
     items, pins = [], {}
     for row in rows:
-        text = row["markdown"]
-        match = pattern.search(text)
-        if not match or sha256(text.encode()).hexdigest() != row["content_sha256"]:
-            continue
         pins[row["work_object_id"]] = row["object_revision"]
         query = urlencode(dict(world=world, documentId=str(row["work_object_id"]), campaign=world))
-        items.append(dict(session=row["recap_session"], href=f"/build?{query}",
-                          quote=text[max(0, match.start()-90):match.end()+90]))
+        items.append(dict(session=row["recap_session"], href=f"/build?{query}", quote=row["quote"]))
     return items, pins
 
 
