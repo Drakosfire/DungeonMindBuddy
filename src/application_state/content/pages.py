@@ -129,6 +129,7 @@ def create_page(
     document_id: str | None = None,
     authorize_allocation=None,
     first_save: bool = False,
+    require_processing_intent: bool = False,
 ) -> PageState:
     """Allocate one page. Connected intent approval belongs to its operation owner."""
     if not world_id or world_id != world_id.strip() or get_world(world_id) is None:
@@ -136,6 +137,10 @@ def create_page(
             "registered World is required for an authored page"
         )
     metadata = PageMetadata.model_validate((metadata or PageMetadata()).model_dump())
+    if type(require_processing_intent) is not bool or (
+        require_processing_intent and metadata.connected_page_operation_id is not None
+    ):
+        raise ApplicationStateValidationError("Invalid authored page processing policy")
     if first_save and (not document_id or metadata.connected_page_operation_id is not None):
         raise ApplicationStateValidationError("A first save needs its own page allocation")
     ident = content._require_uuid(document_id) if document_id else uuid4()
@@ -151,10 +156,14 @@ def create_page(
                 conn, ident, kind="worldbuilding_source", world_id=world_id, title=title, campaign_id=campaign_id,
             ) is not None:
                 existing = _state(conn, str(ident), world_id)
-                if existing.metadata != metadata:
+                enrolled, = conn.execute(
+                    "SELECT require_processing_intent FROM content.page_metadata WHERE work_object_id = %s",
+                    (ident,),
+                ).fetchone()
+                if enrolled != require_processing_intent or existing.metadata != metadata:
                     raise ApplicationStateConflictError("Changed page metadata on first-save retry")
                 return existing
-            _insert_page(conn, ident, world_id, title, campaign_id, metadata)
+            _insert_page(conn, ident, world_id, title, campaign_id, metadata, require_processing_intent)
             return _state(conn, str(ident), world_id)
     except psycopg.IntegrityError:
         # Only return the original active allocation. Never rewrite a retried
@@ -178,7 +187,7 @@ def create_page(
 
 
 
-def _insert_page(conn, ident, world_id, title, campaign_id, metadata):
+def _insert_page(conn, ident, world_id, title, campaign_id, metadata, require_processing_intent=False):
     now = repo.now_utc()
     page = AuthoredPageObject(
         work_object_id=ident,
@@ -192,8 +201,9 @@ def _insert_page(conn, ident, world_id, title, campaign_id, metadata):
     repo.insert_work_object(conn, page)
     conn.execute(
         """INSERT INTO content.page_metadata
-        (work_object_id,document_class,authority_state,visibility_state,connected_page_operation_id,recap_campaign_id,recap_session)
-        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+        (work_object_id,document_class,authority_state,visibility_state,connected_page_operation_id,
+         recap_campaign_id,recap_session,require_processing_intent)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             ident,
             metadata.document_class,
@@ -202,6 +212,7 @@ def _insert_page(conn, ident, world_id, title, campaign_id, metadata):
             metadata.connected_page_operation_id,
             metadata.recap_campaign_id,
             metadata.recap_session,
+            require_processing_intent,
         ),
     )
 

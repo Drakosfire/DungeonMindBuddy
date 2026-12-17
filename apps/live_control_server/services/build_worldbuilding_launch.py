@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable
 from uuid import UUID, uuid5
 
+from application_state.ingest.document_work import requires_processing_intent
 from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
 from apps.live_control_server.services.graph_run_registry import GraphRunRegistryError, create_extraction_run, get_extraction_run
 from apps.live_control_server.services.source_artifact_registry import create_source_artifact_from_workspace_document
@@ -107,6 +108,8 @@ def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchReques
         raise GraphRunRegistryError('Build source belongs to another World', status_code=409)
     if record.revision != body.expected_revision:
         raise GraphRunRegistryError('Build document revision changed', status_code=409)
+    if not automatic and requires_processing_intent(body.managed_world_id, body.document_id):
+        raise GraphRunRegistryError("Process this page through its saved document", status_code=409)
     if record.recap_session is not None:
         raise GraphRunRegistryError('Saved recaps use the recap reader', status_code=409)
     if authorize is not None:

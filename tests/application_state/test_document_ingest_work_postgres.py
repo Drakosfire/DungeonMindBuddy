@@ -28,9 +28,9 @@ from application_state.world_catalog.service import create_world
 from tests.application_state.database_fixture import empty_app_state
 
 
-def _page():
+def _page(*, enrolled=False):
     world = create_world(name="C1 corpus", owner_subject="subject:document-owner").record.world_id
-    return world, pages.create_page(world_id=world, title="Corpus notes")
+    return world, pages.create_page(world_id=world, title="Corpus notes", require_processing_intent=enrolled)
 
 
 def _save(world, page, markdown):
@@ -89,11 +89,15 @@ def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(
     assert search_unresolved_document_mentions(world, "lodie") == []
 
 
-def test_recap_settings_replace_old_lore_support_without_a_body_edit(application_state_dsn):
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_recap_settings_replace_old_lore_support_without_a_body_edit(application_state_dsn, enrolled):
     from application_state.unit_of_work import unit_of_work
 
-    world, page = _page()
+    world, page = _page(enrolled=enrolled)
     saved, revision = _save(world, page, "The party crossed the winter bridge.\n")
+    if enrolled:
+        saved = _classify_lore(saved)
+        _process(saved, revision)
     lore, = pending_document_work()
     previous_support, = pending_document_support_work()
     candidate = save_publication_candidate(PublicationCandidate(
@@ -120,6 +124,9 @@ def test_recap_settings_replace_old_lore_support_without_a_body_edit(application
         saved.page.work_object_id, revision.content_sha256
     ]
     assert policy.recap_source_revision_floor == recap.page.object_revision
+    if enrolled:
+        assert pending_document_work() == []
+        assert not complete_document_work(lore, lambda *_: pytest.fail("old work applied"))
     renamed = pages.update_page(
         document, world_id=world, expected_revision=recap.page.object_revision, title="Renamed recap",
     )
@@ -312,8 +319,9 @@ def test_locked_document_completion_defers_without_consuming_work(application_st
     assert complete_document_work(work, lambda *_: None)
 
 
-def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
-    world, page = _page()
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn, enrolled):
+    world, page = _page(enrolled=enrolled)
     document_id = str(page.page.work_object_id)
     with psycopg.connect(application_state_dsn) as conn:
         native_world, = conn.execute(
@@ -389,6 +397,8 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     revived, = pending_document_support_work()
     assert revived.generation > discarded.generation
     assert revived.status == "active"
+    if enrolled:
+        assert pending_document_work() == []
     assert current_visibility() == {newer_support: "internal"}
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute(
@@ -592,3 +602,196 @@ def test_startup_reconciliation_retries_transient_database_failure(monkeypatch):
 
     asyncio.run(run())
     assert len(attempts) == 2
+
+
+def _classify_lore(saved):
+    return pages.update_page(
+        str(saved.page.work_object_id), world_id=saved.page.world_id,
+        expected_revision=saved.page.object_revision,
+        metadata=saved.metadata.model_copy(update={"document_class": "lore"}),
+    )
+
+
+def _process(saved, revision, **overrides):
+    from apps.live_control_server.services.document_readiness import request_processing
+
+    return request_processing(**{
+        "world_id": saved.page.world_id, "document_id": str(saved.page.work_object_id),
+        "expected_revision": saved.page.object_revision, "expected_content_sha256": revision.content_sha256,
+        "kind": "worldbuilding", **overrides,
+    })
+
+
+def test_enrolled_saves_and_restarts_require_fresh_intent(application_state_dsn):
+    from application_state.errors import ApplicationStateConflictError
+
+    world, saved = _page(enrolled=True)
+    source_id = saved.page.work_object_id
+    for n in range(20):
+        saved, revision = _save(world, saved, f"Lantern account {n}.\n")
+        saved = pages.update_page(
+            str(source_id), world_id=world, expected_revision=saved.page.object_revision,
+            title=f"Revision {n}",
+        )
+        assert pending_document_work() == []
+    assert document_work.reconcile_document_work() == 0
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work").fetchone() == (0,)
+    with pytest.raises(ApplicationStateConflictError):
+        _process(saved, revision, expected_content_sha256="0" * 64)
+    with pytest.raises(ApplicationStateConflictError):
+        _process(saved, revision, expected_revision=saved.page.object_revision - 1)
+    assert pending_document_work() == []
+    saved = _classify_lore(saved)
+    assert pending_document_work() == []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, retry = pool.map(lambda _: _process(saved, revision), range(2))
+    assert first == retry and first.authored_markdown and not first.is_recap
+    assert pending_document_work(automatic_reader_only=True) == [first]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("DELETE FROM ingest.document_revision_work WHERE work_id = %s", (first.work_id,))
+    assert document_work.reconcile_document_work() == 1
+    recovered, = pending_document_work(automatic_reader_only=True)
+    assert recovered == _process(saved, revision)
+    renamed = pages.update_page(
+        str(source_id), world_id=world, expected_revision=saved.page.object_revision, title="Final",
+    )
+    assert document_work.current_markdown_reader_input(world, source_id, pending=recovered) is None
+    current = _process(renamed, revision)
+    assert current.work_id != recovered.work_id
+    assert not complete_document_work(recovered, lambda *_: pytest.fail("stale context applied"))
+    assert complete_document_work(current, lambda *_: None)
+    assert _process(renamed, revision) == replace(current, completed=True)
+    _save(world, renamed, "Another draft.\n")
+    assert document_work.reconcile_document_work() == 0
+    assert pending_document_work() == []
+
+
+def test_enrolled_recap_only_runs_for_current_verified_membership(application_state_dsn, monkeypatch):
+    from types import SimpleNamespace
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import recap_ingest_context as context
+
+    world, page = _page(enrolled=True)
+    saved, revision = _save(world, page, "The tower fell.\n")
+    doc = str(saved.page.work_object_id)
+    recap = pages.update_page(
+        doc, world_id=world, expected_revision=saved.page.object_revision,
+        recap_campaign_id="winter", recap_session=8,
+    )
+    assert document_work.reconcile_document_work() == 0
+    assert pending_document_work() == []
+    with pytest.raises(ApplicationStateConflictError):
+        _process(recap, revision)
+    with psycopg.connect(application_state_dsn) as conn:
+        native, version = conn.execute(
+            """UPDATE workspace.world_native_binding SET status='active', validated_at='test',
+               validated_head_revision_id='rev', initialization_revision_id='rev'
+               WHERE world_id=%s RETURNING native_world_id, binding_version""", (world,),
+        ).fetchone()
+
+    def verify(*, managed_world_id, campaign_id):
+        assert managed_world_id == world
+        if campaign_id != "winter":
+            raise context.RecapIngestContextError("Not a member", code="absent")
+        return SimpleNamespace(native_world_id=native, binding_version=version)
+
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", verify)
+    target = dict(kind="recap", campaign_id="winter", session=8)
+    with pytest.raises(context.RecapIngestContextError):
+        _process(recap, revision, **(target | {"campaign_id": "unknown"}))
+    with pytest.raises(ApplicationStateConflictError):
+        _process(recap, revision, **(target | {"session": 9}))
+    assert pending_document_work() == []
+    work = _process(recap, revision, **target)
+    assert work.is_recap and work == _process(recap, revision, **target)
+    assert pending_document_work(automatic_reader_only=True) == [work]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version=binding_version+1 WHERE world_id=%s", (world,))
+    assert pending_document_work() == []
+    with pytest.raises(ApplicationStateConflictError, match="World changed"):
+        _process(recap, revision, **target)
+    version += 1
+    current = _process(recap, revision, **target)
+    assert current.work_id != work.work_id
+    pages.update_page(
+        doc, world_id=world, expected_revision=recap.page.object_revision,
+        recap_campaign_id="summer", recap_session=9,
+    )
+    assert not complete_document_work(current, lambda *_: pytest.fail("old campaign applied"))
+    assert pending_document_work() == []
+
+
+def test_enrolled_pages_reject_manual_extraction(application_state_dsn, tmp_path, monkeypatch):
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import build_extraction
+    from apps.live_control_server.services import build_recap_launch, build_worldbuilding_launch
+    from apps.live_control_server.services.source_artifact_registry import SourceArtifactRegistryError
+
+    world, page = _page(enrolled=True)
+    saved, revision = _save(world, page, "A tower stands.\n")
+    body = dict(
+        document_id=str(saved.page.work_object_id), expected_revision=saved.page.object_revision,
+        expected_content_sha256=revision.content_sha256,
+    )
+    with pytest.raises(HTTPException, match="saved document") as denied:
+        build_extraction.post_extraction_run(body)
+    assert denied.value.status_code == 409
+    launch = dict(body, managed_world_id=world, request_id=uuid4())
+    with pytest.raises(build_worldbuilding_launch.GraphRunRegistryError, match="saved document"):
+        build_worldbuilding_launch.launch_build_worldbuilding(
+            tmp_path, build_worldbuilding_launch.BuildWorldbuildingLaunchRequest(
+                **launch, profile_id="worldbuilding_gazetteer_v1", profile_version="1.10",
+            ),
+        )
+    from graph_memory.ingestion.native_recap_source import SourceScope
+    scope = SourceScope(managed_world_id=world, native_world_id="native", binding_version=1, campaign_id="winter")
+    monkeypatch.setattr(build_recap_launch, "resolve_recap_source_scope", lambda **_: scope)
+    assert not document_work.requires_processing_intent("other", saved.page.work_object_id)
+    with pytest.raises(SourceArtifactRegistryError, match="saved document"):
+        build_recap_launch.launch_build_recap(
+            tmp_path, build_recap_launch.BuildRecapLaunchRequest(**launch, campaign_id="winter", session=1),
+        )
+    assert pending_document_work() == []
+
+
+def test_readiness_upgrade_preserves_legacy_work_and_does_not_replay_drafts(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    from uuid import uuid4
+    from alembic import command
+    from application_state import cli
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from application_state.content import repository as repo
+    from application_state.content.types import AuthoredPageObject
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        previous = "20261216_0250"
+        command.upgrade(cli.alembic_config(), previous)
+        with monkeypatch.context() as old:
+            old.setattr(cli, "_alembic_head", lambda: previous)
+            world = create_world(name="Legacy", owner_subject="subject:writer").record.world_id
+            ident = uuid4()
+            now = repo.now_utc()
+            with psycopg.connect(dsn) as conn:
+                repo.insert_work_object(conn, AuthoredPageObject(
+                    work_object_id=ident, world_id=world, campaign_id=None, title="Notes",
+                    object_revision=1, created_at=now, updated_at=now,
+                ))
+                conn.execute(
+                    """INSERT INTO content.page_metadata (work_object_id, authority_state, visibility_state)
+                       VALUES (%s, 'draft', 'internal')""", (ident,),
+                )
+            _save(world, pages.get_page(str(ident), world_id=world), "Legacy notes.\n")
+            original, = pending_document_work()
+        upgrade_to_head(dsn=dsn)
+        assert pending_document_work() == [original]
+        assert not document_work.requires_processing_intent(world, ident)
+        draft = pages.create_page(world_id=world, title="Draft", require_processing_intent=True)
+        _save(world, draft, "Unclassified prose.\n")
+        legacy = pages.create_page(world_id=world, title="After disabling enrolment")
+        _save(world, legacy, "Automatic processing.\n")
+        assert document_work.reconcile_document_work() == 0
+        assert [w.source_id for w in pending_document_work()] == [ident, legacy.page.work_object_id]
