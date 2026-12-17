@@ -132,6 +132,9 @@ def test_publisher_keeps_graph_builds_distinct_and_default_off():
     workflow = (SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml").read_text()
     dockerfile = (SCRIPT.parents[1] / "Dockerfile.production").read_text()
     assert "ARG VITE_HOSTED_GUEST_GRAPH=0" in dockerfile
+    install, compile_step = dockerfile.split("RUN npm ci --omit=dev", 1)
+    assert "ARG VITE_" not in install
+    assert "ARG VITE_HOSTED_GUEST_GRAPH=0" in compile_step.split("RUN npm run build", 1)[0]
     assert "hosted_guest_graph:" in workflow
     assert "default: false" in workflow
     assert "VITE_HOSTED_GUEST_GRAPH=\"$GUEST_GRAPH\"" in workflow
