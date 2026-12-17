@@ -1,3 +1,5 @@
+import {useState, type ReactNode} from "react";
+import {SurfaceContextPopover} from "../surfaceInteraction/contextHost";
 import {createPortal} from "react-dom";
 import type {ProcessingState, Receipt} from "../api/documentReceipts";
 import {useMarkdownCanvasSession} from "../markdownCanvas/MarkdownCanvasSession";
@@ -51,7 +53,16 @@ function Details({item, worldId}: {item: Receipt; worldId: string}) {
 export function ProcessingReceipt({worldId, documentId, revision, digest, dirty}: {
   worldId: string; documentId: string; revision: number; digest: string; dirty: boolean;
 }) {
-  const {data, stale, denied} = useDocumentReceipts(worldId, documentId, revision, digest);
+  const result = useDocumentReceipts(worldId, documentId, revision, digest);
+  return <ReceiptDetails {...{result,worldId,revision,digest,dirty}} />;
+}
+
+export type ReceiptResult = ReturnType<typeof useDocumentReceipts>;
+
+export function ReceiptDetails({result,worldId,revision,digest,dirty}: {
+  result:ReceiptResult; worldId:string; revision:number; digest:string; dirty:boolean;
+}) {
+  const {data,stale,denied} = result;
   if (!data) return <div className="build-processing-receipt" role="status">
     {denied ? "Processing details unavailable. Check access." : stale ? "Waiting to confirm processing…" : "Checking processing…"}
   </div>;
@@ -89,4 +100,44 @@ export function BuildProcessingReceipt({worldId, documentId, target}: {
       || record.kind !== "worldbuilding_source" || record.status !== "active") return null;
   return createPortal(<ProcessingReceipt worldId={worldId} documentId={documentId} dirty={dirty}
     revision={snapshot.loaded_revision} digest={snapshot.content_sha256} />, target);
+}
+
+export function receiptSummary(result:ReceiptResult) {
+  if (result.denied) return "Check access";
+  if (result.stale) return "Reconnecting…";
+  const data = result.data;
+  if (!data) return "Checking…";
+  const current = data.current;
+  if (!current) return data.history.length ? "Earlier result" : "Page status";
+  if (current.publication === "failed") return "Publication failed";
+  if (current.publication === "no_change") return "No changes";
+  if (current.refresh_pending) return "Checking…";
+  if (current.state === "unknown") return "Unconfirmed";
+  if (current.state === "interrupted") return "Interrupted";
+  if (current.state === "reconciling") return "Checking…";
+  if (current.state === "queued") return "Queued";
+  if (current.state === "failed") return "Processing failed";
+  const c = current.counts;
+  if (c && ["completed","partial"].includes(current.state)) {
+    const counts = [c.created && c.created+" new", c.changed && c.changed+" changed",
+      c.held && c.held+" held", c.rejected && c.rejected+" rejected",
+      c.unknown && c.unknown+" unconfirmed"].filter(Boolean).join(" · ");
+    if (counts) return counts;
+  }
+  return receiptLabel(current);
+}
+
+export function ReceiptMenu({result, label, children, ...basis}: {worldId:string; revision:number; digest:string} &
+  {dirty:boolean; result:ReceiptResult; label?:string; children?:ReactNode}) {
+  const [open,setOpen] = useState(false);
+  const title = label || receiptSummary(result);
+  return <SurfaceContextPopover title="Processing details" align="end" open={open} onOpenChange={setOpen}
+    className="build-receipt-menu" trigger={<button type="button" className="surface-context-action"
+      data-testid="build-receipt-button" title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={open}
+      onClick={()=>setOpen(!open)}><span role="status">{label === "Earlier result" ? <>
+        <b className="build-history-short">Past</b><span className="build-history-full">{title}</span>
+      </> : title}</span></button>}>
+    <ReceiptDetails {...basis} result={result}/>
+    {children}
+  </SurfaceContextPopover>;
 }

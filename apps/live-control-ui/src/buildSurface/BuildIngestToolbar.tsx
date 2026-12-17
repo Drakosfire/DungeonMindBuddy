@@ -1,3 +1,6 @@
+import { compactBuild } from "./buildAuthoring";
+import type {WorkspaceDocumentRecord} from "../api/types";
+import {CompactProcessing, LegacyReceipt} from "./CompactProcessing";
 import {BuildProcessing} from "./BuildProcessing";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -13,6 +16,7 @@ import { deferredComponent } from "../ui/deferredComponent";
 const BuildRunReview = deferredComponent(() => import("./BuildRunReview").then(module => ({default:module.BuildRunReview})), "review");
 
 interface BuildIngestToolbarProps {
+  documents?: WorkspaceDocumentRecord[] | null;
   documentId: string;
   target?: HTMLElement | null;
   reviewTarget?: HTMLElement | null;
@@ -24,6 +28,12 @@ export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
   const canvas = useMarkdownCanvasSession();
   if (canvas.snapshot?.record?.require_processing_intent || canvas.record?.require_processing_intent) {
     if (!worldId || canvas.record?.world_id !== worldId || canvas.record.document_id !== props.documentId) return null;
+    if (compactBuild() && canvas.snapshot) {
+      const controls = <CompactProcessing key={JSON.stringify([worldId,props.documentId])}
+        worldId={worldId} documentId={props.documentId} documents={props.documents}
+        revision={canvas.snapshot.loaded_revision} digest={canvas.snapshot.content_sha256} />;
+      return props.target === undefined ? controls : props.target && createPortal(controls,props.target);
+    }
     const content = <BuildProcessing key={JSON.stringify([props.documentId,worldId])} worldId={worldId} documentId={props.documentId}/>;
     return props.target === undefined ? content : props.target ? createPortal(
       <div className="build-extraction-entry"><details className="build-extraction-menu">
@@ -87,7 +97,7 @@ function ScopedToolbar({ documentId, target, reviewTarget, worldId }: BuildInges
     } : null,
   });
 
-  const sourceVisible = target === undefined || (target !== null && menuOpen);
+  const sourceVisible = !compactBuild() && (target === undefined || (target !== null && menuOpen));
   const sourceRevision = document?.status === "active" && document.content_status === "committed"
     ? document.revision : null;
   const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible, automaticComplete);
@@ -247,7 +257,23 @@ function ScopedToolbar({ documentId, target, reviewTarget, worldId }: BuildInges
 
   // Portal only presentation; hooks keep the owning document session/context.
   // Keeping content mounted while collapsed also preserves the selected profile.
-  const toolbar = target === undefined ? content : target ? createPortal(
+  // Legacy imports keep their existing automatic policy. Recovery uses the
+  // original lookup only. Never submit a second request from this disclosure.
+  const legacy = compactBuild() && worldId && page?.world_id === worldId && canvas.snapshot &&
+    <LegacyReceipt worldId={worldId} documentId={documentId} revision={canvas.snapshot.loaded_revision}
+      digest={canvas.snapshot.content_sha256} dirty={canvas.dirty}
+      pending={!!pendingRecap || !!pendingWorldbuilding || !!savedRecapRequests.length || !!savedWorldbuildingRequests.length}>
+      {pendingRecap && <button disabled={launching || reviewBusy} onClick={()=>void recoverRecap()}>Look up saved recap</button>}
+      {pendingWorldbuilding && <button disabled={launching || reviewBusy} onClick={()=>void recoverWorldbuilding()}>Look up saved Worldbuilding request</button>}
+      {savedRecapRequests.map((item,i)=><button key={"r"+item.index} disabled={launching||reviewBusy||pendingRecap}
+        onClick={()=>restoreRecap(item.index)}>Inspect earlier recap {i+1}</button>)}
+      {savedWorldbuildingRequests.map((item,i)=><button key={"w"+item.index} disabled={launching||reviewBusy||pendingWorldbuilding}
+        onClick={()=>restoreWorldbuilding(item.index)}>Inspect earlier Worldbuilding request {i+1}</button>)}
+      {error && <p role="alert">Buddy couldn’t verify this request. No new processing was started.</p>}
+      {reviewAction}
+    </LegacyReceipt>;
+  const toolbar = compactBuild() ? (target === undefined ? legacy : target && createPortal(legacy,target))
+    : target === undefined ? content : target ? createPortal(
     <div className="build-extraction-entry">
       <details ref={menuRef} className="build-extraction-menu" onToggle={event => { setMenuOpen(event.currentTarget.open); if (event.currentTarget.open) setHasOpened(true); }}><summary>Extraction</summary>{content}</details>
       {reviewAction}

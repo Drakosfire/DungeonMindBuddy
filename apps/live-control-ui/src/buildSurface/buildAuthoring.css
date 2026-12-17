@@ -1,0 +1,148 @@
+.app-nav-appearance .appearance-glyph {display:none}
+/* Keep both existing shell rows within one twelfth of the viewport.
+   Recovery messages and expanded navigation may grow vertically. */
+.workspace-frame:has(.build-compact) {
+  --build-row: clamp(26px, 4.12svh, 40px);
+  --build-hit: max(24px, calc(var(--build-row) - 4px));
+}
+.workspace-frame:has(.build-compact) .app-chrome-header {
+  top:0; margin: 0; padding: 0; gap: 0; width: 100%; max-width: none;
+  border-radius: 0; border: 0;
+}
+.app-chrome-header:has(.build-compact) .app-site-nav--compact,
+.app-chrome-header .surface-context-host:has(.build-compact) {
+  min-height: var(--build-row); padding: 0 .5rem; margin: 0;
+  gap: .3rem; box-sizing: border-box; align-items:center;
+  border:0; border-bottom:1px solid var(--ui-border, #394454);
+}
+.app-chrome-header:has(.build-compact) .app-site-nav--compact {
+  flex-wrap:nowrap;
+}
+.app-chrome-header:has(.build-compact) .app-nav-utilities { gap:4px; flex:0 1 auto; flex-wrap:nowrap; }
+.app-chrome-header:has(.build-compact) .app-site-nav__routes:not([hidden]) {
+  display:flex; padding:0; gap:4px; flex:1 1 auto; flex-wrap:wrap; overflow:visible;
+}
+.app-chrome-header:has(.build-compact) .app-site-nav--compact :is(.app-nav-compass,.app-site-nav__routes a,.app-nav-utilities button:not(dialog *,[role=dialog] *, .app-nav-account__menu *),.app-nav-account > summary) {
+  min-height:var(--build-hit); height:var(--build-hit); padding-block:0; box-sizing:border-box;
+}
+.app-chrome-header:has(.build-compact) .app-nav-compass { flex-basis:var(--build-hit);width:var(--build-hit); }
+.app-chrome-header:has(.build-compact) .app-nav-compass svg { max-height:100%; }
+.app-chrome-header .build-compact .build-surface-context__row {
+  display:flex; align-items:center; flex-wrap:wrap; gap:5px; width:100%; min-width:0;
+}
+.app-chrome-header .surface-context-host .build-compact .build-surface-context__row > *,
+.app-chrome-header .surface-context-host .build-compact .build-document-create--context > * {order:0}
+.app-chrome-header .build-compact .build-document-create--context {display:contents}
+.app-chrome-header .build-compact .build-document-selector--context,
+.app-chrome-header .build-compact .build-extraction-slot {
+  min-width:0; width:auto; flex:0 1 auto; margin:0; padding:0;
+}
+.app-chrome-header .build-compact :is(button.surface-navbar-icon, .surface-context-action, .build-source-actions > summary, .surface-navbar-recovery > summary):not([role=dialog] *, .build-source-actions__menu *,dialog *) {
+  min-height:var(--build-hit);height:var(--build-hit);padding-block:0;box-sizing:border-box;
+}
+.build-compact .build-title-slot {flex:1 1 9rem;min-width:0}
+.build-compact .build-title-slot strong {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app-chrome-header .build-title-slot .build-starter-title {
+  font:600 1rem var(--ui-font-body,system-ui); margin:0; padding:0 .2rem;
+  width:100%; max-width:none; min-width:0; height:var(--build-hit); text-overflow:ellipsis;
+  color:var(--ui-text-primary);background:transparent;border:0;
+}
+.build-compact .durable-save-status__time,.build-mobile-title,.build-inline-types,.build-type-only {display:none}
+.build-compact .build-source-actions__menu {max-height:75svh;overflow:auto;max-width:calc(100vw - 30px);background:var(--ui-background-chrome)}
+.build-compact .build-process-strip {display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+.build-compact .build-process-strip .build-source-mode-toggle {display:inline-flex;gap:0;margin:0;padding:0}
+.build-compact .build-source-mode-toggle__button {
+  min-height:var(--build-hit);padding:0 8px;color:var(--ui-text-secondary);background:transparent;
+  border:1px solid var(--ui-border-subtle);font:inherit;font-size:.8rem;
+}
+.build-compact .build-source-mode-toggle__button[aria-pressed=true] {color:var(--ui-accent-action);border-color:currentColor}
+.build-compact .build-process-strip > button.surface-context-action {background:var(--ui-accent-action);color:#17191d;font-weight:600}
+.build-compact .build-process-strip > button:disabled {opacity:.7}
+.build-compact .build-process-strip .surface-context-popover > button span {
+  display:block;max-width:16vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+.build-compact .surface-context-popover__panel {background:var(--ui-background-chrome);max-width:calc(100vw - 24px);overflow:auto}
+.build-compact .build-recap-settings {display:grid;gap:.65rem;padding:.6rem;margin:0;min-width:0}
+.build-compact .build-recap-settings label {display:grid;gap:.25rem}
+.build-compact .build-recap-settings :is(select,input) {min-width:0;width:100%;box-sizing:border-box;padding:.4rem}
+.build-command-notice {font-size:.85rem;white-space:normal;max-width:26rem}
+.build-selection-tools {position:fixed;z-index:105;max-width:calc(100vw - 12px);color:var(--ui-text-primary);background:var(--ui-background-chrome);border-radius:6px;padding:4px}
+.build-selection-tools button {color:var(--ui-text-primary);padding:.3rem .45rem}
+.workspace-frame:has(.build-compact) .build-surface-shell {margin-top:0}
+.workspace-frame:has(.build-compact) .build-surface-shell:not(.build-empty-landing) {min-height:calc(100svh - 2 * var(--build-row))}
+@media(max-width:1060px) {
+ .build-compact .build-process-strip > .build-source-mode-toggle {display:none}
+ .build-compact .build-inline-types,.build-compact .build-type-only {display:block}
+ .app-chrome-header .build-compact [data-testid=build-document-create-open] span {display:none}
+ .app-chrome-header .build-compact [data-testid=build-document-create-open]{padding-inline:0;width:2rem}
+}
+@media(max-width:850px) {
+ .app-chrome-header:has(.build-compact) .app-site-nav__routes a {padding-inline:.24rem;font-size:.75rem}
+ .app-chrome-header .build-compact .build-title-slot {flex-basis:4rem}
+}
+@media(max-width:700px) {
+ .build-compact .build-title-slot {display:none}
+ .build-compact .build-mobile-title {display:block}
+ .app-chrome-header .build-compact .build-surface-context__row {gap:3px}
+ .app-chrome-header .build-compact .surface-navbar-icon:not([role=dialog] *) {width:26px;min-width:26px;flex-basis:26px;padding:0}
+ .app-chrome-header .build-compact .build-source-actions > summary {padding:0 4px}
+ .build-compact .build-process-strip .surface-context-popover > button span {max-width:22vw}
+ .app-chrome-header:has(.build-compact) .app-nav-utilities {gap:2px}
+ .app-chrome-header:has(.build-compact) .app-site-nav--compact .app-nav-utilities button:not([role=dialog] *,dialog *) {padding-inline:4px;min-width:24px}
+}
+@media(max-width:600px) {
+ .app-chrome-header:has(.build-compact) .app-site-nav--compact[data-expanded=true] {flex-wrap:wrap}
+ .app-chrome-header:has(.build-compact) .app-nav-utilities {margin-left:auto}
+ .app-chrome-header:has(.build-compact) .app-world-selector > button {max-width:21vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+.app-chrome-header .surface-context-host .build-compact .build-document-create--context > .surface-context-popover:first-child {order:0}
+.app-chrome-header:has(.build-compact) .app-nav-world-context {flex-wrap:nowrap;gap:3px}
+.app-chrome-header:has(.build-compact) .app-world-selector__prefix {display:none}
+.app-chrome-header:has(.build-compact) .app-nav-appearance svg {display:none}
+.build-compact .build-process-strip > button .short-process {display:none}
+.workspace-frame:has(.build-compact) .conversation-dock.has-reader:not(.is-expanded) .conversation-dock__reader {margin:0;block-size:100%}
+@media(max-width:900px) {
+ .app-chrome-header:has(.build-compact) .app-nav-appearance svg {display:block;width:16px;height:16px}
+ .app-chrome-header:has(.build-compact) .app-nav-appearance span {display:none}
+ .app-chrome-header:has(.build-compact) .app-nav-utilities button.app-nav-appearance {padding-inline:4px;flex-shrink:0}
+ .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:14vw}
+}
+@media(min-width:601px) and (max-width:760px) {
+ .app-chrome-header:has(.build-compact) .app-site-nav__routes:not([hidden]) {gap:1px}
+ .app-chrome-header:has(.build-compact) .app-site-nav__routes a {padding-inline:2px}
+ .app-chrome-header:has(.build-compact) .app-nav-utilities,.app-chrome-header:has(.build-compact) .app-nav-world-context {gap:1px}
+ .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:10vw}
+}
+@media(max-width:600px){
+ .app-chrome-header:has(.build-compact) .app-nav-world-context .app-world-selector > button {max-width:22vw}
+ .build-compact .build-process-strip > button .short-process {display:inline}
+ .build-compact .build-process-strip > button .full-process {display:none}
+ .app-chrome-header:has(.build-compact) .app-site-nav--compact,
+ .app-chrome-header .surface-context-host:has(.build-compact){padding-inline:3px;gap:2px}
+ .app-chrome-header .build-compact .build-process-strip {gap:2px}
+ .app-chrome-header .build-compact .build-process-strip .surface-context-action {padding-inline:4px}
+ .app-chrome-header .build-compact .build-source-actions > summary {min-width:24px}
+}
+@media(max-width:370px){
+ .app-chrome-header .build-compact .build-surface-context__row {gap:1px}
+ .build-compact .build-process-strip .surface-context-popover > button span {max-width:19vw}
+}
+
+
+.workspace-frame:has(.build-compact) .build-workspace-projection .conversation-dock__launcher {
+  position:absolute;
+  margin:0;
+}
+.workspace-frame:has(.build-compact) .conversation-dock__reader {scroll-padding-bottom:6rem}
+.workspace-frame:has(.build-compact) .ProseMirror {padding-bottom:6rem}
+
+.build-compact .build-history-short {display:none}
+@media(max-width:700px) {
+ .build-compact .build-history-short {display:inline;font-weight:inherit}
+ .build-compact .build-process-strip .surface-context-popover > button span.build-history-full {display:none}
+ .build-compact .build-process-strip:has(.build-history-short) .build-target-menu > button span {max-width:12vw}
+}
+@media(max-width:355px) {
+ .build-compact .build-process-strip:has(.build-history-short) .build-target-menu > button span {max-width:7vw}
+}

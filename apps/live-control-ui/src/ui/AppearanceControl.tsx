@@ -50,7 +50,13 @@ export function AppearanceControl({ proposedAccent, onApplied, route }: {
   }
 
   return <>
-    <button className="app-nav-appearance" type="button" onClick={open}>{proposedAccent === undefined ? "Appearance" : "Preview accent"}</button>
+    <button className="app-nav-appearance" type="button" onClick={open}
+      title={proposedAccent === undefined ? "Appearance" : "Preview accent"}
+      aria-label={proposedAccent === undefined ? "Appearance" : "Preview accent"}>
+      <svg className="appearance-glyph" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/>
+      </svg>
+      <span>{proposedAccent === undefined ? "Appearance" : "Preview accent"}</span></button>
     <dialog className="app-appearance" ref={dialog} aria-labelledby={titleId} onClose={() => displayAppearance(saved.current)}>
       <h2 id={titleId}>Appearance</h2>
       {proposedAccent === undefined ? <>

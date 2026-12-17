@@ -1,3 +1,4 @@
+import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { BuildNativeDocument } from "./BuildNativeDocument";
@@ -23,6 +24,7 @@ import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocument
 import { buildDraftKey, buildDraftScope, buildPageStorage, buildUnsavedStarterPrefix } from "./buildStudioActions";
 import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
+import "./buildAuthoring.css";
 
 export function BuildSurfacePage() {
   const auth = useHostedAuthStatus();
@@ -34,6 +36,7 @@ export function BuildSurfacePage() {
   const pageScope = buildDraftScope(auth.status, auth.subject, controller.activeRecord?.world_id ?? null);
   const pageStorage = useMemo(() => hosted ? buildPageStorage(pageScope) : undefined, [hosted, pageScope]);
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
+  const [pageDetails, setPageDetails] = useState<HTMLDivElement | null>(null);
   const [documentHeader, setDocumentHeader] = useState<HTMLDivElement | null>(null);
   const [draftActionsHost, setDraftActionsHost] = useState<HTMLDivElement | null>(null);
   const [reviewTarget, setReviewTarget] = useState<HTMLDivElement | null>(null);
@@ -139,13 +142,13 @@ export function BuildSurfacePage() {
           kind={BUILD_MARKDOWN_CANVAS.kind}
           saveConflictsWith={BUILD_SAVE_CONFLICTS_WITH}
         >
-          <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
-          <BuildReferenceCapability documentId={controller.activeDocumentId}>
-            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
-            {import.meta.env.VITE_BUILD_RECEIPTS === "1" && !guestBuildActive() && worldId && documentHeader && (
+          <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} pageDetailsRef={setPageDetails} />
+          <BuildReferenceCapability documentId={controller.activeDocumentId} detailsHost={pageDetails}>
+            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} documents={controller.documents} target={extractionTarget} reviewTarget={reviewTarget} />}
+            {!compactBuild() && import.meta.env.VITE_BUILD_RECEIPTS === "1" && !guestBuildActive() && worldId && documentHeader && (
               <BuildProcessingReceipt worldId={worldId} documentId={controller.activeDocumentId} target={documentHeader} />
             )}
-            <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
+            <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={compactBuild() ? undefined : setDocumentHeader} />
           </BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
       ) : (

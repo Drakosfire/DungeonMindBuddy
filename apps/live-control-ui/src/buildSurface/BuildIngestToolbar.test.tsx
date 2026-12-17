@@ -1,3 +1,4 @@
+import * as receipts from "../api/documentReceipts";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,6 +158,36 @@ describe("BuildIngestToolbar", () => {
       const listing = vi.spyOn(campaigns, "listBuildCampaigns").mockResolvedValue(catalog);
       seed();
       return () => { world.mockRestore(); listing.mockRestore(); };
+    });
+
+    it.each(["queued","unknown","completed","failed","offline"] as const)(
+      "uses a single receipt slot and does not resubmit %s work", async state => {
+      sessionStorage.clear();
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts");
+      try {
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        if (state === "offline") read.mockRejectedValue(Error("Unexpected token <html>"));
+        else read.mockResolvedValue({document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state, current:{state, revision:2, content_sha256:digest, source:"requested",
+            campaign_id:"winter-campaign", session:31, run_id:RUN_ID, source_artifact_id:ARTIFACT,
+            support:"unknown", extraction:"reviewable", publication:state==="completed"?"no_change":"unknown",
+            updated_at:"2026-12-16T00:00:00Z", counts:{created:0,changed:0,held:0,unknown:0,unchanged:0,rejected:0}}});
+        renderToolbar();
+        const label = {queued:"Queued",unknown:"Unconfirmed",completed:"No changes",failed:"Processing failed",offline:"Reconnecting…"}[state];
+        const result = await screen.findByRole("button",{name:label});
+        expect(screen.queryByRole("button",{name:/^Process (recap|changes)$/})).toBeNull();
+        await userEvent.click(result);
+        expect(screen.getByRole("dialog",{name:"Processing details"})).toBeVisible();
+        expect(screen.queryByText(/Unexpected token/)).toBeNull();
+        expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); vi.unstubAllEnvs(); }
     });
 
     it.each(["delay","retry","missing"])("preserves a session edit across campaign lookup (%s)", async scenario => {

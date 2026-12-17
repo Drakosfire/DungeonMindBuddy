@@ -1,3 +1,6 @@
+import {createPortal} from "react-dom";
+import {BuildEditorToolsPanel} from "../BuildEditorToolsPanel";
+import { compactBuild } from "../buildAuthoring";
 import { WorldContextRailToggle } from "../../worldContext/WorldContextRailToggle";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { useOptionalSurfaceContext, useSurfaceContextContribution, type SurfaceContextContribution } from "../../surfaceInteraction/contextHost";
@@ -56,12 +59,13 @@ function ContextToolbar({ contribution }: { contribution: SurfaceContextContribu
 
 const unavailablePhases = new Set(['unloaded', 'loading', 'load_error', 'conflict']);
 export interface BuildReferenceCapabilityProps {
+    detailsHost?: HTMLElement | null;
     documentId: string | null;
     draft?: { worldId: string; editor: Editor | null; editable: boolean };
     children?: ReactNode;
 }
 /** Use the admitted document or the authenticated draft in the selected World. Campaign labels are not Graph scopes. */
-export function BuildReferenceCapability({ documentId, draft, children }: BuildReferenceCapabilityProps) {
+export function BuildReferenceCapability({ documentId, draft, children, detailsHost }: BuildReferenceCapabilityProps) {
     const session = useOptionalMarkdownCanvasSession();
     const selection = useSelectedWorldAdmission();
     const { registerProjectionCatalog } = useAgentInteraction();
@@ -151,26 +155,30 @@ export function BuildReferenceCapability({ documentId, draft, children }: BuildR
     };
     const contextRailId = useId();
     const [contextExpanded, setContextExpanded] = useState(true);
-    const showContext = Boolean(worldId && owner.editor);
+    const showContext = !compactBuild() && Boolean(worldId && owner.editor);
     const contextToolbar = useMemo(() => showContext ? <WorldContextRailToggle expanded={contextExpanded}
         controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} /> : null,
     [showContext, contextExpanded, contextRailId]);
     const hasContextToolbar = Boolean(useOptionalSurfaceContext());
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
     if (!documentId && !children) return null;
+    const layout = acceptedDocument && layoutActions.length > 0 && <details>
+    <summary>Page layout</summary>
+    <div role="group" aria-label="Create page layout">
+      {layoutActions.map(action => <button key={action.id} type="button" disabled={!action.enabled}
+        onClick={action.invoke}>{action.label}</button>)}
+    </div>
+  </details>;
     return <GraphNodeChipRuntimeProvider value={runtime}>
   {hasContextToolbar && showContext && <ContextToolbar contribution={{
     id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
   }} />}
   <div className="build-document-context-layout">
   <div className="build-document-context-main">
-  {acceptedDocument && layoutActions.length > 0 && <details>
-    <summary>Page layout</summary>
-    <div role="group" aria-label="Create page layout">
-      {layoutActions.map(action => <button key={action.id} type="button" disabled={!action.enabled}
-        onClick={action.invoke}>{action.label}</button>)}
-    </div>
-  </details>}
+  {compactBuild() ? detailsHost && createPortal(<>
+    {owner.editor && <BuildEditorToolsPanel editor={owner.editor} outlineOnly />}
+    {layout}
+  </>, detailsHost) : layout}
   {children ?? null}
   </div>
   {worldId && showContext && <div id={contextRailId} className="build-document-context-rail" hidden={!contextExpanded}>

@@ -69,13 +69,18 @@ it('inserts an existing reference, roundtrips Markdown and opens the same native
     expect(markdown).toContain('#dmb-ref:graph-node:ent:fellinor');
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
-    await waitFor(() => expect(api.inspectNativeGraph).toHaveBeenCalledWith(pin, { kind: 'entity', entity_id: 'ent:fellinor' }, expect.any(AbortSignal)));
+    // Markdown chips persist the node ID and resolve in the current World.
+    expect(api.inspectCurrentWorldEntity).toHaveBeenCalledWith('w', 'ent:fellinor', expect.any(AbortSignal));
+    expect(api.inspectNativeGraph).not.toHaveBeenCalled();
+    vi.mocked(api.inspectCurrentWorldEntity).mockClear();
     expect(api.postManagedWorldGraphProjection).not.toHaveBeenCalled();
     view.unmount();
     current = session('doc-a', 'w', makeEditor(importMarkdownWithAdapter(markdown).doc));
     render(<Harness />);
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
+    expect(api.inspectCurrentWorldEntity).toHaveBeenCalledWith('w', 'ent:fellinor', expect.any(AbortSignal));
+    expect(api.inspectNativeGraph).not.toHaveBeenCalled();
 });
 it("removes a composed row when its last block is a removed Document Context reference", async () => {
     const ref = { type: "paragraph", content: [
