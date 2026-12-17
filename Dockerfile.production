@@ -54,10 +54,6 @@ ENV UV_COMPILE_BYTECODE=1 \
 RUN apt-get -o Acquire::Check-Valid-Until=false update \
     && apt-get install --yes --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
-# Cache the pinned Hermes patch independently of Buddy source and lock edits.
-COPY scripts/prepare_patched_hermes.py ./scripts/
-COPY patches/hermes-agent/ ./patches/hermes-agent/
-RUN python scripts/prepare_patched_hermes.py
 
 # Install locked dependencies before copying Buddy package inputs.
 COPY pyproject.toml uv.lock ./

@@ -11,8 +11,6 @@ on:
       - ci/test-classification.json
       - scripts/ci_contract.py
       - scripts/ci_app_postgres.sh
-      - scripts/prepare_patched_hermes.py
-      - patches/hermes-agent/**
       - pyproject.toml
       - uv.lock
       - .github/actions/install-locked-python/**

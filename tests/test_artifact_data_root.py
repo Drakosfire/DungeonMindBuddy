@@ -48,12 +48,12 @@ def split_roots(tmp_path, monkeypatch):
     code, data = tmp_path / "code", tmp_path / "data"
     code.mkdir()
     data.mkdir()
-    hermes = code / "out/hermes-agent/marker"
-    hermes.parent.mkdir(parents=True)
-    hermes.write_bytes(b"unchanged code dependency")
+    marker = code / "out/compiled-assets/marker"
+    marker.parent.mkdir(parents=True)
+    marker.write_bytes(b"unchanged code dependency")
     monkeypatch.setenv(config.ARTIFACT_DATA_ROOT_ENV, str(data))
     monkeypatch.setattr(extract_promote, "repo_root", lambda: code)
-    return code, data, hermes
+    return code, data, marker
 
 
 def _run(code, data, monkeypatch):
@@ -167,7 +167,7 @@ def test_missing_registry_is_not_resolved_from_code(split_roots):
 
 
 def test_source_and_future_producer_share_data_root(split_roots, monkeypatch):
-    code, data, hermes = split_roots
+    code, data, marker = split_roots
     original = code / "original.md"
     original.write_text("Retained source.\n")
     artifact = create_recap_source_artifact(
@@ -191,12 +191,12 @@ def test_source_and_future_producer_share_data_root(split_roots, monkeypatch):
     assert calls[0].repo_root == data
     assert len(calls) == 1
     assert original.read_text() == "Retained source.\n"
-    assert hermes.read_bytes() == b"unchanged code dependency"
-    assert sorted(p.name for p in (code / "out").iterdir()) == ["hermes-agent"]
+    assert marker.read_bytes() == b"unchanged code dependency"
+    assert sorted(p.name for p in (code / "out").iterdir()) == ["compiled-assets"]
 
 
 def test_exact_run_reaches_real_prepare_boundary_with_separate_data(split_roots, monkeypatch):
-    code, data, hermes = split_roots
+    code, data, marker = split_roots
     artifact, run, files, requested = _run(code, data, monkeypatch)
     before = {kind: path.read_bytes() for kind, path in files.items()}
     binding = SimpleNamespace(
@@ -220,7 +220,7 @@ def test_exact_run_reaches_real_prepare_boundary_with_separate_data(split_roots,
     assert {kind: path.read_bytes() for kind, path in files.items()} == before
     seal = data / "out/graph_memory/runs/promote_seals" / artifact.content_sha256 / "normalized_source.md"
     assert not seal.exists()
-    assert hermes.read_bytes() == b"unchanged code dependency"
+    assert marker.read_bytes() == b"unchanged code dependency"
     assert not (code / "out/registries").exists()
     assert not (code / "out/graph_memory").exists()
 
@@ -294,7 +294,7 @@ def test_source_mirror_is_inert_and_database_scope_drift_fails(split_roots, monk
 
 
 def test_normal_workspace_commit_and_source_share_data_and_lock_owner(split_roots):
-    code, data, hermes = split_roots
+    code, data, marker = split_roots
     from apps.live_control_server.services.workspace_document_registry import (
         create_workspace_document, get_workspace_document, workspace_documents_path,
     )
@@ -343,8 +343,8 @@ def test_normal_workspace_commit_and_source_share_data_and_lock_owner(split_root
     )
     assert result.content == "The tower watches the river."
     assert (data / "out/registries/.locks" / f"workspace_document.{doc.document_id}.lock").is_file()
-    assert hermes.read_bytes() == b"unchanged code dependency"
-    assert sorted(p.name for p in (code / "out").iterdir()) == ["hermes-agent"]
+    assert marker.read_bytes() == b"unchanged code dependency"
+    assert sorted(p.name for p in (code / "out").iterdir()) == ["compiled-assets"]
 
 
 def test_unreadable_explicit_root_does_not_fallback(split_roots, monkeypatch):

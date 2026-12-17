@@ -52,11 +52,9 @@ claim that every action or end-to-end journey has passed. Start with the
 
 Use Python 3.13, uv, and Node 22.23.0. Build the [Pi worker](apps/pi-worker/README.md)
 before starting the server or running World conversation tests. Rebuild when
-its source or lockfile changes. Remaining Hermes callers still require the
-pinned source.
+its source or lockfile changes.
 
 ```sh
-python3.13 scripts/prepare_patched_hermes.py
 uv sync --locked
 npm --prefix apps/pi-worker ci --ignore-scripts
 npm --prefix apps/pi-worker run build

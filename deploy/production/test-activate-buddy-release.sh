@@ -35,7 +35,6 @@ printf -v oneoff_container '%064x' 19
 drained_container="d${drained_container:1}"
 recovery_container="e${recovery_container:1}"
 export live_container drained_container recovery_container oneoff_container
-export buddy_cache=kawf9lmjnqr7xnpceypatjkyx
 mkdir -p "$scratch/releases" "$scratch/bin"
 sed -e "s|/etc/buddy-deploy|$scratch|" \
     -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|g" \
@@ -96,17 +95,6 @@ cat > "$scratch/bin/docker" <<'STUB'
 set -eu
 candidate_id=$original_candidate_id rollback_id=$original_rollback_id
 case "$1 $2" in
-  'buildx du')
-    [[ "$*" == *"--builder default --filter id=$buddy_cache"* ]] || exit 101
-    if [[ ! -e "$TEST_ROOT/cache-removed" ]]; then
-      printf '%s %s %s %s\n' "$buddy_cache" "${CACHE_SHARED:-false}" "${CACHE_RECLAIMABLE:-true}" \
-        "${CACHE_DESCRIPTION:-COPY scripts/prepare_patched_hermes.py}"
-    fi ;;
-  'buildx prune')
-    [[ "$*" == "buildx prune --builder default --force --filter id=$buddy_cache --filter shared!=true --filter description~=prepare_patched_hermes[.]py|patches/hermes-agent" ]] || exit 102
-    [[ $(cat "$TEST_ROOT/receipt") == "BUDDY_LIVE $candidate $candidate_id" ]] || exit 103
-    if flock -n "$TEST_ROOT/lock" true; then exit 104; fi
-    touch "$TEST_ROOT/cache-removed" ;;
   'image inspect')
     case "${*: -1}" in
       "dungeonmindbuddy:$candidate") printf '%s %s\n' "${CANDIDATE_PIN_OVERRIDE:-$candidate_id}" "$candidate" ;;
@@ -439,20 +427,6 @@ grep -Fx "dungeonmindbuddy:$extra_tag" "$scratch/removals"
 grep -Fx "ghcr.io/drakosfire/dungeonmindbuddy@$extra_digest" "$scratch/removals"
 rm "$scratch/removals" "$scratch/tag-deleted" "$scratch/digest-deleted" "$scratch/extra-tag-deleted" "$scratch/extra-digest-deleted"
 
-printf '%s\n' "$buddy_cache" > "$scratch/retire-cache"
-reset "$rollback_id"
-if FAIL_PUBLIC=1 run; then exit 1; fi
-[[ ! -e "$scratch/cache-removed" ]]
-reset "$rollback_id"
-if CACHE_SHARED=true run; then exit 1; fi
-grep -F 'release is healthy and recorded; build cache retention did not finish' "$scratch/stderr"
-[[ $(cat "$scratch/activations") == "$candidate_id" && ! -e "$scratch/cache-removed" ]]
-if CACHE_RECLAIMABLE=false run; then exit 1; fi
-if CACHE_DESCRIPTION='unrelated cache' run; then exit 1; fi
-[[ ! -e "$scratch/cache-removed" ]]
-run
-[[ -e "$scratch/cache-removed" ]]
-run
 # A staged guest candidate gets its pinned baseline; rollback does not inherit it.
 printf 'guest_graph_enabled=1\nguest_graph_space=space:test\nguest_graph_revision=rev:test\n' >> "$scratch/releases/$candidate.conf"
 reset "$rollback_id"
@@ -605,4 +579,4 @@ if INTERRUPT_ATTEMPT=1 run "$successor"; then exit 1; fi
 [[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
 TEST_SLOT_HEALTH=unhealthy run "$successor" || { cat "$scratch/stderr" >&2; exit 1; }
 [[ $(<"$scratch/activations") == "$successor_id" && ! -e "$scratch/forward-attempt" ]]
-printf 'Activation, no-op, rollback, image, guest baseline and cache retention checks passed.\n'
+printf 'Activation, no-op, rollback, image, guest baseline and image retention checks passed.\n'

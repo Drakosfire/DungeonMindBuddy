@@ -14,9 +14,6 @@ dependencies = [
     "blake3>=0.3.3",
     "jsonschema>=4.25.1",
     "python-docx>=1.2.0",
-    # The prepare script checks out this exact source, applies the checked-in
-    # terminal pre-dispatch budget patch, then uv installs the local tree.
-    # Do not raise the pin without revisiting the Hermes dependency gate.
     "openai==2.24.0",
     # Explicit offline o200k dependency for ordinary Jev estimated admission.
     "tiktoken==0.14.0",
@@ -26,8 +23,8 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "fastapi>=0.115.0",
     "httpx>=0.27.0",
+    "pyyaml==6.0.3",
     "uvicorn>=0.30.0",
-    "hermes-agent==0.18.2",
     # Core #332 admits passage transfers under the ordinary attempt budget.
     # The postgres extra carries the in-process PostgreSQL adapter
     # dependencies used by the DungeonMind-backed World Graph authority.
@@ -52,9 +49,6 @@ dev = [
 
 [project.optional-dependencies]
 embedding = ["sentence-transformers>=3.0", "numpy>=2.0.0"]
-
-[project.entry-points."hermes_agent.plugins"]
-dungeonbuddy_graph = "graph_memory.hermes_graph_plugin"
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
@@ -90,7 +84,6 @@ exclude = [
 ]
 
 [tool.uv.sources]
-hermes-agent = { path = "out/hermes-agent", editable = false }
 # WorldKeeper's pinned metadata names an older DungeonMind Git commit. Normalize
 # only that dependency name so this repository's exact direct source below is
 # selected consistently at the Buddy-owned DungeonMind pin above.
