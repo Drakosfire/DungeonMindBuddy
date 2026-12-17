@@ -1,0 +1,18 @@
+[Unit]
+Description=Forward waiting Buddy connections after local readiness
+Requires=buddy-cutover.socket
+After=buddy-cutover.socket
+
+[Service]
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+TimeoutStartSec=50s
+ExecStartPre=/usr/bin/curl --disable --silent --fail --noproxy '*' --output /dev/null --max-time 3 --retry 44 --retry-delay 1 --retry-max-time 45 --retry-all-errors http://127.0.0.1:8080/health/ready
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=256 --exit-idle-time=2s 127.0.0.1:8080
