@@ -238,3 +238,60 @@ Compare full publish jobs including cache save and restore against the
 122 s baseline. Check for the named context and absence of UI compilation
 on the warm runner. Keep image labels, registry digest checks and activation
 independent of the cache. Stop reuse if transfer outweighs the savings.
+
+### First activation sample · 17 December UTC
+
+Count a workflow with a requested routine activation once, including
+failed attempts. Exclude App fences and publication-only runs. Report
+workflow elapsed time separately because combined runs include publication.
+
+| Run | Path | Attempts | Workflow seconds | Outcome |
+| --- | --- | ---: | ---: | --- |
+| 49944424039 | Separate | 1 | 67 | Success |
+| 49985973264 | Separate | 2 | 283 | SSH timeout then success |
+| 50090694198 | Combined | 1 | 113 | Missing credential |
+| 50091353934 | Separate | 1 | 92 | Success |
+| 50105547911 | Separate | 2 | 169 | SSH timeout then success |
+| 50144036640 | Combined | 2 | 225 | SSH timeout twice |
+| 50157606990 | Combined | 1 | 204 | Success |
+| 50168544263 | Combined | 1 | 197 | Success |
+| 50175016243 | Combined | 2 | 249 | SSH timeout then success |
+
+Four of nine workflows succeeded on the first attempt and seven eventually
+succeeded. The three latest activation requests after credential verification
+all succeeded, one after a retry. Four workflows in the broader sample hit
+a transport timeout. Track the remaining releases before reporting the
+50-release p90. The 197 and 204 second combined times include queueing.
+
+### Hosted publication results · 17 December UTC
+
+| Job | Checkout | Build and checks | Registry | Publish job |
+| --- | ---: | ---: | ---: | ---: |
+| [Prior](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50168544263) | 16 s | 77 s | 26 s | 122 s |
+| [Cold AWS](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50174698764) | 10 s | 51 s | 19 s | 89 s |
+| [Warm Azure](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50175016243) | 10 s | 50 s | 20 s | 88 s |
+
+Both runs skipped the full checkout. AWS saved the UI in 2 s. Azure restored
+the exact key in 2 s, loaded the named context and skipped UI install and
+compilation (7.1 and 35.2 s cold). These steps run concurrently with Python
+and system packages. The runtime apt step grew from 13.9 to 28.7 s and
+the dependency apt step from 7.2 to 14.4 s. A one-second job difference
+across clouds cannot establish typical savings. Measure reuse of the pinned
+Debian layers separately before extending caching to the backend.
+
+The AWS activation timed out connecting at 22:40:51–22:41:22 UTC.
+After confirming the unchanged healthy predecessor and release queue,
+a failed-job retry on Azure activated the existing digest in 63 s. The
+operator cannot read SSH admission records. Compare that interval against
+22:42:17 UTC on the host before attributing the timeout. Production served
+4826b31ed7a7 with matching staged and live receipts. The process listened
+after 16.3 s. Signed-in Build opened the test World and Adventure rendered
+its saved document. Readiness returned 200 and anonymous identity returned 401.
+
+Two overlapping public sample windows each recorded 210 HTTP 200 responses,
+alternating HTML home and readiness with a 60 s client timeout. No sampled
+502s. Peak latency reached 19.35 s across replacement. Two concurrent HTML
+responses interleaved in the log, so their individual timestamp mapping is
+uncertain. Keep the queue and single writer while investigating shorter
+pauses. This trial used two publications for the cache comparison and one
+activation, so it establishes no publication savings from batching.
