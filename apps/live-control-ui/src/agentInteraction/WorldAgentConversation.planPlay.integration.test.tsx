@@ -4901,7 +4901,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     window.history.pushState({}, "", `/build?world=${WORLD}`);
 
     render(<RealBuildPageHarness />);
-    const sourceSelector = await screen.findByRole("button", { name: "Switch Build document" });
+    const sourceSelector = await screen.findByRole("button", { name: "Open Build document" });
     await waitFor(() => expect(sourceSelector).toBeEnabled());
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
 
