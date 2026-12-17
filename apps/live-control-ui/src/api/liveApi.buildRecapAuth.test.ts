@@ -33,6 +33,19 @@ it('sends session CSRF on the real Build launch wrapper and authenticates recove
   expect(fetch.mock.calls[2][1]).toMatchObject({credentials:'same-origin',redirect:'error'});
 });
 
+it('authenticates the enrolled whole-page command without broadening sibling routes', async () => {
+  const {live} = await modules();
+  live.setNativeGraphAccessToken("synthetic");
+  const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValue(Response.json({}));
+  const path = "/api/live/graph-preview/document-processing";
+  const {session_evidence: _, ...whole} = request;
+  const init = {method:"POST",body:JSON.stringify({...whole, kind:"recap",binding:"a".repeat(64)})};
+  await live.authenticatedApiFetch(path,init);
+  await live.authenticatedApiFetch(path+"-other",init);
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer synthetic");
+  expect(new Headers(fetch.mock.calls[1][1]?.headers).has("Authorization")).toBe(false);
+});
+
 it.each(['launch','recover'])('sends a memory-only bearer for %s',async operation=>{
   const {live,recap}=await modules();
   live.setNativeGraphAccessToken('public-test-local-operator-token');

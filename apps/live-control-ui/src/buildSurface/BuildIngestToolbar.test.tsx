@@ -20,6 +20,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     getWorkspaceDocumentSnapshot: vi.fn(),
     getNativeWorldSourceAdmissionStatus: vi.fn(),
     admitNativeWorldSource: vi.fn(),
+    authenticatedApiFetch: vi.fn(),
     launchExtractionRun: vi.fn(),
     getExtractionRunStatus: vi.fn(),
     updateWorkspaceDocumentMetadata: vi.fn(),
@@ -156,6 +157,40 @@ describe("BuildIngestToolbar", () => {
       const listing = vi.spyOn(campaigns, "listBuildCampaigns").mockResolvedValue(catalog);
       seed();
       return () => { world.mockRestore(); listing.mockRestore(); };
+    });
+
+    it.each([true, false])("flushes enrolled recap settings before an intentional R4 handoff, accepted=%s", async accepted => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const digest = "c".repeat(64);
+      const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true, document_class:null};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+        committed_content_sha256:digest, committed_markdown:saved.markdown});
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockImplementationOnce(async () => {
+        if (!accepted) throw Error("conflict");
+        return {...record, revision:3, document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+      });
+      vi.mocked(liveApi.authenticatedApiFetch).mockResolvedValue({response:Response.json({
+        operation_id:RUN_ID, page_revision:3, binding, content_sha256:digest}), csrf:null, requestEpoch:1});
+      renderToolbar();
+      await screen.findByRole("button", {name:"Worldbuilding", pressed:false});
+      await user.click(screen.getByRole("button", {name:"Recap"}));
+      await user.selectOptions(screen.getByLabelText("Campaign"), "winter-campaign");
+      await user.type(screen.getByLabelText("Session number"), "31");
+      expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", {name:"Process recap"}));
+      if (accepted) {
+        await screen.findByText("Processing request received.");
+        const calls = vi.mocked(liveApi.authenticatedApiFetch).mock.calls;
+        expect(calls).toHaveLength(1);
+        expect(JSON.parse(calls[0][1]?.body as string)).toMatchObject({document_id:DOC_ID, managed_world_id:"eldyrwild",
+          expected_revision:3, expected_content_sha256:digest, binding, kind:"recap", campaign_id:"winter-campaign", session:31});
+      } else {
+        await screen.findByText(/Processing didn’t start/);
+        expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      }
+      expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      sessionStorage.clear();
     });
 
     it("loads a saved campaign and prevents a second manual launch", async () => {

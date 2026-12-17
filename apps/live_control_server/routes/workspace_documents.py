@@ -210,9 +210,18 @@ def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Reque
     try:
         from apps.live_control_server.services.guest_build_access import guest_write_capacity
         guest = getattr(request.state, "guest_build_world", None)
+        if body.require_processing_intent:
+            import os
+            from apps.live_control_server.services import hosted_auth
+
+            if guest is not None or os.environ.get("DMB_BUILD_AUTOSAVE") != "1":
+                raise HTTPException(403, detail="New Build drafts are unavailable.")
+            if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+                require_hosted_build_page_world(request, body.world_id)
         record = create_workspace_document(
             repo_root(),
             first_save_document=_first_save_document(request, body),
+            require_processing_intent=body.require_processing_intent,
             **({"authorize_allocation": lambda conn, world: guest_write_capacity(request, conn, world, creating=True)} if guest else {}),
             title=body.title,
             campaign_id=body.campaign_id,
@@ -722,8 +731,13 @@ def patch_workspace_document_metadata(
                          or body.recap_session is None
                          or record.campaign_id not in {None, record.world_id, body.recap_campaign_id}):
         raise HTTPException(status_code=422, detail="Campaign creation requires an active World page and a valid recap session")
+    if getattr(record, "require_processing_intent", False) and body.expected_revision is None:
+        raise HTTPException(422, detail="An enrolled page requires its saved revision.")
+    classify = fields_set == {"document_class", "expected_revision"} and body.document_class == "lore"
     if hosted:
-        if record.kind != "worldbuilding_source" or fields_set not in (
+        if classify and (not getattr(record, "require_processing_intent", False) or getattr(request.state, "guest_build_world", None) is not None):
+            raise HTTPException(403, detail="Classification requires an enrolled World page")
+        if record.kind != "worldbuilding_source" or not classify and fields_set not in (
             {"title", "expected_revision"}, {"recap_campaign_id", "recap_session", "expected_revision"},
             {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"},
         ):

@@ -95,6 +95,7 @@ class WorkspaceDocumentRegistryError(ValueError):
 
 
 class WorkspaceDocumentRecord(BaseModel):
+    require_processing_intent: bool = Field(default=False, exclude_if=lambda value: not value)
     schema_version: Literal["dmb_workspace_document_record_v1"] = RECORD_SCHEMA
     document_id: str
     title: str
@@ -204,6 +205,7 @@ class WorldOwnedRunbooksResponseV2(BaseModel):
 
 
 class CreateWorkspaceDocumentRequest(BaseModel):
+    require_processing_intent: bool = Field(default=False, strict=True)
     first_save_id: UUID4 | None = None
     title: str
     campaign_id: str | None = None
@@ -265,6 +267,7 @@ class WorkspaceDocumentSnapshot(BaseModel):
         "dmb_workspace_document_snapshot_v1"
     )
     record: WorkspaceDocumentRecord
+    working_copy_revision: int | None = Field(default=None, exclude_if=lambda value: value is None)
     page_presentation: PagePresentation | None = None
     layout_writer_profile: Literal["dmb_page_layout_writer_v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -491,6 +494,7 @@ def _validate_worldbuilding_metadata(
     document_class: str | None,
     authority_state: Literal["draft", "reviewed", "canonical"] | None,
     visibility_state: Literal["internal", "player_safe"] | None,
+    allow_unclassified: bool = False,
 ) -> dict[str, Any]:
     if source_domain != "worldbuilding":
         raise WorkspaceDocumentRegistryError(
@@ -498,7 +502,7 @@ def _validate_worldbuilding_metadata(
             status_code=422,
         )
     cleaned_class = (document_class or "").strip()
-    if not cleaned_class:
+    if not cleaned_class and not allow_unclassified:
         raise WorkspaceDocumentRegistryError(
             "worldbuilding_source requires document_class",
             status_code=422,
@@ -515,7 +519,7 @@ def _validate_worldbuilding_metadata(
         )
     return {
         "source_domain": source_domain,
-        "document_class": cleaned_class,
+        "document_class": cleaned_class or None,
         "authority_state": authority_state,
         "visibility_state": visibility_state,
     }
@@ -537,10 +541,15 @@ def create_workspace_document(
     _connected_reservation: tuple[str, str] | None = None,
     first_save_document: str | None = None,
     authorize_allocation=None,
+    require_processing_intent: bool = False,
 ) -> WorkspaceDocumentRecord:
     from application_state.content import pages
     from application_state.errors import ApplicationStateError
 
+    if require_processing_intent and (
+        kind != "worldbuilding_source" or _connected_reservation is not None or document_class is not None
+    ):
+        raise WorkspaceDocumentRegistryError("Enrollment requires a new unclassified Build page", status_code=422)
     if first_save_document and (kind != "worldbuilding_source" or _connected_reservation is not None
                                 or campaign_id != world_id):
         raise WorkspaceDocumentRegistryError("First save requires a World page", status_code=422)
@@ -557,6 +566,7 @@ def create_workspace_document(
         fields = _validate_worldbuilding_metadata(
             source_domain=source_domain,
             document_class=document_class,
+            allow_unclassified=require_processing_intent,
             authority_state=authority_state,
             visibility_state=visibility_state,
         )
@@ -574,6 +584,7 @@ def create_workspace_document(
                 campaign_id=campaign_id,
                 document_id=first_save_document or ident,
                 first_save=first_save_document is not None,
+                require_processing_intent=require_processing_intent,
                 **({"authorize_allocation": authorize_allocation} if authorize_allocation is not None else {}),
                 metadata=pages.PageMetadata(
                     document_class=fields["document_class"],
@@ -934,6 +945,7 @@ def get_workspace_document_snapshot(
             return _playable_snapshot(snap)
         return WorkspaceDocumentSnapshot(
             record=_record_from_page(snap, from_working_copy=snap.from_working_copy),
+            working_copy_revision=snap.working_copy_revision,
             markdown=snap.markdown,
             page_presentation=snap.presentation,
             layout_writer_profile=snap.layout_writer_profile,
@@ -1154,6 +1166,8 @@ def update_workspace_document_metadata(
             }.items()
             if value is not _UNSET
         }
+        if state.require_processing_intent and document_class == "lore":
+            changes.update(recap_campaign_id=None, recap_session=None)
         metadata = pages.PageMetadata.model_validate(
             {**state.metadata.model_dump(), **changes}
         )
@@ -1376,6 +1390,7 @@ def _record_from_page(
         created_at=_iso_timestamp(obj.created_at),
         updated_at=_iso_timestamp(obj.updated_at),
         source_domain="worldbuilding",
+        require_processing_intent=state.require_processing_intent,
         **meta.model_dump(mode="json"),
     )
 

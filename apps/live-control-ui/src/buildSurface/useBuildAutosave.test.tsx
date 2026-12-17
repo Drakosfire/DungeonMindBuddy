@@ -44,6 +44,24 @@ function makeSession(overrides: Partial<MarkdownCanvasSessionValue> = {}): Markd
 describe("useBuildAutosave", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("bounds continuous typing without writing offline or on the wrong document", async () => {
+    vi.useFakeTimers();
+    let update = () => {};
+    const session = makeSession({phase:"ready_dirty", dirty:true, saveDisabled:false});
+    session.record!.require_processing_intent = true;
+    session.editor!.on = vi.fn((_event, listener) => { update = listener as () => void; return session.editor!; });
+    const {rerender} = renderHook(({value}) => useBuildAutosave(value), {initialProps:{value:session}});
+    for (let i = 0; i < 10; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); update(); });
+    }
+    expect(session.saveMarkdown).toHaveBeenCalledTimes(1);
+    rerender({value:{...session, settings:{offline:true} as MarkdownCanvasSessionValue["settings"]}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    rerender({value:{...session, documentId:"other"}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    expect(session.saveMarkdown).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a recovered protected draft out of autosave", async () => {
     vi.useFakeTimers();
     const session = makeSession({

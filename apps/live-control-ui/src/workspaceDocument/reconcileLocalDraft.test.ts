@@ -37,6 +37,20 @@ function snapshot(overrides: Partial<WorkspaceDocumentSnapshot> = {}): Workspace
 }
 
 describe("reconcileLocalDraft", () => {
+  it("reconciles an exact enrolled commit after a lost response, preserving intervening edits", () => {
+    const base = snapshot();
+    const fresh = snapshot({record:{...base.record, require_processing_intent:true, content_status:"committed"},
+      committed_markdown:base.markdown, committed_content_sha256:base.content_sha256});
+    const local = {...buildInitialWorkspaceDocumentLocalState({
+      documentId:DOC_ID, title:base.record.title, campaignId:"eldyrwild", kind:"worldbuilding_source",
+      targetSession:null, surface:"build", baseRevision:1, baseContentSha256:"old", starterContent:{type:"doc",content:[]},
+    }), dirty:true, exported_markdown:base.markdown};
+    expect(reconcileLocalDraft(fresh,local).kind).toBe("none");
+    expect(reconcileLocalDraft(fresh,{...local,exported_markdown:"Newer edits"}).kind).toBe("conflict");
+    expect(reconcileLocalDraft(fresh,{...local,exported_markdown_authoritative:true}).kind).toBe("conflict");
+    expect(reconcileLocalDraft({...fresh,loaded_revision:3},local).kind).toBe("conflict");
+  });
+
   it("uses snapshot markdown when no local draft exists", () => {
     const result = reconcileLocalDraft(snapshot(), null);
     expect(result.kind).toBe("none");

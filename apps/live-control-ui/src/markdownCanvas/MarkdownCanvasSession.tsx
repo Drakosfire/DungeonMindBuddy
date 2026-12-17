@@ -1,3 +1,4 @@
+import {useBuildSettings} from "../buildSurface/useBuildSettings";
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
 import {useGuidedTour} from '../guidedTour/GuidedTour';
 import {
@@ -9,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { LiveApiError, updateWorkspaceDocumentMetadata } from "../api/liveApi";
+import { LiveApiError, getWorkspaceDocumentSnapshot, updateWorkspaceDocumentMetadata } from "../api/liveApi";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { useWorkspaceDocumentAuthoring } from "../workspaceDocument/useWorkspaceDocumentAuthoring";
 import { isEditorInteractive } from "../workspaceDocument/workspaceDocumentAuthoringMachine";
@@ -261,10 +262,26 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
             if (error instanceof LiveApiError && error.status === 409) {
               throw new Error("Source changed elsewhere. Reload before retrying.");
             }
-            throw error;
+            if (signal.aborted || !authoring.record?.require_processing_intent ||
+                (error instanceof LiveApiError && error.status >= 400 && error.status < 500)) throw error;
+            // A gateway can lose a successful PATCH. Accept only the exact
+            // successor with the same body and layout. Never repeat the PATCH.
+            const fresh = await getWorkspaceDocumentSnapshot(commandDocumentId);
+            if (fresh.loaded_revision !== previousRevision + 1 || fresh.record.revision !== fresh.loaded_revision ||
+                fresh.content_sha256 !== envelope.contentSha256 ||
+                fresh.page_presentation_sha256 !== authoring.snapshot?.page_presentation_sha256 ||
+                fresh.working_copy_revision !== authoring.snapshot?.working_copy_revision) throw error;
+            record = fresh.record;
           }
           if (signal.aborted) {
             throw new Error("Metadata update aborted.");
+          }
+          if (authoring.record?.require_processing_intent &&
+              (!record.require_processing_intent || record.world_id !== authoring.record.world_id ||
+                ("title" in patch ? record.title !== patch.title.trim()
+                  : "document_class" in patch ? record.document_class !== "lore" || record.recap_session != null || record.recap_campaign_id != null
+                  : record.recap_campaign_id !== patch.recap_campaign_id || record.recap_session !== patch.recap_session))) {
+            throw new Error("The saved settings could not be confirmed.");
           }
           // Re-registering a missing campaign can update Core alone. Keep the
           // existing canvas and dirty draft when no page revision was written.
@@ -296,9 +313,11 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
     activeCommand && saveConflicts.includes(activeCommand.id),
   );
 
+  const settings = useBuildSettings({record:authoring.record, phase:authoring.phase, activeCommand, updateDocumentMetadata});
   const value = useMemo<MarkdownCanvasSessionValue>(
     () => ({
       documentId,
+      settings,
       phase: authoring.phase,
       record: authoring.record,
       snapshot: authoring.snapshot,
@@ -360,6 +379,7 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
     }),
     [
       activeCommand,
+      settings,
       authoring,
       tourSaveScope,
       documentId,

@@ -620,6 +620,9 @@ async def resolve_hosted_build_page_metadata(request: Request) -> str:
     if set(body) == {"title", "expected_revision"}:
         if not isinstance(body["title"], str) or not body["title"].strip():
             raise _denied()
+    elif set(body) == {"document_class", "expected_revision"}:
+        if body["document_class"] != "lore":
+            raise _denied()
     elif set(body) - {"recap_binding"} in ({"recap_campaign_id", "recap_session", "expected_revision"},
                        {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}):
         if "recap_binding" in body and (

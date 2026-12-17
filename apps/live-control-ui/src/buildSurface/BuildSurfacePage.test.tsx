@@ -1815,6 +1815,34 @@ describe("BuildSurfacePage", () => {
     } finally { user.mockRestore(); hostedWorld.mockRestore(); }
   });
 
+  it("creates an unclassified enrolled World page and transfers prose without asking for Save", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({status:"authenticated",subject:"author",displayName:null});
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    const world = "elderwyld";
+    vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+      world_id:world,name:world,source_root_relpath:"",created_at:""});
+    window.history.replaceState({}, "", "/build?world="+world+"&localDraft=garden");
+    mockUntitledDraftCreate(DOC_ID, world);
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    const record = {...snapshot.record,world_id:world,title:"Garden",require_processing_intent:true,document_class:null};
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record});
+    vi.mocked(liveApi.createWorkspaceDocument).mockResolvedValue(record);
+    try {
+      renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      fireEvent.change(await screen.findByRole("textbox",{name:"Page title"}),{target:{value:"Garden"}});
+      const editable = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{editable.editor.commands.insertContent("A hidden well.")});
+      fireEvent.click(screen.getByRole("button",{name:"Create page"}));
+      await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("A hidden well."));
+      const [request] = vi.mocked(liveApi.createWorkspaceDocument).mock.calls[0];
+      expect(request).toMatchObject({require_processing_intent:true,world_id:world});
+      expect(request.document_class).toBeUndefined();
+      expect(screen.queryByTestId("build-navbar-save")).not.toBeInTheDocument();
+    } finally {user.mockRestore(); vi.unstubAllEnvs();}
+  });
+
   it.each(["open", "switch", "changed"])("reuses the World allocation after reload and keeps edits during first save (%s)", async outcome => {
     const auth = await import("../auth/HostedAuthGate");
     const { composerDraftStorageKey } = await import("../agentInteraction/conversationComposerDrafts");

@@ -55,6 +55,7 @@ PageLayoutWriterProfile = Literal["dmb_page_layout_writer_v1"]
 
 
 class PageInventoryEntry(BaseModel):
+    require_processing_intent: bool = False
     page: AuthoredPageObject
     metadata: PageMetadata
 
@@ -103,7 +104,9 @@ def _state(conn, document_id: str, world_id: str, *, lock: bool = False) -> Page
 def _page_state(conn, page: AuthoredPageObject) -> PageState:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,m.recap_campaign_id,m.recap_session,p.profile "
+            "SELECT m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,m.recap_campaign_id,m.recap_session,"
+            # Migration qualification reads the same legacy Page at 0250.
+            "COALESCE((to_jsonb(m)->>'require_processing_intent')::boolean,false) AS require_processing_intent,p.profile "
             "FROM content.page_metadata m LEFT JOIN content.page_layout_writer_profile p USING (work_object_id) "
             "WHERE m.work_object_id=%s",
             (page.work_object_id,),
@@ -112,7 +115,11 @@ def _page_state(conn, page: AuthoredPageObject) -> PageState:
     if row is None:
         raise ApplicationStateIntegrityError("authored page metadata is missing")
     profile = row.pop("profile")
-    return PageState(page=page, metadata=PageMetadata.model_validate(row), layout_writer_profile=profile)
+    enrolled = row.pop("require_processing_intent")
+    return PageState(
+        page=page, require_processing_intent=enrolled,
+        metadata=PageMetadata.model_validate(row), layout_writer_profile=profile,
+    )
 
 
 def get_page(document_id: str, *, world_id: str) -> PageState:
@@ -531,10 +538,7 @@ def update_page(
             )
             # An explicit recap selection supplies the class required by the
             # native source write fence. Never classify ordinary prose on save.
-            if not updated_meta.document_class and conn.execute(
-                "SELECT require_processing_intent FROM content.page_metadata WHERE work_object_id=%s",
-                (state.page.work_object_id,),
-            ).fetchone()[0]:
+            if state.require_processing_intent:
                 updated_meta = updated_meta.model_copy(update={"document_class": "recap"})
         if (
             updated_meta.connected_page_operation_id
@@ -601,7 +605,7 @@ def read_revision(
 
 _PAGE_FIELDS = """
     SELECT w.*, m.document_class, m.authority_state, m.visibility_state,
-           m.connected_page_operation_id, m.recap_campaign_id, m.recap_session
+           m.connected_page_operation_id, m.recap_campaign_id, m.recap_session, m.require_processing_intent
 """
 _PAGE_TABLES = """
     FROM content.work_object w
@@ -626,6 +630,7 @@ def _page_from_row(row: dict) -> PageState:
     return PageState(
         page=AuthoredPageObject.model_validate(row),
         metadata=_page_metadata(row),
+        require_processing_intent=row["require_processing_intent"],
         layout_writer_profile=row["profile"],
     )
 
@@ -691,7 +696,8 @@ def page_inventory(
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(_INVENTORY_SELECT + filters + order, params)
             return [
-                PageInventoryEntry(page=AuthoredPageObject.model_validate(row), metadata=_page_metadata(row))
+                PageInventoryEntry(page=AuthoredPageObject.model_validate(row), metadata=_page_metadata(row),
+                                   require_processing_intent=row["require_processing_intent"])
                 for row in cur
             ]
 

@@ -189,7 +189,7 @@ function recordMatchesImportScope(
   campaignId: string,
   worldId: string | null,
 ): boolean {
-  return record.campaign_id === campaignId && (record.world_id ?? null) === worldId;
+  return !record.require_processing_intent && record.campaign_id === campaignId && (record.world_id ?? null) === worldId;
 }
 
 function isSnapshotImportCommitted(
@@ -805,6 +805,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         const created = await createControllerRef.current.create({
           ...buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
           firstSaveId: allocation?.id,
+          requireProcessingIntent: !guestBuildActive() && (allocation ? allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true"),
         });
         void refreshDocuments();
         if (!created.intentCurrent || !current()) {
