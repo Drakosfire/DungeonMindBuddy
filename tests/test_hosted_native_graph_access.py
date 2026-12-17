@@ -6445,6 +6445,56 @@ def test_document_inventory_owner_projection(hosted, monkeypatch, path):
     assert hosted.catalog_reads == ["managed"] * 3
 
 
+@pytest.mark.parametrize("committed", [True, False])
+def test_draft_adventure_title_refuses_existing_body(monkeypatch, committed):
+    from contextlib import nullcontext
+    from application_state.content import service
+    from application_state.errors import ApplicationStateConflictError
+
+    record = SimpleNamespace(kind="plan", world_id="managed", status="active", object_revision=2,
+                             current_revision_id=uuid4() if committed else None)
+    monkeypatch.setattr(service, "checked_unit_of_work", nullcontext)
+    monkeypatch.setattr(service.repo, "lock_work_object", lambda *_: record)
+    monkeypatch.setattr(service.repo, "get_working_copy", lambda *_: object())
+    with pytest.raises(ApplicationStateConflictError, match="no longer an empty draft"):
+        service.update_plan_metadata(str(uuid4()), title="After", expected_revision=2, draft_title_only=True)
+
+
+def test_hosted_draft_adventure_title(hosted, monkeypatch):
+    from apps.live_control_server.routes import workspace_documents as routes
+    from apps.live_control_server.services import workspace_document_registry as registry
+
+    document_id = "81234567-1111-4111-8111-111111111111"
+    record = registry.WorldOwnedPlanRecordV2(
+        document_id=document_id, world_id="managed", title="Before",
+        created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z",
+    )
+    calls = []
+
+    def update(root, key, **kwargs):
+        assert kwargs["draft_title_only"]
+        kwargs["authorize_world"](record.world_id)
+        calls.append((key, kwargs["title"], kwargs["expected_revision"]))
+        return record.model_copy(update={"title": kwargs["title"], "revision": 2})
+
+    monkeypatch.setattr(routes, "get_workspace_document", lambda *_: record)
+    monkeypatch.setattr(registry, "get_workspace_document", lambda *_: record)
+    monkeypatch.setattr(routes, "update_workspace_document_metadata", update)
+    path = f"/api/live/workspace-documents/{document_id}"
+    body = {"world_id": "managed", "title": "After", "expected_revision": 1}
+    assert hosted.client.request("PATCH", path, session="other-session", json=body).status_code == 403
+    for change in ({"world_id": "foreign"}, {"expected_revision": 0}, {"title": " "}, {"target_session": 1}):
+        assert hosted.client.request("PATCH", path, json={**body, **change}).status_code == 403
+    record.content_status = "committed"
+    assert hosted.client.request("PATCH", path, json=body).status_code == 403
+    record.content_status = "draft"
+    assert not calls
+    result = hosted.client.request("PATCH", path, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["title"] == "After"
+    assert calls == [(document_id, "After", 1)]
+
+
 def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypatch):
     from apps.live_control_server.routes import workspace_documents
 
