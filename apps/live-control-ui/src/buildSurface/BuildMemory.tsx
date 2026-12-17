@@ -36,7 +36,7 @@ function Elapsed({progress}: {progress:Progress}) {
     {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</time>;
 }
 
-function useEvidence<T>(load:(signal:AbortSignal)=>Promise<T>, revoke:()=>void) {
+function useEvidence<T>(load:(signal:AbortSignal)=>Promise<T>, revoke:()=>void, verify?:()=>void) {
   const [state,setState] = useState<{load: typeof load; data?:T}>();
   useEffect(()=>{
     const request = new AbortController();
@@ -45,21 +45,23 @@ function useEvidence<T>(load:(signal:AbortSignal)=>Promise<T>, revoke:()=>void) 
       setState({load});
     },15000);
     load(request.signal).then(data=>{
-      if (!request.signal.aborted) setState({load,data});
+      if (request.signal.aborted) return;
+      setState({load,data});
+      verify?.();
     },error=>{
       if (request.signal.aborted) return;
-      if (error instanceof LiveApiError && [401,403,409].includes(error.status)) revoke();
+      if (error instanceof LiveApiError && [401,403,404,409].includes(error.status)) revoke();
       else setState({load});
     }).finally(()=>window.clearTimeout(timer));
     return ()=>{window.clearTimeout(timer);request.abort();};
-  },[load,revoke]);
-  return state?.load === load ? state : undefined;
+  },[load,revoke,verify]);
+  return state;
 }
 
 function EarlierMentions({scope, findingKey, revoke}: {scope:FindingScope;findingKey:string;revoke:()=>void}) {
   const load = useCallback((signal:AbortSignal)=>readMentions(scope,findingKey,signal),[scope,findingKey]);
   const result = useEvidence(load,revoke);
-  if (!result) return <p role="status">Looking for earlier mentions…</p>;
+  if (result?.load !== load) return <p role="status">Looking for earlier mentions…</p>;
   if (!result.data) return <p role="status">Earlier sessions are unavailable.</p>;
   if (!result.data.length) return <p role="status">No earlier mentions found.</p>;
   return <ol data-testid="build-history-list" aria-label="Earlier mentions">
@@ -70,13 +72,16 @@ function EarlierMentions({scope, findingKey, revoke}: {scope:FindingScope;findin
   </ol>;
 }
 
-function Findings({scope,source,root,settled,revoke}: {
-  scope:FindingScope; source:string; root:HTMLElement | null; settled:boolean; revoke:()=>void;
+function Findings({scope,source,root,settled,revoke,verify}: {
+  scope:FindingScope; source:string; root:HTMLElement | null; settled:boolean; revoke:()=>void; verify:()=>void;
 }) {
   // A new acquisition at settlement replaces the preview, retaining the GM's
   // choice only when its exact key is present in the final journal.
   const load = useCallback((signal:AbortSignal)=>readFindings(scope,source,signal),[scope,source,settled]);
-  const result = useEvidence(load,revoke);
+  const result = useEvidence(load,revoke,verify);
+  // The parent keys this component to the exact evidence identity. Keep the
+  // same preview while the final read is pending, never a final disposition.
+  const final = settled && result?.load === load;
   const [choice,setChoice] = useState<string>();
   const [jump,setJump] = useState(0);
   const [history,setHistory] = useState(false);
@@ -84,7 +89,7 @@ function Findings({scope,source,root,settled,revoke}: {
   const historyButton = useRef<HTMLButtonElement>(null);
   const findings = result?.data;
   const held = useMemo(()=>findings?.filter(f=>f.disposition==="held") ?? [],[findings]);
-  const filtered = settled && heldOnly && held.length > 0;
+  const filtered = final && heldOnly && held.length > 0;
   const items = filtered ? held : findings;
   const selected = items?.find(f=>f.key===choice);
   function choose(f:Finding, earlier=false) {
@@ -100,11 +105,11 @@ function Findings({scope,source,root,settled,revoke}: {
     {root && <RecapPassages root={root} source={source} findings={items} selected={selected?.key}
       jump={jump} onStar={f=>choose(f,true)}/>}
     <div className="build-memory-tabs">
-      <strong>{settled ? "Findings" : "Provisional findings"} · {items.length}</strong>
-      {settled && !!held.length && <button type="button" aria-pressed={filtered}
+      <strong>{final ? "Findings" : "Provisional findings"} · {items.length}</strong>
+      {final && !!held.length && <button type="button" aria-pressed={filtered}
         onClick={()=>setHeldOnly(!filtered)}>{filtered ? "Show all" : "Held only"}</button>}
     </div>
-    {!settled && <p>These passages are still being checked.</p>}
+    {!final && <p>{settled ? "Updating results…" : "These passages are still being checked."}</p>}
     {selected && <div className="build-memory-focus">
       <strong>{selected.label}</strong>
       {selected.quote ? <blockquote data-testid="build-finding-quote">{selected.quote}</blockquote>
@@ -116,10 +121,10 @@ function Findings({scope,source,root,settled,revoke}: {
     <ul className="build-memory-findings">
       {items.map(f=><li key={f.key}>
         <button type="button" data-testid="build-finding" aria-pressed={selected?.key===f.key}
-          data-disposition={settled ? f.disposition : "provisional"}
+          data-disposition={final ? f.disposition : "provisional"}
           onClick={event=>{choose(f);event.currentTarget.closest(".build-memory")?.querySelector(".build-memory-tabs")?.scrollIntoView?.({block:"start"});}}>
           <span>{f.label}</span>
-          <small>{settled ? disposition[f.disposition] : "Provisional"}</small>
+          <small>{final ? disposition[f.disposition] : "Provisional"}</small>
         </button>
       </li>)}
     </ul>
@@ -134,12 +139,13 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
   const host = root?.closest<HTMLElement>(".build-workspace-projection");
   const id = useId();
   const [open,setOpen] = useState(false);
-  const [revoked,setRevoked] = useState(false);
-  const revoke = useCallback(()=>setRevoked(true),[]);
+  const [access,setAccess] = useState<"current"|"revoked"|"rechecking">("current");
+  const revoke = useCallback(()=>setAccess("revoked"),[]);
+  const verify = useCallback(()=>setAccess("current"),[]);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const scroll = useRef(0);
-  const title = stale ? "Reconnecting…" : progressTitle(progress,receipt);
+  const title = access !== "current" ? "Check access" : stale ? "Reconnecting…" : progressTitle(progress,receipt);
   const {operation,evidence} = progress;
   const {worldId,documentId,digest,revision} = basis;
   const {run,source,session} = evidence ?? {};
@@ -147,7 +153,10 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
     : null,[worldId,documentId,digest,revision,operation,run,source,session]);
   function toggle() {
     const reader = root?.closest(".conversation-dock__reader");
-    if (!open) {setRevoked(false); scroll.current = reader?.scrollTop ?? 0;}
+    if (!open) {
+      if (access === "revoked") setAccess("rechecking");
+      scroll.current = reader?.scrollTop ?? 0;
+    }
     else trigger.current?.focus({preventScroll:true});
     setOpen(!open);
   }
@@ -158,7 +167,7 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
       if (reader) reader.scrollTop = scroll.current;
     }
   },[open,root]);
-  const active = !stale && ["queued","reading","publishing","reconciling"].includes(progress.phase);
+  const active = access === "current" && !stale && ["queued","reading","publishing","reconciling"].includes(progress.phase);
   return <div className="build-receipt-menu build-memory-trigger" onKeyDown={e=>{
     if (open && e.key==="Escape") {e.stopPropagation(); toggle();}
   }}>
@@ -170,13 +179,14 @@ export function BuildMemory({basis,progress,receipt,children,stale}: {
     {open && createPortal(<aside id={id} className="build-memory" aria-label="The World Remembers" data-testid="build-memory">
       <div className="build-memory-heading">
         <strong>The World Remembers</strong>
-        {!stale && <Elapsed progress={progress}/>}
+        {access === "current" && !stale && <Elapsed progress={progress}/>}
         <button ref={close} type="button" data-testid="build-memory-close" aria-label="Close processing" onClick={toggle}>×</button>
       </div>
-      {revoked ? <p role="alert">Passages couldn’t be verified. Check the current page and access.</p> : children}
-      {!revoked && !stale && scope && snapshot?.committed_markdown && snapshot.committed_content_sha256 === digest ?
-        <Findings revoke={revoke} scope={scope} source={snapshot.committed_markdown} root={root} settled={progress.phase==="settled"}/>
-        : !revoked && active && <p role="status">Passages will appear here when they’re ready.</p>}
+      {access === "current" && children}
+      {access === "revoked" && <p role="alert">Passages couldn’t be verified. Check the current page and access.</p>}
+      {access !== "revoked" && !stale && scope && snapshot?.committed_markdown && snapshot.committed_content_sha256 === digest ?
+        <Findings key={JSON.stringify(scope)} revoke={revoke} verify={verify} scope={scope} source={snapshot.committed_markdown} root={root} settled={progress.phase==="settled"}/>
+        : active && <p role="status">Passages will appear here when they’re ready.</p>}
     </aside>,host ?? document.body)}
   </div>;
 }

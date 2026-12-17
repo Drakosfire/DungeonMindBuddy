@@ -1,4 +1,4 @@
-import {useLayoutEffect, useMemo, useState} from "react";
+import {useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import type {Finding} from "../api/documentFindings";
 
@@ -21,24 +21,20 @@ export function passageRanges(root: HTMLElement, source: string, findings: Findi
     visible += text.data;
   }
   const ranges = new Map<string, Range>();
-  const sameProse = visible.replace(/\s/g,"") === source.replace(/\s/g,"");
+  // A unique literal can be a hidden link destination while the same
+  // rendered word comes from formatted text elsewhere. Require agreement
+  // on the whole prose and the exact UTF-8 prefix, even for unique quotes.
+  if (visible.replace(/\s/g,"") !== source.replace(/\s/g,"")) return ranges;
   const bytes = new TextEncoder().encode(source);
   const byIndex: number[] = [];
-  if (sameProse) {
-    for (let i=0; i<visible.length; i++) if (!/\s/.test(visible[i])) byIndex.push(i);
-  }
+  for (let i=0; i<visible.length; i++) if (!/\s/.test(visible[i])) byIndex.push(i);
   const decoder = new TextDecoder();
   for (const finding of findings) {
     const {quote, start_byte} = finding;
     if (!quote || start_byte === null) continue;
-    let pos = visible.indexOf(quote);
-    if (pos < 0) continue;
-    if (source.indexOf(quote) !== source.lastIndexOf(quote) || pos !== visible.lastIndexOf(quote)) {
-      if (!sameProse) continue;
-      const prefix = decoder.decode(bytes.subarray(0,start_byte)).replace(/\s/g,"");
-      pos = byIndex[prefix.length];
-      if (pos === undefined || !visible.startsWith(quote,pos)) continue;
-    }
+    const prefix = decoder.decode(bytes.subarray(0,start_byte)).replace(/\s/g,"");
+    const pos = byIndex[prefix.length];
+    if (pos === undefined || !visible.startsWith(quote,pos)) continue;
     const end = pos + quote.length;
     const from = parts.find(part => part.start <= pos && pos < part.start + part.text.length);
     const to = parts.find(part => part.start < end && end <= part.start + part.text.length);
@@ -97,7 +93,11 @@ export function RecapPassages({root, source, findings, selected, jump, onStar}: 
     };
   },[ranges,selected]);
 
+  // Geometry and final dispositions may change without a new navigation.
+  const lastJump = useRef(jump);
   useLayoutEffect(() => {
+    if (lastJump.current === jump) return;
+    lastJump.current = jump;
     const reader = root.closest<HTMLElement>(".conversation-dock__reader");
     const range = selected && ranges.get(selected);
     if (!reader || !range || !jump) return;

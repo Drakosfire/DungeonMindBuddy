@@ -1,4 +1,4 @@
-import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {setNativeGraphAccessToken} from "../api/liveTransport";
 import {readFindings, readMentions} from "../api/documentFindings";
@@ -52,7 +52,7 @@ it("keeps the panel and selection across settlement and loads earlier mentions o
   app.rerender(view("partial"));
   expect(screen.getByTestId("build-memory")).toBe(panel);
   expect(trigger).toHaveAccessibleName("Processed · 1 held");
-  expect(await screen.findByTestId("build-finding")).toHaveAttribute("data-disposition","held");
+  await waitFor(()=>expect(pending).toHaveAttribute("data-disposition","held"));
   expect(fetch).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByTestId("build-history-open"));
   expect(await screen.findByRole("link",{name:/Session 29/})).toHaveAttribute("href",prior);
@@ -107,6 +107,8 @@ it("maps verified repeated quotes without changing prose and skips ambiguous for
   expect(passageRanges(root,"Bridge\n\nBridge",[repeated]).get(key)?.startContainer.parentElement?.tagName).toBe("STRONG");
   expect(passageRanges(root,"Bridge\n\n**Br**idge",[item]).size).toBe(0);
   expect(root.innerHTML).toBe(html);
+  root.innerHTML="<p><a href=\"Bridge\">map</a> and <strong>Br</strong>idge</p>";
+  expect(passageRanges(root,"[map](Bridge) and **Br**idge",[item]).size).toBe(0);
 });
 
 it("keeps the current finding when history is absent and withdraws it on lost permission",async()=>{
@@ -147,4 +149,65 @@ it("confirms current Graph support without remounting results or rereading passa
   expect(screen.getByText("Confirmed in the current Graph.")).toBeVisible();
   expect(screen.getByTestId("build-finding-quote")).toBe(selected);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([403,404,409])("withdraws results on history %i until a fresh read succeeds",async status=>{
+  let answer!:(res:Response)=>void;
+  vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json(findings))
+    .mockResolvedValueOnce(new Response("",{status}))
+    .mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+  render(view("partial"));
+  const trigger=screen.getByTestId("build-receipt-button");
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByTestId("build-finding"));
+  fireEvent.click(screen.getByTestId("build-history-open"));
+  await screen.findByRole("alert");
+  expect(screen.queryByTestId("build-finding")).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(trigger);
+  expect(trigger).toHaveAccessibleName("Check access");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(document.body).not.toHaveTextContent("1 held");
+  await act(async()=>answer(Response.json(findings)));
+  expect(await screen.findByTestId("build-finding")).toBeVisible();
+  expect(trigger).toHaveAccessibleName("Processed · 1 held");
+  expect(screen.getByRole("link",{name:/Review evidence/})).toBeVisible();
+});
+
+it("settles while reading history without dropping focus or repeating passage navigation",async()=>{
+  const reader=document.createElement("div");
+  reader.className="conversation-dock__reader";
+  const root=document.createElement("p");
+  root.textContent=source;
+  reader.append(root);
+  vi.mocked(canvas.useMarkdownCanvasSession).mockReturnValue({editor:{view:{dom:root}},
+    snapshot:{committed_markdown:source,committed_content_sha256:digest}} as unknown as canvas.MarkdownCanvasSessionValue);
+  const rect=Object.getOwnPropertyDescriptor(Range.prototype,"getBoundingClientRect");
+  Object.defineProperty(Range.prototype,"getBoundingClientRect",{configurable:true,value:()=>({top:60})});
+  try {
+    let answer!:(res:Response)=>void;
+    const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json(findings))
+      .mockResolvedValueOnce(Response.json(earlier))
+      .mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+    const app=render(view("reconciling"));
+    fireEvent.click(screen.getByTestId("build-receipt-button"));
+    const button=await screen.findByTestId("build-finding");
+    fireEvent.click(button);
+    expect(reader.scrollTop).toBe(60);
+    fireEvent.click(screen.getByTestId("build-history-open"));
+    const link=await screen.findByRole("link",{name:/Session 29/});
+    link.focus();
+    reader.scrollTop=111;
+    app.rerender(view("partial"));
+    expect(link).toHaveFocus();
+    expect(button).toHaveAttribute("data-disposition","provisional");
+    await act(async()=>answer(Response.json(findings)));
+    await waitFor(()=>expect(button).toHaveAttribute("data-disposition","held"));
+    expect(link).toHaveFocus();
+    expect(reader.scrollTop).toBe(111);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    if (rect) Object.defineProperty(Range.prototype,"getBoundingClientRect",rect);
+    else Reflect.deleteProperty(Range.prototype,"getBoundingClientRect");
+  }
 });

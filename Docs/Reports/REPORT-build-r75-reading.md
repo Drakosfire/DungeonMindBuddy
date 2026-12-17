@@ -16,6 +16,10 @@ Nearby margin stars are combined visually to keep buttons separate. All
 findings remain in the panel. Earlier mentions require a separate authorized
 read and are never presented as proof that two people are the same.
 Changing source, access or revision discards the reading layer.
+Denied or missing evidence hides counts and links until a fresh read succeeds.
+Settlement preserves the selected passage and history while the same source
+is rechecked. A new disposition never repeats a navigation. If non-whitespace
+text differs between Markdown and the editor, all quotes stay panel-only.
 
 ## Verification
 
