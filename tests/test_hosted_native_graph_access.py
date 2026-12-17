@@ -6445,6 +6445,21 @@ def test_document_inventory_owner_projection(hosted, monkeypatch, path):
     assert hosted.catalog_reads == ["managed"] * 3
 
 
+@pytest.mark.parametrize("committed", [True, False])
+def test_draft_adventure_title_refuses_existing_body(monkeypatch, committed):
+    from contextlib import nullcontext
+    from application_state.content import service
+    from application_state.errors import ApplicationStateConflictError
+
+    record = SimpleNamespace(kind="plan", world_id="managed", status="active", object_revision=2,
+                             current_revision_id=uuid4() if committed else None)
+    monkeypatch.setattr(service, "checked_unit_of_work", nullcontext)
+    monkeypatch.setattr(service.repo, "lock_work_object", lambda *_: record)
+    monkeypatch.setattr(service.repo, "get_working_copy", lambda *_: object())
+    with pytest.raises(ApplicationStateConflictError, match="no longer an empty draft"):
+        service.update_plan_metadata(str(uuid4()), title="After", expected_revision=2, draft_title_only=True)
+
+
 def test_hosted_draft_adventure_title(hosted, monkeypatch):
     from apps.live_control_server.routes import workspace_documents as routes
     from apps.live_control_server.services import workspace_document_registry as registry
@@ -6457,6 +6472,7 @@ def test_hosted_draft_adventure_title(hosted, monkeypatch):
     calls = []
 
     def update(root, key, **kwargs):
+        assert kwargs["draft_title_only"]
         kwargs["authorize_world"](record.world_id)
         calls.append((key, kwargs["title"], kwargs["expected_revision"]))
         return record.model_copy(update={"title": kwargs["title"], "revision": 2})

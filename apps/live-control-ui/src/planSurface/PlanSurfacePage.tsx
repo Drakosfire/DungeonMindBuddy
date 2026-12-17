@@ -1245,14 +1245,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         ?? (nextMarkdown === snapshot.markdown ? savedLayout : null)
       : savedLayout;
     const localPresentation = localLayout?.presentation ?? null;
-    const draftMatchesCommit = snapshot.record.content_status === "committed"
+    const matchesSavedContent = (snapshot.record.content_status === "committed"
+      || (snapshot.record.content_status === "draft" && !snapshot.markdown && !draft?.pending_write
+        && draft?.revision != null && draft.revision + 1 === snapshot.loaded_revision))
       && nextTitle === snapshot.record.title
       && nextMarkdown === snapshot.markdown
       && (draft?.page_presentation_sha256 ?? null) === presentationFingerprint(savedPresentation);
     const revisionChangedUnderDraft = recoverLocal
       && draft.revision !== snapshot.loaded_revision
       && !draft.pending_write
-      && !draftMatchesCommit;
+      && !matchesSavedContent;
     serverPresentationRef.current = savedPresentation;
     updateLayout(localLayout);
     setComposing(Boolean(localPresentation || savedPresentation));
@@ -1274,7 +1276,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     if (localPresentation || savedPresentation) setSourceEditing(false);
     // Retiring an application releases the hold, not permission to autosave
     // its local after-copy. An explicit Save or another edit replaces it.
-    const pendingDraft = Boolean(recoverLocal && !draftMatchesCommit
+    const pendingDraft = Boolean(recoverLocal && !matchesSavedContent
       && (draft.pending_application_draft || authoringHoldRef.current));
     setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null || pendingDraft);
     setTitle(nextTitle);
@@ -1293,7 +1295,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       revision: revisionChangedUnderDraft ? draft.revision : snapshot.loaded_revision,
       edit_generation: editGenerationRef.current,
       pending_write: pendingWriteRef.current,
-      clean: !recoverLocal || draftMatchesCommit,
+      clean: !recoverLocal || matchesSavedContent,
       pending_application_draft: pendingDraft,
       uncertain_create_draft: recovery,
       create_uncertain: false,
@@ -1641,7 +1643,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     setMessage(null);
     try {
       if (titleOnly && exactId && currentRevision !== null) {
-        const renamed = await renameAdventureDraft(exactId, worldId, submittedTitle, currentRevision);
+        const id = exactId;
+        const renamed = await renameAdventureDraft(id, worldId, submittedTitle, currentRevision).catch(async reason => {
+          if (!isCurrent()) throw reason;
+          const snapshot = await getWorldOwnedPlanSnapshot(id);
+          if (!matchesActivePlan(snapshot, worldId, id) || snapshot.markdown !== ""
+            || snapshot.record.title !== submittedTitle) throw reason;
+          return snapshot.record;
+        });
         if (!isCurrent()) return false;
         if (renamed.document_id !== exactId || renamed.world_id !== worldId || renamed.kind !== "plan"
           || renamed.campaign_id !== null || renamed.status !== "active" || renamed.content_status !== "draft"

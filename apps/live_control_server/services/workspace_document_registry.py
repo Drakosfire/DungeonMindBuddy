@@ -1140,6 +1140,7 @@ def update_workspace_document_metadata(
     expected_revision: int | None = None,
     recap_session: int | None = None,
     recap_campaign_id: str | None = None,
+    draft_title_only: bool = False,
     authorize_world=None,
 ) -> WorkspaceDocumentRecordAny:
     from application_state.content import pages
@@ -1149,6 +1150,8 @@ def update_workspace_document_metadata(
         state = pages.find_page(document_id)
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
+    if draft_title_only and state is not None:
+        raise WorkspaceDocumentRegistryError("Expected an Adventure draft", status_code=409)
     if state is not None:
         if target_relpath is not _UNSET and target_relpath is not None:
             raise WorkspaceDocumentRegistryError(
@@ -1202,6 +1205,8 @@ def update_workspace_document_metadata(
             f"workspace document not found: {_validate_document_id(document_id)}",
             status_code=404,
         )
+    if draft_title_only and existing.kind != "plan":
+        raise WorkspaceDocumentRegistryError("Expected an Adventure draft", status_code=409)
     if existing.kind not in ("plan", "runbook"):
         raise WorkspaceDocumentRegistryError(
             f"workspace document not found: {_validate_document_id(document_id)}",
@@ -1241,7 +1246,7 @@ def update_workspace_document_metadata(
     try:
         updated = update_fn(
             document_id,
-            **({"authorize_world": authorize_world} if existing.kind == "plan" and existing.world_id is not None else {}),
+            **({"authorize_world": authorize_world, "draft_title_only": True} if draft_title_only else {}),
             title=None if title is _UNSET else str(title),
             target_session=None if target_session is _UNSET else target_session,  # type: ignore[arg-type]
             target_session_set=target_session is not _UNSET,

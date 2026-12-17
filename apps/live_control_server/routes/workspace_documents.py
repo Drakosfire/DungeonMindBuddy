@@ -813,6 +813,7 @@ def patch_workspace_document_metadata(
             recap_session=body.recap_session,
             recap_campaign_id=body.recap_campaign_id,
             authorize_world=authorize_update,
+            **({"draft_title_only": True} if plan_title else {}),
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

@@ -385,6 +385,7 @@ def _update_metadata(
     expected_revision: int | None = None,
     status: str | None = None,
     target_session_set: bool = False,
+    draft_title_only: bool = False,
     authorize_world: Callable[[str | None], None] | None = None,
 ) -> WorkObject:
     work_object_id = _require_uuid(document_id)
@@ -401,6 +402,10 @@ def _update_metadata(
             )
         if authorize_world is not None:
             authorize_world(obj.world_id)
+        if draft_title_only:
+            if (kind != "plan" or not obj.world_id or obj.status != "active" or obj.current_revision_id is not None
+                    or repo.get_working_copy(conn, work_object_id) is not None):
+                raise ApplicationStateConflictError("Adventure is no longer an empty draft")
         expected = obj.object_revision
         updates: dict = {"updated_at": repo.now_utc(), "object_revision": expected + 1}
         if title is not None:
@@ -430,6 +435,7 @@ def update_plan_metadata(
     expected_revision: int | None = None,
     status: str | None = None,
     target_session_set: bool = False,
+    draft_title_only: bool = False,
     authorize_world: Callable[[str | None], None] | None = None,
 ) -> WorkObject:
     return _update_metadata(
@@ -441,6 +447,7 @@ def update_plan_metadata(
         status=status,
         target_session_set=target_session_set,
         authorize_world=authorize_world,
+        draft_title_only=draft_title_only,
     )
 
 

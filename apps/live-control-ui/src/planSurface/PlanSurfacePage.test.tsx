@@ -378,6 +378,25 @@ it.each(["timer", "switch", "failure", "newer edit", "body"])("autosaves a first
   else expect(prepare).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("verifies a lost Adventure rename reply against the exact draft (match %s)", async matches => {
+  const record = { ...mockSavedPlanForAgent(), content_status: "draft" as const };
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const snapshot = { ...await read(record.document_id), record, markdown: "" };
+  read.mockResolvedValueOnce(snapshot).mockResolvedValue({
+    ...snapshot, loaded_revision: record.revision + 1,
+    record: { ...record, title: matches ? "Renamed" : "Elsewhere", revision: record.revision + 1 },
+  });
+  vi.spyOn(liveApi, "renameAdventureDraft").mockRejectedValue(new TypeError("Lost rename reply"));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("Adventure title"), { target: { value: "Renamed" } });
+  fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
+  if (matches) await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
+  else {
+    await screen.findByText("Lost rename reply");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("Renamed");
+  }
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
@@ -532,17 +551,15 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   await screen.findByText("Notes for the next game.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
-  await screen.findByRole("option", { name: second.title });
-  fireEvent.change(screen.getByRole("combobox", { name: "Adventure document" }), {
-    target: { value: second.document_id },
-  });
+  // Keep exercising browser history with a local draft. Explicit switches now save it first.
+  act(() => window.history.back());
   await screen.findByText("The watch arrives.");
   await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   const historyKey = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
   const displaced = { ...JSON.parse(readSelectedPlanDraft(historyKey)!), document_id: "pre-split",
     clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };
   localStorage.setItem(historyKey, JSON.stringify(displaced));
-  act(() => window.history.back());
+  act(() => window.history.forward());
   await screen.findByText("Notes for the next game.");
   expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(historyKey, displaced.document_id))!))
     .toMatchObject({ pending_write: displaced.pending_write });
