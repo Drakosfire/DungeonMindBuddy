@@ -1024,3 +1024,47 @@ def test_validation_reads_each_evidence_artifact_once(sandbox, monkeypatch):
     monkeypatch.setattr(Path, "open", track_open)
     local.validate(report_path, args.sha, "discovered")
     assert sorted(reads) == sorted(artifacts)
+
+
+def test_inventory_frontend_scope(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/test-inventory.yml").read_text())
+    steps = workflow["jobs"]["frontend-discovery"]["steps"]
+    assert steps[0]["with"]["fetch-depth"] == 2
+    assert steps[1]["if"] == "github.event_name == 'pull_request'"
+    assert all(step["if"] == "steps.scope.outputs.skip != 'true'" for step in steps[2:])
+
+    def git(*args):
+        return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                        *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    output = tmp_path / ".git" / "output"
+
+    def change(old, new, skip):
+        base = git("rev-parse", "HEAD")
+        if old:
+            (tmp_path / old).unlink()
+        if new:
+            path = tmp_path / new
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        git("add", "-A")
+        git("commit", "-qm", "fixture")
+        for pin, expected in [(base, skip), ("0" * 40, False)]:
+            output.write_text("")
+            subprocess.run(["bash", "-c", steps[1]["run"]], cwd=tmp_path, check=True,
+                           env=dict(os.environ, BASE=pin, GITHUB_OUTPUT=str(output)))
+            assert ("skip=true" in output.read_text()) == expected
+
+    git("commit", "--allow-empty", "-qm", "base")
+    change(None, "tests/test_server.py", True)
+    change("tests/test_server.py", "apps/live-control-ui/src/demo.test.ts", False)
+    change("apps/live-control-ui/src/demo.test.ts", "tests/unit/test_server.py", False)
+    change("tests/unit/test_server.py", None, True)
+    change(None, "ci/test-classification.json", False)
+    change("ci/test-classification.json", "tests/test_server.py", False)
+    change(None, "unknown", False)
+    change(None, ".github/workflows/deploy-buddy-new.yml", False)
+    change(None, ".github/workflows/deploy-buddy-app-fence.yml", True)
+    change(None, ".github/workflows/deploy-buddy.yml", True)

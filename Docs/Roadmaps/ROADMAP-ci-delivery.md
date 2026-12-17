@@ -41,3 +41,15 @@ readiness can also fail before the runner's public checks execute.
 passes the verified registry and image digests to the protected deploy workflow.
 Check the first approved release for elapsed handoff time, unchanged guest
 configuration and receipts. The independent digest retry remains available.
+
+## Inventory scope
+
+Keep both check names and Python inventory. Skip frontend setup, npm install,
+typecheck and discovery only for an exact merge-base comparison restricted to
+backend Python, Markdown under Docs and the release workflows listed in
+test-inventory.yml. Manual, unknown and mixed inputs run full discovery.
+The 100 first-parent commits through 8cf61bbbd085 included 81 touching
+tests/test_*.py (including nested directories) or UI .test. paths. Eleven
+met the path restrictions. This estimates avoided jobs, not release latency.
+Replay included both sides of cross-boundary renames, deletion, contract edits
+and stale base. Existing #2298, #2302 and #2288 use different workflow files.
