@@ -65,7 +65,7 @@ def launch_build_recap(root: Path, body: BuildRecapLaunchRequest, *, category_cl
         from apps.live_control_server.services.session_evidence import resolve_evidence_refs
         supplement = resolve_evidence_refs(body.managed_world_id,[ref.model_dump() for ref in body.session_evidence])
     artifact = register_build_recap_source(root,document_id=str(body.document_id),expected_revision=body.expected_revision,
-        expected_content_sha256=body.expected_content_sha256,session_id=f"session-{body.session}",ingest_context=context,authorize=authorize)
+        expected_content_sha256=body.expected_content_sha256,session_id=f"session-{body.session}",ingest_context=context,authorize=authorize,automatic=automatic)
     profile_id,profile_version = resolve_legacy_graph_extraction_profile("category_baseline")
     frozen = frozen_build_recap_configuration(root,source_artifact_id=artifact.source_artifact_id,campaign_id=body.campaign_id,
         session_id=f"session-{body.session}",context=context.model_dump(),profile_id=profile_id,profile_version=profile_version,supplemental_evidence=supplement)

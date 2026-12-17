@@ -5,7 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any, Callable
+from uuid import UUID
 
+from application_state.ingest.document_work import requires_processing_intent
 from apps.live_control_server.services.source_artifact_registry import (
     SourceArtifactRegistryError, create_recap_source_artifact_from_workspace_document,
     get_source_artifact,
@@ -17,11 +19,14 @@ def _sha(payload: dict[str, Any]) -> str:
 
 
 def register_build_recap_source(root: Path, *, document_id: str, expected_revision: int,
-    expected_content_sha256: str, session_id: str, ingest_context: Any, authorize: Callable[[], None] | None = None):
+    expected_content_sha256: str, session_id: str, ingest_context: Any, authorize: Callable[[], None] | None = None,
+    automatic: bool = False):
     # Use the same source scope as ordinary Recap execution; no campaign inference.
     from apps.live_control_server.services.graph_preview_runner import _source_scope_lineage
     campaign_id = getattr(ingest_context, "campaign_id", None)
     native_world, context = _source_scope_lineage(ingest_context, campaign_id=campaign_id)
+    if not automatic and requires_processing_intent(context["managed_world_id"], UUID(document_id)):
+        raise SourceArtifactRegistryError("Process this page through its saved document", status_code=409)
     return create_recap_source_artifact_from_workspace_document(root,
         document_id=document_id, expected_revision=expected_revision,
         expected_content_sha256=expected_content_sha256, managed_world_id=context["managed_world_id"],

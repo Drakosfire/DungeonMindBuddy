@@ -395,6 +395,10 @@ def post_extraction_run(body: dict[str, Any], request: Request = None) -> dict[s
             detail=f"revision mismatch: expected {expected_revision}, current {record.revision}",
         )
 
+    from application_state.ingest.document_work import requires_processing_intent
+    if requires_processing_intent(record.world_id, UUID(record.document_id)):
+        raise HTTPException(status_code=409, detail="Process this page through its saved document")
+
     try:
         artifact = create_source_artifact_from_workspace_document(
             root,

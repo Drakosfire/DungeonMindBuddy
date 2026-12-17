@@ -198,3 +198,65 @@ def complete_document_work(
             return False
         apply(conn, DocumentRevisionWork(**matched))
         return True
+
+
+def schedule_verified_page(
+    *, world_id: str, document_id: UUID, expected_revision: int,
+    expected_content_sha256: str, campaign_id: str | None, session: int | None,
+    recap_binding: tuple[str, int] | None,
+) -> DocumentRevisionWork:
+    """Commit a pre-authorized, verified target and its work in one transaction."""
+    from application_state.content.pages import lock_saved_page
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        if session is not None:
+            active = conn.execute(
+                """SELECT native_world_id, binding_version FROM workspace.world_native_binding
+                   WHERE world_id = %s AND status = 'active' FOR SHARE""",
+                (world_id,),
+            ).fetchone()
+            if active is None or active != recap_binding:
+                raise ApplicationStateConflictError("Verified recap World changed")
+        saved = lock_saved_page(conn, document_id, world_id=world_id)
+        if (
+            saved.page.object_revision != expected_revision
+            or saved.revision is None
+            or saved.revision.content_sha256 != expected_content_sha256
+            or saved.metadata.recap_session != session
+            or (session is not None and saved.metadata.recap_campaign_id != campaign_id)
+            or (session is None and saved.page.campaign_id != campaign_id)
+            or (session is not None and saved.page.campaign_id not in {None, world_id, campaign_id})
+        ):
+            raise ApplicationStateConflictError("Saved page or processing target changed")
+        eligible = conn.execute(
+            """UPDATE content.page_metadata m
+               SET ready_object_revision = %s, ready_context_sha256 = i.target_sha256
+               FROM ingest.document_processing_target i
+               WHERE m.work_object_id = %s AND m.require_processing_intent
+                 AND i.source_id = m.work_object_id AND i.world_id = %s
+                 AND i.revision_id = %s AND i.content_sha256 = %s
+               RETURNING m.work_object_id""",
+            (expected_revision, document_id, world_id, saved.revision.work_revision_id, expected_content_sha256),
+        ).fetchone()
+        if eligible is None:
+            raise ApplicationStateConflictError("Page is unavailable for explicit processing")
+        conn.execute("SELECT ingest.schedule_document_revision(%s)", (document_id,))
+        work = _reader_work(conn, world_id, document_id)
+        if work is None or work.is_recap != (session is not None):
+            raise ApplicationStateConflictError("Could not confirm processing work")
+        return work
+
+
+def requires_processing_intent(world_id: str, document_id: UUID) -> bool:
+    """Enrolment is fixed at allocation and independent of the current revision."""
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        return conn.execute(
+            """SELECT EXISTS (SELECT 1 FROM content.page_metadata
+               JOIN content.work_object USING (work_object_id)
+               WHERE world_id = %s AND work_object_id = %s AND require_processing_intent)""",
+            (world_id, document_id),
+        ).fetchone()[0]
