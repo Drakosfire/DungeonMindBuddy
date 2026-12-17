@@ -104,7 +104,8 @@ export function RegisteredRecap({ page, worldId, disabled, onSaving, onSelection
     {retry}
   </div>;
 
-  const changed = campaign !== page.recap_campaign_id || Number(session) !== page.recap_session;
+  const pairChanged = campaign !== page.recap_campaign_id || Number(session) !== page.recap_session;
+  const changed = creating || pairChanged;
   const canApply = valid && (!pinned || pinned === campaign) && validSession(session) && changed && !disabled;
   const suggestion = suggestedSession(page.title);
   const binding = listing.binding;
@@ -119,6 +120,14 @@ export function RegisteredRecap({ page, worldId, disabled, onSaving, onSelection
         ...(creating ? { register_recap_campaign: true } : {}),
       });
       if (!result.ok) setError(true);
+      else if (creating && !pairChanged) {
+        // The page key stays the same. Require a fresh catalog before
+        // showing a successful membership repair.
+        setChoice(null);
+        setCreating(false);
+        setListing(null);
+        setAttempt(value => value + 1);
+      }
     } catch {
       setError(true);
     } finally {

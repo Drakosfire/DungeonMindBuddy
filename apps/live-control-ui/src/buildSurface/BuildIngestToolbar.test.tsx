@@ -232,6 +232,32 @@ describe("BuildIngestToolbar", () => {
       expect(screen.queryByTestId("build-extract-button")).not.toBeInTheDocument();
     });
 
+    it.each([true, false])("repairs missing membership without a page revision (pinned %s)", async pinned => {
+      const user = userEvent.setup();
+      const record = { ...saved.record, world_id: "eldyrwild", campaign_id: pinned ? "winter-campaign" : "eldyrwild",
+        recap_campaign_id: "winter-campaign", recap_session: 8 };
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({ ...saved, record });
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValueOnce(record);
+      const listing = vi.mocked(campaigns.listBuildCampaigns);
+      listing.mockResolvedValueOnce({ ...catalog, campaign_ids: ["other"] });
+      renderToolbar();
+      await user.click(await screen.findByText("New campaign"));
+      const identifier = screen.getByLabelText(/New campaign identifier/);
+      if (pinned) expect(identifier).toHaveAttribute("readonly");
+      else await user.type(identifier, "winter-campaign");
+      expect(screen.queryByText("Session 8 is set for this page.")).not.toBeInTheDocument();
+      const create = screen.getByText("Create campaign and apply details");
+      expect(create).toBeEnabled();
+      await user.click(create);
+      expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledExactlyOnceWith(DOC_ID, {
+        expected_revision: 2, recap_campaign_id: "winter-campaign", recap_session: 8,
+        register_recap_campaign: true, recap_binding: binding,
+      });
+      expect(await screen.findByText("Session 8 is set for this page.")).toBeVisible();
+      expect(listing).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("combobox", { name: "Campaign" })).toHaveValue("winter-campaign");
+    });
+
     it("creates a campaign only after an explicit action on a successful listing", async () => {
       const user = userEvent.setup();
       vi.mocked(campaigns.listBuildCampaigns).mockResolvedValue({ ...catalog, campaign_ids: [] });
