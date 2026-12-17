@@ -1459,3 +1459,24 @@ def test_direct_discussion_cannot_read_graph_or_follow_a_foreign_tool(monkeypatc
     result = runtime.run(assemble_agent_conversation_context(question="Hello").invocation)
     assert result.status == "error"
     assert calls == [[{"role": "user", "content": "Hello"}]]
+
+
+def test_production_imports_without_retired_worker():
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    excluded = (root / ".dockerignore").read_text().splitlines()
+    modules = [path.removeprefix("src/").removesuffix(".py").replace("/", ".")
+               for path in excluded if "/hermes_" in path]
+    assert "graph_memory.hermes_graph_plugin" in modules
+    assert "apps.live_control_server.services.hermes_graph_agent" in modules
+    subprocess.run([sys.executable, "-c", """
+import sys
+sys.path.insert(0, 'src')
+for module in sys.argv[1:]:
+    sys.modules[module] = None
+from apps.live_control_server.services import pydantic_ai_agent_runtime
+from apps.live_control_server.main import app
+assert app.routes
+""", *modules], cwd=root, check=True, timeout=60)

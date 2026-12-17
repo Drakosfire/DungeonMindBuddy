@@ -38,7 +38,7 @@ from apps.live_control_server.services.agent_turn_trace import (
     new_call_id,
     utc_now_z,
 )
-from apps.live_control_server.services.hermes_graph_agent import (
+from apps.live_control_server.services.graph_tool_summary import (
     _safe_ids_from_args,
     _summarize_tool_result,
 )
