@@ -157,6 +157,7 @@ def _process_reserved(root, work, saved, operation):
     Every later lease holder may recover retained output and resume the
     publication journal. Missing output cannot prove the provider never ran.
     """
+    from graph_memory.extraction.processing_timing import span
     from application_state.ingest import processing_operation as operations
     from apps.live_control_server.services.automatic_markdown_publication import (
         publish_markdown_run, publish_recap_run,
@@ -203,7 +204,8 @@ def _process_reserved(root, work, saved, operation):
             return False
         try:
             if work.is_recap:
-                run = read_saved_recap_run(root, work, saved, is_current=current)
+                with span("extraction"):
+                    run = read_saved_recap_run(root, work, saved, is_current=current)
             else:
                 body = BuildWorldbuildingLaunchRequest(
                     request_id=attempt, document_id=work.source_id,
@@ -224,14 +226,16 @@ def _process_reserved(root, work, saved, operation):
 
     operations.transition(work.work_id, "publishing", run.run_id)
     if work.is_recap:
-        done = publish_recap_run(root, work, run, saved, is_current=current, settle_holds=True)
+        with span("publication"):
+            done = publish_recap_run(root, work, run, saved, is_current=current, settle_holds=True)
     else:
         done = publish_markdown_run(root, work, run, saved.page.object_revision, is_current=current, settle_holds=True)
     if not done or not current():
         return False
-    return complete_document_work(work, lambda conn, _: operations.transition(
-        work.work_id, "finished", run.run_id, conn,
-    ))
+    with span("settlement"):
+        return complete_document_work(work, lambda conn, _: operations.transition(
+            work.work_id, "finished", run.run_id, conn,
+        ))
 
 
 def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
@@ -246,7 +250,9 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
         from application_state.ingest.processing_operation import get_operation
         operation = get_operation(work.work_id)
         if operation is not None:
-            return _process_reserved(root, work, saved, operation)
+            from graph_memory.extraction.processing_timing import worker_attempt
+            with worker_attempt(operation):
+                return _process_reserved(root, work, saved, operation)
         from application_state.ingest.document_work import requires_processing_intent
         if requires_processing_intent(work.world_id, work.source_id):
             return False

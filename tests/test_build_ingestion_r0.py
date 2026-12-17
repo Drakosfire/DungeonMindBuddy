@@ -589,7 +589,9 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             ])
             # Lose the lease after publishing and recording a human hold but
             # before committing the operation and work completion together.
-            with monkeypatch.context() as crash:
+            from graph_memory.extraction.processing_timing import collect_processing
+            events = []
+            with collect_processing(events.append), monkeypatch.context() as crash:
                 def lose_completion(*_):
                     raise WorkerLost
                 crash.setattr(reader, "complete_document_work", lose_completion)
@@ -603,7 +605,13 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert result["extraction"] == "reviewable" and result["publication"] == "partial"
             assert result["support"] == "supported" and result["refresh_pending"]
             journal = read_publication_candidates(work.work_id, binding_version=3)
-            assert reader.read_markdown_import(root, work)
+            with collect_processing(events.append):
+                assert reader.read_markdown_import(root, work)
+            assert len({e["attempt"] for e in events}) == 2
+            assert {e["operation"] for e in events} == {str(result["operation_id"])}
+            assert [e["reader_pass"] for e in events if e["stage"] == "reader"] == provider.calls
+            assert [e["returned"] for e in events if e["stage"] == "settlement"] == [False, True]
+            assert {"identity_lookup", "graph_commit", "grounding", "journal"} <= {e["stage"] for e in events}
             assert status()["state"] == "finished"
             settled = receipt()["current"]
             assert settled["state"] == "partial" and not settled["refresh_pending"]

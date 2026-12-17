@@ -7,6 +7,7 @@ from hashlib import sha256
 
 from fastapi.encoders import jsonable_encoder
 
+from graph_memory.extraction.processing_timing import span
 from application_state.ingest.document_publication import PublicationCandidate, save_publication_candidate
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
@@ -48,6 +49,7 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
     }))
 
 
+@span("graph_commit")
 def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, binding, source_fence):
     """Recover committed packets directly. Hold the saved revision on first commit."""
     if candidate.state != "prepared":

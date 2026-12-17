@@ -9,6 +9,7 @@ from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from worldkeeper.application import contracts as wk
 from worldkeeper.application.preparation import InvalidWorldChange
 
+from graph_memory.extraction.processing_timing import span
 from application_state.ingest.document_publication import (
     PublicationCandidate, read_publication_candidates, save_publication_candidate,
 )
@@ -45,6 +46,7 @@ from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
 
 
+@span("identity_lookup")
 def _current_identities(repository, space, revision, campaign, *, include_campaigns=False):
     read, access, _, _ = native.read_context(
         repository, space, revision, campaign, scope_mode="campaign" if campaign else "world",
@@ -146,6 +148,7 @@ def _node_operations(record, entity_id, metadata, *, identity_scope, supported_s
     return (wk.CreateObject(record.node_id, tuple(facts)),)
 
 
+@span("journal")
 def _mark(candidate, state, reason, **attrs):
     return save_publication_candidate(replace(candidate, state=state, payload={"reason": reason, **attrs}))
 
@@ -187,6 +190,7 @@ def _occurrence_witnesses(access, admitted, spans, identities):
     )
 
 
+@span("identity_match")
 def _candidate_identity(
     record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None,
 ):
@@ -230,6 +234,7 @@ def _literal_name_is_supported(name, passages):
     return False
 
 
+@span("grounding")
 def _ground_candidates(data, records, work_id, *, recap=False, assessment_model=None):
     node_labels = {identifier: label for kind, identifier, label, _ in records if kind == "node"}
     evidence = None
