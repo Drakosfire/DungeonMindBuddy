@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from dungeonmind.application.vnext import open_admitted_native_text
 
+from application_state.unit_of_work import unit_of_work
 from application_state.content import pages
 from application_state.ingest.components import get_component_bytes
 from application_state.ingest.document_publication import read_publication_candidates
@@ -34,6 +35,17 @@ from tests.test_native_recap_preparation import (  # noqa: F401
     lane,
     world_lane,
 )
+
+
+def inventory():
+    """The whole disposable App is scoped to this case, including orphan rows."""
+    with unit_of_work() as conn:
+        runs = {str(row[0]) for row in conn.execute("SELECT run_id FROM ingest.run")}
+        sources = {
+            row[0]
+            for row in conn.execute("SELECT source_artifact_id FROM source.artifact")
+        }
+    return runs, sources
 
 
 class SyntheticReader:
@@ -90,6 +102,8 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
     record = fixture.record
     (work,) = pending_document_work(automatic_reader_only=True)
     assert not work.is_recap
+    initial = inventory()
+    assert initial == (set(), {fixture.artifact.source_artifact_id})
     provider = SyntheticReader()
     execute = runner.run_worldbuilding_production_extraction
     monkeypatch.setattr(
@@ -111,6 +125,7 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
     status = reader.current_markdown_reader_status(world, work.source_id, root=root)
     assert status["state"] == "complete"
     auto = get_extraction_run(status["run_id"])
+    assert inventory() == ({auto.run_id}, initial[1] | {auto.source_artifact_id})
     journal = read_publication_candidates(work.work_id)
     assert len(journal) == 1
     candidate = journal["node", "tower"]
@@ -187,6 +202,7 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
     with TestClient(app, client=("127.0.0.1", 50000), headers=headers) as client:
         sent = client.post("/build-recap-launches", json=body.model_dump(mode="json"))
         assert sent.status_code == 200, sent.text
+    runs, sources = inventory()
     with TestClient(app, client=("127.0.0.1", 50001), headers=headers) as client:
         found = client.get(
             f"/build-recap-launches/{body.request_id}",
@@ -203,6 +219,9 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
     assert (
         run.run_id != auto.run_id and run.source_artifact_id != auto.source_artifact_id
     )
+    assert runs == {auto.run_id, run.run_id}
+    assert sources == initial[1] | {auto.source_artifact_id, run.source_artifact_id}
+    assert inventory() == (runs, sources)
     assert before == fixture.repo.get_head(SPACE_ID)
     assert read_publication_candidates(work.work_id) == journal
     candidates = {}
@@ -221,6 +240,7 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
         }
 
     assert manual.launch_build_recap(root, body, category_client=recap) == run
+    assert inventory() == (runs, sources)
     assert len(recap.calls) == 7
     assert active()
     receipt = {
@@ -231,8 +251,8 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
         "recap_status": run.status.value,
         "work_after_manual": len(pending_document_work(automatic_reader_only=True)),
         "content_sha256": work.content_sha256,
-        "run_count": len({auto.run_id, run.run_id}),
-        "source_artifacts": len({auto.source_artifact_id, run.source_artifact_id}),
+        "run_count": len(runs),
+        "source_artifacts": len(sources),
         "automatic_journal": [c.state for c in journal.values()],
         "graph_predicates": sorted(a.predicate for a in assertions),
         "distinct_support_refs": len(refs),
