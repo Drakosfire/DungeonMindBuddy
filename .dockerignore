@@ -51,3 +51,12 @@ apps/live-control-ui/src/localWorld/**/*.browserHarness.*
 apps/live-control-ui/src/localWorld/worldGraphCanvas/fullGraphOverview.benchmark.tsx
 apps/live-control-ui/src/nativeGraphDemo/nativeGraphDemoEntry.tsx
 apps/live-control-ui/src/planSurface/graphReviewWorkbench/graphReviewLiveStateTestHarness.tsx
+
+# Historical SDK integrations are only referenced by offline fixtures.
+apps/live_control_server/services/hermes_agent_runtime.py
+apps/live_control_server/services/hermes_graph_agent.py
+apps/live_control_server/services/hermes_graph_agent_contract.py
+apps/live_control_server/services/hermes_graph_agent_host.py
+apps/live_control_server/services/hermes_graph_dispatch_adapter.py
+apps/live_control_server/services/hermes_graph_query.py
+src/graph_memory/hermes_graph_plugin.py

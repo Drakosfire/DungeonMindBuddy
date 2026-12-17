@@ -135,3 +135,13 @@ so Buddy now declares PyYAML directly. The production app registered 452 routes
 without run_agent. The locked install no longer checks out or patches an agent.
 Remove the layer-specific retirement step without widening Docker pruning.
 The activation fixture covers image retention and rollback independently.
+
+[Install removal #7523](https://github.com/Drakosfire/DungeonMindBuddy/pull/7523)
+passed the four automatic checks. Manual World ownership also selected the old
+SDK suite. Its portable checks and direct discussion regressions passed without
+the package. Keep provider diagnostics and bounded graph summaries in Buddy.
+Exclude the SDK host, client, dispatch, query, IPC and plugin implementation
+from Docker. Historical receipts, session pointer fields and tool schemas
+remain readable. They do not require the SDK. Historical SDK experiments and
+worker integration tests outside the serving build cannot run on this lock.
+Use the original revision for historical reproduction.

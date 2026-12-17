@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Literal
 
 from apps.live_control_server.services.agent_turn_http_timing import trace_log_phase
-from apps.live_control_server.services.hermes_graph_agent_contract import MAX_ID_CHARS
+from apps.live_control_server.services.provider_diagnostics import MAX_ID_CHARS
 from application_state.storage_observation import STORAGE_METRIC_NAMES, StorageIntervals, observe_storage
 from llm.planner_pricing import usage_cost_usd
 

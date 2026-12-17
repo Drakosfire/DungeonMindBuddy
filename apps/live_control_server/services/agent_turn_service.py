@@ -126,7 +126,7 @@ from apps.live_control_server.services.agent_world_graph_query_context import (
     resolve_agent_world_graph_query_context,
 )
 from .saved_discussion import SavedDiscussion
-from apps.live_control_server.services.hermes_graph_agent_contract import (
+from apps.live_control_server.services.provider_diagnostics import (
     validate_terminal_failure_record,
 )
 from apps.live_control_server.services.hermes_session_store import (
