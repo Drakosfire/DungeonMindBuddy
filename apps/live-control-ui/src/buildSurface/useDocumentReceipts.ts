@@ -1,0 +1,60 @@
+import {useEffect, useState} from "react";
+import {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} from "../api/liveTransport";
+import {readDocumentReceipts, type DocumentReceipts} from "../api/documentReceipts";
+
+type Result = {key: string; data?: DocumentReceipts; stale?: boolean; denied?: boolean};
+
+export function useDocumentReceipts(worldId: string, documentId: string, revision: number, digest: string) {
+  const key = JSON.stringify([worldId, documentId, revision, digest]);
+  const [result, setResult] = useState<Result>({key});
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    let timer: number | undefined;
+    let delay = 1500;
+    const refresh = async () => {
+      window.clearTimeout(timer);
+      pending?.abort();
+      const request = pending = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), 15000);
+      try {
+        const data = await readDocumentReceipts(worldId, documentId, request.signal);
+        if (request !== pending) return;
+        setResult({key, data});
+        if (!["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
+      } catch (error) {
+        if (request !== pending) return;
+        const status = (error as {status?: number})?.status;
+        if (status && status >= 400 && status < 500 && status !== 429 && status !== 408) {
+          setResult({key, denied: true});
+          return;
+        }
+        setResult(old => ({key, stale: true, data: old.key === key ? old.data : undefined}));
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      timer = window.setTimeout(refresh, delay);
+      delay = Math.min(30000, delay * 2);
+    };
+    const wake = () => { delay = 1500; void refresh(); };
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.documentId === documentId && detail.worldId === worldId) wake();
+    };
+    const accessChanged = () => { setResult({key}); wake(); };
+    window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, accessChanged);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
+    window.addEventListener("dmb:build-processing-changed", changed);
+    wake();
+    return () => {
+      window.clearTimeout(timer);
+      pending?.abort();
+      pending = undefined;
+      window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, accessChanged);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
+      window.removeEventListener("dmb:build-processing-changed", changed);
+    };
+  }, [key, worldId, documentId]);
+  return result.key === key ? result : {key};
+}

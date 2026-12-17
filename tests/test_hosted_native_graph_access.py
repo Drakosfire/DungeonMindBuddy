@@ -399,6 +399,8 @@ def hosted(monkeypatch, request):
     app.include_router(graph_authoring.router)
     app.include_router(live.router)
     app.include_router(graph_preview.router)
+    from apps.live_control_server.routes import document_receipts
+    app.include_router(document_receipts.router, prefix="/api/live/graph-preview")
     from apps.live_control_server.routes import pdf_adventure_events
 
     app.include_router(pdf_adventure_events.router)
@@ -526,6 +528,8 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/world-graph/managed-projection"): access.resolve_hosted_managed_projection,
             ("GET", "/api/live/graph-preview/document-processing/{request_id}"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-receipts"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-receipts/{reference}"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
             ("POST", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_extraction,
             ("POST", "/api/live/graph-preview/build-recap-launches"): access.resolve_hosted_build_extraction,
@@ -8554,3 +8558,29 @@ def test_processing_recovery_and_submission_require_owned_page(hosted, monkeypat
     for route in (base, f"{base}/{key}"):
         assert hosted.client.request("GET", route+query).status_code == 200
     assert launch.call_count == 1 and lookup.call_count == 3
+
+
+def test_document_receipts_recheck_owner_after_read(hosted, monkeypatch):
+    from apps.live_control_server.routes import document_receipts
+    from apps.live_control_server.services import workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    reads = []
+
+    def transfer(world, document_id, subject, reference):
+        reads.append((world, str(document_id), subject))
+        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return {"run_id": "private-run"}
+
+    monkeypatch.setattr(document_receipts, "read_receipts", transfer)
+    path = f"/api/live/graph-preview/document-receipts?document_id={doc}&managed_world_id=managed"
+    for session in (None, "other-session"):
+        assert hosted.client.request("GET", path, session=session).status_code in (401, 403)
+    assert hosted.client.request("GET", path + "&document_id=" + doc).status_code == 403
+    assert hosted.client.request("GET", path.replace("=managed", "=foreign")).status_code == 403
+    assert not reads
+    result = hosted.client.request("GET", path)
+    assert reads == [("managed", doc, OWNER)]
+    assert result.status_code == 403 and "private-run" not in result.text
