@@ -92,3 +92,19 @@ missed completion, read again at 46.741 and displayed at 46.779.
 
 The synthetic .70 seconds of reader wait is fixed. There is no evidence
 here for changing models, prompts, pass order or publication safeguards.
+
+## Wake a sleeping reader
+
+A successful Build request now offers the exact scheduled work to the
+application's existing reader after the reservation commits. Only that
+reader consumes hints. Pending IDs coalesce, with capacity for 128.
+An absent listener, shutdown, overflow or lost hint falls back to the
+existing periodic database scan. A hint cannot bypass the advisory lease,
+current revision, operation state, membership checks or publication journal.
+The scan deadline is independent of new hints. Busy work is never preempted.
+
+In the same 20-edit packaged case the worker started at .103 seconds,
+returned at 1.388 and the browser displayed the result at 1.664, down from
+46.779. This measures lost idle time on an idle local host with deterministic
+provider latency. The result does not predict hosted generation time.
+Rollback removes the post-commit hint. No stored operation changes.
