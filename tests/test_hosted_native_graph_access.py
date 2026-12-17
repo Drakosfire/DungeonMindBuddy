@@ -524,7 +524,10 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions/{operation_id}"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/world-graph/managed-projection"): access.resolve_hosted_managed_projection,
+            ("GET", "/api/live/graph-preview/document-processing/{request_id}"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
+            ("POST", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_extraction,
             ("POST", "/api/live/graph-preview/build-recap-launches"): access.resolve_hosted_build_extraction,
             ("POST", "/api/live/graph-preview/build-worldbuilding-launches"): access.resolve_hosted_build_extraction,
             ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
@@ -8519,3 +8522,35 @@ def test_hosted_undo_requires_current_world_owner(hosted, monkeypatch):
     assert result.status_code == 200, result.text
     assert reverse.call_args.args[:3] == ("managed", conversation, turn)
     assert reverse.call_args.args[-1].auth_method == "hosted_owner"
+
+
+def test_processing_recovery_and_submission_require_owned_page(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import document_processing as routes
+    from apps.live_control_server.services import workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    key = "00000000-0000-4000-8000-000000000002"
+    payload = dict(document_id=doc, request_id=key, managed_world_id="managed", expected_revision=1,
+                   expected_content_sha256="a"*64, binding="b"*64, kind="worldbuilding")
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    launch, lookup = Mock(), Mock(return_value={"state": "queued"})
+    monkeypatch.setattr(routes, "request_processing", launch)
+    monkeypatch.setattr(routes, "lookup", lookup)
+    base = "/api/live/graph-preview/document-processing"
+    query = f"?document_id={doc}&managed_world_id=managed"
+    for session in (None, "other-session"):
+        assert hosted.client.request("POST", base, json=payload, session=session).status_code in (401, 403)
+        for route in (base, f"{base}/{key}"):
+            assert hosted.client.request("GET", route+query, session=session).status_code in (401, 403)
+    assert hosted.client.request("POST", base, json=payload | {"managed_world_id":"foreign"}).status_code == 403
+    assert hosted.client.request("GET", base+query+"&document_id="+doc).status_code == 403
+    launch.assert_not_called()
+    lookup.assert_not_called()
+    result = hosted.client.request("POST", base, json=payload)
+    assert result.status_code == 200, result.text
+    assert launch.call_args.kwargs["subject"] == OWNER
+    for route in (base, f"{base}/{key}"):
+        assert hosted.client.request("GET", route+query).status_code == 200
+    assert launch.call_count == 1 and lookup.call_count == 3

@@ -205,6 +205,7 @@ def schedule_verified_page(
     expected_content_sha256: str, campaign_id: str | None, session: int | None,
     recap_binding: tuple[str, int] | None,
     validate_worldbuilding_class: Callable[[str | None], None],
+    profile: str, request_id=None, subject=None, binding=None,
 ) -> DocumentRevisionWork:
     """Commit a pre-authorized, verified target and its work in one transaction."""
     from application_state.content.pages import lock_saved_page
@@ -212,7 +213,7 @@ def schedule_verified_page(
     from application_state.unit_of_work import checked_unit_of_work
 
     with checked_unit_of_work() as conn:
-        if session is not None:
+        if recap_binding is not None:
             active = conn.execute(
                 """SELECT native_world_id, binding_version FROM workspace.world_native_binding
                    WHERE world_id = %s AND status = 'active' FOR SHARE""",
@@ -249,6 +250,8 @@ def schedule_verified_page(
         work = _reader_work(conn, world_id, document_id)
         if work is None or work.is_recap != (session is not None):
             raise ApplicationStateConflictError("Could not confirm processing work")
+        from application_state.ingest.processing_operation import reserve
+        reserve(conn, work, expected_revision, session, request_id, subject, binding, profile)
         return work
 
 

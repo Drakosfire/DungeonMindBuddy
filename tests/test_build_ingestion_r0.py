@@ -411,3 +411,168 @@ def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
     assert fixture.repo.get_head(SPACE_ID) == before
     assert fixture.repo.open_native_source_view(SPACE_ID).epoch == epoch
     assert read_publication_candidates(work.work_id) == {}
+
+
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+@pytest.mark.parametrize("failure", ["publication", "unknown", "retained", "partial", "assessment"])
+def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    class WorkerLost(BaseException):
+        pass
+
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import build_extraction
+    from apps.live_control_server.services import automatic_recap_reader
+    from tests.application_state.test_document_ingest_work_postgres import _save
+    from tests.test_graph_preview_runner import _first_paragraph_span_id
+
+    fixture = world_lane
+    world, root = fixture.world.world_id, fixture.tmp_path
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
+    _declare_campaign(fixture, 1, alternate_timeline=True, campaign_id="winter")
+    binding = context.resolve_managed_world_binding(world)
+
+    def verify(*, managed_world_id, campaign_id):
+        assert (managed_world_id, campaign_id) == (world, "winter")
+        return binding
+
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", verify)
+    monkeypatch.setattr(automatic_recap_reader, "resolve_verified_recap_campaign", verify)
+    page = pages.create_page(world_id=world, title="Session 31", require_processing_intent=True)
+    doc = str(page.page.work_object_id)
+    initial = inventory()
+    for n in range(20):
+        page, rev = _save(world, page, fixture.text + f"\n\nRevision {n}.\n")
+        assert all(str(w.source_id) != doc for w in pending_document_work())
+    saved = pages.update_page(doc, world_id=world, expected_revision=page.page.object_revision,
+                              recap_campaign_id="winter", recap_session=31)
+    assert all(str(w.source_id) != doc for w in pending_document_work())
+    app = FastAPI()
+    app.include_router(build_extraction.router)
+    path = "/document-processing"
+    query = dict(managed_world_id=world, document_id=doc)
+    body = dict(**query, binding=context.recap_binding_token(binding), kind="recap",
+                expected_revision=saved.page.object_revision, expected_content_sha256=rev.content_sha256,
+                campaign_id="winter", session=31)
+    keys = [str(uuid4()), str(uuid4())]
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+
+    @app.middleware("http")
+    async def gateway(request, call_next):
+        result = await call_next(request)
+        if request.headers.get("lose-response") and result.status_code == 200:
+            return HTMLResponse("<html>gateway</html>", status_code=502)
+        return result
+
+    barrier = Barrier(2)
+
+    def submit(index):
+        with TestClient(app, client=("127.0.0.1", 50000+index), headers=headers) as client:
+            barrier.wait(timeout=10)
+            return client.post(path, json=dict(body, request_id=keys[index]),
+                               headers={"lose-response": "yes"} if not index else {})
+
+    with ThreadPoolExecutor(2) as pool:
+        lost, ok = pool.map(submit, (0, 1))
+    assert lost.status_code == 502, lost.text
+    assert ok.status_code == 200, ok.text
+    (work,) = [w for w in pending_document_work() if str(w.source_id) == doc]
+    assert work.is_recap and inventory() == initial
+
+    with TestClient(app, client=("127.0.0.1", 50004), headers=headers) as client:
+        def status():
+            return client.get(path, params=query).json()
+
+        assert status() == ok.json()
+        for key in keys:
+            assert client.get(f"{path}/{key}", params=query).json() == ok.json()
+        for change in ({"session": 32}, {"binding": "0"*64}, {"expected_revision": 1}):
+            assert client.post(path, json=dict(body, request_id=keys[0]) | change).status_code == 409
+        provider = SyntheticReader()
+        original = manual.run_recap_production_extraction
+
+        def dispatch(**kwargs):
+            provider.span = _first_paragraph_span_id(
+                runner._normalized_from_registered(root, kwargs["source_artifact_id"])
+            )
+            if failure == "unknown":
+                provider.calls.append("lost")
+                raise WorkerLost
+            result = original(**(kwargs | {"category_client": provider}))
+            if failure == "retained":
+                raise WorkerLost
+            return result
+
+        monkeypatch.setattr(manual, "run_recap_production_extraction", dispatch)
+        monkeypatch.setattr(publication, "initialize_empty_world_graph",
+                            lambda w, *, authorize_world: authorize_world(w))
+        monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: ["entailed"] * len(claims))
+        if failure == "assessment":
+            from apps.live_control_server.services import automatic_markdown_grounding as grounding
+            calls = []
+            def lose_assessment(*args):
+                calls.append(1)
+                raise WorkerLost
+            monkeypatch.setattr(publication, "assess_markdown_claims", grounding.assess_markdown_claims)
+            monkeypatch.setattr(grounding, "_request_assessment", lose_assessment)
+        with monkeypatch.context() as crash:
+            if failure == "partial":
+                from apps.live_control_server.services import automatic_markdown_commit as commit
+                save = commit.save_publication_candidate
+
+                def lose_journal_write(candidate):
+                    if candidate.state == "published":
+                        raise WorkerLost
+                    return save(candidate)
+                crash.setattr(commit, "save_publication_candidate", lose_journal_write)
+            if failure == "publication":
+                def interrupt(*_):
+                    raise WorkerLost
+                crash.setattr(reader, "complete_document_work", interrupt)
+            with pytest.raises(WorkerLost):
+                reader.read_markdown_import(root, work)
+
+        before = fixture.repo.get_head(SPACE_ID)
+        if failure in {"assessment", "unknown"}:
+            assert not reader.read_markdown_import(root, work)
+            assert not reader.read_markdown_import(root, work)
+            assert status()["state"] == "unknown"
+            if failure == "assessment":
+                assert calls == [1] and len(provider.calls) == 7
+            else:
+                assert provider.calls == ["lost"]
+                # A late terminal result resolves uncertainty without authorizing a retry.
+                from apps.live_control_server.services.graph_run_registry import update_extraction_run_status
+                from graph_memory.ingestion.extraction_run import ExtractionRunStatus
+                (retained_id,) = inventory()[0] - initial[0]
+                retained = get_extraction_run(retained_id)
+                update_extraction_run_status(
+                    root, retained_id, status=ExtractionRunStatus.FAILED, expected_revision=retained.revision,
+                    lineage={**retained.lineage, "failure_kind": "model"},
+                )
+                assert not reader.read_markdown_import(root, work)
+                assert status()["state"] == "failed" and status()["run_id"] == retained_id
+                assert not reader.read_markdown_import(root, work)
+                assert provider.calls == ["lost"]
+        else:
+            assert reader.read_markdown_import(root, work)
+            assert status()["state"] == "finished"
+            assert len(provider.calls) == 7
+            journal = read_publication_candidates(work.work_id, binding_version=3)
+            assert any(row.state == "published" for row in journal.values()), journal
+            if failure in {"publication", "partial"}:
+                assert fixture.repo.get_head(SPACE_ID) == before
+        again = client.post(path, json=dict(body, request_id=str(uuid4())))
+        assert again.json() == status()
+        assert status()["operation_id"] == ok.json()["operation_id"]
+        assert len(inventory()[0] - initial[0]) == 1
+        changed, revision = _save(world, saved, fixture.text + "\nA new session.\n")
+        newer = dict(body, request_id=keys[0], expected_revision=changed.page.object_revision,
+                     expected_content_sha256=revision.content_sha256)
+        assert client.post(path, json=newer).status_code == 409
+        assert not status()["current_revision"]
+        assert all(str(w.source_id) != doc for w in pending_document_work())

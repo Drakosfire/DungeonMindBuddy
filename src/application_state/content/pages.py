@@ -529,6 +529,13 @@ def update_page(
             updated_meta = PageMetadata.model_validate(
                 updated_meta.model_dump() | {"recap_campaign_id": recap_campaign_id, "recap_session": recap_session}
             )
+            # An explicit recap selection supplies the class required by the
+            # native source write fence. Never classify ordinary prose on save.
+            if not updated_meta.document_class and conn.execute(
+                "SELECT require_processing_intent FROM content.page_metadata WHERE work_object_id=%s",
+                (state.page.work_object_id,),
+            ).fetchone()[0]:
+                updated_meta = updated_meta.model_copy(update={"document_class": "recap"})
         if (
             updated_meta.connected_page_operation_id
             != state.metadata.connected_page_operation_id

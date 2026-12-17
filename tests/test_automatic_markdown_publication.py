@@ -347,6 +347,7 @@ def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(mo
         return {"response": {"judgments": [{"index": 0, "verdict": "contradicted"}]}}
 
     monkeypatch.setattr(grounding, "_request_assessment", request)
+    monkeypatch.setattr("application_state.ingest.processing_operation.claim_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "read_publication_assessment", lambda work, digest: receipts.get((work, digest)))
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda work, digest, receipt: receipts.update({(work, digest): receipt}))
     assert grounding.assess_markdown_claims(17, "assessor", claims) == ["contradicted"]
@@ -356,6 +357,7 @@ def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(mo
 
 
 def test_source_assessment_rejects_an_incomplete_response_before_saving(monkeypatch):
+    monkeypatch.setattr("application_state.ingest.processing_operation.claim_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "read_publication_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "_request_assessment", lambda *_: {"response": {"judgments": []}})
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda *_: pytest.fail("Incomplete judgment persisted"))
