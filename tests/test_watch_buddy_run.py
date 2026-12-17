@@ -41,6 +41,8 @@ def test_bounded_failures():
 
 
 def test_retry_headers():
+    assert observe(error(403, **{"Retry-After": "0"}), DONE)[0] == 0
+    assert observe(error(403, **{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1"}), DONE)[0] == 0
     assert observe(error(403, **{"Retry-After": "45"}), DONE) == (0, [45])
     assert observe(error(429, **{"Retry-After": "2000"})) == (2, [])
 

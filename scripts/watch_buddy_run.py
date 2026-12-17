@@ -62,7 +62,9 @@ def watch(run, *, read=read_run, sleep=time.sleep, clock=time.monotonic, timeout
             except (TypeError, ValueError, OverflowError, KeyError):
                 break
             if failures == len(BACKOFF) or not (
-                status in (0, 408, 429) or 500 <= status < 600 or (status == 403 and minimum)
+                status in (0, 408, 429) or 500 <= status < 600 or (
+                    status == 403 and ("Retry-After" in headers or headers.get("X-RateLimit-Remaining") == "0")
+                )
             ):
                 break
             delay = max(minimum, BACKOFF[failures] + random.random())
