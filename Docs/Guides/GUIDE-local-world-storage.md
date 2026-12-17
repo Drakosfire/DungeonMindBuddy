@@ -177,3 +177,17 @@ together before writing. A session materialization copies the source into a
 new encounter. The saved session receipt records initialization details and
 a template pin. Full saved mechanics in the preview are read-only.
 Encounters without PDF sources need no additional database reads.
+
+### Native deletion reader deployment
+
+Keep the DungeonMind and WorldKeeper pins together, including the explicit
+DungeonMind source override. These pins are integration candidates. The
+reader release is held under [DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Never deploy native migration `0026_confirmed_deletion` alone. Its insert
+guard can prevent ordinary World creation and publication. Require the
+approved atomic upgrade through `0027_deletion_guard_owner`, verified
+restore evidence, effective runtime privileges and separate reader approval.
+Do not grant runtime writers receipt access. The separate PDF-only migration
+is superseded. APP 0242 covers Buddy's journal only.
+Keep production deletion disabled until all readers are upgraded and the
+confirmed workflow, writer exclusion, recovery and cleanup are verified.
