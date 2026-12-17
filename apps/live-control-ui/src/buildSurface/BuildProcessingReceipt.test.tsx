@@ -2,7 +2,7 @@ import {act, cleanup, render, screen} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {setNativeGraphAccessToken} from "../api/liveTransport";
 import {assertExactRunHandoff, parseGraphReviewRunHandoff} from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
-import {ProcessingReceipt} from "./BuildProcessingReceipt";
+import {ProcessingReceipt, receiptSummary} from "./BuildProcessingReceipt";
 
 const worldId = "north";
 const documentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -140,4 +140,23 @@ it("keeps publication out of pending automatic extraction retries until a succes
   await tick(1500);
   expect(screen.getByRole("status")).toHaveTextContent("Extraction complete");
   expect(screen.getByRole("link")).toBeInTheDocument();
+});
+
+it("keeps the known outcome visible while a refresh is pending", () => {
+  expect(receiptSummary({key:"test"})).toBe("Checking…");
+  for (const [state, label] of [
+    ["queued", "Queued"], ["processing", "Processing…"], ["partial", "Needs review"],
+    ["interrupted", "Interrupted"], ["reconciling", "Confirming changes…"],
+    ["unknown", "Unconfirmed"], ["failed", "Processing failed"],
+  ] as const) {
+    const item = {...current, source:"requested" as const, support:"supported" as const, state};
+    for (const refresh_pending of [true, false]) {
+      const result = {key:"test", data:{...data, state, current:{...item, refresh_pending}}};
+      expect(receiptSummary(result)).toBe(label);
+      if (state === "reconciling") {
+        const pending = {...result.data.current, extraction:"unknown", publication:"unknown"};
+        expect(receiptSummary({...result, data:{...result.data, current:pending}})).toBe("Confirming status…");
+      }
+    }
+  }
 });

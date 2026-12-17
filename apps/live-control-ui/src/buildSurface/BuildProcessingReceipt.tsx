@@ -111,14 +111,15 @@ export function receiptSummary(result:ReceiptResult) {
   if (!current) return data.history.length ? "Earlier result" : "Page status";
   if (current.publication === "failed") return "Publication failed";
   if (current.publication === "no_change") return "No changes";
-  if (current.refresh_pending) return "Checking…";
+  // Polling is transport state. Keep the latest known outcome visible.
+  if (current.state === "partial") return "Needs review";
   if (current.state === "unknown") return "Unconfirmed";
   if (current.state === "interrupted") return "Interrupted";
-  if (current.state === "reconciling") return "Checking…";
+  if (current.state === "reconciling") return current.extraction === "reviewable" ? "Confirming changes…" : "Confirming status…";
   if (current.state === "queued") return "Queued";
   if (current.state === "failed") return "Processing failed";
   const c = current.counts;
-  if (c && ["completed","partial"].includes(current.state)) {
+  if (c && current.state === "completed") {
     const counts = [c.created && c.created+" new", c.changed && c.changed+" changed",
       c.held && c.held+" held", c.rejected && c.rejected+" rejected",
       c.unknown && c.unknown+" unconfirmed"].filter(Boolean).join(" · ");
