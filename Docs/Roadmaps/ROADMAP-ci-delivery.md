@@ -1,0 +1,21 @@
+# Faster Buddy delivery
+
+Active · Buddy CI workstream · 16 December 2026
+
+Make routine delivery one request for an approved revision. Reduce first-attempt failures, time to usable production and operator intervention. Keep database changes separately recoverable. [Study and run data](../Reports/ci-delivery-2026-12-16/study.md) · [Deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md)
+
+## Work in order
+
+Deliver serially from current main. Record PRs, evidence and outstanding decisions here. Advance independent work when host evidence is unavailable.
+
+1. **Transport and 502 attribution — active.** All 13 retried routine deployments and two retried App fences failed initial SSH connection. Compare failed and successful attempt timestamps with host admission, firewall and network records. Both workflows already try twice. Distinguish pre-connect timeout from interrupted execution. Correlate [known public 502 during replacement](ROADMAP-conversation-recovery.md#L140) with public readiness samples during the next authorized release. Capture service, UTC, route template, run, attempt, status and request ID for polling and registry errors. Never publish credentials, raw host logs or customer data.
+2. **Reliable monitoring and transport.** One observer per run. Replay read failures, rate limits and terminal states against fixtures. Back off with bounded jitter, show last known state and age, keep unknown outcomes explicit. Verify no write on status failure. Fix connectivity at the identified boundary. Only retry dispatch with proof of no remote execution and a still-eligible release. Otherwise reconcile the live revision and receipt first.
+3. **One routine dispatch.** Pass verified digest to activation. Preserve independent retry by digest, serving-parent check under lock, immutable identity, holds and release ownership. Separate everyday runbook from first install. Generate receipts and reuse unchanged host evidence. Test stale parent, interruption, migration exclusion and concurrency.
+4. **Build reuse.** Compare cold and warm UI and backend releases including transfer time. Cache trusted locked inputs with credential isolation. Verify invalidation on guest flags, dependency and toolchain changes and retain ancestry checks.
+5. **Targeted checks.** Separate frontend discovery from backend-only inventory changes. Map rules dependencies before narrowing. Replay mixed, unknown, deleted and renamed paths and historical failures. Keep required checks and conservative fallback. Coordinate with #2298, #2302 and #2288 before changing selectors.
+6. **Compatible batching.** Take newest eligible waiting revision during bursts with a record of included changes. No delay for lone changes. Never supersede active work, cross migration fences or release another thread's held work.
+7. **Availability and closeout.** Evaluate measured interruptions against the cost of a second slot. Protect in-flight turns and single writer ownership. Verify the selected approach through public probes and the affected signed-in workflow. Document remaining risks and rejected complexity.
+
+## Acceptance
+
+Compare next 50 eligible routine releases against the study. Report failures separately, first-attempt success, successful p90 including retries, public 5xx duration and merge-to-verified time by revision. Targets are at most one transport retry per 50, routine p90 below 90 s (139 s baseline), warm backend publication below 90 s (126 s mixed baseline), one dispatch and zero duplicate activations. Report missing samples explicitly. Keep migration backups, restore proof, branch protections and recovery checks.

@@ -1,0 +1,237 @@
+run,job,step,seconds,conclusion
+49899747443,153783103797,Set up job,0,success
+49899747443,153783103797,Require release environment enablement,0,success
+49899747443,153783103797,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,11,success
+49899747443,153783103797,Select the exact release source,0,success
+49899747443,153783103797,Build and check the release image,57,success
+49899747443,153783103797,Publish and record the immutable registry reference,18,success
+49899747443,153783103797,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49899747443,153783103797,Complete job,0,success
+49885579688,153732509160,Set up job,1,success
+49885579688,153732509160,Require release environment enablement,0,success
+49885579688,153732509160,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,12,success
+49885579688,153732509160,Select the exact release source,0,success
+49885579688,153732509160,Build and check the release image,70,success
+49885579688,153732509160,Publish and record the immutable registry reference,18,success
+49885579688,153732509160,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,1,success
+49885579688,153732509160,Complete job,0,success
+49904350746,153799908083,Set up job,1,success
+49904350746,153799908083,Require release environment enablement,0,success
+49904350746,153799908083,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,18,success
+49904350746,153799908083,Select the exact release source,1,success
+49904350746,153799908083,Build and check the release image,75,success
+49904350746,153799908083,Publish and record the immutable registry reference,21,success
+49904350746,153799908083,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49904350746,153799908083,Complete job,0,success
+49845834096,153591464829,Set up job,0,success
+49845834096,153591464829,Require release environment enablement,1,success
+49845834096,153591464829,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,20,success
+49845834096,153591464829,Select the exact release source,0,success
+49845834096,153591464829,Build and check the release image,85,success
+49845834096,153591464829,Publish and record the immutable registry reference,23,success
+49845834096,153591464829,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49845834096,153591464829,Complete job,1,success
+49877906293,153706833307,Set up job,0,success
+49877906293,153706833307,Require release environment enablement,0,success
+49877906293,153706833307,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,11,success
+49877906293,153706833307,Select the exact release source,1,success
+49877906293,153706833307,Build and check the release image,55,success
+49877906293,153706833307,Publish and record the immutable registry reference,17,success
+49877906293,153706833307,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49877906293,153706833307,Complete job,0,success
+47674849040,146162158817,Set up job,1,success
+47674849040,146162158817,Require release environment enablement,0,success
+47674849040,146162158817,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,10,success
+47674849040,146162158817,Select the exact release source,0,success
+47674849040,146162158817,Build and check the release image,47,success
+47674849040,146162158817,Publish and record the immutable registry reference,18,success
+47674849040,146162158817,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+47674849040,146162158817,Complete job,0,success
+47608481394,145952496347,Set up job,2,success
+47608481394,145952496347,Require release environment enablement,0,success
+47608481394,145952496347,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,13,success
+47608481394,145952496347,Select the exact release source,0,success
+47608481394,145952496347,Build and check the release image,52,success
+47608481394,145952496347,Publish and record the immutable registry reference,18,success
+47608481394,145952496347,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+47608481394,145952496347,Complete job,0,success
+47670006779,146146685236,Set up job,1,success
+47670006779,146146685236,Require release environment enablement,0,success
+47670006779,146146685236,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,13,success
+47670006779,146146685236,Select the exact release source,1,success
+47670006779,146146685236,Build and check the release image,67,success
+47670006779,146146685236,Publish and record the immutable registry reference,20,success
+47670006779,146146685236,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,1,success
+47670006779,146146685236,Complete job,0,success
+47672032205,146153249489,Set up job,0,success
+47672032205,146153249489,Require release environment enablement,0,success
+47672032205,146153249489,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,13,success
+47672032205,146153249489,Select the exact release source,1,success
+47672032205,146153249489,Build and check the release image,56,success
+47672032205,146153249489,Publish and record the immutable registry reference,21,success
+47672032205,146153249489,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+47672032205,146153249489,Complete job,0,success
+47674380107,146160988821,Set up job,2,success
+47674380107,146160988821,Require release environment enablement,1,success
+47674380107,146160988821,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,14,success
+47674380107,146160988821,Select the exact release source,0,success
+47674380107,146160988821,Build and check the release image,52,success
+47674380107,146160988821,Publish and record the immutable registry reference,18,success
+47674380107,146160988821,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,1,success
+47674380107,146160988821,Complete job,0,success
+49902061118,153791549922,Set up job,0,success
+49902061118,153791549922,Stage and activate the approved Buddy image,48,success
+49902061118,153791549922,Check public Buddy readiness and signed-out authentication,1,success
+49902061118,153791549922,Complete job,0,success
+49873349671,153689223830,Set up job,0,success
+49873349671,153689223830,Stage and activate the approved Buddy image,54,success
+49873349671,153689223830,Check public Buddy readiness and signed-out authentication,0,success
+49873349671,153689223830,Complete job,0,success
+49886013145,153734071923,Set up job,0,success
+49886013145,153734071923,Stage and activate the approved Buddy image,57,success
+49886013145,153734071923,Check public Buddy readiness and signed-out authentication,2,success
+49886013145,153734071923,Complete job,0,success
+49879537900,153711117541,Set up job,0,success
+49879537900,153711117541,Stage and activate the approved Buddy image,106,success
+49879537900,153711117541,Check public Buddy readiness and signed-out authentication,1,success
+49879537900,153711117541,Complete job,0,success
+49797373834,153421119859,Set up job,0,success
+49797373834,153421119859,Stage and activate the approved Buddy image,50,success
+49797373834,153421119859,Check public Buddy readiness and signed-out authentication,1,success
+49797373834,153421119859,Complete job,0,success
+47678634458,146174205920,Set up job,0,success
+47678634458,146174205920,Stage and activate the approved Buddy image,41,success
+47678634458,146174205920,Check public Buddy readiness and signed-out authentication,1,success
+47678634458,146174205920,Complete job,0,success
+47676942502,146168821220,Set up job,1,success
+47676942502,146168821220,Stage and activate the approved Buddy image,46,success
+47676942502,146168821220,Check public Buddy readiness and signed-out authentication,1,success
+47676942502,146168821220,Complete job,0,success
+47607414190,145949090162,Set up job,0,success
+47607414190,145949090162,Stage and activate the approved Buddy image,47,success
+47607414190,145949090162,Check public Buddy readiness and signed-out authentication,1,success
+47607414190,145949090162,Complete job,0,success
+47670225100,146147400564,Set up job,0,success
+47670225100,146147400564,Stage and activate the approved Buddy image,53,success
+47670225100,146147400564,Check public Buddy readiness and signed-out authentication,0,success
+47670225100,146147400564,Complete job,0,success
+47673161897,146156788477,Set up job,0,success
+47673161897,146156788477,Stage and activate the approved Buddy image,54,success
+47673161897,146156788477,Check public Buddy readiness and signed-out authentication,1,success
+47673161897,146156788477,Complete job,0,success
+49766133346,153312933333,Set up job,0,success
+49766133346,153312933333,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,7,success
+49766133346,153312933333,"Run preflight, fresh backup rehearsal, and App cutover",312,success
+49766133346,153312933333,Check public readiness and signed-out authentication,1,success
+49766133346,153312933333,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49766133346,153312933333,Complete job,0,success
+49909610366,153819062449,Set up job,1,success
+49909610366,153819062449,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,8,success
+49909610366,153819062449,Run ./.github/actions/setup-python-toolchain,2,success
+49909610366,153819062449,Run ./.github/actions/install-locked-python,16,success
+49909610366,153819062449,Full owning regression and lint,94,success
+49909610366,153819062449,Post Run ./.github/actions/setup-python-toolchain,0,success
+49909610366,153819062449,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49909610366,153819062449,Complete job,0,success
+49596528178,152727962042,Set up job,0,success
+49596528178,152727962042,Initialize containers,12,success
+49596528178,152727962042,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,7,success
+49596528178,152727962042,Run ./.github/actions/setup-python-toolchain,3,success
+49596528178,152727962042,Run ./.github/actions/install-locked-python,19,success
+49596528178,152727962042,Install matching PostgreSQL clients,6,success
+49596528178,152727962042,"Verify import contract, original idempotence and atomic rollback",28,success
+49596528178,152727962042,Post Run ./.github/actions/setup-python-toolchain,0,success
+49596528178,152727962042,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,1,success
+49596528178,152727962042,Stop containers,0,success
+49596528178,152727962042,Complete job,0,success
+49884302308,153727958131,Set up job,1,success
+49884302308,153727958131,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,7,success
+49884302308,153727958131,Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49884302308,153727958131,Run npm ci,11,success
+49884302308,153727958131,Run npm run typecheck,49,success
+49884302308,153727958131,Run python scripts/check_frontend_discovery.py,2,success
+49884302308,153727958131,Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49884302308,153727958131,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,1,success
+49884302308,153727958131,Complete job,0,success
+49884302308,153727958828,Set up job,1,success
+49884302308,153727958828,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,6,success
+49884302308,153727958828,Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49884302308,153727958828,Run python scripts/ci_contract.py inventory,0,success
+49884302308,153727958828,Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,1,success
+49884302308,153727958828,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49884302308,153727958828,Complete job,0,success
+49898252218,153778378870,Set up job,1,success
+49898252218,153778378870,Require release environment enablement,0,success
+49898252218,153778378870,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,15,success
+49898252218,153778378870,Select the exact release source,1,success
+49898252218,153778378870,Build and check the release image,1,failure
+49898252218,153778378870,Publish and record the immutable registry reference,0,skipped
+49898252218,153778378870,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49898252218,153778378870,Complete job,0,success
+49805844981,153453046506,Set up job,0,success
+49805844981,153453046506,Stage and activate the approved Buddy image,33,failure
+49805844981,153453046506,Check public Buddy readiness and signed-out authentication,0,skipped
+49805844981,153453046506,Complete job,0,success
+49896516169,153772330539,Set up job,1,success
+49896516169,153772330539,Initialize containers,14,failure
+49896516169,153772330539,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,skipped
+49896516169,153772330539,Run ./.github/actions/setup-python-toolchain,0,skipped
+49896516169,153772330539,Run ./.github/actions/install-locked-python,0,skipped
+49896516169,153772330539,Install matching PostgreSQL clients,0,skipped
+49896516169,153772330539,Full owning regression and lint,0,skipped
+49896516169,153772330539,Stop containers,0,success
+49896516169,153772330539,Complete job,0,success
+49896100504,153773622232,Set up job,1,success
+49896100504,153773622232,Initialize containers,13,failure
+49896100504,153773622232,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,skipped
+49896100504,153773622232,Run ./.github/actions/setup-python-toolchain,0,skipped
+49896100504,153773622232,Run ./.github/actions/install-locked-python,0,skipped
+49896100504,153773622232,Install matching PostgreSQL clients,0,skipped
+49896100504,153773622232,Full owning regression and lint,0,skipped
+49896100504,153773622232,Stop containers,1,success
+49896100504,153773622232,Complete job,0,success
+49895458587,153767395885,Set up job,0,success
+49895458587,153767395885,Initialize containers,11,failure
+49895458587,153767395885,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,skipped
+49895458587,153767395885,Run ./.github/actions/setup-python-toolchain,0,skipped
+49895458587,153767395885,Run ./.github/actions/install-locked-python,0,skipped
+49895458587,153767395885,Install matching PostgreSQL clients,0,skipped
+49895458587,153767395885,Full owning regression and lint,0,skipped
+49895458587,153767395885,Stop containers,0,success
+49895458587,153767395885,Complete job,0,success
+49903038056,153795140245,Set up job,1,success
+49903038056,153795140245,Initialize containers,5,failure
+49903038056,153795140245,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,skipped
+49903038056,153795140245,Run ./.github/actions/setup-python-toolchain,0,skipped
+49903038056,153795140245,Run ./.github/actions/install-locked-python,0,skipped
+49903038056,153795140245,Install matching PostgreSQL clients,0,skipped
+49903038056,153795140245,"Verify import contract, original idempotence and atomic rollback",0,skipped
+49903038056,153795140245,Stop containers,0,success
+49903038056,153795140245,Complete job,0,success
+49734511264,153208241371,Set up job,1,success
+49734511264,153208241371,Initialize containers,12,success
+49734511264,153208241371,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,6,success
+49734511264,153208241371,Run ./.github/actions/setup-python-toolchain,2,success
+49734511264,153208241371,Run ./.github/actions/install-locked-python,14,success
+49734511264,153208241371,Install matching PostgreSQL clients,8,success
+49734511264,153208241371,"Verify import contract, original idempotence and atomic rollback",34,failure
+49734511264,153208241371,Post Run ./.github/actions/setup-python-toolchain,0,success
+49734511264,153208241371,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49734511264,153208241371,Stop containers,1,success
+49734511264,153208241371,Complete job,0,success
+49892302062,153756248879,Set up job,1,success
+49892302062,153756248879,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,7,success
+49892302062,153756248879,Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49892302062,153756248879,Run npm ci,10,success
+49892302062,153756248879,Run npm run typecheck,64,success
+49892302062,153756248879,Run python scripts/check_frontend_discovery.py,2,success
+49892302062,153756248879,Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49892302062,153756248879,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49892302062,153756248879,Complete job,0,success
+49892302062,153756249813,Set up job,2,success
+49892302062,153756249813,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,12,success
+49892302062,153756249813,Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,success
+49892302062,153756249813,Run python scripts/ci_contract.py inventory,2,failure
+49892302062,153756249813,Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0,0,skipped
+49892302062,153756249813,Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,0,success
+49892302062,153756249813,Complete job,0,success
