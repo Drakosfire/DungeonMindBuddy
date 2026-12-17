@@ -1,4 +1,4 @@
-import { chooseAdventure } from "./chooseAdventure.testHelper";
+import { chooseAdventure } from "../test/chooseAdventure";
 import * as turnApi from "../api/worldTurnApi";
 import {useTourNavigationRegistry,navigationScope} from '../guidedTour/Navigation';
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
