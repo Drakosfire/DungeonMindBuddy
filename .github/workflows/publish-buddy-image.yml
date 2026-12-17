@@ -214,8 +214,31 @@ jobs:
           git checkout --detach "$REVISION"
           test "$(git rev-parse HEAD)" = "$REVISION"
           test -z "$(git status --porcelain)"
-      - name: Build and check the release image
+      - name: Identify compiled UI inputs
+        id: ui
+        if: inputs.serving_pr == ''
         env:
+          FLAGS: ${{ toJSON(inputs) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$({
+            git rev-parse HEAD:apps/live-control-ui HEAD:Dockerfile.production HEAD:.dockerignore
+            jq -cS 'with_entries(select(.key | startswith("hosted_guest_")))' <<< "$FLAGS"
+          } | sha256sum)
+          echo "key=buddy-ui-amd64-v1-${key%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: restored
+        if: steps.ui.outputs.key != ''
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-ui
+          key: ${{ steps.ui.outputs.key }}
+      - name: Build and check the release image
+        id: build
+        env:
+          UI_HIT: ${{ steps.restored.outputs.cache-hit }}
+          UI_KEY: ${{ steps.ui.outputs.key }}
           REVISION: ${{ inputs.revision }}
           GUEST_GRAPH: ${{ inputs.hosted_guest_graph && '1' || '0' }}
           GUEST_BUILD: ${{ inputs.hosted_guest_build && '1' || '0' }}
@@ -253,7 +276,14 @@ jobs:
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          docker buildx build --platform linux/amd64 --target api --file Dockerfile.production \
+          cache="$RUNNER_TEMP/buddy-ui"
+          dist=build/apps/live-control-ui/dist
+          context=()
+          if [[ "$UI_HIT" == true && -s "$cache/$dist/index.html" ]] &&
+             (cd "$cache" && find "$dist" -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s manifest -); then
+            context=(--build-context "ui-build=$cache")
+          fi
+          docker buildx build "${context[@]}" --platform linux/amd64 --target api --file Dockerfile.production \
             --build-arg VITE_HOSTED_GUEST_GRAPH="$GUEST_GRAPH" \
             --build-arg VITE_HOSTED_GUEST_BUILD="$GUEST_BUILD" \
             --build-arg VITE_HOSTED_GUEST_PLAN="$GUEST_PLAN" \
@@ -272,6 +302,34 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "org.dungeonmindbuddy.serving-parent"}}' "$image")" = "$SERVING_PARENT"
           fi
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.dungeonmindbuddy.guest-build"}}' "$image")" = "$REVISION $guest_config"
+          if [[ -n "$UI_KEY" && "$UI_HIT" != true ]]; then
+            echo "image=$image" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Extract compiled UI from the checked image
+        if: steps.build.outputs.image != ''
+        id: extract
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          container=$(docker create "$IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          if [[ -d "$RUNNER_TEMP/buddy-ui" ]]; then mv "$RUNNER_TEMP/buddy-ui" "$RUNNER_TEMP/partial-ui"; fi
+          mkdir -p "$RUNNER_TEMP/buddy-ui"
+          cd "$RUNNER_TEMP/buddy-ui"
+          dist=build/apps/live-control-ui/dist
+          mkdir -p "$dist"
+          docker cp "$container:/app/apps/live-control-ui/dist/." "$dist/"
+          test -s "$dist/index.html"
+          find "$dist" -type f -print0 | sort -z | xargs -0 sha256sum > manifest
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.extract.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-ui
+          key: ${{ steps.ui.outputs.key }}
       - name: Publish and record the immutable registry reference
         id: receipt
         env:
