@@ -1348,6 +1348,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           updateLayout(draftLayout);
           setComposing(Boolean(draftLayout));
           persistDraft(localDraft, localDraft, true);
+          // Direct World entry also needs a Back destination before Load or New replaces the draft.
+          window.history.replaceState({
+            ...window.history.state,
+            prepDraft: { id: localDraftIdRef.current, worldId, scope: draftScope } satisfies PlanDraftHistoryEntry,
+          }, "");
         }
         if (!cancelled) {
           setRetryTarget(null);

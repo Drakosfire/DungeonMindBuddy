@@ -340,6 +340,18 @@ it.each(["blank", "saved"])("resumes a pending first save before leaving a rejec
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it.each(["Load", "New"])("restores a title-only draft with Back after %s from a direct World entry", async action => {
+  const record = mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.change(await screen.findByLabelText("Adventure title"), { target: { value: "Before first save" } });
+  if (action === "New") fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
+  else chooseAdventure(record.document_id);
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(action === "New" ? "" : record.title));
+  act(() => window.history.back());
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Before first save"));
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
