@@ -190,3 +190,16 @@ serving slot. Reduce the time between process start and readiness first.
 Compare a read-only warm standby with the measured interruption only if a
 single writer and in-flight requests remain protected. Keep hosted cache
 transfer and the 50-release cohort open.
+
+### Worker startup
+
+The 5141e9cba540 serving logs put process announcement at 21:09:12.909 UTC,
+28.37 s after Docker start. ASGI startup completed 2.76 s later. In an
+isolated container on the same host with no traffic, credentials, network
+or mounts, importing the application took 14.57 s followed by 0.38 s
+collection. Deferring cyclic GC during imports took 10.91 s plus 0.60 s
+collection. Peak RSS rose from 505212 to 536992 KiB. This single pair is
+sensitive to filesystem warmth. Keep the pre-readiness collection and
+freeze. Compile the server package at image build because the existing
+environment only precompiled installed dependencies. Compare the next
+production start against the serving timestamps and track transfer costs.
