@@ -84,3 +84,26 @@ using existing release ownership and PR receipts. Never cancel a submitted
 request to create a batch. On the next compatible burst record the included
 PRs, publications avoided, activation count and per-change verification.
 The first live cohort and final measurements are outstanding.
+
+## 17 December evidence
+
+- [Inventory run 50143860816](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50143860816)
+  passed both checks on #7519. The verified release diff skipped frontend
+  setup, npm install, typecheck and discovery.
+- #7519 passed the named environment secret into the activation job.
+  [Run 50144036640](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50144036640)
+  reached SSH on attempts 1 and 2, both connection timeouts before activation.
+  150 external readiness samples at two-second intervals returned 200 on the
+  predecessor. No cutover occurred in this sample.
+- For the 50 recent routine deployments in the [original cohort](../Reports/ci-delivery-2026-12-16/runs.csv),
+  matching first-attempt job logs to runner cloud showed 10 timeouts among
+  16 AWS runners and 3 among 34 Azure runners. Both groups also succeeded.
+  Host ingress correlation is needed before attributing cause.
+- Rules-only regression runs tests/test_rules_only_parent.py. Its direct
+  fixture closure includes the session and play helpers, database fixture,
+  global hooks and agent route test helpers. Six unrelated application-state
+  suites are excluded from this trigger only. Keep other tests, production
+  paths, fixtures and manual checks. A first-parent replay of 300 commits
+  through 901cd0f8bb5 reduced matches from 128 to 121. The seven differences
+  were 66bf7f5d0c8, d9af4dcba97, ee188c5620f, c4ea1810786, 1d524a9bf54,
+  3a4cb23f154 and 60d9f088119. This is a path estimate, not elapsed savings.
