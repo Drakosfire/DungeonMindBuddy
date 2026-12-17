@@ -15,6 +15,7 @@ import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
 import { BuildPdfPreview, BuildPdfStatblockReview } from "./deferredPdf";
 import { BuildIngestToolbar } from "./BuildIngestToolbar";
+import { BuildProcessingReceipt } from "./BuildProcessingReceipt";
 import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
@@ -141,6 +142,9 @@ export function BuildSurfacePage() {
           <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
           <BuildReferenceCapability documentId={controller.activeDocumentId}>
             {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
+            {import.meta.env.VITE_BUILD_RECEIPTS === "1" && !guestBuildActive() && worldId && documentHeader && (
+              <BuildProcessingReceipt worldId={worldId} documentId={controller.activeDocumentId} target={documentHeader} />
+            )}
             <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
           </BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>

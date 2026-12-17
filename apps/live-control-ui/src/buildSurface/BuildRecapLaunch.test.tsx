@@ -250,3 +250,24 @@ it.each(['href','digest'])('retains the request and reports safe HTTP status on 
   expect(localStorage.getItem(key)).toBe(JSON.stringify(request));
   expect(api.launchBuildRecap).not.toHaveBeenCalled();
 });
+
+it.each(["0", "1"])("notifies the selected receipt on lost launch and recovery only when enabled (%s)", async flag => {
+  vi.stubEnv("VITE_BUILD_RECEIPTS", flag);
+  const changes: unknown[] = [];
+  const observe = (event: Event) => changes.push((event as CustomEvent).detail);
+  window.addEventListener("dmb:build-processing-changed", observe);
+  try {
+    vi.mocked(api.launchBuildRecap).mockRejectedValueOnce(new Error("lost response"));
+    const view = mount();
+    await waitFor(() => expect(view.result.current.canLaunch).toBe(true));
+    await act(async () => view.result.current.launch());
+    const detail = {worldId: "managed-a", documentId: doc};
+    expect(changes).toEqual(flag === "1" ? [detail] : []);
+    await act(async () => view.result.current.recoverRecap());
+    expect(changes).toEqual(flag === "1" ? [detail, detail] : []);
+    expect(api.launchBuildRecap).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener("dmb:build-processing-changed", observe);
+    vi.unstubAllEnvs();
+  }
+});

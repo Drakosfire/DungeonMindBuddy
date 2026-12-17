@@ -263,8 +263,23 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
         ).read_text()
     )
     assert receipt == baseline["observed_per_case"]
+    from apps.live_control_server.services import document_receipts
+
+    # A legacy external grouping has an authorized exact link, never verified campaign status.
     if campaign == "2":
         return
+    monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign",
+                        lambda **_: context.resolve_managed_world_binding(world))
+    report = document_receipts.read_receipts(world, UUID(record.document_id), None)
+    assert report["current"]["source"] == "automatic", report
+    assert report["current"]["counts"]["created"] == 1
+    assert report["current"]["support"] == "supported"
+    (historical,) = report["history"]
+    assert historical["source"] == "manual" and historical["run_id"] == run.run_id
+    assert historical["publication"] == "unknown"
+    assert before == fixture.repo.get_head(SPACE_ID)
+    assert inventory() == (runs, sources)
     updated = pages.update_page(
         record.document_id,
         world_id=world,
@@ -277,6 +292,9 @@ def test_build_two_runs(world_lane, monkeypatch, campaign, application_state_dsn
     assert updated.page.object_revision == record.revision + 1
     assert new.content_sha256 == work.content_sha256
     assert not active()
+    report = document_receipts.read_receipts(world, UUID(record.document_id), None)
+    previous = next(item for item in report["history"] if item["source"] == "automatic")
+    assert previous["support"] == "unsupported" and previous["counts"]["created"] == 1
     assert read_publication_candidates(work.work_id) == journal
 
 
@@ -414,7 +432,7 @@ def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
 
 
 @pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
-@pytest.mark.parametrize("failure", ["publication", "unknown", "retained", "partial", "assessment"])
+@pytest.mark.parametrize("failure", ["publication", "unknown", "retained", "partial", "assessment", "mixed", "admission"])
 def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -445,14 +463,19 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
     page = pages.create_page(world_id=world, title="Session 31", require_processing_intent=True)
     doc = str(page.page.work_object_id)
     initial = inventory()
+    text = fixture.text
+    if failure == "mixed":
+        text = text.replace("inside the towér.", "inside the towér. Pippa saw the Bridge. Pippa saw the Market.")
     for n in range(20):
-        page, rev = _save(world, page, fixture.text + f"\n\nRevision {n}.\n")
+        page, rev = _save(world, page, text + f"\n\nRevision {n}.\n")
         assert all(str(w.source_id) != doc for w in pending_document_work())
     saved = pages.update_page(doc, world_id=world, expected_revision=page.page.object_revision,
                               recap_campaign_id="winter", recap_session=31)
     assert all(str(w.source_id) != doc for w in pending_document_work())
     app = FastAPI()
     app.include_router(build_extraction.router)
+    from apps.live_control_server.routes import document_receipts
+    app.include_router(document_receipts.router)
     path = "/document-processing"
     query = dict(managed_world_id=world, document_id=doc)
     body = dict(**query, binding=context.recap_binding_token(binding), kind="recap",
@@ -468,6 +491,13 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             return HTMLResponse("<html>gateway</html>", status_code=502)
         return result
 
+    if failure == "mixed":
+        with TestClient(app, client=("127.0.0.1", 50009), headers=headers) as client:
+            result = client.get("/document-receipts", params=query)
+            assert result.json()["eligible"] and result.json()["state"] == "ready"
+            assert result.headers["cache-control"] == "private, no-store"
+            assert client.get("/document-receipts", params=query | {"managed_world_id": "foreign"}).status_code == 404
+        assert inventory() == initial
     barrier = Barrier(2)
 
     def submit(index):
@@ -488,6 +518,13 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             return client.get(path, params=query).json()
 
         assert status() == ok.json()
+
+        def receipt():
+            response = client.get("/document-receipts", params=query)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        assert receipt()["state"] == "queued"
         for key in keys:
             assert client.get(f"{path}/{key}", params=query).json() == ok.json()
         for change in ({"session": 32}, {"binding": "0"*64}, {"expected_revision": 1}):
@@ -511,6 +548,64 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
         monkeypatch.setattr(publication, "initialize_empty_world_graph",
                             lambda w, *, authorize_world: authorize_world(w))
         monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: ["entailed"] * len(claims))
+        monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
+        if failure == "admission":
+            def reject(*args, **kwargs):
+                raise publication.sources.NativeWorldSourceAdmissionError("source_too_large", "sensitive")
+
+            monkeypatch.setattr(publication.sources, "admit_native_world_source", reject)
+            assert reader.read_markdown_import(root, work)
+            assert status()["state"] == "finished"
+            result = receipt()["current"]
+            assert result["extraction"] == "reviewable" and result["publication"] == "failed"
+            assert result["state"] == "failed" and result["counts"]["rejected"] == 1
+            assert "sensitive" not in str(result)
+            return
+        if failure == "mixed":
+            first = provider.run_pass
+            identity = publication._candidate_identity
+
+            def mixed(pass_name, **kwargs):
+                data = first(pass_name, **kwargs)
+                if pass_name == "location_pass":
+                    for name in ("Bridge", "Market"):
+                        data["parsed"]["observation_nodes"].append(dict(
+                            node_id=name.lower(), label=name, node_type="location", importance="medium",
+                            description=f"Pippa saw the {name}.", evidence_refs=[dict(
+                                source_span_ref_id=provider.span, anchor_quotes=[f"Pippa saw the {name}"],
+                            )],
+                        ))
+                return data
+
+            def resolve(record, *args, **kwargs):
+                if record.label == "Bridge":
+                    return publication.IdentityDisposition("defer", "ambiguous_identity")
+                return identity(record, *args, **kwargs)
+
+            provider.run_pass = mixed
+            monkeypatch.setattr(publication, "_candidate_identity", resolve)
+            monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: [
+                "contradicted" if "Market" in str(c["assertion"]) else "entailed" for c in claims
+            ])
+            assert not reader.read_markdown_import(root, work)
+            head = fixture.repo.get_head(SPACE_ID)
+            assert receipt()["state"] == "partial"
+            result = receipt()["current"]
+            assert result == receipt()["current"]
+            assert result["counts"] == dict(created=1, changed=0, unchanged=0, held=1, rejected=1, unknown=0)
+            assert result["extraction"] == "reviewable" and result["publication"] == "partial"
+            assert result["support"] == "supported" and result["refresh_pending"]
+            assert fixture.repo.get_head(SPACE_ID) == head and len(provider.calls) == 7
+
+            from dataclasses import replace
+            from unittest.mock import Mock
+            from apps.live_control_server.services import document_receipts as service
+
+            changed = replace(binding, binding_version=binding.binding_version + 1)
+            monkeypatch.setattr(service, "resolve_managed_world_binding", Mock(side_effect=[binding, changed]))
+            denied = client.get("/document-receipts", params=query)
+            assert denied.status_code == 409 and result["run_id"] not in denied.text
+            return
         if failure == "assessment":
             from apps.live_control_server.services import automatic_markdown_grounding as grounding
             calls = []
@@ -541,6 +636,8 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert not reader.read_markdown_import(root, work)
             assert not reader.read_markdown_import(root, work)
             assert status()["state"] == "unknown"
+            assert receipt()["state"] == "unknown"
+            assert receipt()["current"]["publication"] == "unknown"
             if failure == "assessment":
                 assert calls == [1] and len(provider.calls) == 7
             else:
@@ -558,9 +655,15 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
                 assert status()["state"] == "failed" and status()["run_id"] == retained_id
                 assert not reader.read_markdown_import(root, work)
                 assert provider.calls == ["lost"]
+                assert receipt()["state"] == "failed"
         else:
+            if failure == "partial":
+                result = receipt()["current"]
+                assert result["extraction"] == "reviewable" and result["publication"] == "unknown"
+                assert result["counts"]["unknown"] == 1 and result["counts"]["created"] == 0
             assert reader.read_markdown_import(root, work)
             assert status()["state"] == "finished"
+            assert receipt()["state"] == "completed", receipt()
             assert len(provider.calls) == 7
             journal = read_publication_candidates(work.work_id, binding_version=3)
             assert any(row.state == "published" for row in journal.values()), journal
@@ -575,4 +678,80 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
                      expected_content_sha256=revision.content_sha256)
         assert client.post(path, json=newer).status_code == 409
         assert not status()["current_revision"]
+        assert receipt()["current"] is None and receipt()["state"] == "newer"
+        assert receipt()["history"][0]["operation_id"] == ok.json()["operation_id"]
+
+        for reference in [*keys, ok.json()["operation_id"]]:
+            exact = client.get(f"/document-receipts/{reference}", params=query)
+            assert exact.status_code == 200
+            assert not exact.json()["current_revision"] and exact.json()["receipt"] == receipt()["history"][0]
+        assert client.get(f"/document-receipts/{uuid4()}", params=query).status_code == 404
+
+        def deleted(**kwargs):
+            raise context.RecapIngestContextError("private", code="missing", status_code=404)
+
+        monkeypatch.setattr(context, "resolve_verified_recap_campaign", deleted)
+        assert receipt()["history"] == [] and "campaign" in receipt()["blockers"]
         assert all(str(w.source_id) != doc for w in pending_document_work())
+
+
+
+def test_document_receipts_count_verified_changes_only():
+    from apps.live_control_server.services.document_receipts import publication
+
+    existing = dict(state="published", reason="existing_identity", result=None)
+    verified = dict(state="published", reason=None, result=dict(
+        verification={"exact_child_read_back": True}, assertion_results=[{}, {}],
+    ))
+    assert publication([existing], True)[0] == "no_change"
+    assert publication([verified, existing], True)[1]["changed"] == 1
+    assert publication([verified | {"result": {}}], True)[0] == "unknown"
+    assert publication([], True)[0] == "unknown"
+
+
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+def test_legacy_receipt_tracks_retry_until_success(world_lane, monkeypatch):  # noqa: F811
+    from apps.live_control_server.services import document_receipts
+    from graph_memory.ingestion.extraction_run import ExtractionRunStatus
+
+    fixture = world_lane
+    root = fixture.tmp_path
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
+    (work,) = pending_document_work(automatic_reader_only=True)
+    provider = SyntheticReader()
+    execute = runner.run_worldbuilding_production_extraction
+    monkeypatch.setattr(runner, "run_worldbuilding_production_extraction",
+                        lambda **kwargs: execute(**kwargs, category_client=provider))
+    monkeypatch.setattr(publication, "initialize_empty_world_graph", lambda w, *, authorize_world: authorize_world(w))
+    monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: ["entailed"] * len(claims))
+    monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
+
+    def failed(root, body, reserved):
+        return reader.update_extraction_run_status(
+            root, reserved.run_id, status=ExtractionRunStatus.FAILED, expected_revision=reserved.revision,
+            lineage={**reserved.lineage, "failure_kind": "model"},
+        )
+
+    def receipt():
+        return document_receipts.read_receipts(work.world_id, work.source_id, None)["current"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "execute_reserved_build_worldbuilding", failed)
+        assert not reader.read_markdown_import(root, work)
+    previous = receipt()
+    assert previous["state"] == "reconciling" and previous["extraction"] == "failed"
+    assert provider.calls == []
+    with monkeypatch.context() as patch:
+        patch.setattr(publication, "_candidate_identity",
+                      lambda *_args, **_kwargs: publication.IdentityDisposition("defer", "ambiguous_identity"))
+        assert not reader.read_markdown_import(root, work)
+    held = receipt()
+    assert held["state"] == "partial" and held["counts"]["held"] == 1 and held["refresh_pending"]
+    # A fresh Graph head allows the reader to reconsider held material without re-extracting.
+    _declare_campaign(fixture, 1, alternate_timeline=True, campaign_id="winter")
+    assert reader.read_markdown_import(root, work)
+    current = receipt()
+    assert current["run_id"] == held["run_id"] and not current["refresh_pending"]
+    assert current["state"] == "completed" and current["counts"]["created"] == 1
+    assert current["attempt_id"] != previous["attempt_id"] and current["run_id"] != previous["run_id"]
+    assert len(provider.calls) == 4

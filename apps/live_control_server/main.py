@@ -219,6 +219,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_graph_initialization,
 )
 from apps.live_control_server.routes.build_extraction import router as build_extraction_router
+from apps.live_control_server.routes.document_receipts import router as document_receipts_router
 from bootstrap_env import load_dungeonmindbuddy_dotenv
 
 load_dungeonmindbuddy_dotenv()
@@ -333,6 +334,8 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/source-statements/{world_id}/subjects/{entity_id}"): resolve_hosted_source_statement_subject,
     ("GET", "/api/live/graph-preview/document-processing/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/document-processing"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/document-receipts"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/document-receipts/{reference}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/automatic-markdown-reader"): resolve_hosted_build_recap_recovery,
@@ -732,6 +735,7 @@ def create_app() -> FastAPI:
         application.include_router(graph_preview_router)
     else:
         application.include_router(build_extraction_router, prefix="/api/live/graph-preview")
+    application.include_router(document_receipts_router, prefix="/api/live/graph-preview")
     application.include_router(graph_authoring_router)
     application.include_router(recap_ingest_router)
     application.include_router(party_registry_router)

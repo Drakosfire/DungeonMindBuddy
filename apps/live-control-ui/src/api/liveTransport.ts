@@ -294,6 +294,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   if (/^\/api\/live\/world-play-runs\/v2\/[^/]+\/content(?:\/revisions\/\d+|\/commands\/[^/]+|\/proposals(?:\/[^/]+)?)?$/.test(pathname)) return true;
   if (pathname === "/api/live/graph-preview/document-processing") return true;
   if (/^\/api\/live\/graph-preview\/build-(?:recap|worldbuilding)-launches(?:\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/i.test(pathname)) return true;
+  if (pathname === "/api/live/graph-preview/document-receipts") return true;
   if (pathname === "/api/live/graph-preview/extraction-runs") return true;
   if (/^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/usage$/.test(pathname)) return true;
   if (/^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/recap-inspection$/.test(pathname)) return true;
@@ -1078,7 +1079,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       && typeof body.request_id === "string" && uuid.test(body.request_id)
       && typeof body.managed_world_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(body.managed_world_id);
   }
-  const recapRecovery = /^\/api\/live\/graph-preview\/(?:build-(?:recap|worldbuilding)-launches\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|automatic-markdown-reader)\?([^#]+)$/.exec(path);
+  const recapRecovery = /^\/api\/live\/graph-preview\/(?:build-(?:recap|worldbuilding)-launches\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|automatic-markdown-reader|document-receipts)\?([^#]+)$/.exec(path);
   if (recapRecovery) {
     const query = new URLSearchParams(recapRecovery[1]);
     const documentId = query.get("document_id");

@@ -1,0 +1,143 @@
+import {act, cleanup, render, screen} from "@testing-library/react";
+import {afterEach, beforeEach, expect, it, vi} from "vitest";
+import {setNativeGraphAccessToken} from "../api/liveTransport";
+import {assertExactRunHandoff, parseGraphReviewRunHandoff} from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
+import {ProcessingReceipt} from "./BuildProcessingReceipt";
+
+const worldId = "north";
+const documentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const digest = "a".repeat(64);
+const props = {worldId, documentId, digest, revision: 2, dirty: false};
+const current = {
+  state: "partial", revision: 2, content_sha256: digest, session: 31, source: "requested",
+  publication: "partial", extraction: "reviewable", updated_at: "2026-12-15T05:00Z", support: "supported",
+  run_id: "sample", source_artifact_id: "source:sample", campaign_id: "winter",
+  counts: {created: 1, held: 2, rejected: 3, unknown: 0, changed: 0, unchanged: 0},
+};
+const data = {world_id: worldId, document_id: documentId, content_sha256: digest, revision: 2,
+  blockers: [], state: "partial", current, history: []};
+const queued = {...data, state: "queued", current: {...current, state: "queued", extraction: "unknown",
+  support: "unknown", publication: "unknown", run_id: null, source_artifact_id: null,
+  counts: {...current.counts, created: 0, held: 0, rejected: 0}}};
+const tick = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const start = () => vi.spyOn(globalThis, "fetch");
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  setNativeGraphAccessToken("synthetic");
+});
+afterEach(() => {cleanup(); setNativeGraphAccessToken(null); vi.useRealTimers(); vi.restoreAllMocks();});
+
+it("authenticates passive reads, backs off while active, then stops with an exact evidence link", async () => {
+  const fetch = start().mockResolvedValueOnce(Response.json(queued)).mockResolvedValueOnce(Response.json(queued))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Queued");
+  expect(screen.queryByText(/Publication unconfirmed/)).toBeNull();
+  await tick(4499);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await tick(1);
+  expect(screen.getByRole("status")).toHaveTextContent("1 new · 2 held for review · 3 rejected");
+  const link = screen.getByRole("link") as HTMLAnchorElement;
+  expect(link.pathname).toBe("/ingest");
+  const exact = parseGraphReviewRunHandoff(link.search)!;
+  expect(assertExactRunHandoff(exact)).toEqual([]);
+  expect(exact).toMatchObject({extractionRunId: current.run_id, sourceArtifactId: current.source_artifact_id});
+  await tick(90000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  for (const [path, init] of fetch.mock.calls) {
+    expect(path).toBe(`/api/live/graph-preview/document-receipts?document_id=${documentId}&managed_world_id=north`);
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic");
+    expect(init?.method ?? "GET").toBe("GET");
+  }
+});
+
+it("rejects stale crossings even when the transport ignores cancellation", async () => {
+  let resolve!: (r: Response) => void;
+  const fetch = start().mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+    .mockResolvedValueOnce(Response.json({...queued, world_id: "south"}));
+  const view = render(<ProcessingReceipt {...props} />);
+  await tick();
+  view.rerender(<ProcessingReceipt {...props} worldId="south" />);
+  await tick();
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  resolve(Response.json(data));
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Queued");
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("keeps last confirmation over malformed responses, reacts to focus and reconnect and clears on denial", async () => {
+  const fetch = start().mockResolvedValueOnce(Response.json(data))
+    .mockResolvedValueOnce(new Response("<html>secret</html>", {status:502}))
+    .mockResolvedValueOnce(Response.json({...data, current:{...current, counts:{held:-2}}}))
+    .mockResolvedValueOnce(new Response("private", {status:403}));
+  render(<ProcessingReceipt {...props} dirty />);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Saved version");
+  for (const event of ["focus","online"]) {
+    window.dispatchEvent(new Event(event));
+    await tick();
+    expect(screen.getByRole("status")).toHaveTextContent("Last confirmed");
+    expect(screen.getByRole("link")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("secret");
+  }
+  const announce = (id: string) => window.dispatchEvent(new CustomEvent("dmb:build-processing-changed",
+    {detail:{documentId:id, worldId}}));
+  announce("other");
+  expect(fetch).toHaveBeenCalledTimes(3);
+  announce(documentId);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Check access");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(document.body).not.toHaveTextContent("private");
+});
+
+it("keeps legacy history distinct when no operation owns this revision", async () => {
+  start().mockResolvedValueOnce(Response.json({...data, current:null, state:"newer", history:[
+    {...current, source:"manual", counts:null, state:"reviewable", publication:"unknown", support:"unknown"},
+    {...current, source:"automatic", support:"unsupported"},
+  ]}));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("changed since processing");
+  expect(document.body).toHaveTextContent("Automatic");
+  expect(document.body).toHaveTextContent("Manual");
+  expect(document.body).toHaveTextContent("no longer supports");
+});
+
+it("keeps deferred work live and drops evidence during a 409 revision race before recovering", async () => {
+  const complete = {...current, state: "completed", publication: "published", refresh_pending: false,
+    counts: {...current.counts, held: 0, rejected: 0}};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json({...data, current: {...current, refresh_pending: true}}))
+    .mockResolvedValueOnce(new Response("private", {status: 409}))
+    .mockResolvedValueOnce(Response.json({...data, state: "completed", current: complete}));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("link")).toBeInTheDocument();
+  await tick(1500);
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Waiting to confirm");
+  await tick(3000);
+  expect(screen.getByRole("status")).toHaveTextContent("Processed");
+  expect(screen.getByRole("link")).toBeInTheDocument();
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("keeps publication out of pending automatic extraction retries until a successful attempt", async () => {
+  const retry = {...queued.current, source: "automatic", extraction: "failed", state: "reconciling",
+    run_id: "failed-attempt", source_artifact_id: "source:first", refresh_pending: true};
+  start().mockResolvedValueOnce(Response.json({...queued, state: retry.state, current: retry}))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Checking processing status");
+  expect(document.body).not.toHaveTextContent(/publication/i);
+  expect(screen.queryByRole("link")).toBeNull();
+  await tick(1500);
+  expect(screen.getByRole("status")).toHaveTextContent("Extraction complete");
+  expect(screen.getByRole("link")).toBeInTheDocument();
+});

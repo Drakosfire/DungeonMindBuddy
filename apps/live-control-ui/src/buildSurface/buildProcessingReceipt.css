@@ -1,0 +1,16 @@
+.build-processing-receipt {
+  color: var(--text-muted);
+  font-size: .875rem;
+  line-height: 1.5;
+  padding: .375rem 1rem;
+  overflow-wrap: anywhere;
+}
+.build-processing-receipt :is([role=status], li) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .75rem;
+}
+.build-processing-receipt :is(strong, summary) { color: var(--text-secondary); }
+.build-processing-receipt summary { cursor: pointer; width: fit-content; }
+.build-processing-receipt ol { padding: 0; margin: .25rem 0; }
+.build-processing-receipt li { padding-block: .375rem; }
