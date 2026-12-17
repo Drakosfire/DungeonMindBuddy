@@ -253,10 +253,10 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
   // Only a new edit can allocate a page. Opening a local draft or recovering
   // an interrupted allocation must never replay a creation request.
   const initialGeneration = useRef(draft.generation ?? 0);
-  const automatic = compactBuild() && enrolled && !draft.allocation && !unassigned;
+  const automatic = compactBuild() && enrolled && !draft.allocation && !unassigned &&
+    loadStatus !== "error" && hasBody && (draft.generation ?? 0) !== initialGeneration.current;
   useEffect(() => {
-    if (!automatic || saving || saveError || loadStatus === "error" || browserStorageUnavailable ||
-        !hasBody || !editor || (draft.generation ?? 0) === initialGeneration.current) return;
+    if (!automatic || saving || saveError || isLoading || browserStorageUnavailable || !editor) return;
     const submit = () => {
       if (editor.isDestroyed || draftRef.current !== draft || !navigator.onLine) return;
       if (editor.view.composing) {
@@ -276,7 +276,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
       window.removeEventListener("online", reconnect);
       window.clearTimeout(timer);
     };
-  }, [automatic, saving, saveError, loadStatus, browserStorageUnavailable, hasBody, editor, draft, formId]);
+  }, [automatic, saving, saveError, isLoading, browserStorageUnavailable, editor, draft, formId]);
   const changed = canSave || !!draft.allocation;
 
   const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
@@ -356,7 +356,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
     <BuildReferenceCapability documentId={null} draft={authenticated && worldId ? { worldId, editor, editable } : undefined}>
     <div className="build-workspace-projection">
       {actionsHost && !isLoading && createPortal(<>
-        {(!automatic || !!saveError || browserStorageUnavailable) && <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
+        {((!automatic && (!compactBuild() || !enrolled || changed)) || !!saveError || browserStorageUnavailable) && <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
           {saving ? "Creating page…" : enrolled ? "Create page" : "Save page"}
         </SurfaceContextAction>}
         {!hasBody && !draft.allocation && <SurfaceContextAction type="button" disabled={!editor || saving}

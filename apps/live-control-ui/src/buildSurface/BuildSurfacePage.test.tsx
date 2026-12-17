@@ -1,3 +1,4 @@
+import {BuildEmptyLanding} from "./BuildSurfaceShell";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { pdfRegionKey, retainedPdfKey, type RetainedPdf } from "../api/retainedPdfRegions";
 import type { ReactNode } from "react";
@@ -1824,6 +1825,29 @@ describe("BuildSurfacePage", () => {
       expect((await open("first")).canvas).toHaveTextContent("Private");
       expect(localStorage.getItem(key)).toBe("unassigned bytes");
     } finally { user.mockRestore(); hostedWorld.mockRestore(); }
+  });
+
+  it.each(["empty","error"] as const)("offers explicit creation for a restored draft without replay (%s)", async status => {
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    vi.stubEnv("VITE_BUILD_AUTHORING","1");
+    vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const open = () => render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
+      <BuildEmptyLanding authenticated worldId="elderwyld" draftScope={"restore-"+status} saving={false}
+        actionsHost={host} loadStatus={status}/>
+    </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
+    try {
+      const first = open();
+      const body = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{body.editor.commands.insertContent("Remember this well.")});
+      first.unmount();
+      open();
+      expect(await screen.findByText("Remember this well.")).toBeVisible();
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1100));});
+      expect(screen.getByRole("button",{name:"Create page"})).toBeEnabled();
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    } finally { host.remove(); vi.unstubAllEnvs(); }
   });
 
   it("creates an unclassified enrolled World page and transfers prose without asking for Save", async () => {

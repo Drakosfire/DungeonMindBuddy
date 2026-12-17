@@ -135,7 +135,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
       } catch {
         setMessage("Couldn’t confirm the request. Check processing status before trying again.");
       } finally {
-        window.dispatchEvent(new CustomEvent("dmb:build-processing-changed",{detail:{worldId,documentId}}));
+        window.dispatchEvent(new CustomEvent("dmb:build-processing-changed",{detail:{worldId,documentId,revision:snapshot.loaded_revision}}));
         submitted.current = false;
         setSending(false);
       }
@@ -220,7 +220,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
       <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
         digest={snapshot.content_sha256} dirty={!!changes}
         label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}>
-        {uncertain && <p>Buddy couldn’t confirm this request. Reopen the page before trying again.</p>}
+        {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}
       </ReceiptMenu> : process}
     {message && !recent && <span role="status" className="build-command-notice">{message}</span>}
   </div>;
