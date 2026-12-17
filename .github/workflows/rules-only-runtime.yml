@@ -23,6 +23,8 @@ on:
       - '!tests/application_state/test_runbook_work_object_postgres.py'
       - tests/test_agent_turn_route.py
       - tests/test_rules_only_parent.py
+      - scripts/ci_contract.py
+      - ci/contracts.json
       - scripts/ci_app_postgres.sh
       - scripts/prepare_patched_hermes.py
       - patches/hermes-agent/**

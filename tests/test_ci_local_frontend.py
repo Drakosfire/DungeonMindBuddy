@@ -1087,6 +1087,8 @@ def test_rules_scope_retains_fixture_and_runtime_changes():
         assert not selected(path)
     for path in (
         "tests/application_state/test_new_suite.py",
+        "scripts/ci_contract.py",
+        "ci/contracts.json",
         "tests/application_state/database_fixture.py",
         "tests/application_state/play_runtime_helpers.py",
         "tests/application_state/session_encounter_helpers.py",

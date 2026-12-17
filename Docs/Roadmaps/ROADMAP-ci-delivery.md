@@ -104,6 +104,7 @@ The first live cohort and final measurements are outstanding.
   global hooks and agent route test helpers. Six unrelated application-state
   suites are excluded from this trigger only. Keep other tests, production
   paths, fixtures and manual checks. A first-parent replay of 300 commits
-  through 901cd0f8bb5 reduced matches from 128 to 121. The seven differences
+  through 901cd0f8bb5 reduced matches from 128 to 123. The seven removals
   were 66bf7f5d0c8, d9af4dcba97, ee188c5620f, c4ea1810786, 1d524a9bf54,
-  3a4cb23f154 and 60d9f088119. This is a path estimate, not elapsed savings.
+  3a4cb23f154 and 60d9f088119. Triggering on the command definition and runner
+  added 4ac03c918a4 and 40bcbb48c8d. This estimates paths, not elapsed savings.
