@@ -222,3 +222,21 @@ it("backs off in a hidden tab and resumes on focus",async()=>{
   await tick(1500);
   expect(fetch).toHaveBeenCalledTimes(4);
 });
+
+it("shows saved outcomes while an independent current Graph read is pending",async()=>{
+  let finish!: (response:Response)=>void;
+  const fetch=start()
+    .mockResolvedValueOnce(Response.json({...data,current:{...current,support:"unknown",graph_check_pending:true}}))
+    .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  render(<ProcessingReceipt {...props}/>);
+  await tick(1);
+  expect(screen.getByRole("status")).toHaveTextContent("1 new");
+  expect(screen.queryByText(/Confirmed in the current Graph/)).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).get("X-Build-Receipt")).toBe("outcome");
+  expect(new Headers(fetch.mock.calls[1][1]?.headers).has("X-Build-Receipt")).toBe(false);
+  finish(Response.json(data));
+  await tick(60000);
+  expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

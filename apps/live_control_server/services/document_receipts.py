@@ -200,7 +200,7 @@ def _campaign_ok(binding, campaign):
         return False
 
 
-def read_receipts(world, document_id, subject, reference=None):
+def read_receipts(world, document_id, subject, reference=None, *, defer_support=False):
     page = store.document(world, document_id)
     if not page:
         raise HTTPException(404, "Page unavailable.")
@@ -249,7 +249,11 @@ def read_receipts(world, document_id, subject, reference=None):
                 history.append(receipt)
 
     if current and current["support"] == "source_eligible" and "campaign" not in blockers:
-        current["support"] = _current_support(binding, current, current_rows)
+        if defer_support and current["source"] == "requested" and current["attempt_state"] == "finished":
+            current["support"] = "unknown"
+            current["graph_check_pending"] = True
+        else:
+            current["support"] = _current_support(binding, current, current_rows)
     # Recheck scope after reading every source. Removed targets disclose no receipts.
     denied = {key for key in checked if not _campaign_ok(binding, key)}
     if current and current["session"] and current["campaign_id"] in denied:

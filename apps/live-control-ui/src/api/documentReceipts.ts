@@ -19,6 +19,7 @@ export type Receipt = {
   support: "supported" | "partial" | "not_visible" | "source_eligible" | "unsupported" | "unknown";
   counts: Record<typeof categories[number], number> | null;
   refresh_pending?: boolean;
+  graph_check_pending?: boolean;
   attempt_state?: string | null;
   operation_id?: string | null;
   progress?: {version: 1; scheduled_at: string; completed_at: string | null} | null;
@@ -58,9 +59,11 @@ function validReceipt(item: Receipt) {
     }));
 }
 
-export async function readDocumentReceipts(worldId: string, documentId: string, signal: AbortSignal) {
+export async function readDocumentReceipts(worldId: string, documentId: string, signal: AbortSignal, outcomeOnly = false) {
   const query = new URLSearchParams({document_id: documentId, managed_world_id: worldId});
-  const {response} = await authenticatedApiFetch(`/api/live/graph-preview/document-receipts?${query}`, {signal});
+  const {response} = await authenticatedApiFetch(`/api/live/graph-preview/document-receipts?${query}`, {
+    signal, headers: outcomeOnly ? {"X-Build-Receipt":"outcome"} : undefined,
+  });
   if (!response.ok) throw new LiveApiError("Receipt unavailable", response.status);
   const data: DocumentReceipts = await response.json();
   if (data?.document_id !== documentId || data.world_id !== worldId || !positive(data.revision)

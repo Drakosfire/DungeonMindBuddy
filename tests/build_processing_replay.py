@@ -115,6 +115,12 @@ def test_browser(world_lane, monkeypatch):
     from apps.live_control_server.routes import document_receipts
 
     monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
+    from apps.live_control_server.services import document_receipts as receipt_service
+    support = receipt_service._current_support
+    def slow_support(*args):
+        time.sleep(float(os.environ.get("SUPPORT_SECONDS","0")))
+        return support(*args)
+    monkeypatch.setattr(receipt_service, "_current_support", slow_support)
     initial = inventory()
     monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
     from fastapi.responses import Response

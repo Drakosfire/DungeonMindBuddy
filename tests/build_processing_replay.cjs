@@ -75,6 +75,9 @@ const list = {
         method: req.method(),
         headers: {
           "x-replay": process.env.REPLAY_KEY,
+          ...(req.headers()["x-build-receipt"]
+            ? { "x-build-receipt": req.headers()["x-build-receipt"] }
+            : {}),
           "Content-Type": "application/json",
           Authorization: "Bearer " + TEST_TOKEN,
         },
@@ -269,6 +272,12 @@ const list = {
     assert.equal(receipts.at(-1).current.operation_id, receipt.operation_id);
     assert.equal(receipts.at(-1).current.run_id, receipt.run_id);
     await button.click();
+    await p
+      .getByText("Confirmed in the current Graph.", { exact: true })
+      .waitFor();
+    const verified = Date.now() - reload;
+    console.log("visible", reopened, "verified", verified);
+    assert.equal(receipts.at(-1).current.support, "supported");
     await p.screenshot({ path: TMPDIR + "/" + process.env.SAMPLE + ".png" });
     const after = await api("/results");
     assert.equal(after.calls, 7);
@@ -284,6 +293,7 @@ const list = {
       ...timeline,
       command,
       reopened,
+      verified,
       reload,
       calls,
       events: result.events,
