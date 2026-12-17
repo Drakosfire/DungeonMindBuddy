@@ -275,7 +275,7 @@ describe("BuildSurfacePage", () => {
       renderBuildPage({ managedWorld: true });
       expect(await within(await screen.findByRole("region", { name: "PDF workspace" })).findByText("MeatMindNode.pdf")).toBeVisible();
       expect(within(screen.getByTestId("surface-context-host"))
-        .getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+        .getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(key);
     }
@@ -319,10 +319,10 @@ describe("BuildSurfacePage", () => {
     expect(within(landing).getByRole("textbox", {name:"Page text"})).toHaveTextContent(/^$/);
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
-    expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
-    expect(toolbar.getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+    expect(toolbar.queryByRole("button", { name: "Import a document" })).toBeNull();
+    expect(toolbar.getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     expect(navigation.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
-    expect(navigation.queryByRole("button", { name: "Switch Build document" })).not.toBeInTheDocument();
+    expect(navigation.queryByRole("button", { name: "Open Build document" })).not.toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(screen.queryByTestId("build-markdown-editor")).not.toBeInTheDocument();
   });
@@ -341,20 +341,22 @@ describe("BuildSurfacePage", () => {
     mockUntitledDraftCreate();
     renderBuildPage();
     const toolbar = within(await screen.findByTestId("surface-context-host"));
-    const open = await toolbar.findByRole("button", { name: "Switch Build document" });
+    const open = await toolbar.findByRole("button", { name: "Open Build document" });
     await user.click(open);
     const picker = await screen.findByRole("dialog", { name: "Switch Build document" });
     expect(picker).toHaveClass("build-document-picker");
     await user.click(within(picker).getByRole("button", { name: "Close document picker" }));
     expect(open).toHaveFocus();
-    const importSource = toolbar.getByRole("button", { name: "Import source" });
+    const newPage = toolbar.getByRole("button", { name: "New page" });
+    await user.click(newPage);
+    const importSource = toolbar.getByRole("button", { name: "Import a document" });
     await user.click(importSource);
     const importer = await screen.findByRole("dialog", { name: "Import source" });
     expect(importer).toHaveClass("build-document-picker");
     expect(within(importer).getByRole("textbox", { name: "Markdown" })).toBeInTheDocument();
     await user.click(within(importer).getByRole("button", { name: "Close import source" }));
     expect(importer).not.toBeInTheDocument();
-    expect(importSource).toHaveFocus();
+    expect(newPage).toHaveFocus();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
@@ -388,6 +390,7 @@ describe("BuildSurfacePage", () => {
 
     renderBuildPage();
     await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     expect(new URL(location.href).searchParams.get("localDraft")).toBeTruthy();
     expect(screen.queryByTestId("build-document-create-form")).not.toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
@@ -520,6 +523,7 @@ describe("BuildSurfacePage", () => {
     const priorUrl = window.location.href;
 
     await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     expect(window.location.href).not.toBe(priorUrl);
     expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "Page title" })).toHaveFocus();
@@ -553,6 +557,7 @@ describe("BuildSurfacePage", () => {
     renderBuildPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     const draftUrl = window.location.href;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
       throw new Error("Browser storage blocked");
@@ -561,6 +566,7 @@ describe("BuildSurfacePage", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Page title" }), { target: { value: "Retain this draft" } });
       expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
       expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
       act(() => {
         window.history.replaceState({}, "", draftUrl);
@@ -633,6 +639,7 @@ describe("BuildSurfacePage", () => {
 
     renderBuildPage();
     await user.click(screen.getByTestId("build-document-create-open"));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     const blankPage = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
     act(() => { blankPage.editor.commands.clearContent(); });
     await user.type(screen.getByRole("textbox", { name: "Page title" }), "First notes");
@@ -974,6 +981,7 @@ describe("BuildSurfacePage", () => {
     window.history.replaceState({}, "", "/build");
     renderBuildPage();
     const toolbar = within(await screen.findByTestId("surface-context-host"));
+    await user.click(await screen.findByRole("button", { name: "Toolbox" }));
     await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
     await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
   });
@@ -1010,6 +1018,7 @@ describe("BuildSurfacePage", () => {
     window.history.pushState({}, "", `/build?documentId=${DOC_ID}&campaign=longmont-c1`);
     renderBuildPage();
 
+    await user.click(await screen.findByRole("button", { name: "Toolbox" }));
     const linkNode = await screen.findByRole("button", { name: "Link existing node" });
     await waitFor(() => expect(linkNode).toBeEnabled());
     await user.click(linkNode);

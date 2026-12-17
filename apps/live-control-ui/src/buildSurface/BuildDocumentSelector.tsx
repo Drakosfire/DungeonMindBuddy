@@ -335,13 +335,12 @@ export function BuildDocumentSelector({
 
   return (
     <div className="build-document-selector build-document-selector--context" data-testid="build-document-selector">
-      <button ref={trigger} type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled" data-testid="build-document-select"
-        data-guided-control="source" aria-label="Switch Build document" title="Switch Build document" aria-haspopup="dialog" disabled={switching} onClick={openPicker}>
+      <button ref={trigger} type="button" className="surface-context-action surface-navbar-icon" data-testid="build-document-select"
+        data-guided-control="source" aria-label="Open Build document" title="Open Build document" aria-haspopup="dialog" disabled={switching} onClick={openPicker}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
         </svg>
-        <span aria-hidden="true">Switch</span>
       </button>
       {directStatblockId && <button ref={directDeleteTrigger} type="button" className="surface-context-action" aria-label="Delete statblock"
         disabled={switching} onClick={openDirectDelete}>Delete</button>}

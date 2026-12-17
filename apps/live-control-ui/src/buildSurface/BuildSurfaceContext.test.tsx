@@ -207,7 +207,7 @@ describe("BuildSurfaceContext", () => {
     selectedWorldMock.managed = true;
     renderBuildContext(loaded ? {} : {activeDocumentId:null,activeRecord:null});
     expect(screen.queryByRole("button", { name: "Browse recaps" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
   });
 
   it("explains blocked Save and exposes protected-draft review in the real navbar", async () => {
@@ -294,7 +294,7 @@ describe("BuildSurfaceContext", () => {
 
     const host = screen.getByTestId("surface-context-host");
     expect(within(host).queryByText("Page details")).not.toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+    expect(within(host).getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     expect(within(host).queryByTestId("build-document-rename-open")).not.toBeInTheDocument();
   });
 
@@ -304,6 +304,7 @@ describe("BuildSurfaceContext", () => {
 
     const host = screen.getByTestId("surface-context-host");
     await user.click(within(host).getByTestId("build-document-create-open"));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     expect(new URL(location.href).searchParams.get("localDraft")).toBeTruthy();
     expect(screen.queryByTestId("build-document-create-form")).not.toBeInTheDocument();
   });
@@ -404,6 +405,7 @@ it("keeps retained backups under Page details without a permanent recovery contr
 it("sends image intent from the surface navbar",async()=>{
   sessionMock.current=makeSession();renderBuildContext();
   const dispatch=vi.spyOn(window,"dispatchEvent");
+  fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
   await userEvent.click(screen.getByRole("button",{name:"Open Image Studio"}));
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({type:"dmb:build-studio-action",detail:"image"}));dispatch.mockRestore();
 });
@@ -414,6 +416,7 @@ it.each([false, true])("enables guest Images only when released (enabled=%s)", e
   selectedWorldMock.managed = true;
   sessionMock.current = makeSession();
   renderBuildContext();
+  fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
   expect(screen.getByRole("button", { name: "Open Image Studio" }).hasAttribute("disabled")).toBe(!enabled);
   guest.mockRestore();
   vi.unstubAllEnvs();
@@ -421,6 +424,22 @@ it.each([false, true])("enables guest Images only when released (enabled=%s)", e
 
 it("disables node linking when no reference tool is published even for an editable page",()=>{
  sessionMock.current=makeSession();renderBuildContext();
+  fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
  expect(screen.getByRole("button",{name:"Open Image Studio"})).toBeEnabled();
  expect(screen.getByRole("button",{name:"Link existing node"})).toBeDisabled();
+});
+
+it("returns keyboard focus to the toolbox on Escape", async () => {
+  sessionMock.current = makeSession();
+  renderBuildContext();
+  const user = userEvent.setup();
+  const trigger = screen.getByRole("button", {name:"Toolbox"});
+  expect(screen.queryByRole("button", {name:"Open Image Studio"})).toBeNull();
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(screen.getByRole("dialog", {name:"Toolbox"})).toContainElement(document.activeElement as HTMLElement);
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
 });

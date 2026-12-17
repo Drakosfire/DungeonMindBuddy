@@ -35,6 +35,7 @@ locates its entry points.
   For sessions, check the selected version before enabling confirmation.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.
+- In Build, open New page for Blank page or Import a document. The Open Build document icon uses the Build picker. The shared Open document control still opens a reference. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
 - Keep desktop destinations and utilities in one navigation row. Put creation
   inside the World switcher above its list. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World

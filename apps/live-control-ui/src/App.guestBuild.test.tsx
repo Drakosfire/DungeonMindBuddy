@@ -58,6 +58,7 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
     await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   } else {
     await user.click(await screen.findByTestId("build-document-create-open"));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
     await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   }
@@ -219,6 +220,7 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   expect(await screen.findByRole("textbox", { name: "Page title" }, { timeout: 5000 })).toBeInTheDocument();
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Blank page" }));
   expect(new URL(window.location.href).searchParams.has("localDraft")).toBe(true);
   expect(screen.getByRole("textbox", { name: "Page title" })).toBeEnabled();
   expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/index-graph/world")).toHaveLength(1);
