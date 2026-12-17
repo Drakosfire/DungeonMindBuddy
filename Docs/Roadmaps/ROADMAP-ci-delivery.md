@@ -223,3 +223,18 @@ Publication rose from 99 to 122 seconds, leaving total time at 191 versus
 restore full history for serving PRs or incomplete first-parent evidence.
 Keep the existing release checks in both paths. Compare checkout, build
 (77 seconds) and registry upload (26 seconds) on the next publication.
+
+### Hosted compiled UI cache
+
+Use the protected main publisher to save only the static UI copied from
+the verified image before registry login. A fresh local Buildx comparison
+produced byte-identical 7.65 MB output with the ui-build named context.
+Key on the selected Git UI tree, Dockerfile, Docker ignore rules, platform
+and every guest switch. Extend the key if compilation reads another tree.
+Serving PRs bypass reuse. On misses or failed manifest comparisons compile
+normally. Increment the key version to retire a broken immutable entry.
+
+Compare full publish jobs including cache save and restore against the
+122 s baseline. Check for the named context and absence of UI compilation
+on the warm runner. Keep image labels, registry digest checks and activation
+independent of the cache. Stop reuse if transfer outweighs the savings.
