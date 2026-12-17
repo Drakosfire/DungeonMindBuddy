@@ -314,8 +314,56 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
         return complete_document_work(work, lambda *_: None)
 
 
-async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_seconds: float = 30) -> None:
-    """Drain a finite snapshot on each pass and revisit deferred imports."""
+class ReaderWake:
+    """Best effort, application-local hints. The database remains the queue."""
+
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.ready = asyncio.Event()
+        self.pending = {}
+
+    def notify(self, work: DocumentRevisionWork) -> None:
+        # FastAPI runs the synchronous POST in a thread pool.
+        try:
+            self.loop.call_soon_threadsafe(self._offer, work)
+        except RuntimeError:
+            # The application shut down after commit. Startup scans persisted work.
+            pass
+
+    def _offer(self, work):
+        if not work.completed and len(self.pending) < 128:
+            self.pending[work.work_id] = work
+            self.ready.set()
+
+    async def drain_until(self, root, stop, seconds):
+        deadline = self.loop.time() + seconds
+        while not stop.is_set() and (remaining := deadline - self.loop.time()) > 0:
+            if not self.pending:
+                self.ready.clear()
+                listeners = [asyncio.create_task(event.wait()) for event in (stop, self.ready)]
+                try:
+                    await asyncio.wait(listeners, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for listener in listeners:
+                        listener.cancel()
+                    await asyncio.gather(*listeners, return_exceptions=True)
+                continue
+            work = self.pending.pop(next(iter(self.pending)))
+            await _try_read(root, work)
+
+
+async def _try_read(root, work):
+    try:
+        await asyncio.to_thread(read_markdown_import, root, work)
+    except Exception as exc:
+        _LOG.warning("Markdown reader work %s deferred (%s)", work.work_id, type(exc).__name__)
+
+
+async def run_markdown_import_reader(
+    root: Path, stop: asyncio.Event, *, poll_seconds: float = 30, wake: ReaderWake | None = None,
+) -> None:
+    """Drain a finite snapshot, then accept explicit requests until the next scan."""
+    wake = wake or ReaderWake()
     while not stop.is_set():
         cursor = 0
         try:
@@ -334,13 +382,8 @@ async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_se
                     if stop.is_set():
                         return
                     cursor = work.work_id
-                    try:
-                        await asyncio.to_thread(read_markdown_import, root, work)
-                    except Exception as exc:
-                        _LOG.warning("Markdown reader work %s deferred (%s)", cursor, type(exc).__name__)
+                    wake.pending.pop(cursor, None)
+                    await _try_read(root, work)
         except Exception as exc:
             _LOG.warning("Markdown reader queue unavailable (%s)", type(exc).__name__)
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
-        except TimeoutError:
-            continue
+        await wake.drain_until(root, stop, poll_seconds)

@@ -592,12 +592,15 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     from apps.live_control_server.config import repo_root, world_graph_authority_database_url
     if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
         from application_state.ingest.document_work import reconcile_document_work_on_startup
-        from apps.live_control_server.services.automatic_markdown_reader import run_markdown_import_reader
+        from apps.live_control_server.services.automatic_markdown_reader import ReaderWake, run_markdown_import_reader
         from apps.live_control_server.services.automatic_visual_reader import run_visual_reader
 
         visual_reader = asyncio.create_task(run_visual_reader(stop_cleanup))
         document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
-        markdown_reader = asyncio.create_task(run_markdown_import_reader(repo_root(), stop_cleanup))
+        _application.state.reader_wake = ReaderWake()
+        markdown_reader = asyncio.create_task(run_markdown_import_reader(
+            repo_root(), stop_cleanup, wake=_application.state.reader_wake,
+        ))
         if world_graph_authority_database_url():
             from apps.live_control_server.services.document_support_reconciliation import (
                 reconcile_document_support_until_stopped,

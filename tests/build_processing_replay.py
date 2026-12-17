@@ -203,9 +203,10 @@ def test_browser(world_lane, monkeypatch):
     @app.post("/start")
     async def start():
         assert not tasks
+        app.state.reader_wake = automatic_markdown_reader.ReaderWake()
         tasks.append(
             asyncio.create_task(
-                automatic_markdown_reader.run_markdown_import_reader(root, stop)
+                automatic_markdown_reader.run_markdown_import_reader(root, stop, wake=app.state.reader_wake)
             )
         )
 

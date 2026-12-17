@@ -67,7 +67,7 @@ def process(request: Request, body: ProcessingRequest):
         raise HTTPException(400, "Unexpected processing parameters.")
     subject = _authorize(request, body.managed_world_id)
     try:
-        request_processing(
+        work = request_processing(
             world_id=body.managed_world_id, document_id=str(body.document_id),
             expected_revision=body.expected_revision, expected_content_sha256=body.expected_content_sha256,
             kind=body.kind, campaign_id=body.campaign_id, session=body.session,
@@ -79,4 +79,7 @@ def process(request: Request, body: ProcessingRequest):
         raise HTTPException(409, "Check the saved revision, World and campaign before processing.") from exc
     except Exception as exc:
         raise HTTPException(503, "Processing could not be confirmed. Check the original request.") from exc
+    wake = getattr(request.app.state, "reader_wake", None)
+    if wake is not None:
+        wake.notify(work)
     return _read(request, body.managed_world_id, body.document_id, body.request_id)
