@@ -1,4 +1,4 @@
-import { chooseAdventure } from "./chooseAdventure.testHelper";
+import { chooseAdventure } from "../test/chooseAdventure";
 import { readSelectedPlanDraft } from "./clearTrashedPlanRecovery";
 import { withPlanStructureEditing } from "./planCardEditing";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
