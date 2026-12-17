@@ -177,3 +177,48 @@ it("distinguishes a pending partial result from settled review and stops polling
   await tick(60000);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("keeps requested active snapshots responsive, throttles long jobs and stops for holds",async()=>{
+  const active={...queued,current:{...queued.current,refresh_pending:true}};
+  let settled=false;
+  const fetch=start().mockImplementation(async()=>Response.json(settled?data:active));
+  render(<ProcessingReceipt {...props}/>);
+  await tick();
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(41);
+  await tick(4999);
+  expect(fetch).toHaveBeenCalledTimes(41);
+  settled=true;
+  await tick(1);
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(42);
+});
+
+it("backs off after transport errors even for a previously active request",async()=>{
+  const active={...queued,current:{...queued.current,refresh_pending:true}};
+  const fetch=start().mockResolvedValueOnce(Response.json(active))
+    .mockImplementation(async()=>new Response("gateway",{status:503}));
+  render(<ProcessingReceipt {...props}/>);
+  await tick();
+  await tick(4499);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await tick(1);
+  await tick(5999);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("backs off in a hidden tab and resumes on focus",async()=>{
+  const visibility=vi.spyOn(document,"visibilityState","get").mockReturnValue("hidden");
+  const active={...queued,current:{...queued.current,refresh_pending:true}};
+  const fetch=start().mockImplementation(async()=>Response.json(active));
+  render(<ProcessingReceipt {...props}/>);
+  await tick();
+  await tick(4499);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  visibility.mockReturnValue("visible");
+  window.dispatchEvent(new Event("focus"));
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await tick(1500);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});

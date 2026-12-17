@@ -11,6 +11,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     let pending: AbortController | undefined;
     let timer: number | undefined;
     let delay = 1500;
+    let activeReads = 0;
     // A gateway can return before the reservation transaction commits.
     // Re-read on a bounded backoff. Only the user can submit a command.
     let reservationChecks = 0;
@@ -24,6 +25,13 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
         if (request !== pending) return;
         setResult({key, data});
         if (data.current) reservationChecks = 0;
+        // A successful active snapshot is not a failed connection. Keep the
+        // first minute responsive, then limit read pressure on long jobs.
+        if (data.current?.source === "requested" && data.current.refresh_pending &&
+            ["queued", "processing", "reconciling"].includes(data.state) &&
+            document.visibilityState !== "hidden") {
+          delay = ++activeReads <= 40 ? 1500 : 5000;
+        }
         if (reservationChecks > 0) reservationChecks--;
         else if (!data.current?.refresh_pending && !["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
       } catch (error) {
@@ -48,6 +56,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     const changed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail?.documentId === documentId && detail.worldId === worldId) {
+        activeReads = 0;
         reservationChecks = detail.revision === revision ? 4 : 0;
         wake();
       }

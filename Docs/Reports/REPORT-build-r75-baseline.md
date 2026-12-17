@@ -108,3 +108,23 @@ returned at 1.388 and the browser displayed the result at 1.664, down from
 46.779. This measures lost idle time on an idle local host with deterministic
 provider latency. The result does not predict hosted generation time.
 Rollback removes the post-commit hint. No stored operation changes.
+
+## Deliver active results sooner
+
+The wake-only replay at 8 and 240 sentence repetitions returned in 1.697
+and 1.664 seconds, with worker pickup at .098 and .095 seconds. To separate
+the polling effect, keep wake-up on and use PASS_SECONDS=0.68, WORDS=240,
+OFFSET=1000. The seven deterministic responses then take 4.76 seconds.
+
+| Cadence | Worker ends (s) | Result visible (s) | Delay after return (s) |
+|---|---|---|---|
+| Exponential | 5.421, 5.414 | 10.731, 10.730 | 5.310, 5.317 |
+| Active | 5.411, 5.415 | 6.263, 6.281 | .852, .866 |
+
+The browser saved about 4.46 seconds at the cost of one additional receipt
+read per trial. No extra model calls or submissions. This is a deliberately
+selected slow fixture, not a hosted latency estimate. Visible requested
+jobs poll 1.5 seconds after a successful active response, then five seconds
+after 40 such observations. Errors, hidden tabs and interrupted work keep
+exponential backoff. Settled holds stop. Revert useDocumentReceipts to
+restore exponential polling for all states without changing persisted data.
