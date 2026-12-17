@@ -15,7 +15,8 @@ the reserved layout. Preserve focus and keep controls and the content below
 them stationary as data arrives. Only user actions or viewport changes should
 alter the layout.
 
-Verify cold deep links, reloads and document switches on desktop and phone
+Build acceptance covers desktop browser widths, including resized windows.
+Verify cold deep links, reloads and document switches on supported viewports
 with delayed and failed responses. Compare header height, control positions
 and the top of the content at every visible transition from first paint through
 settlement. Fail review on any loading-induced shift, even if the final layout
