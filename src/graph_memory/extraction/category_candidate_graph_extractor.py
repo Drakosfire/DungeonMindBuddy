@@ -1958,7 +1958,12 @@ def _run_category_pipeline_impl(
     compact_passes = {"beat_pass", "edge_pass"}
 
     def _run_pass(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        result = original_client.run_pass(*args, **kwargs)
+        from graph_memory.extraction.processing_timing import span
+        with span("reader", reader_pass=args[0]) as timing:
+            result = original_client.run_pass(*args, **kwargs)
+            if timing is not None:
+                for key in ("usage", "elapsed_ms", "cost_usd", "first_token_ms"):
+                    timing[key] = result.get(key)
         parsed_output = result["parsed"]
         if world_aliases is not None:
             spec = kwargs.get("pass_spec")
