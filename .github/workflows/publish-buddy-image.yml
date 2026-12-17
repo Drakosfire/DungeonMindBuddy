@@ -132,6 +132,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
+          fetch-depth: 32
+          persist-credentials: false
+      - name: Check release history coverage
+        id: history
+        env:
+          REVISION: ${{ inputs.revision }}
+          SERVING_PARENT: ${{ inputs.serving_parent }}
+          SERVING_PR: ${{ inputs.serving_pr }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+
+          commits = subprocess.check_output(
+              ["git", "rev-list", "--first-parent", "HEAD"], text=True
+          ).splitlines()
+          revision = os.environ["REVISION"]
+          parent = os.environ["SERVING_PARENT"]
+          covered = not os.environ["SERVING_PR"] and revision in commits and (
+              not parent or parent in commits[commits.index(revision) + 1:]
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("full=false" if covered else "full=true", file=output)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.history.outputs.full != 'false'
+        with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
       - name: Select the exact release source

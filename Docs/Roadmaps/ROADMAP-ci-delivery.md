@@ -203,3 +203,23 @@ sensitive to filesystem warmth. Keep the pre-readiness collection and
 freeze. Compile the server package at image build because the existing
 environment only precompiled installed dependencies. Compare the next
 production start against the serving timestamps and track transfer costs.
+
+### Production handoff and publication cost
+
+[Release 50168544263](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50168544263)
+served 6c8022957624 on the first attempt. Docker start to listening fell
+from 31.7 to 15.4 seconds. Activation took 65 instead of 92 seconds.
+All 112 public readiness requests and 55 HTML home requests returned 200
+across replacement. The 28 generic home probes retained their expected 404.
+The previous deployment produced 17 sampled 502s. Signed-in navigation
+opened a saved Adventure and retained its World in Build.
+
+Queueing still cost up to 18.6 seconds for readiness and 14.2 for HTML.
+Short deadlines and writes already in flight remain exposed. Keep sampling
+on future releases. Do not replay writes to mask failed responses.
+
+Publication rose from 99 to 122 seconds, leaving total time at 191 versus
+196 seconds. Checkout took 16 seconds. Try 32 commits of main first and
+restore full history for serving PRs or incomplete first-parent evidence.
+Keep the existing release checks in both paths. Compare checkout, build
+(77 seconds) and registry upload (26 seconds) on the next publication.
