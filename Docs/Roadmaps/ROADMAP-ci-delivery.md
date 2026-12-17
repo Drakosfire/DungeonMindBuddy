@@ -53,3 +53,18 @@ tests/test_*.py (including nested directories) or UI .test. paths. Eleven
 met the path restrictions. This estimates avoided jobs, not release latency.
 Replay included both sides of cross-boundary renames, deletion, contract edits
 and stale base. Existing #2298, #2302 and #2288 use different workflow files.
+
+## UI cache pilot · db58e2a0b984
+
+Local Linux amd64 Buildx 0.36.1 and two isolated BuildKit 0.26.2 builders.
+A disposable scratch target copied only dist from production ui-build.
+A fresh builder importing the 206 MiB local mode=max cache exported the same
+7.63 MB result in 3.99 s versus 19.74 s without cache. Cold cache population
+took 27.18 s including 5 s export. No hosted transfer is included.
+
+Changing only VITE_HOSTED_GUEST_GRAPH from 0 to 1 previously reran the
+2.2 s npm install. Declaring flags at compile time preserved the install hit.
+Guest build elapsed 19.45 s before and 17.31 s after in single trials.
+Both variants matched their original dist trees byte for byte and differed
+from each other. This proves invalidation and local reuse only. Compare hosted
+transfer and total publish time before enabling a shared cache by default.
