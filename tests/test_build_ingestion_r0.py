@@ -318,3 +318,71 @@ def check_membership(monkeypatch, world, campaign, application_state_dsn):
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("DROP TABLE dungeonmind.campaigns")
             conn.execute("DROP SCHEMA dungeonmind")
+
+
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+@pytest.mark.parametrize("edit", ["body", "title"])
+def test_enrolled_reader_losing_revision_after_extraction_cannot_publish(
+    world_lane, monkeypatch, edit,  # noqa: F811
+):
+    from apps.live_control_server.services.document_readiness import request_processing
+
+    fixture = world_lane
+    world = fixture.world.world_id
+    root = fixture.tmp_path
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
+    draft = pages.create_page(
+        world_id=world, title="Tower", campaign_id=world, require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"),
+    )
+    document = str(draft.page.work_object_id)
+
+    def commit(markdown):
+        basis = pages.snapshot_page(document, world_id=world)
+        return pages.commit_page(
+            document, markdown, world_id=world,
+            expected_revision=basis.page.object_revision,
+            expected_working_copy_revision=basis.working_copy_revision,
+        )
+
+    saved, revision = commit(fixture.text)
+    work = request_processing(
+        world_id=world, document_id=document, kind="worldbuilding", campaign_id=world,
+        expected_revision=saved.page.object_revision,
+        expected_content_sha256=revision.content_sha256,
+    )
+    before = fixture.repo.get_head(SPACE_ID)
+    epoch = fixture.repo.open_native_source_view(SPACE_ID).epoch
+    provider = SyntheticReader()
+    execute = runner.run_worldbuilding_production_extraction
+    runs = []
+
+    def finish_then_edit(**kwargs):
+        result = execute(**kwargs, category_client=provider)
+        runs.append(result.run.run_id)
+        if edit == "body":
+            commit("The tower fell.\n")
+        else:
+            pages.update_page(
+                document, world_id=world, expected_revision=saved.page.object_revision, title="Revised",
+            )
+        return result
+
+    monkeypatch.setattr(runner, "run_worldbuilding_production_extraction", finish_then_edit)
+    monkeypatch.setattr(
+        publication, "initialize_empty_world_graph",
+        lambda w, *, authorize_world: authorize_world(w),
+    )
+    monkeypatch.setattr(
+        publication, "assess_markdown_claims", lambda w, m, claims: ["entailed"] * len(claims),
+    )
+    with pytest.raises(publication.AutomaticPublicationPinChanged, match="no longer current"):
+        reader.read_markdown_import(root, work)
+    assert provider.calls and len(runs) == 1
+    assert get_extraction_run(runs[0]).status.value == "reviewable"
+    assert work not in pending_document_work()
+    assert not reader.read_markdown_import(root, work)
+    assert len(runs) == 1
+    assert fixture.repo.get_head(SPACE_ID) == before
+    assert fixture.repo.open_native_source_view(SPACE_ID).epoch == epoch
+    assert read_publication_candidates(work.work_id) == {}
