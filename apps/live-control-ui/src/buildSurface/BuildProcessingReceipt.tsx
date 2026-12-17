@@ -36,6 +36,10 @@ function Details({item, worldId}: {item: Receipt; worldId: string}) {
       {item.publication === "no_change" ? "No Graph changes." : item.publication === "failed"
         ? "Publication failed." : item.publication === "unknown" && !["queued","processing","failed"].includes(item.state) ? "Publication unconfirmed." : ""}
     </span>
+    {item.source === "requested" && item.state === "partial" && item.extraction === "reviewable" && (
+      item.refresh_pending === true ? <span>Waiting for processing to finish.</span> :
+      item.refresh_pending === false && item.attempt_state === "finished" && <span>Processing finished. Review the results below.</span>
+    )}
     {counts && <span>{counts}</span>}
     {item.support === "supported" && <span>Confirmed in the current Graph.</span>}
     {item.support === "partial" && <span>Only some changes are visible in the current Graph.</span>}

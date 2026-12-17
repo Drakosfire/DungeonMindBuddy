@@ -19,6 +19,7 @@ export type Receipt = {
   support: "supported" | "partial" | "not_visible" | "source_eligible" | "unsupported" | "unknown";
   counts: Record<typeof categories[number], number> | null;
   refresh_pending?: boolean;
+  attempt_state?: string | null;
   publication: string;
   extraction: string;
   updated_at: string;

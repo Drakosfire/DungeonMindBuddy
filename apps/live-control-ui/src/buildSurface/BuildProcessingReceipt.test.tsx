@@ -160,3 +160,20 @@ it("keeps the known outcome visible while a refresh is pending", () => {
     }
   }
 });
+
+it("distinguishes a pending partial result from settled review and stops polling", async () => {
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json({...data, current:{...current, refresh_pending:true, attempt_state:"publishing"}}))
+    .mockResolvedValueOnce(Response.json({...data, current:{...current, refresh_pending:false, attempt_state:"finished"}}));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Waiting for processing to finish");
+  expect(status).not.toHaveTextContent("Processing finished");
+  await tick(1500);
+  expect(status).toHaveTextContent("Needs review");
+  expect(status).toHaveTextContent("Processing finished");
+  expect(status).toHaveTextContent("2 held for review");
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
