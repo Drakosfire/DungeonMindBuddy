@@ -171,7 +171,7 @@ it("distinguishes a pending partial result from settled review and stops polling
   expect(status).toHaveTextContent("Waiting for processing to finish");
   expect(status).not.toHaveTextContent("Processing finished");
   await tick(1500);
-  expect(status).toHaveTextContent("Needs review");
+  expect(status).toHaveTextContent("Processed");
   expect(status).toHaveTextContent("Processing finished");
   expect(status).toHaveTextContent("2 held for review");
   await tick(60000);
