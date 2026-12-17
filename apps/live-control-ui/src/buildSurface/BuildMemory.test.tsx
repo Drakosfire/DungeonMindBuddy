@@ -19,10 +19,10 @@ const envelope={version:1,operation_id:scope.operation,revision,run_id:scope.run
 const findings={...envelope,findings:[item]};
 const earlier={...envelope,finding_key:key,history:[{session:29,quote:"Across the river.",href:prior}]};
 const at="2026-12-17T16:00:00Z";
-function view(state:Receipt["state"], dirty=false) {
+function view(state:Receipt["state"], dirty=false,checking=false) {
   const settled = state==="partial";
   const current:Receipt={...envelope,state,source:"requested",session:31,campaign_id:"winter",updated_at:at,
-    support:settled?"supported":"unknown",publication:settled?"partial":"unknown",extraction:"reviewable",
+    ...(checking ? {graph_check_pending:true} : {}),support:settled && !checking?"supported":"unknown",publication:settled?"partial":"unknown",extraction:"reviewable",
     progress:{version:1,scheduled_at:at,completed_at:settled?"2026-12-17T16:00:10Z":null},
     attempt_state:settled?"finished":"publishing",refresh_pending:!settled,
     counts:{created:1,changed:0,held:1,rejected:0,unknown:0,unchanged:0}};
@@ -133,5 +133,18 @@ it("shows a verified empty recap without suggesting another command",async()=>{
   fireEvent.click(screen.getByTestId("build-receipt-button"));
   expect(await screen.findByText("No findings for this recap.")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Process recap"})).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("confirms current Graph support without remounting results or rereading passages",async()=>{
+  const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(Response.json(findings));
+  const app=render(view("partial",false,true));
+  fireEvent.click(screen.getByTestId("build-receipt-button"));
+  fireEvent.click(await screen.findByTestId("build-finding"));
+  const selected=screen.getByTestId("build-finding-quote");
+  expect(screen.getByText("Checking current Graph…")).toBeVisible();
+  app.rerender(view("partial"));
+  expect(screen.getByText("Confirmed in the current Graph.")).toBeVisible();
+  expect(screen.getByTestId("build-finding-quote")).toBe(selected);
   expect(fetch).toHaveBeenCalledTimes(1);
 });

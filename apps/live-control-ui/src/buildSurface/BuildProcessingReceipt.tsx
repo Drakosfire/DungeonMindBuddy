@@ -48,7 +48,9 @@ function Details({item, worldId, reading}: {item: Receipt; worldId: string; read
     {item.support === "supported" && <span>Confirmed in the current Graph.</span>}
     {item.support === "partial" && <span>Only some changes are visible in the current Graph.</span>}
     {item.support === "not_visible" && <span>These changes aren’t visible in the current Graph.</span>}
-    {item.support === "unknown" && c && c.changed + c.created > 0 && <span>Current Graph support unconfirmed.</span>}
+    {item.support === "unknown" && c && c.changed + c.created > 0 && <span>
+      {"graph_check_pending" in item && item.graph_check_pending === true ? "Checking current Graph…" : "Current Graph support unconfirmed."}
+    </span>}
     {item.support === "unsupported" && <span>This page no longer supports those changes.</span>}
     {item.support === "source_eligible" && <span>This source is still eligible to support the Graph.</span>}
     {(!reading || !item.refresh_pending) && item.extraction === "reviewable" && (item.session || item.campaign_id === worldId) && item.run_id && item.source_artifact_id &&
