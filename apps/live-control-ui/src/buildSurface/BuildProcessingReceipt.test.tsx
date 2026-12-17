@@ -206,3 +206,19 @@ it("backs off after transport errors even for a previously active request",async
   await tick(5999);
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it("backs off in a hidden tab and resumes on focus",async()=>{
+  const visibility=vi.spyOn(document,"visibilityState","get").mockReturnValue("hidden");
+  const active={...queued,current:{...queued.current,refresh_pending:true}};
+  const fetch=start().mockImplementation(async()=>Response.json(active));
+  render(<ProcessingReceipt {...props}/>);
+  await tick();
+  await tick(4499);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  visibility.mockReturnValue("visible");
+  window.dispatchEvent(new Event("focus"));
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await tick(1500);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
