@@ -698,6 +698,7 @@
       "tests/test_build_document_proposal.py",
       "tests/test_build_pdf_statblock_extraction.py",
       "tests/test_build_prose_catalog.py",
+      "tests/test_build_ingestion_r0.py",
       "tests/test_build_recap_launch.py",
       "tests/test_build_worldbuilding_launch.py",
       "tests/test_build_recap_source.py",

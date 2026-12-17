@@ -111,6 +111,7 @@
         "tests/test_demo_derived_candidate_evidence_correction.py",
         "tests/test_native_recap_source_admission.py::test_native_admission_identity_is_stable_across_record_version",
         "tests/test_build_recap_source.py",
+        "tests/test_build_ingestion_r0.py",
         "tests/test_build_recap_launch.py",
         "tests/test_recap_managed_standing_context.py",
         "tests/test_native_recap_preparation.py",
