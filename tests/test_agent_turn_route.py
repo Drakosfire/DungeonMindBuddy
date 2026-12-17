@@ -4312,17 +4312,22 @@ def test_full_application_http_route_and_legacy_route_cardinality(
     from apps.live_control_server.routes import agent as agent_route
     from apps.live_control_server.routes import live as live_route
 
-    from apps.live_control_server.services import hermes_agent_runtime
-    from tests.test_hermes_agent_runtime import _FakeHost, _hermes_ok_result
+    from apps.live_control_server.services.saved_discussion import SavedDiscussion
+    calls = []
 
+    def reply(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello"}]}]})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(SavedDiscussion, "__init__", lambda self: setattr(self, "transport", httpx.MockTransport(reply)))
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "development")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
-    auth_token = "test-index-local-operator-token"
+    auth_token = "test-index-local-operator-token-001"
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "development")
     monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", auth_token)
-    host = _FakeHost(_hermes_ok_result())
-    monkeypatch.setattr(hermes_agent_runtime, "get_hermes_graph_agent_host", lambda: host)
     monkeypatch.setattr(agent_route, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent_route, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent_route, "_owner_resolver", lambda _body: None)
@@ -4366,7 +4371,7 @@ def test_full_application_http_route_and_legacy_route_cardinality(
 
     async def post_turn() -> httpx.Response:
         # ASGITransport exercises the full HTTP app without starting its
-        # provider-worker lifespan; only the Hermes host is simulated.
+        # provider-worker lifespan; only provider HTTP is simulated.
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://127.0.0.1"
@@ -4381,10 +4386,9 @@ def test_full_application_http_route_and_legacy_route_cardinality(
     assert body["surface"]["surface_id"] == "index"
     assert body["graph"]["status"] == "not_requested"
     assert body["answer"]["graph_grounded"] is False
-    dispatched, = host.calls
-    assert dispatched.capability_policy.graph_scope is None
-    assert dispatched.capability_policy.enabled_tool_names == ()
-    assert not dispatched.provider_authorization_required
+    dispatched, = calls
+    assert "tools" not in dispatched
+    assert dispatched["input"] == [{"role": "user", "content": _payload()["message"]}]
 
 
 

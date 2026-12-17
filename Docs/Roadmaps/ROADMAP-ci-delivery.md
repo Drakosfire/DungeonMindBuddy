@@ -119,3 +119,11 @@ helpers, 7.68 s) with a shallow fetch including blobs (one helper, 4.12 s).
 The manifests matched byte for byte, including patched Git tree
 273cf1275e98dee76410b8802e3eb297f4893d96. The installed import test passed.
 This removes a network round trip. One pair cannot explain hosted variance.
+
+### Retire the patched agent build
+
+Saved discussions with World facts disabled still started the worker. Route those
+requests through Buddy's Responses client, retaining parent authorization and
+capture for Rules, scoped history and saved selection bounds. Verify the HTTP
+route and Plan and Play replay before retiring the worker checkout, patch,
+package registration and installation steps. Keep historical receipts readable.

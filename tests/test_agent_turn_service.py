@@ -6911,7 +6911,7 @@ def test_parent_selects_read_only_build_graph_profile_without_write_capability(
             return HermesGraphAgentTurnResult(status='error',final_response=None,messages=[],
                 hermes_session_id=None,tool_events=[],error_code='probe_stopped_before_provider')
     runtime=HermesAgentRuntimeAdapter(host_factory=Host)
-    monkeypatch.setattr(service,'default_hermes_agent_runtime',lambda:runtime)
+    monkeypatch.setattr(service,'SavedDiscussion',lambda:runtime)
     monkeypatch.setenv('DMB_AGENT_PROMPT_CAPTURE','0')
     with pytest.raises(AgentTurnServiceError):
         execute(case,tmp_path,runtime if explicit_runtime else None)
