@@ -210,6 +210,7 @@ export function BuildDocumentSelector({
         withdrawal: { kind: "pdf" as const, revision_id: entry.locator.source_revision_id },
       })) : []),
       ...(worldId && nativeSources ? nativeSources.map(source => ({
+        origin: source.navigation.status === "available" ? source.origin : null,
         id: nativeDocumentHref(worldId, source), label: source.navigation.label ?? "Unnamed document",
         withdrawal: { kind: "text" as const, revision_id: source.source_revision.source_revision_id },
         category: source.navigation.kind === "recap" ? "Recaps" as const : "Ingested text" as const,
@@ -234,11 +235,12 @@ export function BuildDocumentSelector({
   const confirmationTarget = directDeleteId
     ? directDeleteReadFinished && directDeleteId === directStatblockId ? byId.get(directDeleteId) : undefined
     : deleteTarget;
-  const visible = !pickerOpen ? [] : filter
+  const matches = !pickerOpen ? [] : filter
     ? entries.filter(entry => entry.category !== "Statblock drafts" && `${entry.label} ${entry.category} ${entry.detail ?? ""}`.toLowerCase().includes(filter))
     : category === "Recent"
       ? (activeId ? withActive(recent, activeId) : recent).flatMap(id => byId.get(id) ?? []).filter(entry => entry.category !== "Statblock drafts")
       : entries.filter(entry => category === "All documents" ? entry.category !== "Statblock drafts" : entry.category === category);
+  const visible = groupPageHistory(matches, byId, worldId);
   const pending = ((all || onRecent || category === "Pages") && listStatus === "loading") ||
     Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && (!currentPdfCatalog || currentPdfCatalog.pending)) || (needNative && !currentNativeCatalog)));
@@ -395,6 +397,16 @@ export function BuildDocumentSelector({
                 aria-label={`Delete ${entry.label}`} title="Delete document" onClick={() => setDeleteTarget(entry)}>
                 <span aria-hidden="true">×</span>
               </button>}
+              {entry.history && <details className="build-source-history" open={entry.history.some(item => item.id === activeId) || (!filter && (category === "Ingested text" || category === "Recaps"))}>
+                <summary>Processing history ({entry.history.length})</summary>
+                {entry.history.map(item => <div key={item.id}>
+                  <button type="button" data-document-id={item.id} aria-current={item.id === activeId ? "page" : undefined}
+                    onClick={() => openDocument(item.id)}>Source revision {item.origin?.revision_id.split(":")[1]} · Read only</button>
+                  <button type="button" className="workspace-trash-delete"
+                    aria-label={`Delete source revision ${item.origin?.revision_id.split(":")[1]} of ${entry.label}`}
+                    onClick={() => setDeleteTarget({...item, label:`Source revision ${item.origin?.revision_id.split(":")[1]} of ${entry.label}`})}>×</button>
+                </div>)}
+              </details>}
             </li>;
             })}</ul> : <p role="status">{pending ? "Loading documents…" : filter ? (loadMorePages ? "No loaded documents match your search." : "No documents match your search.")
               : category === "Recent" ? "Documents you open will appear here." : "No documents in this category."}</p>}
@@ -411,7 +423,30 @@ export function BuildDocumentSelector({
 
 const PICKER_CATEGORIES = ["Recent", "All documents", "Pages", "Statblocks", "Statblock drafts", "PDFs", "Recaps", "Ingested text"] as const;
 type PickerCategory = typeof PICKER_CATEGORIES[number];
-type PickerEntry = { page?: WorkspaceDocumentRecord; id: string; label: string; category: PickerCategory; detail?: string; statblock?: { draftId: string; version: number }; withdrawal?: { kind: "pdf" | "text"; revision_id: string } };
+type PickerEntry = {
+  origin?: import("../api/nativeSourceInspection").NativeSourceMetadata["origin"];
+  history?: PickerEntry[];
+  page?: WorkspaceDocumentRecord; id: string; label: string; category: PickerCategory; detail?: string; statblock?: { draftId: string; version: number }; withdrawal?: { kind: "pdf" | "text"; revision_id: string } };
+
+// Join only scoped registry origins. A matching title or digest does not prove identity.
+function groupPageHistory(matches: PickerEntry[], byId: Map<string, PickerEntry>, world?: string | null) {
+  const rows = new Map<string, PickerEntry>();
+  for (const source of matches) {
+    const origin = source.origin;
+    const parent = origin && byId.get(origin.object_id);
+    if (world && origin?.namespace === "dungeonbuddy.workspace-document-registry" &&
+        parent?.page?.world_id === world && parent.page.status === "active" &&
+        /^registry-revision:[1-9][0-9]*$/.test(origin.revision_id) &&
+        Number(origin.revision_id.split(":")[1]) <= parent.page.revision) {
+      const entry = rows.get(parent.id) ?? {...parent, history: []};
+      (entry.history ??= []).push(source);
+      rows.set(parent.id, entry);
+    } else if (!rows.has(source.id)) {
+      rows.set(source.id, {...source});
+    }
+  }
+  return [...rows.values()];
+}
 
 function withActive(ids: string[], activeId: string) {
   return [activeId, ...ids.filter(id => id !== activeId)].slice(0, 20);
