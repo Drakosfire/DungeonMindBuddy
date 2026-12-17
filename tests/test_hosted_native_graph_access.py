@@ -529,6 +529,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/graph-preview/document-processing/{request_id}"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/document-receipts"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-findings"): access.resolve_hosted_document_findings,
             ("GET", "/api/live/graph-preview/document-receipts/{reference}"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
             ("POST", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_extraction,
@@ -8584,3 +8585,31 @@ def test_document_receipts_recheck_owner_after_read(hosted, monkeypatch):
     result = hosted.client.request("GET", path)
     assert reads == [("managed", doc, OWNER)]
     assert result.status_code == 403 and "private-run" not in result.text
+
+
+def test_document_findings_require_owner_before_and_after_history(hosted, monkeypatch):
+    from apps.live_control_server.services import document_findings, workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    reads = []
+
+    def read(world, document_id, subject, operation, revision, run, key):
+        reads.append((world, str(document_id), subject))
+        if key:
+            hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return {"quote": "private-passage"}
+
+    monkeypatch.setattr(document_findings, "read_findings", read)
+    path = (f"/api/live/graph-preview/document-findings?document_id={doc}&managed_world_id=managed"
+            f"&operation_id={doc}&run_id={doc}&revision=5")
+    for session in (None, "other-session"):
+        assert hosted.client.request("GET", path, session=session).status_code in (401, 403)
+    for wrong in (path + "&revision=6", path + "&campaign_id=other", path.replace("=managed", "=foreign")):
+        assert hosted.client.request("GET", wrong).status_code == 403
+    assert not reads
+    assert hosted.client.request("GET", path).status_code == 200
+    result = hosted.client.request("GET", path + "&finding_key=" + "a"*64)
+    assert reads == [("managed", doc, OWNER)]*2
+    assert result.status_code == 403 and "private-passage" not in result.text

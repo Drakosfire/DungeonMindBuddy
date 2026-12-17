@@ -1788,10 +1788,19 @@ async def resolve_hosted_source_evidence_extension(request: Request) -> str:
 
 
 async def resolve_hosted_build_recap_recovery(request: Request) -> str:
+    return await _owned_build_read(request, {"document_id", "managed_world_id"})
+
+
+async def resolve_hosted_document_findings(request: Request) -> str:
+    fields = {"document_id", "managed_world_id", "operation_id", "revision", "run_id"}
+    if "finding_key" in request.query_params:
+        fields.add("finding_key")
+    return await _owned_build_read(request, fields)
+
+
+async def _owned_build_read(request: Request, fields: set[str]) -> str:
     selectors = request.query_params.multi_items()
-    if len(selectors) != 2 or {key for key, _ in selectors} != {
-        "document_id", "managed_world_id",
-    } or await request.body():
+    if len(selectors) != len(fields) or {key for key, _ in selectors} != fields or await request.body():
         raise _denied()
     world_id = await _owned_build_page(_hosted_subject(request), request.query_params.get("document_id"))
     if request.query_params.get("managed_world_id") != world_id:
