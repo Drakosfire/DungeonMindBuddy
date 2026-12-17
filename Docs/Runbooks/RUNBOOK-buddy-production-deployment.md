@@ -513,7 +513,38 @@ to recent startup logs on a disposable stack before exposing Buddy publicly.
 
 ## 4. Verify DNS, TLS, and the proxy
 
-Record the existing Nginx configuration. Install the [hosted proxy fragment](../../deploy/production/nginx-buddy.conf) in the selected Buddy TLS virtual host and match all upstream directives to the verified URL printed in step 3. Use the edge owner's DNS and certificate procedures for records, issuance, and renewal.
+Save the active Buddy include and its checksum. The normal route goes directly
+to the Compose binding at 127.0.0.1 port 8080. During compatible replacement
+Nginx can send a failed connection to a local socket on port 18080. The
+socket queues traffic while systemd checks readiness. The proxy exits after
+two idle seconds. It runs no application or background writers. This buys
+time for startup. Clients with shorter deadlines can still time out.
+GET and HEAD use the upstream group. Every other method first checks
+/health/live through that group without headers or body, then sends the
+original request once to the fixed primary. Keep the map, socket and
+Compose addresses aligned. Require the Nginx auth_request module.
+Never enable retries of sent non-idempotent requests. A reset after sending
+a write is ambiguous and must reach the caller. Reconcile before resubmitting.
+
+1. In deploy/production run `python3 test-cutover.py` with Docker, curl,
+   systemd-socket-activate and systemd-socket-proxyd. Verify that the two ports
+   match the deployed Compose binding and an unused loopback socket.
+2. Install buddy-cutover.socket and buddy-cutover.service root-owned mode
+   0644 in /etc/systemd/system. Verify both units with systemd-analyze verify,
+   reload the daemon and enable and start only buddy-cutover.socket.
+   Check /health/ready via 18080 and confirm the service returns to idle.
+3. Install buddy-upstream.conf in /etc/nginx/conf.d under the http context.
+   Install [the Buddy fragment](../../deploy/production/nginx-buddy.conf)
+   in the existing Buddy TLS server. Test both includes together with
+   `nginx -t` before graceful reload. If the operator cannot read TLS keys,
+   use an isolated test configuration with both installed includes, then
+   require successful full configuration validation by the service reload
+   and verify new workers, TLS, public readiness and anonymous auth.
+4. During release sample the public route with a timeout above 50 seconds.
+   Record latency, HTTP failures and client timeouts separately. Verify
+   activation directly on 8080 as before. Roll back routing by restoring
+   the saved include, testing and gracefully reloading. Let prior workers
+   drain before removing the upstream include and disabling the socket.
 
 After the canonical Buddy host passes sign-in and Build verification, configure DNS and TLS for `dungeonbuddy.net` using the edge owner's procedures. In its dedicated TLS server block, include [the vanity redirect fragment](../../deploy/production/nginx-buddy-vanity.conf). Run `nginx -t` before reloading. Verify the first response without following the redirect.
 

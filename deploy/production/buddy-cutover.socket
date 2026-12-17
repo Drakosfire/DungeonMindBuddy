@@ -1,0 +1,9 @@
+[Unit]
+Description=Buddy loopback backlog during application replacement
+
+[Socket]
+ListenStream=127.0.0.1:18080
+Backlog=128
+
+[Install]
+WantedBy=sockets.target
