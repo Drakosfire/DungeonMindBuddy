@@ -24,7 +24,10 @@ def exact(request: Request, managed_world_id: str, document_id: UUID, reference:
 def _read(request, managed_world_id, document_id, reference=None):
     subject = _authorize(request, managed_world_id)
     try:
-        result = read_receipts(managed_world_id, document_id, subject, reference)
+        if reference is None and request.headers.get("x-build-receipt") == "outcome":
+            result = read_receipts(managed_world_id, document_id, subject, defer_support=True)
+        else:
+            result = read_receipts(managed_world_id, document_id, subject, reference)
     except HTTPException:
         raise
     except Exception as exc:

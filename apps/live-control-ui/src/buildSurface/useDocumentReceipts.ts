@@ -12,6 +12,7 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     let timer: number | undefined;
     let delay = 1500;
     let activeReads = 0;
+    let opening = true;
     // A gateway can return before the reservation transaction commits.
     // Re-read on a bounded backoff. Only the user can submit a command.
     let reservationChecks = 0;
@@ -21,9 +22,16 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       const request = pending = new AbortController();
       const timeout = window.setTimeout(() => request.abort(), 15000);
       try {
-        const data = await readDocumentReceipts(worldId, documentId, request.signal);
+        const data = await readDocumentReceipts(worldId, documentId, request.signal, opening);
         if (request !== pending) return;
         setResult({key, data});
+        const checkSupport = opening && data.current?.graph_check_pending === true;
+        opening = false;
+        if (checkSupport) {
+          // Reuse the same cancellation and owner checks for the full read.
+          timer = window.setTimeout(refresh, 0);
+          return;
+        }
         if (data.current) reservationChecks = 0;
         // A successful active snapshot is not a failed connection. Keep the
         // first minute responsive, then limit read pressure on long jobs.

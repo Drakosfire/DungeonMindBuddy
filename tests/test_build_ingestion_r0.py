@@ -634,6 +634,14 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert settled["state"] == "partial" and not settled["refresh_pending"]
             assert settled["progress"]["scheduled_at"] == clock["scheduled_at"]
             assert settled["progress"]["completed_at"] and settled == receipt()["current"]
+            with monkeypatch.context() as fast:
+                from apps.live_control_server.services import document_receipts as outcomes
+                def unexpected_scan(*_):
+                    raise AssertionError("Opening should skip Graph readback")
+                fast.setattr(outcomes, "_current_support", unexpected_scan)
+                first_read = client.get("/document-receipts", params=query, headers={"X-Build-Receipt": "outcome"})
+                assert first_read.json()["current"] == dict(settled, support="unknown", graph_check_pending=True)
+            assert receipt()["current"]["support"] == "supported"
             assert settled["counts"] == result["counts"] and settled["run_id"] == result["run_id"]
             assert not reader.read_markdown_import(root, work)
             assert read_publication_candidates(work.work_id, binding_version=3) == journal

@@ -128,3 +128,23 @@ jobs poll 1.5 seconds after a successful active response, then five seconds
 after 40 such observations. Errors, hidden tabs and interrupted work keep
 exponential backoff. Settled holds stop. Revert useDocumentReceipts to
 restore exponential polling for all states without changing persisted data.
+
+## Reopen a settled page
+
+In a signed-in production reload before this change the World control was
+ready at .389 s, the title at 1.205 s and the outcome at 6.702 s. That
+observation does not isolate network, rendering or Graph time. A controlled
+replay with SUPPORT_SECONDS=2 intentionally delayed current support only.
+
+First load now requests X-Build-Receipt outcome. The server performs the
+same owner, campaign, revision and source checks, returns durable counts
+with unknown current support, and marks a deferred check only for eligible
+finished requested work. The hook immediately performs one full GET under
+the normal timeout, cancellation and error recovery rules. The response is
+private and never cached. No change to exact receipts or worker timing.
+
+In that control the visible outcome moved from 2.820 s to .818 and .813 s
+after reload. The explicit confirmation was observed at 2.849 s before
+and 2.630 and 2.632 s after, including opening details. This changes time
+to see the outcome, without claiming to speed up verification. One extra
+read on eligible opens. Omit the header to restore a single full read.
