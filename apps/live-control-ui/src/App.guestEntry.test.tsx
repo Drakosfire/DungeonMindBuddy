@@ -1071,6 +1071,8 @@ describe("canonical local guest entry", () => {
     });
 
     render(<App />);
+    const firstHeader = await screen.findByTestId("app-chrome-header");
+    expect(firstHeader.parentElement).toHaveAttribute("data-build-compact", "true");
     await screen.findByTestId("build-starter-editor", {}, { timeout: 4000 });
     const header = screen.getByTestId("app-chrome-header");
     const homeLink = within(header).getByRole("link", { name: "Home", exact: true });

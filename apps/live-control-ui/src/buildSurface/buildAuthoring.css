@@ -265,8 +265,6 @@
 
 /* The shell owns both rows before the lazy editor and its portals mount. */
 [data-build-compact] > .app-chrome-header .workspace-loading-status__message {
-  position:absolute;
-  inset:var(--build-row) .5rem auto;
   line-height:var(--build-row);
   margin:0;
   white-space:nowrap;
@@ -275,6 +273,7 @@
   pointer-events:none;
 }
 [data-build-compact] > .app-chrome-header:has(.surface-context-host) .workspace-loading-status__message {
+  position:absolute;
   clip-path:inset(50%);
 }
 [data-build-compact] > .app-chrome-header .app-nav-document:empty {
@@ -299,4 +298,11 @@
 @media(max-height:655px) {
   .workspace-frame[data-build-compact] { --build-row:26.5px; }
   .workspace-frame[data-build-compact] > .app-chrome-header {min-height:54px}
+}
+
+/* The lazy World library announces loading without occupying a grid cell. */
+[data-build-compact] .app-nav-world-context > span[role=status] {
+  position:absolute;
+  inset-block-start:100%;
+  background:var(--ui-background-chrome);
 }
