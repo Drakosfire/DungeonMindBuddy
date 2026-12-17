@@ -11,6 +11,9 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     let pending: AbortController | undefined;
     let timer: number | undefined;
     let delay = 1500;
+    // A gateway can return before the reservation transaction commits.
+    // Re-read on a bounded backoff. Only the user can submit a command.
+    let reservationChecks = 0;
     const refresh = async () => {
       window.clearTimeout(timer);
       pending?.abort();
@@ -20,7 +23,9 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
         const data = await readDocumentReceipts(worldId, documentId, request.signal);
         if (request !== pending) return;
         setResult({key, data});
-        if (!data.current?.refresh_pending && !["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
+        if (data.current) reservationChecks = 0;
+        if (reservationChecks > 0) reservationChecks--;
+        else if (!data.current?.refresh_pending && !["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
       } catch (error) {
         if (request !== pending) return;
         const status = (error as {status?: number})?.status;
@@ -42,7 +47,10 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
     const wake = () => { delay = 1500; void refresh(); };
     const changed = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      if (detail?.documentId === documentId && detail.worldId === worldId) wake();
+      if (detail?.documentId === documentId && detail.worldId === worldId) {
+        reservationChecks = detail.revision === revision ? 4 : 0;
+        wake();
+      }
     };
     const accessChanged = () => { setResult({key}); wake(); };
     window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, accessChanged);
@@ -59,6 +67,6 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
       window.removeEventListener("online", wake);
       window.removeEventListener("dmb:build-processing-changed", changed);
     };
-  }, [key, worldId, documentId]);
+  }, [key, worldId, documentId, revision]);
   return result.key === key ? result : {key};
 }

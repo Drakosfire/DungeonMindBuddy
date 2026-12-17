@@ -1,10 +1,11 @@
+import { compactBuild } from "./buildAuthoring";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import {useWorkingTarget, type ReadWorkingTarget} from "../agentInteraction/workingTarget";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import { BuildOpening } from "./BuildOpening";
 import {BuildTourObservations} from '../guidedTour/OwnerObservations';
 import {BuildWorkPlanHost} from "./BuildWorkPlanHost";
-import {BuildEditorToolsPanel} from './BuildEditorToolsPanel';
+import {BuildEditorToolsPanel, BuildSelectionTools} from './BuildEditorToolsPanel';
 import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
@@ -115,6 +116,7 @@ function BuildPresentableSourceView({
         if (!editor.commands.setContent(draft.content, false)) return;
         appliedStarter.current = key;
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
+        if (compactBuild() && record.require_processing_intent) editor.commands.focus("end");
       }
     }, 0);
     return () => window.clearTimeout(timer);
@@ -147,11 +149,11 @@ function BuildPresentableSourceView({
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty}
         navigationTarget={navigationTarget} graphTag={graphTag} />
     </details> : null}
-    {session.editor && <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
+    {session.editor && (compactBuild() ? <BuildSelectionTools editor={session.editor}/> : <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
       <summary>Format and outline</summary>
       {formatAndOutlineOpen && <BuildEditorToolsPanel editor={session.editor} />}
-    </details>}
-    {showEmptySourcePrompt ? <section className="build-empty-document-prompt" data-testid="build-empty-document-prompt" aria-label="A beginning for this page">
+    </details>)}
+    {!compactBuild() && showEmptySourcePrompt ? <section className="build-empty-document-prompt" data-testid="build-empty-document-prompt" aria-label="A beginning for this page">
       <div className="build-empty-document-prompt__art" aria-hidden="true">
         <svg viewBox="0 0 120 104" fill="none">
           <path d="M7 83c17-13 29-13 43 0s26 13 42 0 17-12 21-10" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 4" />
@@ -248,6 +250,33 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
   const canSave = Boolean(hasBody || draft.title.trim());
   const enrolled = !!worldId && !guestBuildActive() && (draft.allocation
     ? draft.allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true");
+  // Only a new edit can allocate a page. Opening a local draft or recovering
+  // an interrupted allocation must never replay a creation request.
+  const initialGeneration = useRef(draft.generation ?? 0);
+  const automatic = compactBuild() && enrolled && !draft.allocation && !unassigned &&
+    loadStatus !== "error" && hasBody && (draft.generation ?? 0) !== initialGeneration.current;
+  useEffect(() => {
+    if (!automatic || saving || saveError || isLoading || browserStorageUnavailable || !editor) return;
+    const submit = () => {
+      if (editor.isDestroyed || draftRef.current !== draft || !navigator.onLine) return;
+      if (editor.view.composing) {
+        timer = window.setTimeout(submit, 250);
+        return;
+      }
+      const form = document.getElementById(formId);
+      if (form instanceof HTMLFormElement) form.requestSubmit();
+    };
+    let timer = window.setTimeout(submit, 950);
+    const reconnect = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(submit, 950);
+    };
+    window.addEventListener("online", reconnect);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.clearTimeout(timer);
+    };
+  }, [automatic, saving, saveError, isLoading, browserStorageUnavailable, editor, draft, formId]);
   const changed = canSave || !!draft.allocation;
 
   const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
@@ -327,9 +356,9 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
     <BuildReferenceCapability documentId={null} draft={authenticated && worldId ? { worldId, editor, editable } : undefined}>
     <div className="build-workspace-projection">
       {actionsHost && !isLoading && createPortal(<>
-        <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
+        {((!automatic && (!compactBuild() || !enrolled || changed)) || !!saveError || browserStorageUnavailable) && <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
           {saving ? "Creating page…" : enrolled ? "Create page" : "Save page"}
-        </SurfaceContextAction>
+        </SurfaceContextAction>}
         {!hasBody && !draft.allocation && <SurfaceContextAction type="button" disabled={!editor || saving}
           onClick={() => {
             if (!editor?.isEditable || !editor.isEmpty) return;
@@ -671,7 +700,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
           requireDocumentScope
         />
       ) : null}
-      {isPresentable && <div ref={onDocumentHeader} />}
+      {isPresentable && onDocumentHeader && <div ref={onDocumentHeader} />}
       {!isPresentable ? (
         <MarkdownCanvas slots={slots} />
       ) : (

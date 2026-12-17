@@ -1,3 +1,7 @@
+import {SurfaceContextPopover} from "../surfaceInteraction/contextHost";
+import {ReceiptMenu} from "./BuildProcessingReceipt";
+import type {ReceiptResult} from "./BuildProcessingReceipt";
+import type {WorkspaceDocumentRecord} from "../api/types";
 import {useEffect, useRef, useState} from "react";
 import {authenticatedApiFetch} from "../api/liveApi";
 import {listBuildCampaigns, type CampaignListing} from "../api/buildCampaigns";
@@ -5,7 +9,9 @@ import {useMarkdownCanvasSession} from "../markdownCanvas/MarkdownCanvasSession"
 import {campaignLabels, suggestedSession} from "./BuildRecapConfiguration";
 import {buildSaveStateFor} from "./useBuildAutosave";
 
-export function BuildProcessing({worldId, documentId}: {worldId:string; documentId:string}) {
+export function BuildProcessing({worldId, documentId, documents, result}: {
+  worldId:string; documentId:string; documents?: WorkspaceDocumentRecord[] | null; result?:ReceiptResult;
+}) {
   const canvas = useMarkdownCanvasSession();
   const {record: page, settings, snapshot} = canvas;
   const [catalog, setCatalog] = useState<CampaignListing | "unavailable" | null>(null);
@@ -13,6 +19,8 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [intent, setIntent] = useState<string | null>(null);
+  const [editing,setEditing] = useState(false);
+  const [reserved,setReserved] = useState<number>();
   const submitted = useRef(false);
   const {fields} = settings ?? {};
   const recap = fields?.mode === "recap";
@@ -21,6 +29,21 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
   const valid = !!fields?.mode && !settings?.invalid && !!listing && (!recap ||
     (campaigns.includes(fields.campaign) && (!fields.binding || fields.binding === listing.binding)));
   const selection = JSON.stringify([fields?.title.trim(), fields?.mode, fields?.campaign, Number(fields?.session), listing?.binding, canvas.documentKey]);
+
+  const current = result?.data?.current;
+  const mismatch = result?.data && (result.data.revision !== snapshot?.loaded_revision ||
+    (result.data.content_sha256 ?? "") !== (snapshot?.content_sha256 ?? ""));
+  const changes = canvas.dirty || settings?.pending;
+  const unresolved = current && (current.refresh_pending ||
+    ["queued","processing","interrupted","reconciling","unknown"].includes(current.state));
+  useEffect(() => {
+    if (reserved !== undefined && current && !mismatch && !sending && reserved === snapshot?.loaded_revision) {
+      setReserved(undefined);
+      setMessage("");
+    }
+  }, [current, mismatch, sending, reserved, snapshot?.loaded_revision]);
+  const blocked = !!result && (result.denied || result.stale || mismatch || unresolved ||
+    reserved === snapshot?.loaded_revision || (current && !changes));
 
   useEffect(() => {
     let current = true;
@@ -58,7 +81,7 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
   useEffect(() => {
     if (!intent || submitted.current) return;
     const stop = () => {setIntent(null); settings?.setFlush(false);};
-    if (!settings || settings.offline || settings.failed || settings.storageError || !valid ||
+    if (blocked || !settings || settings.offline || settings.failed || settings.storageError || !valid ||
         !page || !snapshot || !listing || page.world_id !== worldId || page.document_id !== documentId ||
         !page.require_processing_intent || selection !== intent || canvas.error || canvas.phase === "conflict") {
       stop();
@@ -70,6 +93,13 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
       if (canvas.saveDisabled && canvas.statusLabel === "Saving local copy…") return;
       if (!canvas.saveDisabled) {void canvas.saveMarkdown(); return;}
     }
+    // A flush can advance the basis. Await the GET for that exact revision.
+    if (result && !result.data) return;
+    if (result?.data && result.data.blockers.length) {
+      stop();
+      setMessage("Processing didn’t start. Check page details and access.");
+      return;
+    }
     stop();
     if (buildSaveStateFor(canvas) !== "saved" || !canvas.getAdmittedDocument("committed_clean") ||
         !snapshot.committed_markdown?.trim() || snapshot.content_sha256 !== snapshot.committed_content_sha256 ||
@@ -80,6 +110,7 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
       return;
     }
     submitted.current = true;
+    setReserved(snapshot.loaded_revision);
     setSending(true);
     void (async () => {
       try {
@@ -104,12 +135,12 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
       } catch {
         setMessage("Couldn’t confirm the request. Check processing status before trying again.");
       } finally {
-        window.dispatchEvent(new CustomEvent("dmb:build-processing-changed",{detail:{worldId,documentId}}));
+        window.dispatchEvent(new CustomEvent("dmb:build-processing-changed",{detail:{worldId,documentId,revision:snapshot.loaded_revision}}));
         submitted.current = false;
         setSending(false);
       }
     })();
-  }, [canvas, documentId, fields, intent, listing, page, recap, selection, settings, snapshot, valid, worldId]);
+  }, [blocked, result, canvas, documentId, fields, intent, listing, page, recap, selection, settings, snapshot, valid, worldId]);
 
   if (!page || !settings || !fields) return null;
   const suggestion = suggestedSession(fields.title);
@@ -121,13 +152,19 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
     mode:"recap", campaign, session, binding:selected ? listing?.binding ?? "" : fields.binding ||
       (campaign === page.recap_campaign_id ? listing?.binding ?? "" : ""),
   });
-  return <section className="build-ingest-toolbar" aria-label="Build source processing">
-    <div role="group" className="build-source-mode-toggle" aria-label="Document type">
+  const modes = <div role="group" className="build-source-mode-toggle" aria-label="Document type">
       <button type="button" className="build-source-mode-toggle__button" aria-pressed={fields.mode === "worldbuilding"}
         onClick={() => settings.change({mode:"worldbuilding", campaign:"", session:"", binding:""})}>Worldbuilding</button>
       <button type="button" className="build-source-mode-toggle__button" aria-pressed={recap}
-        onClick={() => change(fields.campaign || pinned || "",fields.session)}>Recap</button>
-    </div>
+        onClick={() => {
+          if (!recap) change(fields.campaign || (pinned && campaigns.includes(pinned) ? pinned : ""),fields.session);
+          if (result) setEditing(true);
+        }}>Recap</button>
+    </div>;
+  const sameSession = documents?.filter(item => item.world_id === worldId && item.status === "active" &&
+    item.document_id !== documentId && item.recap_campaign_id === fields.campaign &&
+    item.recap_session === Number(fields.session));
+  const setup = <>
     {recap && <fieldset className="build-recap-settings"><legend>Recap details</legend>
       <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
         <option value="">Choose a campaign</option>
@@ -135,7 +172,8 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
       </select></label>
       <label>Session number<input inputMode="numeric" value={fields.session} onChange={e => change(fields.campaign,e.target.value)} /></label>
       {suggestion && !fields.session && <button type="button" onClick={() => change(fields.campaign,suggestion)}>Use session {suggestion} from title</button>}
-      {reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
+      {!!sameSession?.length && <p role="status">Other pages for this session · {sameSession.map(item=>item.title).join(", ")}</p>}
+      {listing && !campaigns.length ? <p>No campaigns here. Ask the World owner to register one. You can keep writing.</p> : reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
         : (!valid && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
     </fieldset>}
     {catalog === "unavailable" && <button type="button" onClick={() => setAttempt(n => n+1)}>Refresh campaigns</button>}
@@ -147,11 +185,43 @@ export function BuildProcessing({worldId, documentId}: {worldId:string; document
         onClick={settings.retry}>Apply my settings to this version</button>}
       {settings.pending && <button type="button" onClick={settings.discard}>Discard unsaved settings</button>}
     </div>}
-    {fields.mode && <button type="button" className="surface-context-action"
-      disabled={!valid || settings.offline || settings.failed || settings.storageError || !!intent || sending || !!canvas.error || canvas.phase === "conflict"}
+  </>;
+  const prior = !!current || !!result?.data?.history.length;
+  const command = intent ? "Confirming save…" : sending ? "Requesting…" : prior ? "Process changes" : recap ? "Process recap" : "Process worldbuilding";
+  const process = fields.mode && <button type="button" className="surface-context-action"
+      disabled={!!blocked || !valid || settings.offline || settings.failed || settings.storageError || !!intent || sending || !!canvas.error || canvas.phase === "conflict"}
       onClick={() => {setMessage(""); settings.setFlush(true); setIntent(selection);}}>
-      {intent ? "Confirming save…" : sending ? "Requesting…" : recap ? "Process recap" : "Process worldbuilding"}
-    </button>}
-    {message && <p role="status">{message}</p>}
+      {result ? <><span className="full-process">{command}</span><span className="short-process">{intent ? "Saving…" : sending ? "Starting…" : "Process"}</span></> : command}
+    </button>;
+  if (!result || !snapshot) return <section className="build-ingest-toolbar" aria-label="Build source processing">
+    {modes}{setup}{process}{message && <p role="status">{message}</p>}
   </section>;
+
+  const selected = campaignLabels(campaigns).find(c=>c.id===fields.campaign);
+  const attention = settings.failed || settings.storageError || reselect || catalog==="unavailable";
+  const target = attention ? "Check settings" : !fields.mode ? "Choose type" : !recap ? "Worldbuilding"
+    : selected ? selected.label+" · "+(fields.session ? "S"+fields.session : "Session?") : "Choose campaign";
+  const showReceipt = blocked || !result.data || (!changes && !!result.data.blockers.length && valid);
+  const uncertain = reserved === snapshot.loaded_revision && !current;
+  const recent = current && !changes;
+  return <div className="build-process-strip" aria-label="Page processing">
+    {modes}
+    <SurfaceContextPopover open={editing} onOpenChange={setEditing} title="Document type and target"
+      className={"build-target-menu"+(!recap && !attention ? " build-type-only" : "")}
+      trigger={<button type="button" title={target} className="surface-context-action" aria-haspopup="dialog"
+        aria-expanded={editing} onClick={()=>setEditing(!editing)}><span>{target}</span> ▾</button>}>
+      <div className="build-inline-types">{modes}</div>
+      {setup}
+      <button type="button" onClick={()=>setEditing(false)}>Done</button>
+    </SurfaceContextPopover>
+    {prior && !showReceipt && <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
+      digest={snapshot.content_sha256} dirty={!!changes} label="Earlier result"/>}
+    {intent || sending ? process : showReceipt ?
+      <ReceiptMenu result={result} worldId={worldId} revision={snapshot.loaded_revision}
+        digest={snapshot.content_sha256} dirty={!!changes}
+        label={uncertain ? "Check request" : mismatch ? "Page changed" : undefined}>
+        {uncertain && <p>Buddy is checking this request. If it stays unconfirmed, reopen the page before trying again.</p>}
+      </ReceiptMenu> : process}
+    {message && !recent && <span role="status" className="build-command-notice">{message}</span>}
+  </div>;
 }

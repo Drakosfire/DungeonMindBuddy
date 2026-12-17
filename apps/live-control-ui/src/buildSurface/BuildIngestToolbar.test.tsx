@@ -1,3 +1,4 @@
+import * as receipts from "../api/documentReceipts";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,6 +158,114 @@ describe("BuildIngestToolbar", () => {
       const listing = vi.spyOn(campaigns, "listBuildCampaigns").mockResolvedValue(catalog);
       seed();
       return () => { world.mockRestore(); listing.mockRestore(); };
+    });
+
+    it("keeps a legacy deep link available without launching or migrating", async () => {
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts").mockResolvedValue({
+        document_id:DOC_ID,world_id:"eldyrwild",revision:2,content_sha256:"sha-2",
+        blockers:[],history:[],current:null,state:"history_only",
+      });
+      try {
+        window.history.pushState({}, "", `/build?documentId=${DOC_ID}&extractionRunId=${RUN_ID}`);
+        vi.mocked(liveApi.getExtractionRunStatus).mockResolvedValue({
+          schema_version: "dmb_extraction_run_status_v1",
+          run: {
+            schema_version: "dmb_extraction_run_v1",
+            version: "1.0",
+            run_id: RUN_ID,
+            source_artifact_id: ARTIFACT,
+            source_domain: "worldbuilding",
+          profile_id: "worldbuilding_shepherds_flock_v0@0.1",
+            status: "reviewable",
+          },
+          source_artifact_id: ARTIFACT,
+          document_id: DOC_ID,
+          document_revision: 2,
+          source_content_sha256: "sha-2",
+          graph_review_handoff: {
+            href: `/build?extractionRunId=${RUN_ID}&sourceArtifactId=${ARTIFACT}&documentId=${DOC_ID}&revision=2`,
+            extraction_run_id: RUN_ID,
+            source_artifact_id: ARTIFACT,
+            document_id: DOC_ID,
+            document_revision: 2,
+          },
+        });
+        render(<BuildCanvasTestProvider documentId={DOC_ID}>
+          <BuildIngestToolbar documentId={DOC_ID} reviewTarget={document.createElement("div")} />
+        </BuildCanvasTestProvider>);
+        await userEvent.click(await screen.findByRole("button",{name:"Page status"}));
+        expect(await screen.findByTestId("build-open-graph-review")).toBeEnabled();
+        expect(screen.queryByText("Extraction")).toBeNull();
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+        expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      } finally {
+        window.history.replaceState({}, "", "/build");
+        read.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("rechecks a delayed reservation without replaying a lost request", async () => {
+      const state = "queued";
+      sessionStorage.clear();
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts");
+      try {
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        const ready = {document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state:"ready" as const, current:null};
+        vi.mocked(liveApi.authenticatedApiFetch).mockRejectedValueOnce(Error("502"));
+        read.mockResolvedValueOnce(ready).mockResolvedValueOnce(ready).mockResolvedValue({ ...ready,
+          state, current:{state, revision:2, content_sha256:digest, source:"requested",
+            campaign_id:"winter-campaign", session:31, run_id:RUN_ID, source_artifact_id:ARTIFACT,
+            support:"unknown", extraction:"reviewable", publication:"unknown",
+            updated_at:"2026-12-16T00:00:00Z", counts:null}});
+        renderToolbar();
+        const action = await screen.findByRole("button",{name:/Process recap/});
+        await waitFor(()=>expect(action).toBeEnabled());
+        await userEvent.click(action);
+        await screen.findByRole("button",{name:"Check request"});
+        await screen.findByRole("button",{name:"Queued"}, {timeout:3500});
+        expect(liveApi.authenticatedApiFetch).toHaveBeenCalledTimes(1);
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); vi.unstubAllEnvs(); }
+    });
+
+    it.each(["queued","unknown","completed","failed","offline"] as const)(
+      "uses a single receipt slot and does not resubmit %s work", async state => {
+      sessionStorage.clear();
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts");
+      try {
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        if (state === "offline") read.mockRejectedValue(Error("Unexpected token <html>"));
+        else read.mockResolvedValue({document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state, current:{state, revision:2, content_sha256:digest, source:"requested",
+            campaign_id:"winter-campaign", session:31, run_id:RUN_ID, source_artifact_id:ARTIFACT,
+            support:"unknown", extraction:"reviewable", publication:state==="completed"?"no_change":"unknown",
+            updated_at:"2026-12-16T00:00:00Z", counts:{created:0,changed:0,held:0,unknown:0,unchanged:0,rejected:0}}});
+        renderToolbar();
+        const label = {queued:"Queued",unknown:"Unconfirmed",completed:"No changes",failed:"Processing failed",offline:"Reconnecting…"}[state];
+        const result = await screen.findByRole("button",{name:label});
+        expect(screen.queryByRole("button",{name:/^Process (recap|changes)$/})).toBeNull();
+        await userEvent.click(result);
+        expect(screen.getByRole("dialog",{name:"Processing details"})).toBeVisible();
+        expect(screen.queryByText(/Unexpected token/)).toBeNull();
+        expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); vi.unstubAllEnvs(); }
     });
 
     it.each(["delay","retry","missing"])("preserves a session edit across campaign lookup (%s)", async scenario => {

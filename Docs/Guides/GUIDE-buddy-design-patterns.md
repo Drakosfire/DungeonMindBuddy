@@ -40,8 +40,14 @@ locates its entry points.
   inside the World switcher above its list. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World
   controls, before Appearance and account. Only context actions use the
-  separate workspace toolbar. Use the existing Build tool icons without
-  labels when their text would push Save to another line.
+  separate workspace toolbar. Use the Toolbox icon to keep optional tools
+  off the writing surface.
+- In [compact Build](../Reports/REPORT-build-ingestion-r7.md), measure the
+  entire distance from viewport top to paper. Target about one twelfth of
+  the viewport for both rows. Keep type, target, save status and one
+  processing action or receipt together. At narrow widths move title editing
+  into Page details and type selection into the target picker. Keep layout
+  and populated outlines in Page details. Format selections in the editor.
 - When a signed-in destination requires a World and none is selected, place
   Home’s illustrated welcome inside the workspace. Keep the route heading and
   show one New / Load World control group there. Omit the duplicate header
@@ -76,9 +82,9 @@ locates its entry points.
   widths around actual wrap points. Keep primary actions visible and group
   secondary actions in an existing disclosure when space runs short.
 - Put World, account, and Appearance controls in shared chrome. Put page
-  identity and primary document actions in the surface toolbar. Build and Plan
-  are the examples for keeping a saved title and Save near the top while leaving
-  the first authored heading in the document.
+  identity and primary document actions in the surface toolbar. On enrolled Build pages,
+  show the acknowledged save state and autosave edits. Keep the first
+  authored heading in the document.
 - Use shared in-app navigation for document switches. Keep surrounding controls
   steady while the new content loads. At narrow widths, preserve reading and tab
   order and keep primary actions reachable.
@@ -128,7 +134,7 @@ resolve it before implementing the shared interaction.
 ### Empty authoring surfaces
 
 Keep the body empty in Build and Adventure. Hints stay outside editor
-content. Build offers **Use mill example** beside Save page in the local
+content. Build offers **Use mill example** in the local
 draft toolbar, including on narrow screens. It appears only with an empty
 body before first save. Insert the example in the current editor and return
 focus there. Keep any title and let the user undo the insertion. Never
@@ -136,14 +142,14 @@ identify a draft as disposable by comparing its content to an example.
 
 ## Context and progressive disclosure
 
-- Place **Context** in the same position in the workspace toolbar on Build,
-  Plan, and Play. Use the shared link symbol with an accessible Context name.
+- Place **Context** in the same position in the workspace toolbar on Plan
+  and Play. Use the shared link symbol with an accessible Context name.
   Context starts closed. The button toggles an anchored panel that can stay
   open while working, without resizing the document or scene. At narrow
   widths, use a dismissible overlay with the same controls and order. Escape
   dismisses the panel and returns focus to the toolbar button.
-- In Build, show the open document’s saved references grouped by role. In
-  Plan, show Plan context first, then context for the selected scene if one
+- Compact Build omits the Context action and rail. Preserve saved
+  references and insert new links through Toolbox. In Plan, show Plan context first, then context for the selected scene if one
   exists. In Play, follow the same Plan and current-scene order, with Party
   locations below in a single group that starts collapsed.
 - Show saved references in compact rows. Where adding is available, keep
@@ -171,7 +177,7 @@ identify a draft as disposable by comparing its content to an example.
   workspace has no selected World, choose one inside the dialog.
   Keep the underlying workspace mounted when opening results and
   restore the query and result focus with Back.
-  Use Switch Build document for the picker that replaces the active Build page.
+  Use Open Build document for the picker that replaces the active Build page.
   Recent loads only the source catalogs needed for this World's recent links
   and active source. Pages uses the existing page list. Search and All documents
   omit extraction drafts. Load those only under Statblock drafts and verify
