@@ -153,6 +153,10 @@ it("keeps the known outcome visible while a refresh is pending", () => {
     for (const refresh_pending of [true, false]) {
       const result = {key:"test", data:{...data, state, current:{...item, refresh_pending}}};
       expect(receiptSummary(result)).toBe(label);
+      if (state === "reconciling") {
+        const pending = {...result.data.current, extraction:"unknown", publication:"unknown"};
+        expect(receiptSummary({...result, data:{...result.data, current:pending}})).toBe("Confirming status…");
+      }
     }
   }
 });
