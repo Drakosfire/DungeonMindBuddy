@@ -42,11 +42,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Check whether this PR changes only backend or release files
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the complete merge tree with its verified base, including
+          # both sides of renames. Missing history and unknown paths run everything.
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD^1)" == "$BASE" ]] &&
+             git diff --no-renames --quiet "$BASE" HEAD -- . \
+               ':(exclude,glob)tests/**/*.py' ':(exclude,glob)src/**/*.py' \
+               ':(exclude,glob)apps/live_control_server/**/*.py' \
+               ':(exclude,glob)Docs/**/*.md' \
+               ':(exclude,glob).github/workflows/deploy-buddy*.yml' \
+               ':(exclude).github/workflows/publish-buddy-image.yml'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Backend or release changes only. Python inventory still runs."
+          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: steps.scope.outputs.skip != 'true'
         with:
           python-version: '3.13'
       - run: npm ci
+        if: steps.scope.outputs.skip != 'true'
         working-directory: apps/live-control-ui
       - run: npm run typecheck
+        if: steps.scope.outputs.skip != 'true'
         working-directory: apps/live-control-ui
       - run: python scripts/check_frontend_discovery.py
+        if: steps.scope.outputs.skip != 'true'
