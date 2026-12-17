@@ -52,30 +52,30 @@ gives guide. The other endpoint and direction are already fixed. Neither is need
 If the reply does not identify one offered person or give a replacement label, return missing_relationship."""
 
 
-def directed_options(objects, required, mentions=()):
+def directed_options(objects, required):
     """Offer only complete assignments of the mentioned names, up to one open identity."""
     def label(key):
         return objects[key][:160]
 
-    def directed(left, right, source, target):
-        return f"Subject/role holder: {left} → counterpart: {right} ({source},{target})"
-
     if len(objects) == 2:
         a, b = objects
-        return {directed(label(left), label(right), left, right): dict(source=left, target=right)
+        return {f"Subject/role holder: {label(left)} → counterpart: {label(right)} ({left},{right})": dict(source=left, target=right)
                 for left, right in ((a, b), (b, a))}
     choices = {}
     for fixed in required:
         alternatives = [key for key in required if key != fixed]
-        # Describe each possible question without choosing based on frequency.
-        # The fixed alias and side distinguish offers even for identical labels.
-        group = "ask (" + " or ".join(label(key) for key in alternatives)[:240] + ")"
-        count = f", mentions={mentions.count(fixed)}" if mentions else ""
-        known = f"fixed {label(fixed)}{count}"
-        for missing, key in (
-            ("source", directed(group, known, "group", fixed)),
-            ("target", directed(known, group, fixed, "group")),
+        # Each choice says the same fact in edge and role notation. Keep
+        # both orientations even if one participant was mentioned more often.
+        group = "(" + " or ".join(label(key) for key in alternatives)[:135] + ")"
+        known = label(fixed)[:90]
+        if known == group:
+            # A real object can be named exactly like the displayed group.
+            known = f"{known} [{fixed}]"
+        for missing, subject, counterpart in (
+            ("source", group, known),
+            ("target", known, group),
         ):
+            key = f"{subject} → {counterpart} ({subject} is {counterpart}’s ROLE, fixed {fixed})"
             choices[key] = dict(alternatives=alternatives, common=fixed, missing=missing)
     return choices
 
@@ -99,7 +99,7 @@ async def interpret(action, state):
     objects = state.get("objects", {})
     endpoint = choice(objects)
     grouped = state.get("competing_aliases", [])
-    pairs = directed_options(objects, grouped, state.get("mentions", ()))
+    pairs = directed_options(objects, grouped)
     contextual = {}
     for setting in state.get("possible_settings", ()):
         remaining = {key: objects[key] for key in grouped if key != setting}
