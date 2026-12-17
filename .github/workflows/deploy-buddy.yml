@@ -2,6 +2,32 @@ name: Deploy Buddy (image only)
 run-name: Deploy Buddy ${{ inputs.revision }}
 
 on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      registry_digest:
+        type: string
+        required: true
+      candidate_id:
+        type: string
+        required: true
+      rollback_revision:
+        type: string
+        required: true
+      rollback_id:
+        type: string
+        required: true
+      release_mode:
+        type: string
+        required: true
+      document_digest:
+        type: string
+        default: ''
+      forward_only:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       revision:

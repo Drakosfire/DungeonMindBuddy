@@ -3,6 +3,23 @@ name: Publish Buddy release image
 on:
   workflow_dispatch:
     inputs:
+      activate:
+        description: Activate this approved compatible image after publication
+        type: boolean
+        default: false
+      rollback_revision:
+        description: Currently serving full SHA for activation
+        type: string
+      rollback_id:
+        description: Currently serving image config digest for activation
+        type: string
+      release_mode:
+        description: Approved staging mode for activation
+        type: string
+        default: default
+      document_digest:
+        description: Approved guest document template SHA-256 when required
+        type: string
       revision:
         description: Full SHA of a reviewed main or configured serving-branch merge
         required: true
@@ -60,12 +77,15 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: buddy-release-image-publication
-  cancel-in-progress: false
-
 jobs:
   publish:
+    concurrency:
+      group: buddy-release-image-publication
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      registry_digest: ${{ steps.receipt.outputs.registry_digest }}
+      candidate_id: ${{ steps.receipt.outputs.candidate_id }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: buddy-image-release
@@ -84,6 +104,26 @@ jobs:
           if [[ "$PUBLICATION_ENABLED" != true ]]; then
             echo "Configure and protect the buddy-image-release environment before enabling image publication." >&2
             exit 1
+          fi
+      - name: Validate compatible activation pins
+        if: inputs.activate
+        env:
+          REVISION: ${{ inputs.revision }}
+          PARENT: ${{ inputs.serving_parent }}
+          ROLLBACK: ${{ inputs.rollback_revision }}
+          IMAGE: ${{ inputs.rollback_id }}
+          MODE: ${{ inputs.release_mode }}
+          DOCUMENT: ${{ inputs.document_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ROLLBACK" =~ ^[0-9a-f]{40}$ && "$ROLLBACK" != "$REVISION" ]]
+          [[ -z "$PARENT" || "$PARENT" == "$ROLLBACK" ]]
+          [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ && "$MODE" =~ ^[a-z-]+$ ]]
+          if [[ "$MODE" == *-documents-serving ]]; then
+            [[ "$DOCUMENT" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ -z "$DOCUMENT" ]]
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,6 +242,7 @@ jobs:
           fi
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.dungeonmindbuddy.guest-build"}}' "$image")" = "$REVISION $guest_config"
       - name: Publish and record the immutable registry reference
+        id: receipt
         env:
           REVISION: ${{ inputs.revision }}
           REGISTRY_TOKEN: ${{ github.token }}
@@ -236,8 +277,28 @@ jobs:
           docker image push "$repository:$tag" | tee "$DOCKER_CONFIG/push.log"
           digest=$(awk '$2 == "digest:" {print $3}' "$DOCKER_CONFIG/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect "$repository@$digest" >/dev/null
+          candidate=$(docker buildx imagetools inspect --raw "$repository@$digest" |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["config"]["digest"])')
+          [[ "$candidate" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$candidate" == "$(docker image inspect --format '{{.Id}}' "$repository:$tag")" ]]
+          printf 'registry_digest=%s\ncandidate_id=%s\n' "$digest" "$candidate" >> "$GITHUB_OUTPUT"
           {
             printf 'Buddy release source: `%s` (guest Graph: `%s`, guest Build: `%s`)\n\n' "$REVISION" "$GUEST_GRAPH" "$GUEST_BUILD"
+            printf 'Candidate image ID: `%s`\n\n' "$candidate"
             printf 'Stage by immutable image reference: `%s@%s`\n' "$repository" "$digest"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  activate:
+    needs: publish
+    if: inputs.activate && needs.publish.result == 'success'
+    permissions: {}
+    uses: ./.github/workflows/deploy-buddy.yml
+    with:
+      revision: ${{ inputs.revision }}
+      registry_digest: ${{ needs.publish.outputs.registry_digest }}
+      candidate_id: ${{ needs.publish.outputs.candidate_id }}
+      rollback_revision: ${{ inputs.rollback_revision }}
+      rollback_id: ${{ inputs.rollback_id }}
+      release_mode: ${{ inputs.release_mode }}
+      document_digest: ${{ inputs.document_digest }}
+      forward_only: false
