@@ -118,7 +118,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ROLLBACK" =~ ^[0-9a-f]{40}$ && "$ROLLBACK" != "$REVISION" ]]
-          [[ -z "$PARENT" || "$PARENT" == "$ROLLBACK" ]]
+          if [[ "$MODE" == *-serving ]]; then
+            [[ "$PARENT" == "$ROLLBACK" ]]
+          else
+            [[ -z "$PARENT" ]]
+          fi
           [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ && "$MODE" =~ ^[a-z-]+$ ]]
           if [[ "$MODE" == *-documents-serving ]]; then
             [[ "$DOCUMENT" =~ ^[0-9a-f]{64}$ ]]

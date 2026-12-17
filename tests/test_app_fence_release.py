@@ -1130,10 +1130,17 @@ def test_routine_activation_reuses_locked_deploy_and_requires_operator_pins():
     assert check['if'] == 'inputs.activate'
     env = dict(REVISION=REV, PARENT=OLD, ROLLBACK=OLD, IMAGE=OLD_IMAGE,
                MODE='guest-build-proposals-documents-serving', DOCUMENT='5' * 64)
-    for change in ({}, {'ROLLBACK': REV}, {'PARENT': REC}, {'IMAGE': ''}, {'DOCUMENT': ''},
-                   {'MODE': 'default'}, {'MODE': 'default', 'DOCUMENT': '', 'PARENT': ''}):
+    for change, valid in [
+        ({}, True), ({'ROLLBACK': REV}, False), ({'PARENT': REC}, False),
+        ({'IMAGE': ''}, False), ({'DOCUMENT': ''}, False), ({'MODE': 'default'}, False),
+        ({'MODE': 'default', 'DOCUMENT': '', 'PARENT': ''}, True),
+        ({'MODE': 'guest-build', 'DOCUMENT': ''}, False),
+        ({'MODE': 'guest-graph-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': ''}, True),
+    ]:
         result = subprocess.run(['bash', '-c', check['run']], env=env | change, timeout=5)
-        assert (result.returncode == 0) == (not change or len(change) == 3)
+        assert (result.returncode == 0) == valid
 
 
 @pytest.mark.parametrize('manifest', [IMAGE, OLD_IMAGE, 'invalid'])
