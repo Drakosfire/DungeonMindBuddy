@@ -1011,6 +1011,13 @@ export async function listWorldOwnedPlans(worldId: string) {
   );
 }
 
+export function renameAdventureDraft(documentId: string, worldId: string, title: string, revision: number) {
+  return apiFetch<WorldOwnedPlanRecordV2>(`/api/live/workspace-documents/${encodeURIComponent(documentId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ world_id: worldId, title, expected_revision: revision }),
+  });
+}
+
 export async function createWorldOwnedPlan(request: {
   first_save_id?: string;
   schema_version: "dmb_workspace_document_create_v2";

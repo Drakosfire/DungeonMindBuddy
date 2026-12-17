@@ -61,6 +61,7 @@ import {
   LiveApiError,
   commitWorldOwnedPlanMarkdownWrite,
   createWorldOwnedPlan,
+  renameAdventureDraft,
   getManagedWorldPlanContext,
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedPlanSnapshot,
@@ -155,6 +156,10 @@ type SelectedWorldPlanPlayableEditTarget = {
 };
 
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
+
+function hasAdventureContent(title: string, markdown: string) {
+  return Boolean(title.trim() || markdown.trim());
+}
 
 function adventureTitle(value: string): string {
   return value.trim() || "Untitled Adventure";
@@ -1217,7 +1222,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     const recovery = (documentIdRef.current === null ? readMountedBlank()?.uncertain_create_draft : null)
       ?? draft?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     authoringHoldRef.current = readPlanApplicationHold(worldId, id);
-    setLastSavedAt(snapshot.record.content_status === "committed"
+    setLastSavedAt(snapshot.record.content_status === "committed" || snapshot.record.content_status === "draft"
       ? durableTimestamp(snapshot.record.updated_at)
       : null);
     const nextTitle = recoverLocal ? draft.title : snapshot.record.title;
@@ -1240,14 +1245,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         ?? (nextMarkdown === snapshot.markdown ? savedLayout : null)
       : savedLayout;
     const localPresentation = localLayout?.presentation ?? null;
-    const draftMatchesCommit = snapshot.record.content_status === "committed"
+    const matchesSavedContent = (snapshot.record.content_status === "committed"
+      || (snapshot.record.content_status === "draft" && !snapshot.markdown && !draft?.pending_write
+        && draft?.revision != null && draft.revision + 1 === snapshot.loaded_revision))
       && nextTitle === snapshot.record.title
       && nextMarkdown === snapshot.markdown
       && (draft?.page_presentation_sha256 ?? null) === presentationFingerprint(savedPresentation);
     const revisionChangedUnderDraft = recoverLocal
       && draft.revision !== snapshot.loaded_revision
       && !draft.pending_write
-      && !draftMatchesCommit;
+      && !matchesSavedContent;
     serverPresentationRef.current = savedPresentation;
     updateLayout(localLayout);
     setComposing(Boolean(localPresentation || savedPresentation));
@@ -1269,7 +1276,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     if (localPresentation || savedPresentation) setSourceEditing(false);
     // Retiring an application releases the hold, not permission to autosave
     // its local after-copy. An explicit Save or another edit replaces it.
-    const pendingDraft = Boolean(recoverLocal && !draftMatchesCommit
+    const pendingDraft = Boolean(recoverLocal && !matchesSavedContent
       && (draft.pending_application_draft || authoringHoldRef.current));
     setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null || pendingDraft);
     setTitle(nextTitle);
@@ -1288,7 +1295,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       revision: revisionChangedUnderDraft ? draft.revision : snapshot.loaded_revision,
       edit_generation: editGenerationRef.current,
       pending_write: pendingWriteRef.current,
-      clean: !recoverLocal || draftMatchesCommit,
+      clean: !recoverLocal || matchesSavedContent,
       pending_application_draft: pendingDraft,
       uncertain_create_draft: recovery,
       create_uncertain: false,
@@ -1348,11 +1355,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           updateLayout(draftLayout);
           setComposing(Boolean(draftLayout));
           persistDraft(localDraft, localDraft, true);
-          // Direct World entry also needs a Back destination before Load or New replaces the draft.
-          window.history.replaceState({
-            ...window.history.state,
-            prepDraft: { id: localDraftIdRef.current, worldId, scope: draftScope } satisfies PlanDraftHistoryEntry,
-          }, "");
         }
         if (!cancelled) {
           setRetryTarget(null);
@@ -1621,7 +1623,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       || readPlanApplicationHold(worldId,documentIdRef.current)!==null
       || createUncertain || recoveryConflict
       || (uncertainCreateDraftRef.current && !documentIdRef.current)
-      || (!documentIdRef.current && !markdownRef.current.trim())) return;
+      || (!documentIdRef.current && !hasAdventureContent(titleRef.current, markdownRef.current))) return;
     const epoch = selectionEpochRef.current;
     const initialId = documentIdRef.current;
     let uiDocumentId = initialId;
@@ -1634,10 +1636,43 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     savingRef.current = true;
     setSaving(true);
     setAutoSavePaused(false);
-    if (isCurrent()) setSavedBasis({ status: "unavailable" });
+    const titleOnly = savedBasis.status === "server-draft" && !submittedMarkdown.trim()
+      && !serverMarkdownRef.current.trim() && !pendingWriteRef.current;
+    if (isCurrent() && !titleOnly) setSavedBasis({ status: "unavailable" });
     setError(null);
     setMessage(null);
     try {
+      if (titleOnly && exactId && currentRevision !== null) {
+        const id = exactId;
+        const renamed = await renameAdventureDraft(id, worldId, submittedTitle, currentRevision).catch(async reason => {
+          if (!isCurrent()) throw reason;
+          const snapshot = await getWorldOwnedPlanSnapshot(id);
+          if (!matchesActivePlan(snapshot, worldId, id) || snapshot.markdown !== ""
+            || snapshot.record.title !== submittedTitle) throw reason;
+          return snapshot.record;
+        });
+        if (!isCurrent()) return false;
+        if (renamed.document_id !== exactId || renamed.world_id !== worldId || renamed.kind !== "plan"
+          || renamed.campaign_id !== null || renamed.status !== "active" || renamed.content_status !== "draft"
+          || renamed.title !== submittedTitle || renamed.revision !== currentRevision + 1) {
+          throw new Error("Could not verify the Adventure title. Your draft is still here.");
+        }
+        const latest = readDocumentDraft(worldId, draftScope, exactId);
+        if (!latest || latest.revision !== currentRevision) throw new Error("The Adventure changed. Reopen it to check the saved title.");
+        const unchanged = submittedGeneration === editGenerationRef.current && latest.edit_generation === submittedGeneration
+          && latest.markdown === submittedMarkdown && adventureTitle(latest.title) === submittedTitle;
+        revisionRef.current = renamed.revision;
+        serverTitleRef.current = renamed.title;
+        setLastSavedAt(durableTimestamp(renamed.updated_at));
+        retainInventoryRecord(renamed);
+        persistDraft({ ...latest, revision: renamed.revision, clean: unchanged,
+          title: unchanged ? renamed.title : latest.title }, latest);
+        if (unchanged) {
+          titleRef.current = renamed.title;
+          setTitle(renamed.title);
+        }
+        return unchanged;
+      }
       if (!exactId) {
         const blankDraft = readMountedBlank();
         if (blankDraft?.document_id) throw new Error("This draft was saved elsewhere. Reopen the saved Plan.");
@@ -1713,7 +1748,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           serverTitleRef.current = created.title;
           serverMarkdownRef.current = "";
           serverDigestRef.current = null;
-          setSavedBasis({ status: "unavailable" });
+          setSavedBasis({ status: "server-draft" });
           setDocumentId(exactId);
           retainInventoryRecord(created);
           const url = new URL(window.location.href);
@@ -1722,6 +1757,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           const historyState = { ...window.history.state };
           delete historyState.prepDraft;
           window.history.replaceState(historyState, "", `${url.pathname}${url.search}`);
+        }
+        // Creation persists a title, but no Markdown. Never send an empty body to the writer.
+        if (isCurrent() && !submittedMarkdown.trim()) {
+          setLastSavedAt(durableTimestamp(created.updated_at));
+          if (latest.edit_generation !== submittedGeneration || latest.title !== submittedTitle
+            || latest.markdown !== submittedMarkdown || adventureTitle(submittedTitle) !== created.title) return false;
+          titleRef.current = created.title;
+          setTitle(created.title);
+          persistDraft({ ...bound, title: created.title, clean: true }, bound);
+          return true;
         }
         // The allocation acknowledges no content. Let the next autosave own newer edits.
         if (latest.edit_generation !== submittedGeneration || latest.markdown !== submittedMarkdown
@@ -2319,12 +2364,18 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       return;
     }
     if (savingRef.current || statusRef.current !== "ready" || protectLayoutRecovery()) return;
-    if (hasUnsavedPlan() && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
+    const firstSave = !documentIdRef.current && !uncertainCreateDraftRef.current
+      && !createUncertain && hasAdventureContent(titleRef.current, markdownRef.current);
+    if (firstSave && (autoSavePaused || pendingWriteRef.current || recoveryConflict || authoringHoldRef.current)) {
+      protectPlanRecovery();
+      return;
+    }
+    if ((firstSave || hasUnsavedPlan()) && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
       const epoch = selectionEpochRef.current;
-      const outgoing = documentIdRef.current;
+      const outgoingDraft = localDraftIdRef.current;
       const generation = editGenerationRef.current;
-      if (!await saveRef.current(false) || !selectedViewIsCurrent(epoch, outgoing)
-        || editGenerationRef.current !== generation) return;
+      if (!await saveRef.current(false) || !mountedRef.current || selectionEpochRef.current !== epoch
+        || localDraftIdRef.current !== outgoingDraft || editGenerationRef.current !== generation) return;
     }
     if (nextId === null) resetBlankPlan();
     else await openPlan(nextId);
@@ -2339,7 +2390,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     const dirty = documentId
       ? title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
         || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)
-      : markdown.trim().length > 0;
+      : hasAdventureContent(title, markdown);
     if (!dirty) return;
 
     const epoch = selectionEpochRef.current;
@@ -2443,13 +2494,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       ? "saving"
       : autoSavePaused || createUncertain || recoveryConflict
         ? "needs-attention"
-        : status !== "ready" || (documentId && savedBasis.status !== "verified")
+        : status !== "ready" || (documentId && savedBasis.status === "unavailable")
           ? "checking"
           : !documentId
-            ? markdown.trim() ? "unsaved" : "draft"
+            ? hasAdventureContent(title, markdown) ? "unsaved" : "draft"
             : savedPlanDirty ? "unsaved" : lastSavedAt ? "saved" : "checking";
   const canSavePlan = !saving && !fidelityBlocked && !createUncertain && !recoveryConflict
-    && !(uncertainCreateDraft && !documentId) && Boolean(markdown.trim());
+    && !(uncertainCreateDraft && !documentId) && Boolean(markdown.trim() || ((!documentId || savedBasis.status === "server-draft") && title.trim()));
   const canStartPlayFromSavedPlan = Boolean(
     documentId
     && documentIdRef.current === documentId
