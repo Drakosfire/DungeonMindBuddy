@@ -113,10 +113,6 @@ from apps.live_control_server.routes.index_graph import router as index_graph_ro
 from apps.live_control_server.routes.native_graph_explorer import (
     router as native_graph_explorer_router,
 )
-from apps.live_control_server.services.hermes_graph_agent_host import (
-    get_hermes_graph_agent_host,
-    shutdown_hermes_graph_agent_host,
-)
 from apps.live_control_server.services.dms_principal import (
     DMS_SESSION_COOKIE_NAME,
     DmsPrincipalResolver,
@@ -579,7 +575,6 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     configure_turn_trace_logging()
     from apps.live_control_server.services.build_jev_runtime import prepare_default_build_runtime
     _application.state.build_jev_runtime_factory = prepare_default_build_runtime()
-    get_hermes_graph_agent_host()
     evidence_cleanup = None
     document_reconciliation = None
     support_reconciliation = None
@@ -623,7 +618,6 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await markdown_reader
         if visual_reader is not None:
             await visual_reader
-        shutdown_hermes_graph_agent_host()
         _application.state.build_jev_runtime_factory = None
         if dms_http_client is not None:
             await dms_http_client.aclose()

@@ -345,20 +345,24 @@ def test_route_propagates_authenticated_annotation_subject(context, monkeypatch)
 def test_ordinary_ingest_selection_dispatch_is_conversation_only(
     context, application_state_dsn, monkeypatch,
 ):
-    from apps.live_control_server.services import hermes_agent_runtime
-    from tests.test_hermes_agent_runtime import _FakeHost, _hermes_ok_result
+    from apps.live_control_server.services.saved_discussion import SavedDiscussion, _question
+    from apps.live_control_server.services.agent_runtime import AgentRuntimeResult
+    calls = []
 
-    host = _FakeHost(_hermes_ok_result())
-    monkeypatch.setattr(hermes_agent_runtime, "get_hermes_graph_agent_host", lambda: host)
+    def run(self, invocation):
+        calls.append(invocation)
+        return AgentRuntimeResult(status="ok", final_text="Selection received")
+
+    monkeypatch.setattr(SavedDiscussion, "run", run)
     request = request_for(context)
     response = execute(context, request, None, AgentConversationService())
     assert response.answer.status == "ok"
-    dispatched, = host.calls
+    dispatched, = calls
     assert dispatched.input_kind == "server_assembled_saved_work"
-    assert dispatched.capability_policy.graph_scope is None
-    assert dispatched.capability_policy.enabled_tool_names == ()
-    assert "Ari 🐉" in dispatched.question
-    assert "not admitted World facts" in dispatched.question
+    assert dispatched.context_packet.world_scope is None
+    assert dispatched.capability_policy.surface_actions == ()
+    assert "Ari 🐉" in _question(dispatched)
+    assert "not admitted World facts" in _question(dispatched)
     replay = execute(context, request, None, AgentConversationService())
     assert replay.answer.text == response.answer.text
-    assert len(host.calls) == 1
+    assert len(calls) == 1

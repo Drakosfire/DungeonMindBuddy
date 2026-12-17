@@ -125,9 +125,7 @@ from apps.live_control_server.services.agent_world_graph_query_context import (
     AgentWorldGraphQueryContextRequest,
     resolve_agent_world_graph_query_context,
 )
-from apps.live_control_server.services.hermes_agent_runtime import (
-    default_hermes_agent_runtime,
-)
+from .saved_discussion import SavedDiscussion
 from apps.live_control_server.services.hermes_graph_agent_contract import (
     validate_terminal_failure_record,
 )
@@ -9068,7 +9066,7 @@ def execute_agent_turn(
                 elif request.surface.surface_id == "play" and native_surface_sources:
                     selected_runtime = default_play_pi_runtime()
                 else:
-                    selected_runtime = default_hermes_agent_runtime()
+                    selected_runtime = SavedDiscussion()
             descriptor = descriptor_for_runtime(selected_runtime)
     except Exception as exc:
         running_turn = _stop_claim_renewer(renewer, running_turn)
@@ -9296,7 +9294,7 @@ def execute_agent_turn(
                     for previous in recent if previous.status == "completed" and previous.assistant_text)
                 for previous in recent:
                     if previous.status == "completed":
-                        dialogue.extend([{"role": "user", "content": previous.user_text},
+                        dialogue.extend([{"role": "user", "content": meta.user_text},
                                          {"role": "assistant", "content": previous.assistant_text or ""}])
                 from application_state.build_proposal.service import BuildProposalService
                 proposals = BuildProposalService().list(capability.basis.world_id, capability.conversation_id)
@@ -9664,6 +9662,19 @@ def execute_agent_turn(
             invocation = replace(
                 assembly.invocation, plan_continuity_turn=plan_continuity
             )
+            if type(selected_runtime) is SavedDiscussion and running_turn is not None and running_turn.sequence > 1:
+                # The durable segment is the authority. Never load another work basis or provider profile.
+                prior = conversation_service.list_turns(
+                    canonical_world_id, running_turn.conversation_id, limit=6,
+                    before_sequence=running_turn.sequence,
+                )
+                dialogue = []
+                for previous in prior:
+                    meta = previous.envelope if isinstance(previous, MixedCompletedTurnV1) else previous
+                    if meta.status == "completed" and meta.provenance == running_turn.provenance:
+                        dialogue.extend([{"role": "user", "content": meta.user_text},
+                                         {"role": "assistant", "content": previous.assistant_text or ""}])
+                invocation = replace(invocation, conversation_history=dialogue)
             if (request.surface.surface_id in {"plan", "play"} and request.graph_request.mode == "none"
                     and running_turn is not None and conversation_service is not None and renewer is not None):
                 from .rules_only_runtime import RulesOnlyRuntime
@@ -9693,7 +9704,7 @@ def execute_agent_turn(
             if plan_continuity and result.status == "ok":
                 if not result.runtime_session_id:
                     raise AgentTurnServiceError(
-                        "Hermes did not return a persistent conversation session. "
+                        "Buddy did not return a persistent conversation session. "
                         "Choose New conversation to start fresh; the saved work was not changed.",
                         code="hermes_continuity_unavailable",
                         status_code=409,
@@ -9711,7 +9722,7 @@ def execute_agent_turn(
                         hermes_session_id=pointer.continuity_session_id,
                     )
                     raise AgentTurnServiceError(
-                        "Hermes could not resume the saved conversation. "
+                        "Buddy could not resume the saved conversation. "
                         "Choose New conversation to start fresh; the saved work was not changed.",
                         code="hermes_continuity_unavailable",
                         status_code=409,
@@ -9909,7 +9920,7 @@ def execute_agent_turn(
     if result is not None and plan_continuity and result.status == "ok":
         if not result.runtime_session_id:
             raise AgentTurnServiceError(
-                "Hermes did not return a persistent conversation session. "
+                "Buddy did not return a persistent conversation session. "
                 "Choose New conversation to start fresh; the saved work was not changed.",
                 code="hermes_continuity_unavailable",
                 status_code=409,
@@ -9927,7 +9938,7 @@ def execute_agent_turn(
                 hermes_session_id=pointer.continuity_session_id,
             )
             raise AgentTurnServiceError(
-                "Hermes could not resume the saved conversation. "
+                "Buddy could not resume the saved conversation. "
                 "Choose New conversation to start fresh; the saved work was not changed.",
                 code="hermes_continuity_unavailable",
                 status_code=409,

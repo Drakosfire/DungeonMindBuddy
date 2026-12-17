@@ -148,7 +148,7 @@ def test_ordinary_plan_factory_failure_does_not_fallback_or_dispatch(plan_adapte
     def unavailable():
         raise RuntimeError('Synthetic unavailable runtime')
     monkeypatch.setattr(plan_jev_harness,'default_plan_jev_runtime',unavailable)
-    monkeypatch.setattr(agent_turn_service,'default_hermes_agent_runtime',lambda:pytest.fail('Unexpected Plan fallback'))
+    monkeypatch.setattr(agent_turn_service,'SavedDiscussion',lambda:pytest.fail('Unexpected Plan fallback'))
     with pytest.raises(AgentTurnServiceError) as failed:
         execute_agent_turn(plan_adapter.request,**kwargs)
     assert failed.value.code=='runtime_unavailable'

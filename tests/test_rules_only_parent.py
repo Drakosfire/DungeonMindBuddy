@@ -409,3 +409,29 @@ def test_rules_only_uncapped_cap_cannot_hide_behind_null_alias():
     runtime, view, delegated = _authorization_probe(budget, body)
     assert not runtime.authorize(view)
     assert delegated == [] and runtime.failure is not None
+
+
+@pytest.mark.parametrize("surface", ["plan", "play"])
+def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, surface):
+    import httpx
+    from apps.live_control_server.services.saved_discussion import SavedDiscussion
+
+    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, surface)
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    calls = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        assert [tool["name"] for tool in body["tools"]] == ["lookup_rules"]
+        assert body["store"] is False
+        return httpx.Response(200, json={"status": "completed", "output": [{
+            "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": "Let's discuss your note."}]}]})
+
+    runtime = SavedDiscussion(transport=httpx.MockTransport(respond))
+    response = execute(runtime)
+    assert response.answer.text == "Let's discuss your note."
+    assert execute(runtime, replay=True).answer.text == response.answer.text
+    assert len(calls) == 1
+    assert read_retained() == retained

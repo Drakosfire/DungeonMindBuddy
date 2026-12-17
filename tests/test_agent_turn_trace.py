@@ -1082,8 +1082,6 @@ def test_uvicorn_launch_enables_only_trace_logger_and_is_idempotent(monkeypatch)
         from types import SimpleNamespace
         from apps.live_control_server import main
         monkeypatch.setattr("apps.live_control_server.services.build_jev_runtime.prepare_default_build_runtime", lambda: None)
-        monkeypatch.setattr(main, "get_hermes_graph_agent_host", lambda: None)
-        monkeypatch.setattr(main, "shutdown_hermes_graph_agent_host", lambda: None)
         async def startup():
             async with main.lifespan(SimpleNamespace(state=SimpleNamespace())):
                 pass
