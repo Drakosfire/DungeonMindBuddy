@@ -68,3 +68,19 @@ Guest build elapsed 19.45 s before and 17.31 s after in single trials.
 Both variants matched their original dist trees byte for byte and differed
 from each other. This proves invalidation and local reuse only. Compare hosted
 transfer and total publish time before enabling a shared cache by default.
+
+## Delivery record
+
+| Change | Evidence | Open verification |
+| --- | --- | --- |
+| #7496 SSH and public status | Both lane scripts exercised with simulated faults | Match live UTC to host admission, proxy logs and runner results |
+| #7497 run observer | Followed 49984956677 from in progress to success | Identify the next real polling 502 |
+| #7499 compatible dispatch | Protected reusable workflow and immutable receipt tests | First authorized compatible activation |
+| #7500 inventory | Hosted 49986127173 took full path for workflow change | Confirm hosted skip on eligible diff and assess rules coverage |
+| #7501 UI layer | Byte-identical builds with guest Graph off and on | Include transfer costs in hosted cache decision |
+
+[Batch before dispatch](../Runbooks/RUNBOOK-buddy-actions-cutover.md#combine-compatible-work-before-dispatch)
+using existing release ownership and PR receipts. Never cancel a submitted
+request to create a batch. On the next compatible burst record the included
+PRs, publications avoided, activation count and per-change verification.
+The first live cohort and final measurements are outstanding.
