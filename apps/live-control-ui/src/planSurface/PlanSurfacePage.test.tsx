@@ -278,9 +278,42 @@ it.each([
     loaded_revision: record.revision,
   });
   render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
-  await screen.findByText(/This Plan does not belong to the selected World/);
+  await screen.findByText(/This Adventure is unavailable in the selected World/);
   expect(screen.queryByText("Unverified content")).not.toBeInTheDocument();
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(1);
+});
+
+it.each(["blank", "saved"])("recovers from a rejected Adventure into a %s Adventure", async target => {
+  const record = mockSavedPlanForAgent();
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const snapshot = await read(record.document_id);
+  read.mockClear();
+  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=rejected`);
+  const key = worldPlanLocalDraftKey(worldId);
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: "rejected", revision: 6, title: "Earlier draft", markdown: "Private edits",
+  }));
+  read.mockResolvedValueOnce({ ...snapshot, record: { ...record, document_id: "rejected", world_id: "other" },
+    markdown: "Unverified content" });
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByText("Couldn’t load Adventure");
+  expect(screen.queryByText("Save needs attention")).toBeNull();
+  const selector = screen.getByLabelText("Adventure document");
+  expect(selector).toBeEnabled();
+  if (target === "blank") {
+    fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
+    expect(read).toHaveBeenCalledTimes(1);
+  } else {
+    fireEvent.change(selector, { target: { value: record.document_id } });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  }
+  await waitFor(() => expect(screen.getByLabelText("Adventure document")).toBeEnabled());
+  expect(screen.queryByText("Couldn’t load Adventure")).toBeNull();
+  expect(localStorage.getItem(planDocumentDraftKey(key, "rejected"))).toContain("Private edits");
+  expect(screen.getByLabelText("Adventure document")).toHaveValue(target === "blank" ? "" : record.document_id);
+  expect(window.location.search).not.toContain("rejected");
+  expect(screen.queryByText("Unverified content")).toBeNull();
 });
 
 it("opens an exact hosted Plan with one snapshot read", async () => {

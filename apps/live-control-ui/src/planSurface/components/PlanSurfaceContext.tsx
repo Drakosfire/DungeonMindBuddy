@@ -21,6 +21,7 @@ export interface WorldPlanSurfaceContextProps {
   inventoryStatus?: "loading" | "ready" | "error";
   onRetryInventory?: () => void;
   disabled?: boolean;
+  rejected?: boolean;
   onSelect: (documentId: string) => void;
   onNewPlan: () => void;
   toolbar?: ReactNode;
@@ -35,6 +36,7 @@ export function WorldPlanSurfaceContext({
   inventoryStatus = "ready",
   onRetryInventory,
   disabled = false,
+  rejected = false,
   onSelect,
   onNewPlan,
   toolbar,
@@ -56,13 +58,14 @@ export function WorldPlanSurfaceContext({
       data-testid="world-plan-document-select"
       aria-label="Adventure document"
       aria-busy={inventoryStatus === "loading"}
-      value={documentId ?? ""}
+      value={rejected ? "__unavailable__" : documentId ?? ""}
       disabled={disabled}
       onChange={(event) => event.target.value ? actions.current.onSelect(event.target.value) : actions.current.onNewPlan()}
     >
+      {rejected && <option disabled value="__unavailable__">Choose an Adventure…</option>}
       <option value="">New Adventure</option>
       {inventoryStatus === "loading" && <option disabled>Loading saved Adventures…</option>}
-      {documentId && fallbackTitle && (
+      {!rejected && documentId && fallbackTitle && (
         <option value={documentId}>{fallbackTitle}</option>
       )}
       {records.map((record) => (
@@ -71,7 +74,7 @@ export function WorldPlanSurfaceContext({
         </option>
       ))}
     </SurfaceContextSelect>
-  ), [disabled, documentId, fallbackTitle, inventoryStatus, records]);
+  ), [disabled, rejected, documentId, fallbackTitle, inventoryStatus, records]);
 
   const content = useMemo(() => (
     <SurfaceContextModule className="plan-surface-context">
@@ -85,7 +88,7 @@ export function WorldPlanSurfaceContext({
             }}>Retry loading saved Adventures</button>
           </SurfaceContextStatus>
         )}
-        {documentId ? (
+        {documentId || rejected ? (
           <SurfaceNavbarIconButton icon="new" label="New Adventure" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
         ) : null}
         {toolbar}
