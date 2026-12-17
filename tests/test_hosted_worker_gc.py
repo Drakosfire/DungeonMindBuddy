@@ -74,3 +74,20 @@ def test_drain_deadline_does_not_cancel_or_restart_work(monkeypatch):
         assert await task
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("environment, supplied, expected", [
+    ("production", None, "1"),
+    ("production", "0", "0"),
+    ("development", None, None),
+])
+def test_hosted_build_enrollment_default(monkeypatch, environment, supplied, expected):
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", environment)
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", supplied or "")
+    if supplied is None:
+        monkeypatch.delenv("DMB_BUILD_AUTOSAVE")
+
+    async def app(scope, receive, send):
+        assert hosted_worker.os.environ.get("DMB_BUILD_AUTOSAVE") == expected
+
+    asyncio.run(hosted_worker.with_startup_gc(app)({"type": "lifespan"}, None, None))
