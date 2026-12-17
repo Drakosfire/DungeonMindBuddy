@@ -8,6 +8,20 @@ locates its entry points.
 
 ## Shared navigation and page identity
 
+**Stable navigation from first paint is mandatory.** Reserve the final route's
+navigation and toolbar space before loading the World, document or processing
+status. Fill those slots in place. Keep loading, empty and error messages within
+the reserved layout. Preserve focus and keep controls and the content below
+them stationary as data arrives. Only user actions or viewport changes should
+alter the layout.
+
+Verify cold deep links, reloads and document switches on desktop and phone
+with delayed and failed responses. Compare header height, control positions
+and the top of the content at every visible transition from first paint through
+settlement. Fail review on any loading-induced shift, even if the final layout
+fits. In Build the combined rows must stay within roughly one twelfth of the
+viewport height throughout.
+
 - Keep the workspace navigation in the shared shell. Show the same destinations
   in the same order across surfaces, make the active destination recognizable,
   and keep navigation visible by default. The compass collapses it. Carry the
