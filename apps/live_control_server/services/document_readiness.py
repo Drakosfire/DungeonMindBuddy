@@ -1,4 +1,4 @@
-"""Explicit processing of enrolled Build documents. No HTTP activation in R2."""
+"""Explicit processing of enrolled Build documents. Reserve processing in the same transaction as readiness."""
 
 from typing import Literal
 from uuid import UUID
@@ -16,10 +16,23 @@ def _validate_worldbuilding_class(document_class: str | None) -> None:
         raise ApplicationStateValidationError("Choose a supported Worldbuilding document class before processing")
 
 
+def processing_profile(recap: bool) -> str:
+    if recap:
+        from graph_memory.extraction.recap_extraction_profile import resolve_legacy_graph_extraction_profile
+        from graph_memory.extraction.bounded_recap_execution import DEEPSEEK_MODEL
+        name, version = resolve_legacy_graph_extraction_profile("category_baseline")
+        return f"{name}@{version}:{DEEPSEEK_MODEL}"
+    from graph_memory.extraction.worldbuilding_extraction_profile import (
+        WORLDBUILDING_PROFILE_ID, WORLDBUILDING_PROFILE_VERSION,
+    )
+    return f"{WORLDBUILDING_PROFILE_ID}@{WORLDBUILDING_PROFILE_VERSION}"
+
+
 def request_processing(
     *, world_id: str, document_id: str, expected_revision: int,
     expected_content_sha256: str, kind: Literal["worldbuilding", "recap"],
     campaign_id: str | None = None, session: int | None = None,
+    request_id: UUID | None = None, subject: str | None = None, binding_token: str | None = None,
 ) -> DocumentRevisionWork:
     """Caller must authorize processing in this World before invoking this service.
 
@@ -38,7 +51,16 @@ def request_processing(
         recap_binding = (binding.native_world_id, binding.binding_version)
     elif kind != "worldbuilding" or session is not None:
         raise ApplicationStateValidationError("Invalid processing target")
+    if request_id is not None:
+        from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+        from application_state.errors import ApplicationStateConflictError
+        if kind == "worldbuilding":
+            binding = resolve_managed_world_binding(world_id)
+        if binding_token != recap_ingest_context.recap_binding_token(binding):
+            raise ApplicationStateConflictError("World binding changed")
+        recap_binding = (binding.native_world_id, binding.binding_version)
     return schedule_verified_page(
+        request_id=request_id, subject=subject, binding=binding_token, profile=processing_profile(kind == "recap"),
         world_id=world_id, document_id=UUID(document_id), expected_revision=expected_revision,
         expected_content_sha256=expected_content_sha256, campaign_id=campaign_id, session=session,
         recap_binding=recap_binding, validate_worldbuilding_class=_validate_worldbuilding_class,

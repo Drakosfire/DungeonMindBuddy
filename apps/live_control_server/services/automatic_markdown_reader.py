@@ -151,6 +151,89 @@ def _current(work: DocumentRevisionWork) -> bool:
     ) == [work]
 
 
+def _process_reserved(root, work, saved, operation):
+    """Only the winner of queued -> reading may enter the extraction path.
+
+    Every later lease holder may recover retained output and resume the
+    publication journal. Missing output cannot prove the provider never ran.
+    """
+    from application_state.ingest import processing_operation as operations
+    from apps.live_control_server.services.automatic_markdown_publication import (
+        publish_markdown_run, publish_recap_run,
+    )
+    from apps.live_control_server.services.automatic_recap_reader import recap_reader_request_id
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from apps.live_control_server.services.recap_ingest_context import (
+        recap_binding_token, resolve_verified_recap_campaign,
+    )
+
+    def current():
+        if operation["subject"] is not None:
+            from apps.live_control_server.services.hosted_native_graph_access import _owned_world
+            _owned_world(operation["subject"], work.world_id)
+        if work.is_recap:
+            target = resolve_verified_recap_campaign(
+                managed_world_id=work.world_id, campaign_id=work.campaign_id,
+            )
+        elif operation["binding"]:
+            target = resolve_managed_world_binding(work.world_id)
+        if operation["binding"] and recap_binding_token(target) != operation["binding"]:
+            return False
+        return _current(work)
+
+    from apps.live_control_server.services.document_readiness import processing_profile
+    from application_state.ingest.document_publication import read_publication_assessment
+    if operation["profile"] != processing_profile(work.is_recap):
+        return False
+    digest = operation["assessment_digest"]
+    if digest and read_publication_assessment(work.work_id, digest) is None:
+        operations.transition(work.work_id, "unknown")
+        return False
+    if operation["state"] in {"failed", "finished"} or not current():
+        return False
+    if work.is_recap:
+        binding_version = resolve_managed_world_binding(work.world_id).binding_version
+        attempt = recap_reader_request_id(work, binding_version, 1)
+        run = recover_recap_reader_run(root, work, binding_version, 1)
+    else:
+        attempt = markdown_reader_request_id(work, 1)
+        run = _recover(work, 1)
+    if operation["state"] == "queued" and run is None:
+        if not operations.begin(work.work_id, attempt):
+            return False
+        try:
+            if work.is_recap:
+                run = read_saved_recap_run(root, work, saved, is_current=current)
+            else:
+                body = BuildWorldbuildingLaunchRequest(
+                    request_id=attempt, document_id=work.source_id,
+                    managed_world_id=work.world_id, expected_revision=saved.page.object_revision,
+                    expected_content_sha256=work.content_sha256,
+                    profile_id=WORLDBUILDING_PROFILE_ID, profile_version=WORLDBUILDING_PROFILE_VERSION,
+                )
+                run, _ = reserve_build_worldbuilding(root, body, automatic=True)
+                if run.status == ExtractionRunStatus.DRAFT and current():
+                    run = execute_reserved_build_worldbuilding(root, body, run)
+        except Exception:
+            operations.transition(work.work_id, "unknown")
+            raise
+    if run is None or run.status != ExtractionRunStatus.REVIEWABLE:
+        failed = run is not None and run.status == ExtractionRunStatus.FAILED
+        operations.transition(work.work_id, "failed" if failed else "unknown", getattr(run, "run_id", None))
+        return False
+
+    operations.transition(work.work_id, "publishing", run.run_id)
+    if work.is_recap:
+        done = publish_recap_run(root, work, run, saved, is_current=current)
+    else:
+        done = publish_markdown_run(root, work, run, saved.page.object_revision, is_current=current)
+    if not done or not current():
+        return False
+    return complete_document_work(work, lambda conn, _: operations.transition(
+        work.work_id, "finished", run.run_id, conn,
+    ))
+
+
 def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
     """Run at most one attempt for current work and fence completion to its revision."""
     with claim_markdown_import_work(work) as claimed:
@@ -160,6 +243,13 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
         if current is None:
             return False
         _, saved = current
+        from application_state.ingest.processing_operation import get_operation
+        operation = get_operation(work.work_id)
+        if operation is not None:
+            return _process_reserved(root, work, saved, operation)
+        from application_state.ingest.document_work import requires_processing_intent
+        if requires_processing_intent(work.world_id, work.source_id):
+            return False
         revision = saved.revision
         if work.is_recap:
             from apps.live_control_server.services.automatic_markdown_publication import publish_recap_run

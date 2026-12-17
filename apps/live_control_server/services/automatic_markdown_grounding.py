@@ -90,7 +90,12 @@ def _assess_batch(work_id, model_id, batch, verdicts):
         "instructions": _instructions_for_claims(body), "schema": _Response.model_json_schema(), "input": body, "model": model_id,
     }, sort_keys=True).encode()).hexdigest()
     previous = read_publication_assessment(work_id, request_sha256)
-    receipt = previous if previous is not None else _request_assessment(model_id, body)
+    if previous is None:
+        from application_state.ingest.processing_operation import claim_assessment
+        claim_assessment(work_id, request_sha256)
+        receipt = _request_assessment(model_id, body)
+    else:
+        receipt = previous
     parsed = _Response.model_validate(receipt["response"])
     ordered = {judgment.index: judgment.verdict for judgment in parsed.judgments}
     if len(parsed.judgments) != len(batch) or set(ordered) != set(range(len(batch))):
