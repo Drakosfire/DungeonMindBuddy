@@ -36,6 +36,12 @@ locates its entry points.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.
 - In Build, open New page for Blank page or Import a document. The Open Build document icon uses the Build picker. The shared Open document control still opens a reference. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
+- In compact Build, use a continuous chrome surface with a fine divider.
+  Underline the active route and selected document type. Let the title
+  share the document's serif character. Reserve the filled accent for
+  the current processing action or receipt. Keep prior results secondary.
+  Use a vertical timeline for existing receipt history. Preserve authored
+  Markdown themes and the chosen paper preset.
 - Keep desktop destinations and utilities in one navigation row. Put creation
   inside the World switcher above its list. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World

@@ -41,9 +41,9 @@
   min-height:var(--build-hit);height:var(--build-hit);padding-block:0;box-sizing:border-box;
 }
 .build-compact .build-title-slot {flex:1 1 9rem;min-width:0}
-.build-compact .build-title-slot strong {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.build-compact .build-title-slot strong {font:600 1rem/1.2 var(--build-title-font);display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .app-chrome-header .build-title-slot .build-starter-title {
-  font:600 1rem var(--ui-font-body,system-ui); margin:0; padding:0 .2rem;
+  font:600 1rem/1.2 var(--build-title-font); margin:0; padding:0 .2rem;
   width:100%; max-width:none; min-width:0; height:var(--build-hit); text-overflow:ellipsis;
   color:var(--ui-text-primary);background:transparent;border:0;
 }
@@ -56,7 +56,6 @@
   border:1px solid var(--ui-border-subtle);font:inherit;font-size:.8rem;
 }
 .build-compact .build-source-mode-toggle__button[aria-pressed=true] {color:var(--ui-accent-action);border-color:currentColor}
-.build-compact .build-process-strip > button.surface-context-action {background:var(--ui-accent-action);color:#17191d;font-weight:600}
 .build-compact .build-process-strip > button:disabled {opacity:.7}
 .build-compact .build-process-strip .surface-context-popover > button span {
   display:block;max-width:16vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
@@ -145,4 +144,119 @@
 }
 @media(max-width:355px) {
  .build-compact .build-process-strip:has(.build-history-short) .build-target-menu > button span {max-width:7vw}
+}
+
+/* The World Remembers — keep two quiet rows above the reading surface. */
+.app-chrome-header:has(.build-compact) {
+  --build-highlight: color-mix(in srgb, var(--ui-accent-action) 72%, white);
+  --build-title-font: var(--ui-font-document, Georgia, serif);
+  background: var(--ui-background-chrome);
+  box-shadow: none;
+}
+.app-chrome-header:has(.build-compact) :is(.app-site-nav--compact, .surface-context-host) {
+  background: var(--ui-background-chrome);
+  border-color: var(--ui-border-subtle);
+  box-shadow: none;
+  border-radius: 0;
+}
+.app-chrome-header:has(.build-compact) .app-site-nav__routes a {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 400;
+  border-radius: 0;
+  color: var(--ui-text-secondary);
+}
+.app-chrome-header:has(.build-compact) .app-site-nav__routes a.active {
+  color: var(--ui-text-primary);
+  box-shadow: inset 0 -2px var(--build-highlight);
+}
+.app-chrome-header:has(.build-compact) :is(.app-site-nav__routes a, .app-nav-compass,
+  .app-world-selector__switch, .app-nav-account > summary, .app-nav-appearance,
+  .document-window-open, .app-world-graph-status__trigger, .app-nav-utilities > button, .app-nav-world-context > button,
+  .build-compact .surface-navbar-icon, .build-compact .build-document-selector--context button
+):not(:hover, :focus-visible, [aria-expanded=true]:not(.app-nav-compass), [role=dialog] *, dialog *) {
+  border-color: transparent;
+  background: transparent;
+}
+.app-chrome-header:has(.build-compact) .app-site-nav__routes a:hover {
+  background: var(--ui-border-subtle);
+  color: var(--ui-text-primary);
+}
+.app-chrome-header .build-compact .build-title-slot input:is(:hover,:focus-visible) {
+  background: var(--ui-background-app);
+}
+.app-chrome-header .build-compact [data-testid="build-document-create-open"] {
+  color: var(--build-highlight);
+  font-weight: 600;
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button {
+  border-color: transparent;
+  border-radius: 0;
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button[aria-pressed=true] {
+  color: var(--ui-text-primary);
+  box-shadow: inset 0 -2px var(--build-highlight);
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button:hover {
+  background: var(--ui-border-subtle);
+}
+.app-chrome-header .build-compact :is(.build-process-strip > button.surface-context-action,
+  .build-receipt-menu > button.surface-context-action:not(:has(.build-history-short))) {
+  background: var(--build-highlight);
+  border-color: transparent;
+  color: var(--ui-background-app);
+  font-weight: 600;
+  border-radius: var(--ui-radius-sm);
+}
+.build-compact .build-receipt-menu > button [role=status] {color: inherit}
+.app-chrome-header .build-compact :is(.build-process-strip > button, .build-receipt-menu > button):enabled:hover {
+  filter: brightness(1.08);
+}
+.build-compact .surface-context-popover__panel .surface-context-popover__title {
+  color: var(--build-highlight);
+  letter-spacing: .105em;
+  margin-bottom: .65rem;
+}
+.build-compact .build-receipt-menu .build-processing-receipt {
+  color: var(--ui-text-secondary);
+  padding: .25rem 0;
+  line-height: 1.55;
+}
+.build-compact .build-processing-receipt :is([role=status],li) {
+  flex-direction: column;
+  gap: .28rem;
+}
+.build-compact .build-processing-receipt [role=status] > strong:last-of-type {
+  color: var(--ui-text-primary);
+  font: 500 1.25rem/1.25 var(--build-title-font);
+  margin-bottom: .25rem;
+}
+.build-compact .build-processing-receipt a {color: var(--build-highlight)}
+.build-compact .build-processing-receipt details {margin-top: .65rem}
+.build-compact .build-processing-receipt li {
+  position: relative;
+  margin-left: .3rem;
+  border-inline-start: 1px solid var(--ui-border-strong);
+  padding: .35rem 0 .8rem 1rem;
+}
+.build-compact .build-processing-receipt li::before {
+  content: "";
+  position: absolute;
+  inset: .75rem auto auto -.28rem;
+  width: .5rem;
+  height: .5rem;
+  background: var(--build-highlight);
+  border-radius: 50%;
+}
+.build-compact .build-processing-receipt li strong {color: var(--ui-text-primary)}
+.build-compact .build-processing-receipt time {font-size: .8rem}
+
+.workspace-frame:has(.build-compact) .build-workspace-projection .build-surface-shell {
+  border-color: color-mix(in srgb, var(--ui-border-paper) 55%, var(--ui-background-paper));
+  border-radius: var(--ui-radius-sm);
+  box-shadow: inset 0 0 1.5rem color-mix(in srgb, var(--ui-border-paper) 10%, transparent);
+}
+.workspace-frame:has(.build-compact) .build-surface-editor .ProseMirror > p:not([data-md-theme], [data-md-theme] *) {
+  line-height: 1.59;
+  margin-block-end: .94em;
 }
