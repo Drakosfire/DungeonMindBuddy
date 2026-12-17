@@ -19,3 +19,11 @@ Deliver serially from current main. Record PRs, evidence and outstanding decisio
 ## Acceptance
 
 Compare next 50 eligible routine releases against the study. Report failures separately, first-attempt success, successful p90 including retries, public 5xx duration and merge-to-verified time by revision. Targets are at most one transport retry per 50, routine p90 below 90 s (139 s baseline), warm backend publication below 90 s (126 s mixed baseline), one dispatch and zero duplicate activations. Report missing samples explicitly. Keep migration backups, restore proof, branch protections and recovery checks.
+
+## Transport evidence · 16 December
+
+Paired first and final job logs for the 15 initial SSH timeouts. Fourteen
+eventually succeeded. All pairs used runner 2.338.2 and image version
+20261111.635. None contained HTTP 502 or Bad Gateway. These logs cannot
+observe agent polling. Both deploy lanes now distinguish SSH phases and
+label public check failures. Host correlation and live verification remain open.
