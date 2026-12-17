@@ -1,4 +1,4 @@
-import {authenticatedApiFetch, LiveApiError} from './liveApi';
+import {readRun as read} from './buildExtractionResponse';
 import type {ExtractionRunStatusResponse} from './types';
 import type {SessionEvidenceRef} from '../playSurface/review/sessionEvidenceApi';
 
@@ -35,13 +35,13 @@ export function assertRecapLaunchBinding(request:BuildRecapLaunchRequest,respons
     throw new Error('The extraction does not match the saved Recap request and World.');
   }
 }
-async function read(path:string,init?:RequestInit):Promise<ExtractionRunStatusResponse>{
-  const {response}=await authenticatedApiFetch(path,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}});
-  const body=await response.json();
-  if(!response.ok)throw new LiveApiError(typeof body.detail==='string'?body.detail:'Recap extraction unavailable',response.status);
-  return body;
-}
-export const launchBuildRecap=(request:BuildRecapLaunchRequest)=>read('/api/live/graph-preview/build-recap-launches',{
+// Keep historical request IDs readable even if creation limits change.
+export const validNewRecapRequest = (request: BuildRecapLaunchRequest) =>
+  validRecapRequest(request) && request.session <= 2147483647;
+export async function launchBuildRecap(request: BuildRecapLaunchRequest) {
+  if (!validNewRecapRequest(request)) throw new Error("Choose a valid recap session (1–2147483647).");
+  return read('/api/live/graph-preview/build-recap-launches',{
   method:'POST',body:JSON.stringify(request)});
+}
 export const recoverBuildRecap=(request:BuildRecapLaunchRequest)=>read(`/api/live/graph-preview/build-recap-launches/${encodeURIComponent(request.request_id)}?`+
   new URLSearchParams({document_id:request.document_id,managed_world_id:request.managed_world_id}));

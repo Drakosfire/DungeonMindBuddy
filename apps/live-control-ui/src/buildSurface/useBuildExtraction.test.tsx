@@ -351,6 +351,25 @@ describe("useBuildExtraction", () => {
     expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
   });
 
+  it("does not report completion when the exact automatic read failed", async () => {
+    const sha = "a".repeat(64);
+    writeCleanLocal(DOC_A, 2, sha);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
+    vi.mocked(worldApi.readAutomaticMarkdownStatus).mockResolvedValue({
+      state:"complete", run_id:RUN_A, document_revision:2, run_document_revision:2, source_content_sha256:sha,
+    });
+    vi.mocked(liveApi.getExtractionRunStatus).mockRejectedValue(new liveApi.LiveApiError("<html>secret",502));
+    const {result} = renderHook(
+      () => useBuildExtraction({documentId:DOC_A, worldId:"managed-a"}),
+      {wrapper:extractionWrapper(DOC_A)},
+    );
+    await waitFor(() => expect(result.current.error).toContain("HTTP 502"));
+    expect(result.current.error).not.toContain("secret");
+    expect(result.current.statusLabel).toContain("Checking again");
+    expect(result.current.automaticComplete).toBe(false);
+    expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
+  });
+
   it("keeps an automatic run informational after reopening its exact review URL", async () => {
     const sha = "a".repeat(64);
     writeCleanLocal(DOC_A, 2, sha);
@@ -1051,7 +1070,7 @@ describe("useBuildExtraction", () => {
     expect(result.current.run?.run_id).toBe(RUN_B);
     expect(result.current.run?.status).toBe("failed");
     expect(result.current.canOpenGraphReview).toBe(false);
-    expect(result.current.error).toMatch(/OPENAI_API_KEY/);
+    expect(result.current.error).toMatch(/Extraction failed/);
     expect(window.location.search).toContain(`extractionRunId=${RUN_B}`);
     expect(localStorage.getItem(`dmb.buildExtractionRun.${DOC_A}`)).toBe(RUN_B);
   });

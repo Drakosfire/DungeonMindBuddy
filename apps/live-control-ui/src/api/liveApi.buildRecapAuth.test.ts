@@ -5,6 +5,8 @@ const request={request_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   expected_content_sha256:'a'.repeat(64),managed_world_id:'public-park',
   campaign_id:'public-park-new-campaign',session:1,session_evidence:[]};
 const recovery=`/api/live/graph-preview/build-recap-launches/${request.request_id}?document_id=${request.document_id}&managed_world_id=public-park`;
+const prepared={run:{run_id:'saved',status:'prepared'},source_content_sha256:request.expected_content_sha256,
+  graph_review_handoff:{href:'/build?extractionRunId=saved'}};
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();});
 
 async function modules(base=''){
@@ -18,8 +20,8 @@ it('sends session CSRF on the real Build launch wrapper and authenticates recove
   const {recap}=await modules();
   const fetch=vi.spyOn(globalThis,'fetch')
     .mockResolvedValueOnce(Response.json({status:'active',csrf_token:'public-test-csrf'}))
-    .mockResolvedValueOnce(Response.json({run:{run_id:'saved'}}))
-    .mockResolvedValueOnce(Response.json({run:{run_id:'saved'}}));
+    .mockResolvedValueOnce(Response.json(prepared))
+    .mockResolvedValueOnce(Response.json(prepared));
   await recap.launchBuildRecap(request);
   await recap.recoverBuildRecap(request);
   expect(fetch).toHaveBeenCalledTimes(3);
@@ -34,7 +36,7 @@ it('sends session CSRF on the real Build launch wrapper and authenticates recove
 it.each(['launch','recover'])('sends a memory-only bearer for %s',async operation=>{
   const {live,recap}=await modules();
   live.setNativeGraphAccessToken('public-test-local-operator-token');
-  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({run:{run_id:'saved'}}));
+  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json(prepared));
   await (operation==='launch'?recap.launchBuildRecap(request):recap.recoverBuildRecap(request));
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(new Headers(fetch.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer public-test-local-operator-token');

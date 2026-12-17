@@ -1,4 +1,4 @@
-import {authenticatedApiFetch, LiveApiError} from './liveApi';
+import {readRun as read, readExtraction} from './buildExtractionResponse';
 import type {ExtractionRunStatusResponse} from './types';
 
 export interface BuildWorldbuildingLaunchRequest {
@@ -22,12 +22,6 @@ export function assertWorldbuildingLaunchBinding(request:BuildWorldbuildingLaunc
     ||Object.keys(request).some(key=>request[key as keyof BuildWorldbuildingLaunchRequest]!==launch.request?.[key as keyof BuildWorldbuildingLaunchRequest]))
     throw new Error('The extraction does not match the saved Worldbuilding request and World.');
 }
-async function read(path:string,init?:RequestInit):Promise<ExtractionRunStatusResponse>{
-  const {response}=await authenticatedApiFetch(path,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}});
-  const body=await response.json();
-  if(!response.ok)throw new LiveApiError(typeof body.detail==='string'?body.detail:'Worldbuilding extraction unavailable',response.status);
-  return body;
-}
 export const launchBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=>read('/api/live/graph-preview/build-worldbuilding-launches',{method:'POST',body:JSON.stringify(request)});
 export const recoverBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=>read(`/api/live/graph-preview/build-worldbuilding-launches/${encodeURIComponent(request.request_id)}?`+new URLSearchParams({document_id:request.document_id,managed_world_id:request.managed_world_id}));
 
@@ -40,9 +34,9 @@ export async function readAutomaticMarkdownStatus(
   documentId: string, worldId: string, signal: AbortSignal,
 ): Promise<AutomaticMarkdownStatus> {
   const query = new URLSearchParams({document_id:documentId,managed_world_id:worldId});
-  const {response} = await authenticatedApiFetch(
-    `/api/live/graph-preview/automatic-markdown-reader?${query}`, {signal,cache:"no-store"},
+  return readExtraction<AutomaticMarkdownStatus>(
+    `/api/live/graph-preview/automatic-markdown-reader?${query}`, {signal},
+    data => data?.state === "none" ||
+      (["pending","failed","complete","held"].includes(data?.state) && Number.isInteger(data.document_revision)),
   );
-  if (!response.ok) throw new LiveApiError("Automatic extraction status is unavailable", response.status);
-  return response.json();
 }
