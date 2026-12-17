@@ -1,5 +1,7 @@
 import {useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import {parseMarkdownAst} from "../tiptap/markdown/parseMarkdownAst";
+import {stripLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import type {Finding} from "../api/documentFindings";
 
 // The endpoint's byte interval was verified against committed Markdown. The
@@ -7,42 +9,62 @@ import type {Finding} from "../api/documentFindings";
 // Paint only unambiguous visible text. The verified quote stays in the panel
 // when the rich rendering cannot be mapped safely.
 export function passageRanges(root: HTMLElement, source: string, findings: Finding[]) {
-  const parts: {text: Text; start: number}[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let visible = "";
-  let block: Element | null = null;
-  for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
-    const parent = text.parentElement;
-    if (!parent || parent.closest('[contenteditable="false"],[hidden], [aria-hidden="true"]')) continue;
-    const next = parent.closest("p, h1, h2, h3, h4, h5, h6, pre, li, td, th");
-    if (parts.length && block !== next) visible += "\n";
-    block = next;
-    parts.push({text, start:visible.length});
-    visible += text.data;
-  }
   const ranges = new Map<string, Range>();
-  // A unique literal can be a hidden link destination while the same
-  // rendered word comes from formatted text elsewhere. Require agreement
-  // on the whole prose and the exact UTF-8 prefix, even for unique quotes.
-  if (visible.replace(/\s/g,"") !== source.replace(/\s/g,"")) return ranges;
+  const body = stripLeadingYamlFrontmatter(source);
+  // Match entire plain paragraphs in source order, separately for each
+  // literal. A formatted paragraph rendering the same text would change
+  // the multiplicity, making that group unsafe to paint.
+  const paragraphs = new Map<string,number[]>();
+  try {
+    for (const node of parseMarkdownAst(body.markdown).children) {
+      if (node.type !== "paragraph" || node.children.some(child=>child.type !== "text")) continue;
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) continue;
+      const value = body.markdown.slice(start,end);
+      if (!paragraphs.has(value)) paragraphs.set(value,[]);
+      paragraphs.get(value)!.push(body.removedLength+start);
+    }
+  } catch {
+    return ranges;
+  }
+  const rendered = new Map<string,Element[]>();
+  for (const element of root.matches("p") ? [root] : Array.from(root.children)) {
+    if (!element.matches("p")) continue;
+    const value = element.textContent ?? "";
+    if (!rendered.has(value)) rendered.set(value,[]);
+    rendered.get(value)!.push(element);
+  }
+  const pairs: {start:number; end:number; element:Element}[] = [];
+  for (const [value,starts] of paragraphs) {
+    const elements = rendered.get(value);
+    if (elements?.length !== starts.length) continue;
+    starts.forEach((start,index)=>pairs.push({start,end:start+value.length,element:elements[index]}));
+  }
   const bytes = new TextEncoder().encode(source);
-  const byIndex: number[] = [];
-  for (let i=0; i<visible.length; i++) if (!/\s/.test(visible[i])) byIndex.push(i);
-  const decoder = new TextDecoder();
-  for (const finding of findings) {
-    const {quote, start_byte} = finding;
+  const decoder = new TextDecoder("utf-8",{ignoreBOM:true});
+  for (const {quote,start_byte,key} of findings) {
     if (!quote || start_byte === null) continue;
-    const prefix = decoder.decode(bytes.subarray(0,start_byte)).replace(/\s/g,"");
-    const pos = byIndex[prefix.length];
-    if (pos === undefined || !visible.startsWith(quote,pos)) continue;
-    const end = pos + quote.length;
+    const offset = decoder.decode(bytes.subarray(0,start_byte)).length;
+    const pair = pairs.find(p=>p.start<=offset && offset+quote.length<=p.end);
+    if (!pair || pair.element.closest('[contenteditable="false"],[hidden],[aria-hidden="true"]')
+      || pair.element.querySelector('[contenteditable="false"],[hidden],[aria-hidden="true"],br')) continue;
+    const pos = offset-pair.start;
+    const end = pos+quote.length;
+    const walker = document.createTreeWalker(pair.element,NodeFilter.SHOW_TEXT);
+    const parts: {text:Text;start:number}[] = [];
+    let cursor = 0;
+    for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
+      parts.push({text,start:cursor});
+      cursor += text.length;
+    }
     const from = parts.find(part => part.start <= pos && pos < part.start + part.text.length);
     const to = parts.find(part => part.start < end && end <= part.start + part.text.length);
     if (!from || !to) continue;
     const range = document.createRange();
     range.setStart(from.text,pos-from.start);
     range.setEnd(to.text,end-to.start);
-    if (range.toString() === quote) ranges.set(finding.key,range);
+    if (range.toString() === quote) ranges.set(key,range);
   }
   return ranges;
 }

@@ -211,3 +211,16 @@ it("settles while reading history without dropping focus or repeating passage na
     else Reflect.deleteProperty(Range.prototype,"getBoundingClientRect");
   }
 });
+
+it("maps a plain paragraph independently of a formatted heading and hidden destination",()=>{
+  const root=document.createElement("div");
+  root.innerHTML='<h1>Session 31</h1><p><a href="Bridge">map</a> and <strong>Br</strong>idge</p><p>Café Bridge</p>';
+  const markdown="# Session 31\n\n[map](Bridge) and **Br**idge\n\nCafé Bridge";
+  const start_byte=new TextEncoder().encode(markdown.slice(0,markdown.lastIndexOf("Bridge"))).length;
+  const hidden=markdown.indexOf("Bridge");
+  const ranges=passageRanges(root,markdown,[{...item,start_byte,end_byte:start_byte+6},
+    {...item,key:"hidden",start_byte:hidden,end_byte:hidden+6}]);
+  expect(ranges.size).toBe(1);
+  expect(ranges.get(key)?.startContainer.parentElement).toBe(root.lastElementChild);
+  expect(ranges.get(key)?.toString()).toBe("Bridge");
+});
