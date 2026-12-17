@@ -1,3 +1,4 @@
+import {BuildProcessing} from "./BuildProcessing";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
@@ -20,6 +21,15 @@ interface BuildIngestToolbarProps {
 export function BuildIngestToolbar(props: BuildIngestToolbarProps) {
   const selected = useSelectedWorld();
   const worldId = selected.kind === "managed" ? selected.worldId : null;
+  const canvas = useMarkdownCanvasSession();
+  if (canvas.snapshot?.record?.require_processing_intent || canvas.record?.require_processing_intent) {
+    if (!worldId || canvas.record?.world_id !== worldId || canvas.record.document_id !== props.documentId) return null;
+    const content = <BuildProcessing key={JSON.stringify([props.documentId,worldId])} worldId={worldId} documentId={props.documentId}/>;
+    return props.target === undefined ? content : props.target ? createPortal(
+      <div className="build-extraction-entry"><details className="build-extraction-menu">
+        <summary>Processing</summary>{content}
+      </details></div>, props.target) : null;
+  }
   return <ScopedToolbar key={JSON.stringify([props.documentId, worldId])} {...props} worldId={worldId} />;
 }
 

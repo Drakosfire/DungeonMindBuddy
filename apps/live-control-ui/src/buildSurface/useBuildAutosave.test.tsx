@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MarkdownCanvasSessionValue } from "../markdownCanvas/MarkdownCanvasSession";
+import {useBuildSettings} from "./useBuildSettings";
 import { buildSavedAt, useBuildAutosave } from "./useBuildAutosave";
 
 const DOC_ID = "11111111-1111-4111-8111-111111111111";
@@ -43,6 +44,77 @@ function makeSession(overrides: Partial<MarkdownCanvasSessionValue> = {}): Markd
 
 describe("useBuildAutosave", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("advances pending settings only with a verified local body receipt", async () => {
+    vi.useFakeTimers();
+    sessionStorage.clear();
+    const initial = makeSession({phase:"committing",lastCommitReceipt:null});
+    const record = {...initial.record!,world_id:"garden",title:"Original",require_processing_intent:true};
+    const update = vi.fn().mockResolvedValue({ok:true,value:{...record,title:"Mine",revision:6}});
+    const start = {...initial, record, updateDocumentMetadata:update};
+    const view = renderHook((value:MarkdownCanvasSessionValue) => useBuildSettings(value),{
+      initialProps:start as MarkdownCanvasSessionValue,
+    });
+    act(()=>view.result.current!.change({title:"Mine"}));
+    const committed = {...record,revision:5};
+    view.rerender({...start,phase:"ready_clean",record:committed,lastCommitReceipt:{
+      document_id:DOC_ID,committed_record:committed,committed_revision:5,
+    } as MarkdownCanvasSessionValue["lastCommitReceipt"]});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(update).toHaveBeenCalledExactlyOnceWith({title:"Mine"});
+    view.unmount();
+    sessionStorage.clear();
+  });
+
+  it.each(["resolve","reload","unexpected revision"])("freezes unacknowledged settings across a conflicting body save (%s)", async outcome => {
+    vi.useFakeTimers();
+    sessionStorage.clear();
+    const initial = makeSession({phase:"committing",lastCommitReceipt:null});
+    const record = {...initial.record!,world_id:"garden",title:"Original",require_processing_intent:true};
+    const update = vi.fn().mockResolvedValue({ok:true,value:{...record,title:"Mine",revision:6}});
+    const start = {...initial, record, updateDocumentMetadata:update};
+    const replacement = {...start,phase:"ready_clean" as const,record:{...record,title:"Theirs",revision:5}};
+    const owner = (value:MarkdownCanvasSessionValue) => useBuildSettings(value);
+    const view = renderHook(owner,{initialProps:start as MarkdownCanvasSessionValue});
+    act(()=>view.result.current!.change({title:"Mine"}));
+    if (outcome !== "unexpected revision") {
+      view.rerender({...replacement,phase:"conflict"});
+      expect(view.result.current?.failed).toBe(true);
+    }
+    view.rerender(replacement);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1200);});
+    expect(update).not.toHaveBeenCalled();
+    expect(JSON.parse(sessionStorage.getItem(sessionStorage.key(0)!)!).revision).toBe(4);
+    if (outcome === "reload") view.unmount();
+    const active = outcome === "reload" ? renderHook(owner,{initialProps:replacement as MarkdownCanvasSessionValue}) : view;
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1200);});
+    expect(active.result.current?.fields.title).toBe("Mine");
+    expect(active.result.current?.failed).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    act(()=>active.result.current!.retry());
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(update).toHaveBeenCalledExactlyOnceWith({title:"Mine"});
+    active.unmount();
+    sessionStorage.clear();
+  });
+
+  it("bounds continuous typing without writing offline or on the wrong document", async () => {
+    vi.useFakeTimers();
+    let update = () => {};
+    const session = makeSession({phase:"ready_dirty", dirty:true, saveDisabled:false});
+    session.record!.require_processing_intent = true;
+    session.editor!.on = vi.fn((_event, listener) => { update = listener as () => void; return session.editor!; });
+    const {rerender} = renderHook(({value}) => useBuildAutosave(value), {initialProps:{value:session}});
+    for (let i = 0; i < 10; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); update(); });
+    }
+    expect(session.saveMarkdown).toHaveBeenCalledTimes(1);
+    rerender({value:{...session, settings:{offline:true} as MarkdownCanvasSessionValue["settings"]}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    rerender({value:{...session, documentId:"other"}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+    expect(session.saveMarkdown).toHaveBeenCalledTimes(1);
+  });
 
   it("keeps a recovered protected draft out of autosave", async () => {
     vi.useFakeTimers();

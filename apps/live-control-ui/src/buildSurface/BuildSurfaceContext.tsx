@@ -152,7 +152,10 @@ export function BuildSurfaceContext({
 
   const content = useMemo(
     () => {
-      const rename = session && !guest ? (
+      const rename = session?.settings && !guest ? (
+        <input aria-label="Page title" className="build-starter-title" value={session.settings.fields.title}
+          onChange={event => session.settings?.change({title:event.target.value})} />
+      ) : session && !guest ? (
         <BuildDocumentRenameControl
           currentTitle={displayTitle ?? ""}
           renaming={metadataBusy}
@@ -169,7 +172,7 @@ export function BuildSurfaceContext({
       <SurfaceContextModule label="" className="build-surface-context">
         {documentHeaderHost && displayTitle && createPortal(
           <header className="build-document-header" aria-label="Document title">
-            <h1>{displayTitle}</h1>
+            {!session?.settings && <h1>{displayTitle}</h1>}
             {rename}
           </header>,
           documentHeaderHost,
@@ -220,14 +223,16 @@ export function BuildSurfaceContext({
                     className="build-surface-context__save-status"
                     tone={/unsaved|error|fail/i.test(authoringStatusLabel) ? "warning" : "neutral"}
                   >
-                    {session ? <DurableSaveStatus state={buildSaveStateFor(session)} savedAt={buildSavedAt(session)} /> : authoringStatusLabel}
+                    {session?.settings?.offline && session.dirty && !session.error && !session.settings.storageError && session.phase === "ready_dirty"
+                      ? <span role="status">{session.statusLabel === "Saving local copy…" ? session.statusLabel : "Saved locally · Offline"}</span>
+                      : session ? <DurableSaveStatus state={buildSaveStateFor(session)} savedAt={buildSavedAt(session)} /> : authoringStatusLabel}
                   </SurfaceContextStatus>
                   <span data-testid="build-authoring-status" hidden>
                     {authoringStatusLabel}
                   </span>
                 </>
               ) : null}
-              {session ? <SurfaceNavbarIconButton icon="save" label={saveBusy ? "Saving…" : "Save"} className="build-navbar-save" data-testid="build-navbar-save" data-guided-control="save"
+              {session && (!session.record?.require_processing_intent || session.manualSaveRequired || session.error) ? <SurfaceNavbarIconButton icon="save" label={saveBusy ? "Saving…" : "Save"} className="build-navbar-save" data-testid="build-navbar-save" data-guided-control="save"
                 disabled={session.saveDisabled || documentMutationBusy}
                 title={documentMutationBusy ? "Wait for the current document action to finish." : (session.phase === "conflict" ? "Resolve the browser draft conflict before saving." : session.saveDisabledReason) ?? undefined}
                 aria-describedby={needsRecovery && session.saveDisabled && session.dirty ? "build-save-reason" : undefined}

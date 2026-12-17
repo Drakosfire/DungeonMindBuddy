@@ -853,6 +853,16 @@ export function useWorkspaceDocumentAuthoring(
           dispatch({ type: "VERIFICATION_MISMATCH", reason: verification.reason });
           return;
         }
+        if (snapshot.record.require_processing_intent) {
+          if (refreshed.record.world_id !== snapshot.record.world_id || !refreshed.record.require_processing_intent ||
+              refreshed.record.revision !== refreshed.loaded_revision || refreshed.record.content_status !== "committed" ||
+              refreshed.content_sha256 !== refreshed.committed_content_sha256) {
+            dispatch({type:"VERIFICATION_MISMATCH",reason:"The saved page changed. Review both copies."});
+            return;
+          }
+          snapshotRef.current = refreshed;
+          setSnapshot(refreshed);
+        }
         dispatch({ type: "VERIFICATION_SUCCEEDED", dirty: localDirtyRef.current });
         expectedRevisionRef.current = receiptForThisSave.committed_revision;
       } catch (verifyError) {
@@ -872,12 +882,29 @@ export function useWorkspaceDocumentAuthoring(
       }
     } catch (saveError) {
       if (saveGeneration !== saveGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
+      if (snapshot.record.require_processing_intent) {
+        // Compare against a new authorized snapshot after conflicts and lost
+        // replies. Only re-open after the exact current draft reached storage.
+        try {
+          const fresh = await readSnapshot(args.documentId);
+          if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
+          if (fresh.record.world_id === snapshot.record.world_id && fresh.record.document_id === args.documentId &&
+              fresh.loaded_revision !== expectedRevision && fresh.record.require_processing_intent) {
+            await draftWriter.drain();
+            if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
+            await openFromSnapshot();
+            return;
+          }
+        } catch { /* Keep the editor intact until the user can reconnect. */ }
+      }
       dispatch({
         type: "SAVE_FAILED",
-        message: saveError instanceof Error ? saveError.message : "Markdown save failed.",
+        message: snapshot.record.require_processing_intent
+          ? "Couldn’t confirm the save. Check your connection or sign in again. Your edits are still here."
+          : saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
+  }, [openFromSnapshot, sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);

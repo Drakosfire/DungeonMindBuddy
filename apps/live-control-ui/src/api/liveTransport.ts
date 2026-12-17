@@ -292,6 +292,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
       || pathname === "/api/live/source-statements/extend-evidence") return true;
   if (/^\/api\/live\/world-play-runs\/v2\/[^/]+\/review(?:\/commands\/[^/]+)?$/.test(pathname)) return true;
   if (/^\/api\/live\/world-play-runs\/v2\/[^/]+\/content(?:\/revisions\/\d+|\/commands\/[^/]+|\/proposals(?:\/[^/]+)?)?$/.test(pathname)) return true;
+  if (pathname === "/api/live/graph-preview/document-processing") return true;
   if (/^\/api\/live\/graph-preview\/build-(?:recap|worldbuilding)-launches(?:\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/i.test(pathname)) return true;
   if (pathname === "/api/live/graph-preview/extraction-runs") return true;
   if (/^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/usage$/.test(pathname)) return true;
@@ -1049,6 +1050,18 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     const revision = query.get("expected_run_revision");
     return method === "GET" && init?.body == null && !!worldId && !!revision && /^[1-9][0-9]*$/.test(revision)
       && recapUsage[1] === new URLSearchParams({ managed_world_id: worldId, expected_run_revision: revision }).toString();
+  }
+  if (path === "/api/live/graph-preview/document-processing") {
+    const body = requestBodyRecord(init?.body);
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+    const digest = /^[a-f0-9]{64}$/;
+    return method === "POST" && typeof body?.document_id === "string" && uuid.test(body.document_id)
+      && typeof body.request_id === "string" && uuid.test(body.request_id)
+      && typeof body.managed_world_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(body.managed_world_id)
+      && typeof body.expected_revision === "number" && Number.isSafeInteger(body.expected_revision) && body.expected_revision > 0
+      && typeof body.binding === "string" && digest.test(body.binding)
+      && typeof body.expected_content_sha256 === "string" && digest.test(body.expected_content_sha256)
+      && (body.kind === "worldbuilding" || body.kind === "recap");
   }
   if (path === "/api/live/graph-preview/extraction-runs") {
     const body = requestBodyRecord(init?.body);

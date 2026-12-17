@@ -1,3 +1,4 @@
+import {validSession} from "./useBuildSettings";
 import { useEffect, useState } from "react";
 import { listBuildCampaigns, type CampaignListing } from "../api/buildCampaigns";
 import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
@@ -21,9 +22,7 @@ export function BuildRecapConfiguration({documentId,worldId,campaignId,session,e
   </fieldset>;
 }
 
-export function validSession(value: string) {
-  return /^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= 2147483647;
-}
+export {validSession};
 
 export function suggestedSession(title: string) {
   const match = /^session\s+([0-9]+)(?=\s*[-–—:]|$)/i.exec(title.trim());
@@ -31,7 +30,7 @@ export function suggestedSession(title: string) {
     ? String(Number(match[1])) : null;
 }
 
-function campaignLabels(ids: string[]) {
+export function campaignLabels(ids: string[]) {
   const labels = ids.map(id => id.replace(/[._-]+/g, " ").trim().replace(/^\w/, c => c.toUpperCase()));
   const counts = new Map<string, number>();
   for (const label of labels) {

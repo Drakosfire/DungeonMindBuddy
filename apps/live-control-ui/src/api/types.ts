@@ -2709,6 +2709,7 @@ export type WorldbuildingAuthorityState = "draft" | "reviewed" | "canonical";
 export type WorldbuildingVisibilityState = "internal" | "player_safe";
 
 interface WorkspaceDocumentRecordFields {
+  require_processing_intent?: boolean;
   recap_campaign_id?: string | null;
   recap_session?: number | null;
   schema_version: "dmb_workspace_document_record_v1";
@@ -2802,6 +2803,7 @@ export interface CreateWorldContainerRequest {
 }
 
 export interface CreateWorkspaceDocumentRequest {
+  require_processing_intent?: boolean;
   first_save_id?: string;
   title: string;
   campaign_id: string;
@@ -2830,6 +2832,7 @@ export interface UpdateWorkspaceDocumentMetadataRequest {
 }
 
 export interface WorkspaceDocumentSnapshot {
+  working_copy_revision?: number | null;
   layout_writer_profile?: "dmb_page_layout_writer_v1";
   schema_version: "dmb_workspace_document_snapshot_v1";
   record: WorkspaceDocumentRecord;

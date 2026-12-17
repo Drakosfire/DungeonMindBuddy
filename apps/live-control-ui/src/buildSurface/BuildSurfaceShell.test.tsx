@@ -1,3 +1,4 @@
+import {tiptapJsonToSemanticMarkdown} from "../tiptap/markdown/calloutMarkdown";
 import {useState} from "react";
 import {GuidedTourProvider} from "../guidedTour/GuidedTour";
 import {createWalkthrough,reduceTour} from "../guidedTour/protocol";
@@ -232,10 +233,19 @@ describe("BuildSurfaceShell", () => {
     expect(editor.getText()).not.toContain('Unsaved review continuity');
   });
 
+  function queueStarter() {
+    const scope = buildDraftScope("local_operator", null, "eldyrwild");
+    const key = buildStarterTransferKey(DOC_ID, scope);
+    const text = "Start with a spark";
+    const content = { type:"doc", content:[{type:"paragraph",content:[{type:"text",text}]}] };
+    sessionStorage.setItem(key, JSON.stringify({title:"Build Source",storageKey:buildUnsavedStarterPrefix + scope,content}));
+    return {key, markdown:tiptapJsonToSemanticMarkdown(content)};
+  }
+
   it("applies an explicitly queued starter only as an unsaved edit", async () => {
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({ ...buildWorldbuildingSnapshot(DOC_ID), markdown: "" });
-    sessionStorage.setItem(`dmb.build.starter.${DOC_ID}`, "worldbuilding");
-    render(<BuildDocumentHarness documentId={DOC_ID} />);
+    const {key,markdown} = queueStarter();
+    const view = render(<BuildDocumentHarness documentId={DOC_ID} />);
     await waitFor(() => expect(buildShellTestEditor?.getText()).toContain("Start with a spark"));
     expect(screen.getByTestId("build-document-status")).toHaveTextContent("Unsaved local changes");
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
@@ -243,11 +253,20 @@ describe("BuildSurfaceShell", () => {
     expect(sessionStorage.getItem(`dmb.build.starter.${DOC_ID}`)).toBeNull();
     expect(screen.queryByRole("toolbar", {name:"Page authoring"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Ask Agent"})).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(key)).not.toBeNull();
+    view.unmount();
+    localStorage.clear();
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+      ...buildWorldbuildingSnapshot(DOC_ID),markdown,committed_markdown:markdown,
+    });
+    render(<BuildDocumentHarness documentId={DOC_ID} />);
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+    expect(liveApi.commitTiptapMarkdownWrite).not.toHaveBeenCalled();
   });
 
   it("never replaces existing text with a queued starter", async () => {
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(buildWorldbuildingSnapshot(DOC_ID));
-    sessionStorage.setItem(`dmb.build.starter.${DOC_ID}`, "worldbuilding");
+    queueStarter();
     render(<BuildDocumentHarness documentId={DOC_ID} />);
     await waitFor(() => expect(buildShellTestEditor?.getText()).toContain("Build Source"));
     expect(buildShellTestEditor?.getText()).not.toContain("Start with a spark");
@@ -1502,9 +1521,11 @@ describe("BuildSurfaceShell", () => {
     render(<BuildDocumentHarness documentId={DOC_ID} />);
 
     expect(await screen.findByTestId("build-source-reader")).toBeInTheDocument();
-    const status = await screen.findByTestId("build-source-reader-navigation-status");
-    expect(status).toHaveAttribute("data-navigation-status", "stale");
-    expect(status).toHaveTextContent(/source drift detected/i);
+    await waitFor(() => {
+      const status = screen.getByTestId("build-source-reader-navigation-status");
+      expect(status).toHaveAttribute("data-navigation-status", "stale");
+      expect(status).toHaveTextContent(/source drift detected/i);
+    });
     expect(document.querySelector("[data-source-block='true']")).toBeNull();
   });
 
@@ -1521,9 +1542,11 @@ describe("BuildSurfaceShell", () => {
     render(<BuildDocumentHarness documentId={DOC_ID} />);
 
     expect(await screen.findByTestId("build-source-reader")).toBeInTheDocument();
-    const status = await screen.findByTestId("build-source-reader-navigation-status");
-    expect(status).toHaveAttribute("data-navigation-status", "document_mismatch");
-    expect(status).toHaveTextContent(/evidence belongs elsewhere/i);
+    await waitFor(() => {
+      const status = screen.getByTestId("build-source-reader-navigation-status");
+      expect(status).toHaveAttribute("data-navigation-status", "document_mismatch");
+      expect(status).toHaveTextContent(/evidence belongs elsewhere/i);
+    });
     expect(document.querySelector("[data-source-block='true']")).toBeNull();
   });
 

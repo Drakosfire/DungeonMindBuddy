@@ -106,6 +106,7 @@ export type AdmissionLookupResult =
   };
 
 export interface MarkdownCanvasSessionValue extends CanvasDocumentState {
+  settings?: import("../buildSurface/useBuildSettings").BuildSettings;
   manualSaveRequired?: boolean;
   tourSaveScope?:TourDispatchScope|null;
   statusLabel: string;
@@ -149,7 +150,7 @@ export interface MarkdownCanvasSessionValue extends CanvasDocumentState {
    * CAS-bound metadata PATCH followed by metadata-only revision rebase.
    * Uses command id {@link DOCUMENT_METADATA_UPDATE_COMMAND_ID}.
    */
-  updateDocumentMetadata: (patch: { title: string } | {
+  updateDocumentMetadata: (patch: { title: string } | {document_class: "lore"} | {
     recap_campaign_id: string;
     register_recap_campaign?: true;
     recap_binding?: string;

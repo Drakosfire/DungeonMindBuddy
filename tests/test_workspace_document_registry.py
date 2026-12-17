@@ -990,3 +990,59 @@ def test_world_plan_page_emits_cursor_from_last_returned_record(monkeypatch):
     with pytest.raises(HTTPException) as error:
         routes.get_world_plan_inventory_page("world-one", before_updated_at=stamp)
     assert error.value.status_code == 422
+
+
+def test_build_authored_enrollment_and_rollback(client, root, monkeypatch):
+    from application_state.content import pages
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.world_catalog.service import create_world
+
+    world = create_world(name="Garden").record.world_id
+    path = "/api/live/workspace-documents"
+    data = dict(kind="worldbuilding_source", source_domain="worldbuilding", world_id=world,
+                campaign_id=world, title="Notes", authority_state="draft", visibility_state="internal",
+                require_processing_intent=True, first_save_id=str(uuid.uuid4()))
+    monkeypatch.delenv("DMB_BUILD_AUTOSAVE", raising=False)
+    assert client.post(path, json=data).status_code == 403
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    assert client.post(path, json=dict(data, document_class="lore")).status_code == 422
+    response = client.post(path, json=data)
+    assert response.status_code == 200, response.text
+    record = response.json()
+    assert record["require_processing_intent"] and record["document_class"] is None
+    doc = record["document_id"]
+    assert client.post(path, json=data).json()["document_id"] == doc
+    monkeypatch.delenv("DMB_BUILD_AUTOSAVE")
+    page_path = f"{path}/{doc}"
+    for n in range(20):
+        snap = client.get(page_path + "/snapshot").json()
+        assert snap["record"]["require_processing_intent"] and snap["loaded_revision"] == n + 1
+        pages.commit_page(doc, f"Notes {n}.\n", world_id=world, expected_revision=n+1,
+                          expected_working_copy_revision=snap.get("working_copy_revision"))
+    saved = client.get(page_path + "/snapshot").json()
+    assert saved["working_copy_revision"] == 20 and saved["committed_markdown"] == "Notes 19.\n"
+    assert client.patch(page_path, json=dict(title="No revision")).status_code == 422
+    assert client.patch(page_path, json=dict(title="Stale", expected_revision=1)).status_code == 409
+    recap = pages.update_page(doc, world_id=world, expected_revision=21, recap_campaign_id="winter", recap_session=31)
+    assert recap.metadata.document_class == "recap"
+    classified = client.patch(page_path, json=dict(document_class="lore", expected_revision=22)).json()
+    assert classified["document_class"] == "lore" and classified["recap_session"] is None
+    assert classified["recap_campaign_id"] is None and classified["revision"] == 23
+    assert not pending_document_work()
+
+
+def test_build_enrollment_rejects_guest_and_requires_hosted_owner(monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from apps.live_control_server.routes import workspace_documents as route
+
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
+    body = route.CreateWorkspaceDocumentRequest(title="Notes", world_id="garden",
+        kind="worldbuilding_source", require_processing_intent=True)
+    for guest in ("garden", None):
+        request = Request({"type": "http"})
+        request.state.guest_build_world = guest
+        with pytest.raises(HTTPException) as denied:
+            route.post_workspace_document(body, request)
+        assert denied.value.status_code == 403

@@ -246,6 +246,8 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
   const [discardError, setDiscardError] = useState(false);
   const hasBody = hasDraftBody(draft);
   const canSave = Boolean(hasBody || draft.title.trim());
+  const enrolled = !!worldId && !guestBuildActive() && (draft.allocation
+    ? draft.allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true");
   const changed = canSave || !!draft.allocation;
 
   const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
@@ -284,7 +286,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
         aria-label="New Build page" aria-busy={saving}>
         {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
         {draft.allocation && !saving && <p role="alert">
-          {saveError ?? "First save interrupted."} Your draft is here. Choose Save page to retry with the same title.
+          {saveError ?? "First save interrupted."} Your draft is here. Choose {enrolled ? "Create page" : "Save page"} to retry with the same title.
         </p>}
         <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
@@ -292,7 +294,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
           let current = draftRef.current;
           if (worldId && !guestBuildActive()) {
             if (!current.allocation) {
-              current = { ...current, allocation: { id: crypto.randomUUID(), title: current.title.trim() || "Untitled page" } };
+              current = { ...current, allocation: { id: crypto.randomUUID(), title: current.title.trim() || "Untitled page", ...(enrolled ? {enrolled:true as const} : {}) } };
             }
             if (!retainBuildDraft(current)) {
               setBrowserStorageUnavailable(true);
@@ -326,7 +328,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
     <div className="build-workspace-projection">
       {actionsHost && !isLoading && createPortal(<>
         <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
-          {saving ? "Creating page…" : "Save page"}
+          {saving ? "Creating page…" : enrolled ? "Create page" : "Save page"}
         </SurfaceContextAction>
         {!hasBody && !draft.allocation && <SurfaceContextAction type="button" disabled={!editor || saving}
           onClick={() => {

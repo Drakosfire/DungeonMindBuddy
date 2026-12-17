@@ -7,7 +7,7 @@ export interface BuildStarterDraft {
   content: JSONContent;
   storageKey: string;
   generation?: number;
-  allocation?: { id: string; title: string };
+  allocation?: { id: string; title: string; enrolled?: true };
 }
 export type BuildStudioAction = "image"
   | { kind: "save-draft"; draft: BuildStarterDraft; worldId: string | null };
