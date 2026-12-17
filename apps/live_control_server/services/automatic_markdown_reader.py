@@ -224,9 +224,9 @@ def _process_reserved(root, work, saved, operation):
 
     operations.transition(work.work_id, "publishing", run.run_id)
     if work.is_recap:
-        done = publish_recap_run(root, work, run, saved, is_current=current)
+        done = publish_recap_run(root, work, run, saved, is_current=current, settle_holds=True)
     else:
-        done = publish_markdown_run(root, work, run, saved.page.object_revision, is_current=current)
+        done = publish_markdown_run(root, work, run, saved.page.object_revision, is_current=current, settle_holds=True)
     if not done or not current():
         return False
     return complete_document_work(work, lambda conn, _: operations.transition(

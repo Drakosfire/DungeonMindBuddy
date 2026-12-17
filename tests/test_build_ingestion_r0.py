@@ -587,7 +587,14 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: [
                 "contradicted" if "Market" in str(c["assertion"]) else "entailed" for c in claims
             ])
-            assert not reader.read_markdown_import(root, work)
+            # Lose the lease after publishing and recording a human hold but
+            # before committing the operation and work completion together.
+            with monkeypatch.context() as crash:
+                def lose_completion(*_):
+                    raise WorkerLost
+                crash.setattr(reader, "complete_document_work", lose_completion)
+                with pytest.raises(WorkerLost):
+                    reader.read_markdown_import(root, work)
             head = fixture.repo.get_head(SPACE_ID)
             assert receipt()["state"] == "partial"
             result = receipt()["current"]
@@ -595,6 +602,14 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert result["counts"] == dict(created=1, changed=0, unchanged=0, held=1, rejected=1, unknown=0)
             assert result["extraction"] == "reviewable" and result["publication"] == "partial"
             assert result["support"] == "supported" and result["refresh_pending"]
+            journal = read_publication_candidates(work.work_id, binding_version=3)
+            assert reader.read_markdown_import(root, work)
+            assert status()["state"] == "finished"
+            settled = receipt()["current"]
+            assert settled["state"] == "partial" and not settled["refresh_pending"]
+            assert settled["counts"] == result["counts"] and settled["run_id"] == result["run_id"]
+            assert not reader.read_markdown_import(root, work)
+            assert read_publication_candidates(work.work_id, binding_version=3) == journal
             assert fixture.repo.get_head(SPACE_ID) == head and len(provider.calls) == 7
 
             from dataclasses import replace
