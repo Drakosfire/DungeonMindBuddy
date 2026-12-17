@@ -22,6 +22,22 @@ state, dependencies that affect deployment, permissions, proxy, or recovery
 compatibility. Record pending evidence and its owner at the delivery gate
 where it applies.
 
+## Observe an Actions run
+
+Use one observer for each run. Run `python3 scripts/watch_buddy_run.py RUN_ID`
+with the numeric ID from the Actions URL. For frequent use supply a read-only
+Actions token via GH_TOKEN or GITHUB_TOKEN in the environment. Public requests
+share a limited anonymous quota. The observer reads only the selected Buddy run
+and never dispatches work. It reports the attempt, UTC and conclusion. A 502
+here identifies the GitHub API read path. Compare its request ID and time with
+the deployment logs before attributing any outage to Buddy.
+
+Exit 0 means GitHub reported success, 1 means a completed non-success, and 2
+means unknown. Recheck the same run after an unknown outcome. Consecutive
+transient errors get up to four retries with jitter and server delay hints
+within a 20-minute observation window. Start another observation for a longer
+migration. Never use a polling failure as permission to retry a release.
+
 ## Submit parallel release work
 
 Agents can review, test, and publish candidates in parallel. Submit each
