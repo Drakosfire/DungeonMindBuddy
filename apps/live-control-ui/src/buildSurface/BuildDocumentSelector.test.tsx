@@ -607,3 +607,60 @@ describe("BuildDocumentSelector", () => {
     expect(within(dialog).getByRole("button", { name: "Ironveil Manufactory Grounds" })).toHaveAttribute("aria-current", "page");
   });
 });
+
+it("groups only exact registry revisions under the authorized active page", async () => {
+  const page = {...record(DOC_A, "Spa", "winter"), world_id:"elderwyld", revision:5};
+  const source = (id:string, document:string, revision:string, namespace="dungeonbuddy.workspace-document-registry") => ({
+    origin:{namespace, object_id:document, revision_id:revision},
+    navigation:{status:"available", kind:"worldbuilding", label:"Spa"},
+    source_revision:{source_revision_id:id, content_sha256:"a".repeat(64)}, evidence_ref_ids:["ref"],
+  });
+  const sources = [
+    {...source("unavailable", DOC_A, "registry-revision:1"), navigation:{status:"unavailable", label:"Archived"}},
+    source("first", DOC_A, "registry-revision:2"), source("latest", DOC_A, "registry-revision:5"),
+    source("other", DOC_B, "registry-revision:2"), source("import", DOC_A, "registry-revision:2", "independent"),
+    source("future", DOC_A, "registry-revision:6"), source("bad", DOC_A, "other:5"),
+  ];
+  setNativeGraphAccessToken("fixture");
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(
+    String(url).includes("native-source-inspection/catalog") ? {
+      schema:"dmb_native_source_catalog_v1", scope:{managed_world_id:"elderwyld", scope_mode:"world",
+        campaign_id:null, native_world_id:"native", revision_id:"rev"},
+      catalogue:{space_id:"native", revision_id:"rev", sources},
+    } : {drafts:[], total:0, documents:[], next:null}));
+  try {
+    const selector = (parent: WorkspaceDocumentRecord) => <BuildDocumentSelector worldId="elderwyld" documents={[parent]} listStatus="ready"
+      activeDocumentId={null} activeRecord={null} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />;
+    const view = render(selector(page));
+    const dialog = within(openCategory("All documents"));
+    await dialog.findByText("Processing history (2)");
+    expect(dialog.getByRole("button", {name:"Archived"})).toBeVisible();
+    for (const other of [{...page, world_id:"other"}, {...page, status:"discarded" as const}]) {
+      view.rerender(selector(other));
+      expect(dialog.queryByText(/Processing history/)).toBeNull();
+    }
+    view.rerender(selector(page));
+    fireEvent.click(await dialog.findByText("Processing history (2)"));
+    expect(dialog.getAllByRole("button", {name:"Spa"})).toHaveLength(5);
+    for (const [revision, id] of [[2,"first"],[5,"latest"]]) {
+      const item = dialog.getByRole("button", {name:`Source revision ${revision} · Read only`});
+      expect(item).toHaveAttribute("data-document-id", `/build?world=elderwyld&nativeDocument=${id}`);
+    }
+    fireEvent.click(dialog.getByRole("button", {name:"Delete source revision 2 of Spa"}));
+    expect(dialog.getByText(/Delete “Source revision 2 of Spa”/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", {name:"Delete document"}));
+    fireEvent.click(await dialog.findByText("Processing history (1)"));
+    const withdrawals = request.mock.calls.filter(([path]) => String(path).endsWith("/build-source-withdrawals"));
+    expect(withdrawals).toHaveLength(1);
+    expect(JSON.parse(String(withdrawals[0][1]?.body))).toEqual({kind:"text", revision_id:"first"});
+    expect(dialog.getAllByRole("button", {name:"Spa"})).toHaveLength(5);
+    const previous = window.location.href;
+    try {
+      fireEvent.click(dialog.getByRole("button", {name:"Source revision 5 · Read only"}));
+      expect(window.location.search).toBe("?world=elderwyld&nativeDocument=latest");
+    } finally { window.history.replaceState({}, "", previous); }
+  } finally {
+    request.mockRestore();
+    setNativeGraphAccessToken(null);
+  }
+});
