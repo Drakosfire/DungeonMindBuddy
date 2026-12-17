@@ -14,5 +14,5 @@ RestrictAddressFamilies=AF_INET AF_UNIX
 IPAddressDeny=any
 IPAddressAllow=localhost
 TimeoutStartSec=50s
-ExecStartPre=/usr/bin/curl --disable --silent --fail --noproxy '*' --output /dev/null --max-time 3 --retry 44 --retry-delay 1 --retry-max-time 45 --retry-all-errors http://127.0.0.1:8080/health/ready
+ExecStartPre=/bin/sh -ec 'until code=$$(/usr/bin/curl -qs --noproxy "*" --max-time 3 -o /dev/null -w %%{http_code} http://127.0.0.1:8080/health/ready) && [ "$$code" = 200 ]; do sleep 1; done'
 ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=256 --exit-idle-time=2s 127.0.0.1:8080

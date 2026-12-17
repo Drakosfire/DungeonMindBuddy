@@ -518,7 +518,11 @@ to the Compose binding at 127.0.0.1 port 8080. During compatible replacement
 Nginx can send a failed connection to a local socket on port 18080. The
 socket queues traffic while systemd checks readiness. The proxy exits after
 two idle seconds. It runs no application or background writers. This buys
-time for startup, not continuous low latency. Clients can still time out.
+time for startup. Clients with shorter deadlines can still time out.
+GET and HEAD use the upstream group. Every other method first checks
+/health/live through that group without headers or body, then sends the
+original request once to the fixed primary. Keep the map, socket and
+Compose addresses aligned. Require the Nginx auth_request module.
 Never enable retries of sent non-idempotent requests. A reset after sending
 a write is ambiguous and must reach the caller. Reconcile before resubmitting.
 
