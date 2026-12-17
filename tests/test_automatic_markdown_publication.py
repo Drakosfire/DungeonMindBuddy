@@ -304,6 +304,13 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
 
     monkeypatch.setattr(automatic.sources, "admit_native_world_source", validate_current_source)
     assert not automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
+    # An explicit operation must settle on the retained decisions even when
+    # the next lease sees the same Graph head and source epoch.
+    for _ in range(2):
+        assert automatic.publish_markdown_run(
+            tmp_path, work, run, 1, is_current=lambda: True, settle_holds=True,
+        )
+    assert journal.state == "deferred"
     assert resumed == []
     head["source_epoch"] += 1
     with pytest.raises(RuntimeError, match="fresh pin"):
@@ -419,3 +426,40 @@ def test_recap_reader_does_not_dispatch_after_terminal_or_exhausted_attempt(tmp_
     monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", lambda *args, **kwargs: pytest.fail("unexpected retry"))
     assert automatic_recap_reader.read_saved_recap_run(tmp_path, work, saved, is_current=lambda: True) is retained
     assert attempts == ([1, 2, 3] if lineage.get("failure_kind") == "model" else [1])
+
+
+@pytest.mark.parametrize("change", [
+    "missing", "prepared", "wrong_run", "wrong_binding", "unknown_reason", "missing_pin",
+    "unverified", "empty_result", "unexpected",
+])
+def test_explicit_settlement_requires_complete_same_run_decisions(change):
+    records = [("node", "n", "", None), ("edge", "e", "", None)]
+    result = {"verification": {"exact_child_read_back": True}, "object_results": ["n"]}
+    held = {"reason": "relationship_endpoint_unavailable", "pin": ["head", 1]}
+    journal = {
+        ("node", "n"): PublicationCandidate(7, "node", "n", "run", "", "published", 1,
+                                             {"binding": _BINDING, "result": result}, 3),
+        ("edge", "e"): PublicationCandidate(7, "edge", "e", "run", "", "deferred", 1, held, 3),
+    }
+    assert automatic._review_ready(records, journal, "run", _BINDING)
+    from dataclasses import replace
+    key = ("edge", "e")
+    if change == "missing":
+        del journal[key]
+    elif change == "prepared":
+        journal[key] = replace(journal[key], state="prepared")
+    elif change == "wrong_run":
+        journal[key] = replace(journal[key], run_id="other")
+    elif change == "wrong_binding":
+        journal[key] = replace(journal[key], binding_version=4)
+    elif change == "unknown_reason":
+        held["reason"] = "native_pin_changed"
+    elif change == "missing_pin":
+        del held["pin"]
+    elif change == "unverified":
+        result["verification"]["exact_child_read_back"] = False
+    elif change == "empty_result":
+        del result["object_results"]
+    elif change == "unexpected":
+        journal[("edge", "extra")] = replace(journal[key], candidate_id="extra")
+    assert not automatic._review_ready(records, journal, "run", _BINDING)

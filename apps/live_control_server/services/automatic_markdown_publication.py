@@ -298,22 +298,60 @@ def _record_reader_rejections(work_id, run, prior, binding_version):
             ), "rejected", "unknown_candidate_endpoint")
 
 
-def publish_markdown_run(root, work, run, saved_revision, *, is_current):
+_REVIEW_REASONS = {
+    "node": {"missing_candidate_identity", "explicit_identity_unavailable", "ambiguous_identity"},
+    "edge": {"relationship_endpoint_unavailable"},
+    "source_observation": {"observation_subject_unavailable"},
+}
+
+
+def _review_ready(records, journal, run_id, binding):
+    """An explicit request owns one assessment. Human holds survive its completion."""
+    expected = {(kind, identifier) for kind, identifier, _, _ in records}
+    if len(expected) != len(records) or not expected.issubset(journal):
+        return False
+    held = False
+    for key, row in journal.items():
+        if (key != (row.kind, row.candidate_id) or row.run_id != run_id
+                or row.binding_version != binding["binding_version"]):
+            return False
+        if row.state == "rejected":
+            continue
+        if key not in expected:
+            return False
+        if row.state == "published":
+            if row.payload.get("binding") != binding:
+                return False
+            if row.payload.get("reason") != "existing_identity":
+                result = row.payload.get("result") or {}
+                if (result.get("verification", {}).get("exact_child_read_back") is not True
+                        or not (result.get("object_results") or result.get("assertion_results"))):
+                    return False
+            continue
+        pin = row.payload.get("pin")
+        if (row.state != "deferred" or row.payload.get("reason") not in _REVIEW_REASONS.get(row.kind, ())
+                or not isinstance(pin, list) or len(pin) != 2 or not pin[0] or pin[1] is None):
+            return False
+        held = True
+    return held
+
+
+def publish_markdown_run(root, work, run, saved_revision, *, is_current, settle_holds=False):
     """Drain source-backed candidates under the reader's existing per-work lease."""
     return _publish_saved_run(
-        root, work, run, saved_revision, is_current=is_current, source_campaign=work.campaign_id,
+        root, work, run, saved_revision, is_current=is_current, source_campaign=work.campaign_id, settle_holds=settle_holds,
     )
 
 
-def publish_recap_run(root, work, run, saved, *, is_current):
+def publish_recap_run(root, work, run, saved, *, is_current, settle_holds=False):
     """Adapt the recap's native World and campaign to the shared document writer."""
     return _publish_saved_run(
         root, work, run, saved.page.object_revision, is_current=is_current,
-        source_campaign=saved.page.campaign_id, recap_session=saved.metadata.recap_session,
+        source_campaign=saved.page.campaign_id, settle_holds=settle_holds, recap_session=saved.metadata.recap_session,
     )
 
 
-def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_campaign, recap_session=None):
+def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_campaign, recap_session=None, settle_holds=False):
     data = load_reviewable_extraction_data(root, run.run_id)
     artifact = data.source_artifact
     if (
@@ -365,6 +403,10 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
         and candidate.run_id == run.run_id and candidate.state in {"published", "rejected"}
         for kind, identifier, _, _ in records
     ):
+        return True
+    # Recover a fully journaled explicit operation before any source admission,
+    # assessment or Graph write. Legacy imports still reopen on pin changes.
+    if settle_holds and _review_ready(records, prior, run.run_id, binding):
         return True
     repository = native.repository()
 
@@ -605,4 +647,7 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
         candidate = commit_automatic_candidate(repository, candidate, binding=binding, source_fence=source_fence)
         if kind == "node":
             endpoints[identifier] = (object_id, record.node_type) if object_id else _committed_endpoint(candidate, record)
+    if deferred and settle_holds:
+        journal = read_publication_candidates(work.work_id, binding_version=binding_version)
+        return _review_ready(records, journal, run.run_id, binding)
     return not deferred
