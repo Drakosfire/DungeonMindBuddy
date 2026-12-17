@@ -470,6 +470,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page,
     ("PATCH", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page_metadata,
     ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): resolve_hosted_build_page,
+    ("GET", "/api/live/workspace-documents/{document_id}/recap-campaigns"): resolve_hosted_build_page,
     ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): resolve_hosted_build_native_source,
     ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): resolve_hosted_build_native_source,
     ("GET", "/api/live/threat-drafts"): resolve_hosted_statblock_inventory,

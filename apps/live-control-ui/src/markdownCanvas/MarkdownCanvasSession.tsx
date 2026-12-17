@@ -266,6 +266,17 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
           if (signal.aborted) {
             throw new Error("Metadata update aborted.");
           }
+          // Re-registering a missing campaign can update Core alone. Keep the
+          // existing canvas and dirty draft when no page revision was written.
+          const current = authoring.record;
+          if ("register_recap_campaign" in patch && patch.register_recap_campaign &&
+              current?.document_id === commandDocumentId && record.document_id === commandDocumentId &&
+              current.world_id && record.world_id === current.world_id && record.kind === current.kind &&
+              record.status === "active" && record.revision === previousRevision && current.revision === previousRevision &&
+              current.recap_campaign_id === patch.recap_campaign_id && record.recap_campaign_id === patch.recap_campaign_id &&
+              current.recap_session === patch.recap_session && record.recap_session === patch.recap_session) {
+            return current;
+          }
           const adopted = authoring.adoptMetadataUpdate({
             previousRevision,
             record,

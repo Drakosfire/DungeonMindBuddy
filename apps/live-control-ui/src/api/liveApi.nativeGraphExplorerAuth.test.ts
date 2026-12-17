@@ -2113,3 +2113,23 @@ it.each([
   api.invalidateHostedGraphAccess("owner-b");
   await expect(two.response.json()).rejects.toThrow(/session changed|account changed/);
 });
+
+it("lists campaigns only through an exact hosted page GET and rejects the wrong World", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const { listBuildCampaigns } = await import("./buildCampaigns");
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const path = "/api/live/workspace-documents/" + id + "/recap-campaigns";
+  const listing = { world_id: "north", binding: "b".repeat(64), campaign_ids: ["winter"], can_create: true };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(listing));
+  await expect(listBuildCampaigns(id, "north")).resolves.toEqual(listing);
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe(path);
+  expect(init).toMatchObject({ cache: "no-store", credentials: "same-origin", redirect: "error" });
+  expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+  await expect(listBuildCampaigns(id, "south")).rejects.toThrow(/Unexpected campaign/);
+  await expect(api.authenticatedApiFetch(path + "?world_id=other")).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, { method: "POST" })).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

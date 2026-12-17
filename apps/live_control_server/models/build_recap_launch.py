@@ -14,5 +14,5 @@ class BuildRecapLaunchRequest(BaseModel):
     expected_content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     managed_world_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     campaign_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-    session: int = Field(ge=1, strict=True)
+    session: int = Field(ge=1, le=2147483647, strict=True)
     session_evidence: list[SessionEvidenceRef] = Field(default_factory=list, max_length=3)

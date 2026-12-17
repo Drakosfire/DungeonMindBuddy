@@ -66,6 +66,49 @@ class RecapContextSnapshot:
         }
 
 
+def recap_binding_token(binding) -> str:
+    # An optimistic concurrency guard for a displayed catalog, never authorization.
+    import hashlib
+    import json
+
+    identity = (binding.managed_world_id, binding.native_world_id, binding.binding_version)
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def list_recap_campaigns(managed_world_id: str) -> tuple[str, list[str]]:
+    """Core stores a canonical identifier, creation time and World, no display title."""
+    import re
+    from psycopg import sql
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+    from dungeonmind.infrastructure.postgres.database import SCHEMA
+
+    from apps.live_control_server import config
+
+    database_url = config.world_graph_authority_database_url()
+    if not database_url:
+        raise RecapIngestContextError("Campaign listing unavailable.", code="campaign_authority_unavailable")
+    binding = resolve_managed_world_binding(managed_world_id)
+    token = recap_binding_token(binding)
+    try:
+        with PostgresDatabase(database_url).transaction() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            conn.execute("SET LOCAL statement_timeout = '5s'")
+            rows = conn.execute(
+                sql.SQL("SELECT campaign_id FROM {}.campaigns WHERE world_id = %s ORDER BY campaign_id")
+                .format(sql.Identifier(SCHEMA)),
+                (binding.native_world_id,),
+            ).fetchall()
+    except (PersistenceIntegrityError, PersistenceUnavailableError) as exc:
+        raise RecapIngestContextError("Campaign listing unavailable.", code="campaign_authority_unavailable") from exc
+    if token != recap_binding_token(resolve_managed_world_binding(managed_world_id)):
+        raise RecapIngestContextError("World binding changed.", code="binding_changed", status_code=409)
+    campaigns = [r["campaign_id"] for r in rows]
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", key) for key in campaigns):
+        raise RecapIngestContextError("Campaign listing unavailable.", code="unsupported_campaign")
+    return token, campaigns
+
+
 def resolve_verified_recap_campaign(*, managed_world_id: str, campaign_id: str):
     """Read membership from the Core database used by Buddy's native Graph."""
     from psycopg import sql

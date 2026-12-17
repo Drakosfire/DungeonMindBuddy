@@ -37,6 +37,27 @@ artifacts, use the [local World storage guide](GUIDE-local-world-storage.md)
 and its linked recovery runbooks. Do not replace missing source artifacts or
 reingest as a substitute for a verified restore.
 
+## Build recap settings
+
+The [Build campaign endpoint](../../apps/live_control_server/routes/workspace_documents.py)
+lists campaigns for the authorized active page’s World. Core stores a canonical ID,
+World and timestamp. Build spaces out separators for display and includes the
+exact ID when labels collide. A saved reference such as `2` requires an exact
+match or an explicit replacement. A failed listing cannot enable creation.
+
+Applying details writes the existing campaign and positive session pair with
+the expected page revision and a binding fingerprint. The server checks World
+ownership in hosted mode, verifies membership or explicit registration, and
+checks the binding under the page update lock. The automatic reader verifies
+membership again. Legacy pages may schedule processing on metadata changes.
+A listing or a selected option alone never authorizes extraction.
+
+**Use an external group** retains the manual extraction path for outside
+recaps, including supplemental session evidence and recovery by request ID.
+It groups material for review without registering a campaign or updating
+the page’s classification. See [the R0 comparison](../Reports/REPORT-build-ingestion-r0.md)
+and the [toolbar tests](../../apps/live-control-ui/src/buildSurface/BuildIngestToolbar.test.tsx).
+
 ## Where to verify a change
 
 Choose tests for the actual boundary and source path; examples include

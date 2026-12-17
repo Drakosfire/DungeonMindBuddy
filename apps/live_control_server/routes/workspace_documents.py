@@ -670,6 +670,29 @@ def get_workspace_document_exact_committed_revision(
     return committed.model_dump(mode="json")
 
 
+@router.get("/workspace-documents/{document_id}/recap-campaigns")
+def get_recap_campaigns(document_id: str, request: Request, response: Response) -> dict[str, Any]:
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.managed_world_graph_projection import WorldGraphProjectionServiceError
+    from apps.live_control_server.services.recap_ingest_context import RecapIngestContextError, list_recap_campaigns
+
+    record = _require_campaign_workspace_document(document_id)
+    if (request.query_params or record.kind != "worldbuilding_source" or record.status != "active"
+            or not record.world_id or getattr(request.state, "guest_build_world", None) is not None):
+        raise HTTPException(status_code=403, detail="Campaign listing requires an active World page.")
+    hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
+    if hosted:
+        require_hosted_build_page_world(request, record.world_id)
+    try:
+        token, campaigns = list_recap_campaigns(record.world_id)
+    except (RecapIngestContextError, WorldGraphProjectionServiceError) as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Campaign listing unavailable.") from exc
+    if hosted:
+        require_hosted_build_page_world(request, record.world_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"world_id": record.world_id, "binding": token, "campaign_ids": campaigns, "can_create": True}
+
+
 @router.patch(
     "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
 )
@@ -681,7 +704,7 @@ def patch_workspace_document_metadata(
     from apps.live_control_server.services import hosted_auth
 
     from apps.live_control_server.services.recap_ingest_context import (
-        RecapIngestContextError, register_recap_campaign, resolve_verified_recap_campaign,
+        RecapIngestContextError, recap_binding_token, register_recap_campaign, resolve_verified_recap_campaign,
     )
     from apps.live_control_server.services.managed_world_graph_projection import (
         WorldGraphProjectionServiceError, resolve_managed_world_binding,
@@ -689,7 +712,9 @@ def patch_workspace_document_metadata(
 
     record = _require_campaign_workspace_document(document_id)
     hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
-    fields_set = body.model_fields_set
+    fields_set = body.model_fields_set - {"recap_binding"}
+    if "recap_binding" in body.model_fields_set and (not body.recap_binding or not body.recap_campaign_id):
+        raise HTTPException(status_code=422, detail="A listed campaign requires a World binding.")
     registering = body.register_recap_campaign is True
     if registering and (fields_set != {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}
                          or record.kind != "worldbuilding_source" or record.status != "active"
@@ -726,6 +751,8 @@ def patch_workspace_document_metadata(
                 binding = resolve_managed_world_binding(world)
             except WorldGraphProjectionServiceError as exc:
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            if body.recap_binding and recap_binding_token(binding) != body.recap_binding:
+                raise HTTPException(status_code=409, detail="World binding changed. Refresh campaigns.")
             if recap_context is not None and (binding.managed_world_id, binding.native_world_id, binding.binding_version) != (
                 recap_context.managed_world_id, recap_context.native_world_id, recap_context.binding_version,
             ):
