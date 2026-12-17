@@ -68,12 +68,46 @@ migration. Never use a polling failure as permission to retry a release.
 
 ## Submit parallel release work
 
-Agents can review, test, and publish candidates in parallel. Submit each
-approved candidate to the deployment workflow below with its immutable registry
-digest, exact image ID, expected serving revision and image ID, and release
-mode. Use the published run's digest and check the current serving receipt
-before dispatch. Track the candidate SHA in the [deployment workflow's run
-list](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/deploy-buddy.yml).
+### Combine compatible work before dispatch
+
+Release a lone eligible change immediately. When several approved changes
+are waiting, or when an active release finishes, check the live receipt
+once and group compatible changes **before publication**. The agent making
+the dispatch owns the run through verification. Other owners follow that
+run and verify their affected workflows. Use the existing PR threads for
+coordination. No new queue or periodic delay is required.
+
+1. Pick the newest already-approved candidate containing the waiting changes
+   on the same release line. Compare the full range from the verified live
+   revision. Include intervening changes in the review. For main, inspect
+   `git log --first-parent --oneline "$rollback_revision..$revision"` and
+   `git diff --stat "$rollback_revision" "$revision"`. Verify ancestry with
+   `git merge-base --is-ancestor "$rollback_revision" "$revision"` and check
+   that each included merge is on that first-parent line and still effective.
+2. Require the same healthy parent SHA and image, guest configuration,
+   document digest, schema and recovery compatibility. Respect each owner's
+   release authority, holds and first-release assignments. A pending approval,
+   migration, data fence, incompatible writer, overlay or uncertain range
+   ends the group. Release only an eligible prefix. Never deploy an arbitrary
+   main tip or skip an intervening change by omitting it from the record.
+3. Record included PRs, exact destination and parent, and per-change smoke
+   checks in the dispatch owner's PR. Recheck for an existing matching run
+   before dispatch. Use [one compatible activation](#publish-and-activate-in-one-run).
+   Link its run and receipt to each included PR. Verify each changed behavior
+   before closing its release obligation. If a qualified image already exists,
+   use the separate digest dispatch instead of rebuilding.
+4. Leave dispatched and running requests alone. On unknown status, observe
+   the existing run and reconcile receipts. If the parent changed, reassess
+   eligibility against the new live identity before publishing anything.
+
+For example, two approved UI fixes with the same release settings followed
+by a migration can ship together at the second fix's SHA. The migration keeps
+its own fence. If the second fix has a release hold, only the first can ship.
+If the first is held, neither can ship on that line.
+
+Track [combined publications](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/publish-buddy-image.yml)
+and [standalone deployments](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/deploy-buddy.yml)
+by run ID. For a combined publication check the activation job explicitly.
 
 GitHub runs one deployment at a time and allows up to 100 pending runs. It
 orders the queue by when requests start waiting for the concurrency group.
