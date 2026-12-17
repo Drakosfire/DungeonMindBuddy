@@ -412,16 +412,13 @@ The apply mode recalculates eligibility under the lock. Check the
 `BUDDY_COMPLETED_ELIGIBLE`, `BUDDY_IMAGE_RETIRED`, `BUDDY_APPROVAL_RETIRED`,
 and `BUDDY_IMAGE_RETAINED` output and disk free space. Neither mode prunes volumes.
 
-## Retire obsolete build cache
+## Build cache ownership
 
-For the shared default BuildKit builder, the operator can add a root-owned
-`/etc/buddy-deploy/retire-cache` file under the same lock. Put one approved
-full cache ID per line. Use the builder's disk-usage report to confirm each
-record belongs to Buddy and is obsolete. The activator only prunes approved
-records that still match the Buddy Hermes setup or patch instructions and
-report as non-shared and reclaimable. It verifies each ID is gone afterward.
-An absent list disables cache removal. Cache failure leaves the healthy
-release serving and can be retried through the same activation.
+The release image uses the locked Python environment directly. The current
+activator leaves BuildKit retention to the builder operator. Image activation
+does not update an installed host helper. Older helpers may still consult
+a legacy cache list. Do not add entries during normal releases. See the
+[production retention policy](RUNBOOK-buddy-production-deployment.md).
 
 ## Reusable App reader-fence operator
 
