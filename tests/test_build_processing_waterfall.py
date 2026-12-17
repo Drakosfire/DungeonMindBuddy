@@ -17,6 +17,12 @@ def test_missing_evidence_and_lost_response_do_not_imply_completion():
         events=[],
         reopened=None,
     )
+    assert summarize(sample)["accepted"] is None
+    sample["confirmed"] = 315
     result = summarize(sample)
     assert result["accepted"] == 320
     assert result["first_finding"] is result["final"] is None
+
+    for label in ("Processing failed", "Processing was interrupted"):
+        sample["seen"] = [(label, 400)]
+        assert summarize(sample)["accepted"] is None

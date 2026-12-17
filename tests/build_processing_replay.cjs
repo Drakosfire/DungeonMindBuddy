@@ -49,6 +49,7 @@ const list = {
   let lose = process.env.LOSE === "1",
     receipts = [],
     calls = [];
+  const confirmed = new Map();
   const wire = async (page) => {
     page.setDefaultTimeout(8500);
     page.on("pageerror", (e) => console.log("pageerror", e.message));
@@ -93,8 +94,12 @@ const list = {
       if (!res.ok) console.log("error", res.status);
       if (options.method !== "GET")
         requests.push([path, res.status, req.postDataJSON()]);
-      if (path.endsWith("document-receipts") && res.ok)
-        receipts.push(JSON.parse(body));
+      if (path.endsWith("document-receipts") && res.ok) {
+        const response = JSON.parse(body);
+        receipts.push(response);
+        const op = response.current?.operation_id;
+        if (op && !confirmed.has(op)) confirmed.set(op, Date.now());
+      }
       if (
         path.endsWith("document-processing") &&
         req.method() === "POST" &&
@@ -249,17 +254,32 @@ const list = {
     );
     const command = calls;
     calls = [];
+    assert(confirmed.has(receipt.operation_id));
+    receipts.length = 0;
+    const fresh = p.waitForResponse(
+      (r) => r.url().includes("/document-receipts?") && r.ok(),
+    );
     const reload = Date.now();
     await p.reload();
     await p
       .getByRole("button", { name: /Needs review|Processed/ })
       .waitFor({ timeout: 15000 });
+    await fresh;
     const reopened = Date.now() - reload;
     assert.equal(receipts.at(-1).current.operation_id, receipt.operation_id);
     assert.equal(receipts.at(-1).current.run_id, receipt.run_id);
     await button.click();
     await p.screenshot({ path: TMPDIR + "/" + process.env.SAMPLE + ".png" });
+    const after = await api("/results");
+    assert.equal(after.calls, 7);
+    assert.equal(after.runs, 1);
+    assert.equal(after.work, 0);
+    assert.equal(
+      requests.filter(([path]) => path.endsWith("document-processing")).length,
+      1,
+    );
     const stats = {
+      confirmed: confirmed.get(receipt.operation_id) - timeline.click,
       offset: Number(process.env.OFFSET || 1000),
       ...timeline,
       command,

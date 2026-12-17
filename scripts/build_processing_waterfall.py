@@ -20,20 +20,24 @@ def covered(intervals):
 def summarize(sample):
     start = sample["click"]
     visible = sample["seen"]
+    confirmed = sample.get("confirmed")
+    visible = [
+        (label, t)
+        for label, t in visible
+        if confirmed is not None and t >= confirmed - 1
+    ]
+    active = {
+        "Queued",
+        "Processing…",
+        "Reading…",
+        "Confirming changes…",
+        "Confirming status…",
+    }
     accepted = next(
         (
             t
             for label, t in visible
-            if label.startswith(
-                (
-                    "Queued",
-                    "Processing",
-                    "Reading",
-                    "Confirming",
-                    "Processed",
-                    "Needs review",
-                )
-            )
+            if label in active or label.startswith(("Processed", "Needs review"))
         ),
         None,
     )
