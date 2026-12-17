@@ -316,6 +316,29 @@ it.each(["blank", "saved"])("recovers from a rejected Adventure into a %s Advent
   expect(screen.queryByText("Unverified content")).toBeNull();
 });
 
+it.each(["blank", "saved"])("resumes a pending first save before leaving a rejected Adventure for %s", async target => {
+  const record = mockSavedPlanForAgent();
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const snapshot = await read(record.document_id);
+  read.mockClear();
+  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=rejected`);
+  const key = worldPlanLocalDraftKey(worldId);
+  const first_save = { id: "prior-attempt", title: "Private draft" };
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: null, local_draft_id: `local-plan:${worldId}:prior`, revision: null,
+    title: first_save.title, markdown: "Private edits", first_save,
+  }));
+  read.mockResolvedValueOnce({ ...snapshot, record: { ...record, world_id: "other" } });
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByText("Couldn’t load Adventure");
+  if (target === "blank") fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
+  else fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: record.document_id } });
+  await screen.findByText("Private edits");
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ first_save, markdown: "Private edits" });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();

@@ -219,7 +219,7 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
 
 class RejectedAdventure extends Error {
   constructor() {
-    super("This Adventure is unavailable in the selected World. Choose another Adventure or start a new one.");
+    super("This Adventure is unavailable in the selected World. Choose another Adventure or start a new one. Any unsaved new Adventure will reopen first.");
   }
 }
 
@@ -2301,8 +2301,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       const url = new URL(window.location.href);
       url.searchParams.set("world", worldId);
       for (const key of ["documentId", "view", "card", "fromRun", "keepFork"]) url.searchParams.delete(key);
-      if (nextId) url.searchParams.set("documentId", nextId);
-      const entry = nextId ? null : { id: createWorldPlanLocalDraftId(worldId), worldId, scope: draftScope };
+      // A deep link can mask the only copy of a blank draft from another visit.
+      // Resume it through normal first-save recovery before replacing the selection.
+      const prior = readWorldPlanLocalDraft(worldId, draftScope);
+      const resume = prior?.document_id === null && Boolean(prior.title || prior.markdown
+        || prior.first_save || prior.create_uncertain || prior.uncertain_create_draft || prior.pending_write);
+      if (nextId && !resume) url.searchParams.set("documentId", nextId);
+      const entry = resume || nextId ? null : { id: createWorldPlanLocalDraftId(worldId), worldId, scope: draftScope };
       pushAppHistoryEntry(url.pathname + url.search);
       if (entry) window.history.replaceState({ ...window.history.state, prepDraft: entry }, "");
       onRecover(entry);
