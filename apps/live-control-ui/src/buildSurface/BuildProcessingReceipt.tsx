@@ -14,7 +14,15 @@ const labels: Record<ProcessingState, string> = {
   unknown: "Buddy couldn’t confirm the outcome. Check the original request before trying again.",
 };
 
+function receiptLabel(item: Receipt) {
+  if (item.state === "reconciling" && item.extraction !== "reviewable") {
+    return "Checking processing status…";
+  }
+  return labels[item.state];
+}
+
 function Details({item, worldId}: {item: Receipt; worldId: string}) {
+  if (item.extraction !== "reviewable" && item.publication === "unknown") return null;
   const c = item.counts;
   const counts = c && [
     c.created && `${c.created} new`, c.changed && `${c.changed} other changes`,
@@ -55,7 +63,7 @@ export function ProcessingReceipt({worldId, documentId, revision, digest, dirty}
       {stale && <strong>Connection interrupted. Last confirmed result</strong>}
       {mismatch ? <span>Saved version differs from this page. Check your changes.</span>
         : dirty ? <span>Recent edits aren’t included in this processing status.</span> : null}
-      <strong>{dirty || mismatch ? "Saved version · " : ""}{labels[data.state]}{session ? ` · Session ${session}` : ""}</strong>
+      <strong>{dirty || mismatch ? "Saved version · " : ""}{current ? receiptLabel(current) : labels[data.state]}{session ? ` · Session ${session}` : ""}</strong>
       {current && <Details worldId={worldId} item={current} />}
       {data.state === "setup" && <span>{data.blockers.includes("campaign") ? "Check the campaign and session."
         : data.blockers.includes("access") ? "Check processing access."
@@ -65,7 +73,7 @@ export function ProcessingReceipt({worldId, documentId, revision, digest, dirty}
     {!!data.history.length && <details><summary>Processing history</summary>
       <ol>{data.history.map((item, i) => <li key={i}>
         <strong>{item.source === "manual" ? "Manual" : item.source === "automatic" ? "Automatic" : "Requested"}
-          {item.session ? ` · Session ${item.session}` : ""} · {labels[item.state]}</strong>
+          {item.session ? ` · Session ${item.session}` : ""} · {receiptLabel(item)}</strong>
         <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleString()}</time>
         <Details worldId={worldId} item={item} />
       </li>)}</ol>

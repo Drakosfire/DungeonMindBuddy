@@ -126,3 +126,18 @@ it("keeps deferred work live and drops evidence during a 409 revision race befor
   await tick(60000);
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it("keeps publication out of pending automatic extraction retries until a successful attempt", async () => {
+  const retry = {...queued.current, source: "automatic", extraction: "failed", state: "reconciling",
+    run_id: "failed-attempt", source_artifact_id: "source:first", refresh_pending: true};
+  start().mockResolvedValueOnce(Response.json({...queued, state: retry.state, current: retry}))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("status")).toHaveTextContent("Checking processing status");
+  expect(document.body).not.toHaveTextContent(/publication/i);
+  expect(screen.queryByRole("link")).toBeNull();
+  await tick(1500);
+  expect(screen.getByRole("status")).toHaveTextContent("Extraction complete");
+  expect(screen.getByRole("link")).toBeInTheDocument();
+});
