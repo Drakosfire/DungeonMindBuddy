@@ -130,6 +130,7 @@
       "apps/live-control-ui/src/buildSurface/BuildPdfStatblockReview.test.tsx",
       "apps/live-control-ui/src/buildSurface/BuildPdfWorldChange.test.tsx",
       "apps/live-control-ui/src/buildSurface/BuildProcessingReceipt.test.tsx",
+      "apps/live-control-ui/src/buildSurface/documentProgress.test.ts",
       "apps/live-control-ui/src/buildSurface/publishPdfStatblock.test.ts",
       "apps/live-control-ui/src/buildSurface/BuildRecapConfiguration.test.tsx",
       "apps/live-control-ui/src/buildSurface/BuildRecapLaunch.test.tsx",
