@@ -243,6 +243,7 @@ class CreateWorldOwnedRunbookRequestV2(BaseModel):
 
 
 class UpdateWorkspaceDocumentMetadataRequest(BaseModel):
+    world_id: str | None = None
     recap_campaign_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     recap_binding: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     register_recap_campaign: Literal[True] | None = None
@@ -1240,6 +1241,7 @@ def update_workspace_document_metadata(
     try:
         updated = update_fn(
             document_id,
+            **({"authorize_world": authorize_world} if existing.kind == "plan" and existing.world_id is not None else {}),
             title=None if title is _UNSET else str(title),
             target_session=None if target_session is _UNSET else target_session,  # type: ignore[arg-type]
             target_session_set=target_session is not _UNSET,

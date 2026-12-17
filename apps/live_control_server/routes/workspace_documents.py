@@ -733,8 +733,16 @@ def patch_workspace_document_metadata(
         raise HTTPException(status_code=422, detail="Campaign creation requires an active World page and a valid recap session")
     if getattr(record, "require_processing_intent", False) and body.expected_revision is None:
         raise HTTPException(422, detail="An enrolled page requires its saved revision.")
+    plan_title = "world_id" in body.model_fields_set
+    if plan_title:
+        if (body.model_fields_set != {"world_id", "title", "expected_revision"}
+                or not isinstance(record, WorldOwnedPlanRecordV2) or record.world_id != body.world_id
+                or record.content_status != "draft" or record.status != "active"
+                or not body.title or not body.title.strip() or not body.expected_revision):
+            raise HTTPException(403, detail="Expected an active World Adventure draft")
+        require_hosted_plan_world_context(request, record.world_id)
     classify = fields_set == {"document_class", "expected_revision"} and body.document_class == "lore"
-    if hosted:
+    if hosted and not plan_title:
         if classify and (not getattr(record, "require_processing_intent", False) or getattr(request.state, "guest_build_world", None) is not None):
             raise HTTPException(403, detail="Classification requires an enrolled World page")
         if record.kind != "worldbuilding_source" or not classify and fields_set not in (
@@ -758,7 +766,11 @@ def patch_workspace_document_metadata(
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     def authorize_update(world):
-        if hosted:
+        if plan_title:
+            if world != body.world_id:
+                raise HTTPException(403, detail="Adventure World changed")
+            require_hosted_plan_world_context(request, world)
+        elif hosted:
             require_hosted_build_page_world(request, world)
         if recap_context is not None or registering:
             try:

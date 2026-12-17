@@ -339,6 +339,45 @@ it.each(["blank", "saved"])("resumes a pending first save before leaving a rejec
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it.each(["timer", "switch", "failure", "newer edit", "body"])("autosaves a first Adventure before leaving (%s)", async mode => {
+  const target = mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  const draft = { ...worldPlanRecord("new-adventure", worldId), title: "My opening", content_status: "draft" as const };
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue(draft);
+  const rename = vi.spyOn(liveApi, "renameAdventureDraft").mockResolvedValue({ ...draft, title: "Next edit", revision: 2 });
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Body save failed"));
+  if (mode === "failure") create.mockRejectedValueOnce(new Error("Create failed"));
+  if (mode === "body") localStorage.setItem(worldPlanLocalDraftKey(worldId), JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: null, revision: null, title: "", markdown: "Opening scene",
+  }));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const title = await screen.findByLabelText("Adventure title");
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: draft.title } });
+  if (mode !== "timer") {
+    fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: target.document_id } });
+  }
+  if (mode === "newer edit") fireEvent.change(title, { target: { value: "Next edit" } });
+  if (mode === "failure" || mode === "body") {
+    await screen.findByText(mode === "failure" ? "Create failed" : "Body save failed");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue(draft.title);
+  } else if (mode === "switch") {
+    await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(target.title));
+  } else {
+    await waitFor(() => expect(window.location.search).toContain(draft.document_id), { timeout: 2000 });
+    expect(screen.getByLabelText("Adventure title")).toHaveValue(mode === "timer" ? draft.title : "Next edit");
+  }
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(mode === "switch" ? 1 : 0);
+  if (mode === "newer edit") {
+    await waitFor(() => expect(rename).toHaveBeenCalledWith(draft.document_id, worldId, "Next edit", 1), { timeout: 2000 });
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("Next edit");
+  }
+  if (mode === "body") expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ markdown: "Opening scene" }));
+  else expect(prepare).not.toHaveBeenCalled();
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();

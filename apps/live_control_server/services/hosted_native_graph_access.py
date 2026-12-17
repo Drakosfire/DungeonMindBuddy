@@ -617,6 +617,13 @@ async def resolve_hosted_build_page_metadata(request: Request) -> str:
     revision = body.get("expected_revision")
     if type(revision) is not int or revision < 1:
         raise _denied()
+    if set(body) == {"world_id", "title", "expected_revision"}:
+        if not isinstance(body["title"], str) or not body["title"].strip() or not isinstance(body["world_id"], str):
+            raise _denied()
+        document_id = getattr(request.state, "hosted_route_document_id", None)
+        world_id = await _owned_build_page(subject, document_id, plan_write_world=body["world_id"])
+        request.state.hosted_plan_context_world = world_id
+        return world_id
     if set(body) == {"title", "expected_revision"}:
         if not isinstance(body["title"], str) or not body["title"].strip():
             raise _denied()
