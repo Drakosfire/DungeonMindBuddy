@@ -594,7 +594,7 @@ def test_processing_operation(world_lane, monkeypatch, failure):  # noqa: F811
             assert result == receipt()["current"]
             assert result["counts"] == dict(created=1, changed=0, unchanged=0, held=1, rejected=1, unknown=0)
             assert result["extraction"] == "reviewable" and result["publication"] == "partial"
-            assert result["support"] == "supported"
+            assert result["support"] == "supported" and result["refresh_pending"]
             assert fixture.repo.get_head(SPACE_ID) == head and len(provider.calls) == 7
 
             from dataclasses import replace
@@ -707,3 +707,51 @@ def test_document_receipts_count_verified_changes_only():
     assert publication([verified, existing], True)[1]["changed"] == 1
     assert publication([verified | {"result": {}}], True)[0] == "unknown"
     assert publication([], True)[0] == "unknown"
+
+
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+def test_legacy_receipt_tracks_retry_until_success(world_lane, monkeypatch):  # noqa: F811
+    from apps.live_control_server.services import document_receipts
+    from graph_memory.ingestion.extraction_run import ExtractionRunStatus
+
+    fixture = world_lane
+    root = fixture.tmp_path
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(root))
+    (work,) = pending_document_work(automatic_reader_only=True)
+    provider = SyntheticReader()
+    execute = runner.run_worldbuilding_production_extraction
+    monkeypatch.setattr(runner, "run_worldbuilding_production_extraction",
+                        lambda **kwargs: execute(**kwargs, category_client=provider))
+    monkeypatch.setattr(publication, "initialize_empty_world_graph", lambda w, *, authorize_world: authorize_world(w))
+    monkeypatch.setattr(publication, "assess_markdown_claims", lambda w, m, claims: ["entailed"] * len(claims))
+    monkeypatch.setattr(publication.native, "read_repository", lambda: fixture.repo)
+
+    def failed(root, body, reserved):
+        return reader.update_extraction_run_status(
+            root, reserved.run_id, status=ExtractionRunStatus.FAILED, expected_revision=reserved.revision,
+            lineage={**reserved.lineage, "failure_kind": "model"},
+        )
+
+    def receipt():
+        return document_receipts.read_receipts(work.world_id, work.source_id, None)["current"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "execute_reserved_build_worldbuilding", failed)
+        assert not reader.read_markdown_import(root, work)
+    previous = receipt()
+    assert previous["state"] == "reconciling" and previous["extraction"] == "failed"
+    assert provider.calls == []
+    with monkeypatch.context() as patch:
+        patch.setattr(publication, "_candidate_identity",
+                      lambda *_args, **_kwargs: publication.IdentityDisposition("defer", "ambiguous_identity"))
+        assert not reader.read_markdown_import(root, work)
+    held = receipt()
+    assert held["state"] == "partial" and held["counts"]["held"] == 1 and held["refresh_pending"]
+    # A fresh Graph head allows the reader to reconsider held material without re-extracting.
+    _declare_campaign(fixture, 1, alternate_timeline=True, campaign_id="winter")
+    assert reader.read_markdown_import(root, work)
+    current = receipt()
+    assert current["run_id"] == held["run_id"] and not current["refresh_pending"]
+    assert current["state"] == "completed" and current["counts"]["created"] == 1
+    assert current["attempt_id"] != previous["attempt_id"] and current["run_id"] != previous["run_id"]
+    assert len(provider.calls) == 4

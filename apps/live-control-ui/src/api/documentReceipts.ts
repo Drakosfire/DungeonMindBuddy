@@ -18,6 +18,7 @@ export type Receipt = {
   campaign_id: string | null;
   support: "supported" | "partial" | "not_visible" | "source_eligible" | "unsupported" | "unknown";
   counts: Record<typeof categories[number], number> | null;
+  refresh_pending?: boolean;
   publication: string;
   extraction: string;
   updated_at: string;

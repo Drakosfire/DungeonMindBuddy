@@ -9,7 +9,7 @@ Build the UI with `VITE_BUILD_RECEIPTS=1` to show the receipt under the selected
 1. `routes/document_receipts.py` and the main route registry use the existing Build page owner boundary. The server checks subject and World before and after inspection. The service rechecks the active document, audience, revision, World binding and recap membership. Missing campaigns suppress affected details. Authentication or scope failures clear client evidence.
 2. `application_state/ingest/document_receipts.py` reads the committed page and a repeatable read-only evidence snapshot. The current ingest input view selects current work. A processing alias, operation UUID, deterministic reader attempt and retained run have distinct identities. The PostgreSQL advisory lock is observed through pg_locks without acquiring it. Lease loss indicates interruption, never permission to retry.
 3. `services/document_receipts.py` combines the matching launch, source, worker state and journal. The Graph read checks the current GM listing and source epoch. The saved content digest and recap support floor can invalidate older support even with identical prose. Historical source eligibility does not guarantee that an assertion is visible today.
-4. The Build header portal, API decoder and status hook display only the selected World and document. Reopening, focus, reconnect and the scoped `dmb:build-processing-changed` event refresh the GET. Active reads back off from 1.5 to 30 seconds. A transient failure labels the last confirmation and retries. The exact Ingest evidence link opens separately to preserve the editor. R7 can use the same controller without tying receipt state to persistence or starting another extraction.
+4. The Build header portal, API decoder and status hook display only the selected World and document. Reopening, focus, reconnect and the scoped `dmb:build-processing-changed` event refresh the GET. Legacy launch and recovery settlement send the same scoped notification when enabled. Unfinished retries and held publication stay refreshable. A 409 clears stale details before another read. Active reads back off from 1.5 to 30 seconds. A transient failure labels the last confirmation and retries. The exact Ingest evidence link opens separately to preserve the editor. R7 can use the same controller without tying receipt state to persistence or starting another extraction.
 
 ## Contract and counting
 
@@ -24,7 +24,7 @@ Use the repository's locked dependencies and an owned disposable App database. T
 ```sh
 python -m pytest --tb=short -q tests/test_build_ingestion_r0.py tests/test_hosted_native_graph_access.py -k 'build_ingestion_r0 or document_receipts or processing_recovery or production_app_mounts_build_extraction'
 cd apps/live-control-ui
-flock /tmp/dungeonmind-frontend-verification-$(id -u).lock node_modules/.bin/vitest run src/buildSurface/BuildProcessingReceipt.test.tsx src/buildSurface/BuildSurfacePage.test.tsx src/api/liveApi.buildRecapAuth.test.ts src/buildSurface/BuildRecapLaunch.test.tsx src/ingestSurface/MemoryIngestPage.test.tsx
+flock /tmp/dungeonmind-frontend-verification-$(id -u).lock node_modules/.bin/vitest run src/buildSurface/BuildProcessingReceipt.test.tsx src/buildSurface/BuildSurfacePage.test.tsx src/api/liveApi.buildRecapAuth.test.ts src/buildSurface/BuildRecapLaunch.test.tsx src/buildSurface/useBuildExtraction.test.tsx src/ingestSurface/MemoryIngestPage.test.tsx
 flock /tmp/dungeonmind-frontend-verification-$(id -u).lock npm run typecheck
 ```
 

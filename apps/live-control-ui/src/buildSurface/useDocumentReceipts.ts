@@ -20,15 +20,19 @@ export function useDocumentReceipts(worldId: string, documentId: string, revisio
         const data = await readDocumentReceipts(worldId, documentId, request.signal);
         if (request !== pending) return;
         setResult({key, data});
-        if (!["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
+        if (!data.current?.refresh_pending && !["queued", "processing", "reconciling", "interrupted"].includes(data.state)) return;
       } catch (error) {
         if (request !== pending) return;
         const status = (error as {status?: number})?.status;
-        if (status && status >= 400 && status < 500 && status !== 429 && status !== 408) {
+        if (status === 409) {
+          // The page or binding changed during inspection. Drop old evidence before retrying.
+          setResult({key, stale: true});
+        } else if (status && status >= 400 && status < 500 && status !== 429 && status !== 408) {
           setResult({key, denied: true});
           return;
+        } else {
+          setResult(old => ({key, stale: true, data: old.key === key ? old.data : undefined}));
         }
-        setResult(old => ({key, stale: true, data: old.key === key ? old.data : undefined}));
       } finally {
         window.clearTimeout(timeout);
       }

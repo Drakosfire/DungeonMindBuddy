@@ -67,8 +67,11 @@ def _work_receipt(job, run, rows, page):
     outcome, counts = publication(rows, finished)
     if extraction == "superseded":
         state = "superseded"
-    elif outcome == "failed" or raw == "failed" or (not operation and extraction == "failed"):
+    elif outcome == "failed" or raw == "failed" or (not operation and job["completed_at"] and extraction == "failed"):
         state = "failed"
+    elif not operation and extraction == "failed":
+        # Legacy workers retain failed attempts while another pass can still run.
+        state = "reconciling"
     elif raw == "unknown":
         state = "unknown"
     elif job["leased"] and not job["completed_at"] and raw != "queued":
@@ -99,6 +102,7 @@ def _work_receipt(job, run, rows, page):
         attempt_id=job["attempt_id"] or request.get("request_id"), attempt_state=raw,
         source_artifact_id=run["source_artifact_id"] if run else None,
         run_id=run["run_id"] if run else None, extraction=extraction, publication=outcome,
+        refresh_pending=bool(not job["completed_at"] and state in {"partial", "interrupted", "reconciling", "queued", "processing"}),
         counts=counts, support=support, updated_at=job["updated_at"] or job["completed_at"]
         or (run and run["updated_at"]) or job["scheduled_at"],
     )

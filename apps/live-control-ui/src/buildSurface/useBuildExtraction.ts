@@ -236,6 +236,12 @@ export interface BuildExtractionState {
   recoverRecap: (retry?: boolean) => Promise<void>;
 }
 
+function notifyReceipt(worldId: string | null, documentId: string) {
+  if (worldId && import.meta.env.VITE_BUILD_RECEIPTS === "1") {
+    window.dispatchEvent(new CustomEvent("dmb:build-processing-changed", {detail: {worldId, documentId}}));
+  }
+}
+
 export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractionState {
   const { documentId, profile = "pilot" } = args;
   const canvas = useMarkdownCanvasSession();
@@ -491,7 +497,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
             if(recap.worldId!==worldId||!validNewRecapRequest(savedRecapRequest))throw new Error("Choose a verified World, source campaign and session for this Recap.");
             localStorage.setItem(pendingKey,JSON.stringify(savedRecapRequest));
             setPendingState({key:pendingKey,value:savedRecapRequest});
-            const status=await launchBuildRecap(savedRecapRequest);
+            const status=await launchBuildRecap(savedRecapRequest)
+              .finally(() => notifyReceipt(worldId, documentId));
             assertRecapLaunchBinding(savedRecapRequest,status);
             response={...status,schema_version:"dmb_extraction_run_launch_v1",failure_kind:status.run.status==="failed"?"extraction":null,diagnostics:status.run.diagnostics?.messages??[]};
           }else if(worldId){
@@ -502,7 +509,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
             if(!validWorldbuildingRequest(savedWorldRequest))throw new Error("The Worldbuilding request is invalid.");
             localStorage.setItem(worldPendingKey,JSON.stringify(savedWorldRequest));
             setWorldPendingState({key:worldPendingKey,value:savedWorldRequest});
-            const status=await launchBuildWorldbuilding(savedWorldRequest);
+            const status=await launchBuildWorldbuilding(savedWorldRequest)
+              .finally(() => notifyReceipt(worldId, documentId));
             assertWorldbuildingLaunchBinding(savedWorldRequest,status);
             response={...status,schema_version:"dmb_extraction_run_launch_v1",failure_kind:status.run.status==="failed"?"extraction":null,diagnostics:status.run.diagnostics?.messages??[]};
           }else response = await launchExtractionRun({
@@ -584,7 +592,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     launchingRef.current=true;setOperation(retry ? "retry" : "check");setCheckingRun(false);setError(null);
     const generation=++launchGenerationRef.current;refreshGenerationRef.current+=1;
     try{
-      const status=await (retry?launchBuildWorldbuilding(worldPending):recoverBuildWorldbuilding(worldPending));
+      const status=await (retry?launchBuildWorldbuilding(worldPending):recoverBuildWorldbuilding(worldPending))
+        .finally(() => notifyReceipt(worldId, documentId));
       if(scopeRef.current!==operationScope||generation!==launchGenerationRef.current||documentIdFromLocation()!==documentId)return;
       assertWorldbuildingLaunchBinding(worldPending,status);
       const validation=validateExactRunIdentity({selectedDocumentId:documentId,requestedRunId:status.run.run_id,response:status,
@@ -630,7 +639,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     launchingRef.current=true;setOperation(retry ? "retry" : "check");setCheckingRun(false);setError(null);
     const generation=++launchGenerationRef.current;refreshGenerationRef.current+=1;
     try{
-      const status=await (retry?launchBuildRecap(pending):recoverBuildRecap(pending));
+      const status=await (retry?launchBuildRecap(pending):recoverBuildRecap(pending))
+        .finally(() => notifyReceipt(worldId, documentId));
       if(scopeRef.current!==operationScope||generation!==launchGenerationRef.current||documentIdFromLocation()!==documentId)return;
       assertRecapLaunchBinding(pending,status);
       const validation=validateExactRunIdentity({selectedDocumentId:documentId,requestedRunId:status.run.run_id,response:status,

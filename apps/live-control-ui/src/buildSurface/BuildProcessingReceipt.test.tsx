@@ -106,3 +106,23 @@ it("keeps legacy history distinct when no operation owns this revision", async (
   expect(document.body).toHaveTextContent("Manual");
   expect(document.body).toHaveTextContent("no longer supports");
 });
+
+it("keeps deferred work live and drops evidence during a 409 revision race before recovering", async () => {
+  const complete = {...current, state: "completed", publication: "published", refresh_pending: false,
+    counts: {...current.counts, held: 0, rejected: 0}};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json({...data, current: {...current, refresh_pending: true}}))
+    .mockResolvedValueOnce(new Response("private", {status: 409}))
+    .mockResolvedValueOnce(Response.json({...data, state: "completed", current: complete}));
+  render(<ProcessingReceipt {...props} />);
+  await tick();
+  expect(screen.getByRole("link")).toBeInTheDocument();
+  await tick(1500);
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Waiting to confirm");
+  await tick(3000);
+  expect(screen.getByRole("status")).toHaveTextContent("Processed");
+  expect(screen.getByRole("link")).toBeInTheDocument();
+  await tick(60000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
