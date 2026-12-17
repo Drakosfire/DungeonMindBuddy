@@ -27,3 +27,10 @@ eventually succeeded. All pairs used runner 2.338.2 and image version
 20261111.635. None contained HTTP 502 or Bad Gateway. These logs cannot
 observe agent polling. Both deploy lanes now distinguish SSH phases and
 label public check failures. Host correlation and live verification remain open.
+
+## Observer
+
+[Run observer](../Runbooks/RUNBOOK-buddy-actions-cutover.md#observe-an-actions-run)
+verified on Actions run 49984294436. Simulated gateway recovery retained the
+attempt and age. No live agent-side 502 has been attributed yet. Host-side
+readiness can also fail before the runner's public checks execute.

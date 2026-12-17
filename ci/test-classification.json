@@ -619,6 +619,7 @@
       "tests/test_generated_image_storage_migration.py",
       "tests/test_hosted_worker_gc.py",
       "tests/test_ci_contract.py",
+      "tests/test_watch_buddy_run.py",
       "tests/test_ci_local_frontend.py",
       "tests/test_combat_manual_profiles.py",
       "tests/test_combat_manual_encounters.py",
