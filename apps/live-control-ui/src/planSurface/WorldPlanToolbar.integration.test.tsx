@@ -153,7 +153,7 @@ it("routes World Adventure title and Save through the visible toolbar at 390×84
   expect(within(planPage).queryByText("WORLD PLAN")).not.toBeInTheDocument();
   expect(within(planPage).queryByText("Plan changes stay local until you choose Save Adventure.")).not.toBeInTheDocument();
   expect(within(screen.getByRole("group", { name: "Adventure controls" })).getByText("Unsaved changes")).toBeInTheDocument();
-  expect(screen.getByLabelText("Adventure document")).toBeInTheDocument();
+  expect(screen.getByLabelText("Load Adventure")).toBeInTheDocument();
   expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Unsaved Adventure draft");
   const localId = JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));

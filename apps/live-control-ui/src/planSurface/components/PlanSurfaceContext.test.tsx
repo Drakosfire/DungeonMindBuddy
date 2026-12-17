@@ -44,20 +44,21 @@ describe("WorldPlanSurfaceContext", () => {
       </SurfaceContextProvider>
     );
     const {rerender} = render(view("Draft", first));
-    const selector = screen.getByRole("combobox");
+    const selector = screen.getByRole("button", { name: "Load Adventure" });
     title.mockClear();
     rerender(view("Edited", latest));
     expect(screen.getByText("Edited")).toBeVisible();
     expect(title).not.toHaveBeenCalled();
-    fireEvent.change(selector, {target:{value:"42"}});
+    fireEvent.click(selector);
+    fireEvent.click(screen.getByRole("button", { name: "Adventure 42" }));
     expect(latest).toHaveBeenCalledWith("42");
     expect(first).not.toHaveBeenCalled();
-    fireEvent.change(selector, {target:{value:""}});
+    fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
     expect(blank).toHaveBeenCalledWith("Edited");
     rerender(view("Missing", latest, []));
-    expect(selector).toHaveDisplayValue("Missing");
+    expect(selector.parentElement).toHaveTextContent("Missing");
     rerender(view("Edited again", latest, [{...records[99]!, title:"Renamed"}]));
-    expect(selector).toHaveDisplayValue("Renamed");
+    expect(selector.parentElement).toHaveTextContent("Renamed");
   });
 
   it("publishes exact World/document navigation without campaign or session controls", () => {
@@ -79,8 +80,8 @@ describe("WorldPlanSurfaceContext", () => {
     );
 
     const host = screen.getByTestId("surface-context-host");
-    expect(within(host).getByTestId("world-plan-document-select")).toHaveValue(DOC_A);
-    expect(within(host).getByRole("option", { name: "Of Conks Session 28" })).toBeInTheDocument();
+    expect(within(host).getByRole("button", { name: "Load Adventure" })).toHaveValue(DOC_A);
+    expect(within(host).queryByRole("combobox")).toBeNull();
     expect(within(host).queryByText(/S\d+/)).not.toBeInTheDocument();
     expect(within(host).getByRole("button", { name: "New Adventure" })).toBeInTheDocument();
     expect(within(host).getByRole("button", { name: "New Adventure" })).toHaveTextContent("New Adventure");
@@ -90,7 +91,7 @@ describe("WorldPlanSurfaceContext", () => {
     expect(onNewPlan).toHaveBeenCalledOnce();
   });
 
-  it("routes blank selection to the existing blank Plan and saved selection to its exact document", () => {
+  it("filters saved adventures, cancels without switching and opens the exact document", () => {
     const onSelect = vi.fn();
     const onNewPlan = vi.fn();
     render(
@@ -100,17 +101,28 @@ describe("WorldPlanSurfaceContext", () => {
           documentId={DOC_A}
           localDraftId={null}
           documentTitle="Saved Plan"
-          records={[{ ...record, title: "Saved Plan", target_relpath: null }]}
+          records={[{ ...record, title: "Saved Plan" }, { ...record, document_id: "other", title: "Other Plan" }]}
           onSelect={onSelect}
           onNewPlan={onNewPlan}
         />
         <SurfaceContextHost />
       </SurfaceContextProvider>,
     );
-    const selector = screen.getByTestId("world-plan-document-select");
-    fireEvent.change(selector, { target: { value: "" } });
-    expect(onNewPlan).toHaveBeenCalledOnce();
-    fireEvent.change(selector, { target: { value: DOC_A } });
-    expect(onSelect).toHaveBeenCalledWith(DOC_A);
+    const selector = screen.getByRole("button", { name: "Load Adventure" });
+    fireEvent.click(selector);
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("No matching adventures.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close adventure picker" }));
+    expect(selector).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(selector);
+    expect(search).toHaveValue("");
+    fireEvent.change(search, { target: { value: " OTHER " } });
+    expect(screen.queryByRole("button", { name: "Saved Plan" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Other Plan" }));
+    expect(onSelect).toHaveBeenCalledWith("other");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
