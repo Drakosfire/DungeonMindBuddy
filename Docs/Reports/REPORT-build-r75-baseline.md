@@ -148,3 +148,30 @@ after reload. The explicit confirmation was observed at 2.849 s before
 and 2.630 and 2.632 s after, including opening details. This changes time
 to see the outcome, without claiming to speed up verification. One extra
 read on eligible opens. Omit the header to restore a single full read.
+
+## Interactive desktop release gate
+
+Use the same packaged fixture with the following environment. The injected
+five-second grounding delay makes a real provisional interval observable.
+The service still decides when the run becomes reviewable. All records,
+prior prose, sessions and timings in the replay are synthetic.
+
+    export STORY=1 EARLIER=1 PASS_SECONDS=.32 GROUND_SECONDS=5
+    SAMPLE=closed python -m pytest -q tests/build_processing_replay.py
+    SAMPLE=open INTERACTIVE=1 python -m pytest -q tests/build_processing_replay.py
+    SAMPLE=lost SECOND_TAB=1 LOSE=1 python -m pytest -q tests/build_processing_replay.py
+
+Use distinct names in a private directory. The interactive path selects
+a provisional Bridge finding, inspects the exact passage and an earlier
+mention in Session 29, waits for the held decision and reopens it after
+reload. The first finding clock includes selecting the passage. Compare
+with the worker publication start, by which time the reviewable run
+exists. The difference includes polling, transport, opening and rendering.
+History latency starts at the history action. The browser records release
+screenshots for acceptance, history, settlement and reopen. Check them for
+stable navigation, contrast and clear provisional wording.
+
+The two-tab control replaces only the first successful command reply
+with an HTML error. Both tabs must settle on a single worker result. No
+extra POST, provider call, run or residual job may appear. Clear the
+above variables before repeating the original size and queue cohort.

@@ -23,7 +23,10 @@ const list = {
     logLevel: "error",
   });
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 1300, height: 960 } });
+  const context = await b.newContext({
+    viewport: { width: 1300, height: 960 },
+  });
+  const p = await context.newPage();
   const url =
     "http://127.0.0.1:5685/build?world=" +
     world +
@@ -50,6 +53,7 @@ const list = {
     receipts = [],
     calls = [];
   const confirmed = new Map();
+  let peerReceipt = null;
   const wire = async (page) => {
     page.setDefaultTimeout(8500);
     page.on("pageerror", (e) => console.log("pageerror", e.message));
@@ -67,7 +71,9 @@ const list = {
           json: { status: "active", csrf_token: "synthetic" },
         });
       if (
-        !/workspace-documents|tiptap|document-processing|receipt/.test(path) ||
+        !/workspace-documents|tiptap|document-processing|document-findings|receipt/.test(
+          path,
+        ) ||
         path.endsWith("native-world-source")
       )
         return r.fulfill({ status: 404, json: {} });
@@ -99,7 +105,8 @@ const list = {
         requests.push([path, res.status, req.postDataJSON()]);
       if (path.endsWith("document-receipts") && res.ok) {
         const response = JSON.parse(body);
-        receipts.push(response);
+        if (page === p) receipts.push(response);
+        else peerReceipt = response.current;
         const op = response.current?.operation_id;
         if (op && !confirmed.has(op)) confirmed.set(op, Date.now());
       }
@@ -132,6 +139,10 @@ const list = {
     let body =
       "Pippa is inside the towér. Pippa saw the Bridge. Pippa saw the Market." +
       " The river crossed the town.".repeat(Number(process.env.WORDS || 240));
+    if (process.env.STORY === "1") {
+      body =
+        "Pippa is inside the towér. Through the narrow window she can see the river curving between the warehouses and the old city wall. The ferryman has tied a blue scarf to the railing, just as he promised. Pippa saw the Bridge. The chalk arrow is still there, but someone has drawn a second mark pointing back toward the city. Pippa saw the Market. Beneath the empty awnings, a woman in a red coat is folding a map. Pippa takes the stairs two at a time. By the time she reaches the street the woman has vanished, leaving a brass key on the counter. Its tag reads";
+    }
     await p.keyboard.insertText(body);
     let s = await wait((s) => s.rev === 2);
     for (let i = 1; i < Number(process.env.EDITS || 1); i++) {
@@ -175,7 +186,8 @@ const list = {
     await p.waitForTimeout(Number(process.env.OFFSET || 1000));
     await editor.click();
     await p.keyboard.press("Control+End");
-    await p.keyboard.insertText(" finalword");
+    const ending = process.env.STORY === "1" ? " “West Gate.”" : " finalword";
+    await p.keyboard.insertText(ending);
     calls = [];
     await p.evaluate(() => {
       window.seen = [];
@@ -206,6 +218,50 @@ const list = {
     });
     const button = p.getByTestId("build-receipt-button");
     await p.getByRole("button", { name: "Process recap", exact: true }).click();
+    const peer =
+      process.env.SECOND_TAB === "1" ? await p.context().newPage() : null;
+    if (peer) {
+      await wire(peer);
+      await peer.goto(url);
+      await peer.getByTestId("build-receipt-button").waitFor();
+    }
+    const interactive = process.env.INTERACTIVE === "1";
+    const capture = (phase) =>
+      p.screenshot({
+        path: TMPDIR + "/" + process.env.SAMPLE + "-" + phase + ".png",
+      });
+    const bridge = p.getByTestId("build-finding").filter({ hasText: "Bridge" });
+    const history = p.getByTestId("build-history-list");
+    let first_finding = null,
+      history_ms = null;
+    if (interactive) {
+      await p.getByRole("button", { name: /^(Queued|Reading…)/ }).click();
+      await p.getByTestId("build-memory").waitFor();
+      await capture("accepted");
+      await bridge.waitFor({ timeout: 30000 });
+      assert.equal(
+        await bridge.getAttribute("data-disposition"),
+        "provisional",
+      );
+      await bridge.click();
+      const quote = p.getByTestId("build-finding-quote");
+      await quote.waitFor();
+      assert.match(await quote.innerText(), /Pippa saw the Bridge/);
+      first_finding = await p.evaluate(() =>
+        Math.round(performance.now() - window.intent),
+      );
+      const began = Date.now();
+      await p.getByTestId("build-history-open").click();
+      await history.waitFor();
+      history_ms = Date.now() - began;
+      assert.match(await history.innerText(), /Session 29/);
+      assert.match(await history.innerText(), /Bridge before dawn/);
+      assert.equal(
+        await bridge.getAttribute("data-disposition"),
+        "provisional",
+      );
+      await capture("history");
+    }
     await p.waitForFunction(
       () => window.seen.some(([v]) => /Needs review|Processed/.test(v)),
       null,
@@ -215,7 +271,24 @@ const list = {
       click: performance.timeOrigin + window.intent,
       seen: window.seen,
     }));
-    console.log("timeline", timeline);
+    if (interactive) {
+      await p
+        .locator('[data-testid="build-finding"][data-disposition="held"]')
+        .waitFor();
+      assert.equal(await bridge.getAttribute("data-disposition"), "held");
+      assert.equal(
+        (await p.getByTestId("build-margin-star").count()) > 0,
+        true,
+      );
+      await capture("settled");
+      assert.equal(
+        await button.getAttribute("aria-label"),
+        "Processed · 1 held",
+      );
+      await p.getByTestId("build-memory-close").click();
+      assert.equal((await editor.innerText()).trim(), body + ending);
+    }
+    console.log("timeline", timeline, first_finding, history_ms);
     const result = await api("/results");
     assert.deepEqual(result.journal.sort(), [
       "deferred",
@@ -230,7 +303,7 @@ const list = {
       1,
     );
     assert.equal(lose, false);
-    assert(result.body.includes("finalword"));
+    assert(result.body.includes(ending));
     const submission = requests.find(([path]) =>
       path.endsWith("document-processing"),
     )[2];
@@ -255,6 +328,18 @@ const list = {
           e.operation === receipt.operation_id && e.revision === result.rev,
       ),
     );
+    if (peer) {
+      await peer
+        .getByRole("button", { name: /Processed/ })
+        .waitFor({ timeout: 15000 });
+      await peer.getByTestId("build-receipt-button").click();
+      await peer
+        .getByText("Confirmed in the current Graph.", { exact: true })
+        .waitFor();
+      assert.equal(peerReceipt.operation_id, receipt.operation_id);
+      assert.equal(peerReceipt.run_id, receipt.run_id);
+      await peer.close();
+    }
     const command = calls;
     calls = [];
     assert(confirmed.has(receipt.operation_id));
@@ -279,6 +364,13 @@ const list = {
     console.log("visible", reopened, "verified", verified);
     assert.equal(receipts.at(-1).current.support, "supported");
     await p.screenshot({ path: TMPDIR + "/" + process.env.SAMPLE + ".png" });
+    if (interactive) {
+      await bridge.click();
+      assert.equal(await bridge.getAttribute("data-disposition"), "held");
+      await p.getByTestId("build-history-open").click();
+      await history.waitFor();
+      await capture("reopened");
+    }
     const after = await api("/results");
     assert.equal(after.calls, 7);
     assert.equal(after.runs, 1);
@@ -288,6 +380,11 @@ const list = {
       1,
     );
     const stats = {
+      provider_delay_ms: 1000 * Number(process.env.PASS_SECONDS || 0.1),
+      grounding_delay_ms: 1000 * Number(process.env.GROUND_SECONDS || 0),
+      story: process.env.STORY === "1",
+      first_finding,
+      history_ms,
       confirmed: confirmed.get(receipt.operation_id) - timeline.click,
       offset: Number(process.env.OFFSET || 1000),
       ...timeline,
