@@ -34,3 +34,7 @@ The smallest case is about one pixel above the target to retain 24px targets. No
 - Markdown import preserved destination and content under the existing policy. All four Toolbox entries opened their production tools. No live asset generation. Focused tests cover historical and pending recovery, current World links, navigation and receipt identity. Automated checks and visual assessment cannot establish unaided GM comprehension.
 
 R8 should consume authorized receipt and evidence identities, open the exact source after reload, group held and corroborating evidence, and pass only a verified campaign, session and source revision to Adventure. Recheck denial after World and membership changes. Keep legacy adoption and quality experiments separate.
+
+## Hosted activation
+
+Dockerfile.production enables all four settings above for the hosted release after App 0252. For a UI rollback build with VITE_BUILD_AUTHORING=0. To stop new enrollment separately, set the build argument VITE_BUILD_AUTOSAVE=false and follow the allocation drain procedure above. Preserve the migrated database and use a compatible forward recovery image.
