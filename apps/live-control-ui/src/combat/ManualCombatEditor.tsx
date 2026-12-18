@@ -1,3 +1,4 @@
+import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
@@ -16,10 +17,10 @@ import {ManualCombatRosterTable} from './ManualCombatRosterTable';
 
 const copy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T;
 
-type Props={externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
+type Props={toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
 
 /** One recovery/Save owner; parent hosts retain committed records only. */
-export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
+export function ManualCombatEditor({toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
   const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
   const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
   const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
@@ -142,14 +143,21 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
-  return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
+  const status = <span role="status">{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>;
+  const actions = (
     <div className="combat-roster-save-rail">
-      <span>{base.ruleset.name} · revision {base.revision}</span>
+      <span className="combat-manual-system" title={base.ruleset.name}>
+        {base.ruleset.name}{!toolbar && " · revision " + base.revision}
+      </span>
       <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving?'Saving…':state.current.pending?'Retry Save':'Save'}</button>
       <button disabled={blocked||saving||!dirty||!!state.current.pending} onClick={revert}>Revert</button>
       <button disabled={saving||externallyDisabled} onClick={()=>void reload()}>Reload committed encounter</button>
-      <span role="status">{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>
+      {toolbar ? <span role="status">{state.current.pending ? saving ? "Saving…" : "Unconfirmed" : dirty ? "Unsaved" : "Saved"}</span> : status}
     </div>
+  );
+  return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
+    {toolbar ? createPortal(actions, toolbar) : actions}
+    {toolbar && message && <p role="status">{message}</p>}
     {error&&<p role="alert" className="module-error">{error}</p>}
     {recovery&&<aside aria-label="Retained Combat draft"><p>Local edits are available. Recover or discard them before editing.</p><button onClick={recover}>Recover local edits</button><button onClick={discard}>Discard retained draft</button></aside>}
     <label>Encounter title<ManualCombatValueInput label="Encounter title" kind="name" value={draft.title} maxLength={160} disabled={disabled} onValue={value=>update({...draft,title:String(value)})}/></label>

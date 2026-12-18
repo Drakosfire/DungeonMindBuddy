@@ -1,6 +1,6 @@
 import {getAppLocationSnapshot,subscribeAppLocation} from '../chrome/appNavigation';
 import {readSavedConversationVariantTarget} from '../statblocks/savedStatblockLocation';
-import {useMemo,useSyncExternalStore} from 'react';
+import {useMemo,useState,useSyncExternalStore} from 'react';
 import './CombatSurfacePage.css';
 import {AppChrome} from '../chrome/AppChrome';
 import {usePublishSurfaceInteraction} from '../agentInteraction/usePublishSurfaceInteraction';
@@ -13,6 +13,7 @@ import {readCombatEncounterTarget} from './combatEncounterLocation';
 
 /** Product host for the same native module used by configurable surfaces. */
 export function CombatSurfacePage(){
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const world=useSelectedWorld(),worldId=world.kind==='managed'?world.worldId:null;
   const location=useSyncExternalStore(subscribeAppLocation,getAppLocationSnapshot,getAppLocationSnapshot);
   const variant=readSavedConversationVariantTarget(location);
@@ -24,13 +25,13 @@ export function CombatSurfacePage(){
   usePublishSurfaceInteraction(publication);
   const encounterListHref=worldId ? '/combat?'+new URLSearchParams({world:worldId}) : '/combat';
   const admittedVariant=variant?.worldId===worldId&&!variant.portraitOperationId?variant:undefined;
-  return <AppChrome activeRoute="combat"><main className="native-combat-surface" aria-label="Combat encounters">
+  return <AppChrome activeRoute="combat" contextToolbarRef={setToolbar}><main className="native-combat-surface" aria-label="Combat encounters">
     {worldId && handoff(worldId) && <p className="module-muted">Open or create a standard encounter, then confirm the player under Add combatants.</p>}
     {target && !encounterId && <a href={encounterListHref}>All encounters</a>}
     {target === 'invalid' ? <p role="alert">This encounter link is invalid.</p>
-      : target && worldId && encounterId ? <CombatRosterModule
+      : target && worldId && encounterId ? <CombatRosterModule toolbar={toolbar}
           scope={{worldId,encounterId,label:'Saved encounter'}} variant={admittedVariant} encounterListHref={encounterListHref}/>
       : target ? <p role="status">Open this link in its World to view the encounter.</p>
-      : <CombatRosterModule variant={admittedVariant}/>}
+      : <CombatRosterModule toolbar={toolbar} variant={admittedVariant}/>}
   </main></AppChrome>;
 }

@@ -194,7 +194,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
       },
     }}>
       <div className="workspace-frame"
-        data-action-row={((route === "build" || isAdventureRoute(route) || route === "graph") &&
+        data-action-row={((route === "build" || isAdventureRoute(route) || route === "graph" || route === "combat") &&
           (!localOnly || world.kind !== "legacy")) || undefined}
         data-build-compact={route === "build" && compactBuild() || undefined}>
         <ChromeSkipLink contentId={contentId} contentRef={content} />
