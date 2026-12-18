@@ -191,9 +191,6 @@ def active_messages(
     if timing is not None:
         timing.rows = len(page["messages"])
 
-    if before_sequence is None and limit >= 6 and _WRITER_RESOURCE not in sys.modules:
-        background_tasks.add_task(_load_writer_resource)
-
     if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
         rows = page["messages"][-6:]
         if rows and rows[-1]["status"] not in {"accepted", "running"} and any(
@@ -211,6 +208,9 @@ def active_messages(
             )
             if timing is not None:
                 timing.warmup = "scheduled"
+    if before_sequence is None and limit >= 6 and _WRITER_RESOURCE not in sys.modules:
+        background_tasks.add_task(_load_writer_resource)
+
     if timing is not None:
         timing.mark("handler_return")
     return page
