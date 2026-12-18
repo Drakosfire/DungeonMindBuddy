@@ -134,3 +134,53 @@ def test_midrun_reference_drift(checkout, monkeypatch):
         json.loads(next(root.glob("receipts/*/*.json")).read_text())["status"]
         == "failed"
     )
+
+
+def test_structure_requires_comparison_and_measured_worker(checkout):
+    root, plan = checkout
+    gate = app.policy()
+    catalog = gate.load(root / "catalog.json")
+    arm = app.Structure.name
+    catalog[app.FAMILY]["construction"]["interpreter"][arm] = [
+        "memberships",
+        "usage",
+        "cited",
+    ]
+    (root / "catalog.json").write_text(json.dumps(catalog))
+    with pytest.raises(ValueError, match="Inheritance"):
+        app.run(root, plan, arm=arm, check=False)
+    comparison = dict(
+        gate.load(plan),
+        mode="comparison",
+        inherit=[],
+        changes=dict(interpreter=dict(to=arm, why="test alternative")),
+    )
+    plan.write_text(json.dumps(comparison))
+    with pytest.raises(ValueError, match="Inheritance"):
+        app.run(root, plan, arm=app.CONTROL, check=False)
+    app.run(root, plan, arm=arm, check=True)
+    assert not (root / "receipts").exists()
+    app.run(root, plan, arm=arm, check=False)
+    receipt = gate.load(next(root.glob("receipts/*/*.json")))
+    assert receipt["status"] == "completed"
+    assert receipt["actual"] == {"interpreter": arm}
+    assert receipt["measurements"] == dict(memberships=1, usage=1, cited=1)
+    from src.contracts.character_interpretation import CharacterReading
+
+    for i in range(6):
+        raw = gate.load(next(root.glob(f"runs/*/{i}.json")))["proposal"]
+        record = CharacterReading.model_validate_json(json.dumps(raw))
+        assert record.interpretation.interpreter.version == arm
+        assert record.evidence.spans[0].text == ("Visual" if i % 2 else "Synthetic")
+
+
+def test_probe_measures_serialized_output(monkeypatch):
+    original = app.Structure.__call__
+
+    def corrupted(self, record):
+        proposal = original(self, record)
+        proposal["interpretation"]["entries"][1]["refs"] = [["probe", 0, 1]]
+        return proposal
+
+    monkeypatch.setattr(app.Structure, "__call__", corrupted)
+    assert app.Structure().probe() == dict(memberships=1, usage=1, cited=0)

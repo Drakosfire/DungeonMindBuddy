@@ -13,12 +13,23 @@ import pydantic
 import pypdf
 
 from apps.live_control_server.services.character_evidence import (
+    Extraction,
     ReviewedRegion,
     VisualReview,
     extract_evidence,
 )
+from apps.live_control_server.services import character_structure
 from evals.srd_research import policy
-from src.contracts.character_interpretation import Region, Source, Widget
+from src.contracts.character_interpretation import (
+    CharacterReading,
+    Evidence,
+    Extractor,
+    Region,
+    Resolver,
+    Source,
+    Span,
+    Widget,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -29,6 +40,7 @@ FILES = (
     "apps/live-control-ui/src/players/importSheet.ts",
     "apps/live-control-ui/package-lock.json",
     "apps/live_control_server/services/character_evidence.py",
+    "apps/live_control_server/services/character_structure.py",
     "src/contracts/character_interpretation.py",
     "evals/character_interpretation/README.md",
     "evals/character_interpretation/reader.mjs",
@@ -139,10 +151,82 @@ class Reader:
         return self.read(pages)
 
 
-def run(folder, plan, *, check):
+def probe_record():
+    text = "Paths: North Gate, East, South\n\nMarker • 2 / Cycle\nMove carefully."
+    return Evidence(
+        schema="evidence/v1",
+        source=Source(
+            managed_world="probe",
+            native_world="probe",
+            pc="probe",
+            revision=1,
+            sha256=sha256(text.encode()).hexdigest(),
+        ),
+        extractor=Extractor(method="probe", version="1"),
+        spans=(
+            Span(
+                id="probe",
+                page=1,
+                ordinal=0,
+                path=(),
+                text=text,
+                locator=Widget(field="Options", occurrence=0),
+            ),
+        ),
+    )
+
+
+class Structure:
+    name = character_structure.VERSION
+
+    def read(self, record):
+        # evidence() rejects unresolved extraction issues for this comparison.
+        return character_structure.interpret(Extraction(record, ())).reading
+
+    def __call__(self, record):
+        return self.read(record).model_dump(mode="json", by_alias=True)
+
+    def probe(self):
+        record = probe_record()
+        draft = CharacterReading.model_validate_json(json.dumps(self(record)))
+        resolve = Resolver(record).resolve
+        entries = {e.id: e for e in draft.interpretation.entries}
+        links = draft.interpretation.links
+        options = [
+            entries[link.to]
+            for link in links
+            if link.kind == "contains" and entries[link.origin].label == "Paths"
+        ]
+        usage = [
+            f
+            for entry in entries.values()
+            if entry.label == "Marker"
+            for f in entry.facts
+            if f.key == "printed_usage"
+        ]
+        return dict(
+            memberships=int(
+                [e.label for e in options] == ["North Gate", "East", "South"]
+            ),
+            usage=int([f.printed for f in usage] == ["2 / Cycle"]),
+            cited=int(
+                bool(options and usage)
+                and all(
+                    len(e.refs) == 1 and resolve(e.refs[0]) == e.label for e in options
+                )
+                and len(usage[0].refs) == 1
+                and resolve(usage[0].refs[0]) == usage[0].printed
+            ),
+        )
+
+
+WORKERS = {Reader.name: Reader, Structure.name: Structure}
+
+
+def run(folder, plan, *, check, arm=CONTROL):
     gate = policy()
     pins = frozen(gate, folder)
-    worker = Reader()
+    worker = WORKERS[arm]()
     actual = {"interpreter": worker.name}
     with gate.experiment(
         FAMILY,
@@ -178,5 +262,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("plan", type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--arm", choices=tuple(WORKERS), default=CONTROL)
     args = parser.parse_args()
-    run(args.folder, args.plan, check=not args.execute)
+    run(args.folder, args.plan, check=not args.execute, arm=args.arm)
