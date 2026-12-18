@@ -1,3 +1,4 @@
+import {listWorldCreatures} from '../api/liveApi';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -14,6 +15,7 @@ function customCopy(actor: CombatEntity) {
   return Boolean(
     actor.player_sheet ||
       actor.deleted_mechanics ||
+      actor.statblock_artifact_id?.startsWith("artifact:worldbuilding:") ||
       (sheet && 'origin' in sheet && sheet.origin === 'buddy_saved_mechanics_override_v1'),
   );
 }
@@ -103,16 +105,21 @@ export function CombatDuplicateMenu({
   }, [actor, position]);
   async function add() {
     if (checking) return;
-    if (!unlinked && actor.mechanics_snapshot) {
+    if (!unlinked && (actor.mechanics_snapshot || actor.world_identity)) {
       const id = ++request.current;
       setChecking(true);
       try {
-        const verified = await verifySheet(actor.mechanics_snapshot);
+        if(actor.mechanics_snapshot){
+          const verified = await verifySheet(actor.mechanics_snapshot);
+          if (!combatDraftEqual(verified, actor.mechanics_snapshot)) throw Error('Sheet changed');
+        } else if(actor.world_identity) {
+          const catalog=await listWorldCreatures(actor.world_identity.managed_world_id);
+          if(!catalog.targets.some(target=>combatDraftEqual(target,actor.world_identity)))throw Error('World changed');
+        }
         if (id !== request.current) return;
-        if (!combatDraftEqual(verified, actor.mechanics_snapshot)) throw Error('Sheet changed');
       } catch {
         if (id === request.current) {
-          setError('Could not verify the original sheet. Duplicate without a link or reopen to retry.');
+          setError('Could not verify the original source. Duplicate without a link or reopen to retry.');
           setUnlinked(true);
         }
         return;

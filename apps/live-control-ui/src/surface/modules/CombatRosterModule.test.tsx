@@ -252,9 +252,11 @@ describe("CombatRosterModule", () => {
     expect(player.player_sheet.pc_id).toBe('pc1');
   });
 
-  it('does not append a stale sheet until the user explicitly chooses a custom copy',async()=>{
+  it.each(['sheet','World'])('does not append a stale %s link until the user explicitly chooses a custom copy',async(kind)=>{
     const snapshot={origin:'world_accepted_mechanics_v1',managed_world_id:'elderwyld',draft_id:'old',draft_version:2} as CombatMechanicsSnapshot;
-    const initial=record({draft:{...record().draft,entities:[{...entity,mechanics_snapshot:snapshot}]}});
+    const world_identity={managed_world_id:'elderwyld',native_world_id:'native',binding_version:1,graph_revision_id:'rev',node_id:'a',label:'Original',kind:'npc',role:'',campaign_scope:null};
+    vi.spyOn(liveApi,'listWorldCreatures').mockResolvedValue({schema:'dmb_native_world_creatures_v1',managed_world_id:'elderwyld',native_world_id:'other',binding_version:2,revision_id:'rev2',completeness:'complete',targets:[]});
+    const initial=record({draft:{...record().draft,entities:[{...entity,...(kind==='sheet'?{mechanics_snapshot:snapshot}:{world_identity})}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
     vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
     vi.spyOn(combatApi,'previewAcceptedCombatMechanics').mockRejectedValue(Error('revision changed'));
