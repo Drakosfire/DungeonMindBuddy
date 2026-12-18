@@ -3,8 +3,10 @@
 from collections import OrderedDict
 from contextlib import nullcontext
 from hashlib import sha256
+from importlib import import_module
 import json
 import logging
+import sys
 from threading import Lock
 from time import monotonic
 from typing import Literal
@@ -88,6 +90,18 @@ _dialogue_warmup_lock = Lock()
 _dialogue_warmup_snapshots = OrderedDict()
 _DIALOGUE_WARMUP_SNAPSHOT_LIMIT = 16
 _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
+
+
+_WRITER_RESOURCE = "openai.resources.responses"
+
+
+def _load_writer_resource():
+    # The pinned SDK loads this on first client.responses access. Import only
+    # the resource, never a client, credentials or conversation data.
+    try:
+        import_module(_WRITER_RESOURCE)
+    except Exception as exc:
+        _dialogue_warmup_logger.warning("buddy_writer_import error_type=%s", type(exc).__name__)
 
 
 def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
@@ -176,6 +190,9 @@ def active_messages(
         page = call(library.read_active_messages, world, **options)
     if timing is not None:
         timing.rows = len(page["messages"])
+
+    if before_sequence is None and limit >= 6 and _WRITER_RESOURCE not in sys.modules:
+        background_tasks.add_task(_load_writer_resource)
 
     if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
         rows = page["messages"][-6:]

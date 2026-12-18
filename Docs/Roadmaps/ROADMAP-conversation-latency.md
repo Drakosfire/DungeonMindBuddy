@@ -78,3 +78,17 @@ so terminal validation went unobserved and saved details showed a Graph error.
 Replay both turns through the live and saved validators. Keep the nonempty
 dialogue requirement for mixed Plan discussion and verify the exact source
 revision, excerpt shape, status and citation checks independently.
+
+## First writer setup
+
+A fresh process on the serving image took 41 ms to construct the transport,
+1 ms for the provider and 364 ms on first Responses resource access. The
+second access rounded to zero. The earlier 349 ms setup span is consistent
+with that cold cost. These are component observations, not a browser delta.
+
+After returning an authorized newest-message page, import the SDK resource
+once per process using Python's module cache. No application startup wait,
+client creation, credentials, network call or shared user state. Page reads
+without a conversation also cover the first Send. A direct Send that races
+this import can still wait for it. Verify writer setup in the first live
+turn after deployment and compare warm turns separately.
