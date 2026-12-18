@@ -64,6 +64,7 @@ it('links a session excerpt to its exact World, Run and immutable review checkpo
   c.answer_segments=[{...quote,source_kind:'session',source_name:'Synthetic park outing — notes and reflections',
     object_id:'11111111-1111-4111-8111-111111111111',revision:'54'}];
   render(<SurfaceEvidenceAnswer completion={c} worldId="park / &"/>);
+  fireEvent.click(screen.getByText('Show citation'));
   const link=screen.getByRole('link',{name:'Synthetic park outing — notes and reflections'});
   const target=new URL(link.getAttribute('href')!, 'http://localhost');
   expect(target.pathname).toBe('/play');
@@ -214,10 +215,12 @@ it('puts the literal quote before its collapsed attribution', () => {
 it('keeps separate ideas readable and still labels ideas mixed with facts', () => {
   const completion = evidence();
   const quote = completion.answer_segments[0]!;
-  completion.answer_segments = ['Hide the lantern.', 'Break the chain.'].map(text =>
+  completion.answer_segments = ['1. Hide the lantern.', '1. Break the chain.'].map(text =>
     ({kind: 'proposal' as const, text, label: 'invented_idea' as const}));
   const view = render(<SurfaceEvidenceAnswer completion={completion}/>);
-  expect(screen.getByLabelText('Proposed ideas').querySelectorAll('p')).toHaveLength(2);
+  const ideas = screen.getByLabelText('Proposed ideas');
+  expect(ideas.querySelectorAll('ol')).toHaveLength(1);
+  expect(ideas.querySelectorAll('ol > li')).toHaveLength(2);
   expect(screen.queryByText('Proposed idea')).toBeNull();
   view.rerender(<SurfaceEvidenceAnswer completion={{...completion, answer_segments: [quote, completion.answer_segments[0]!]}}/>);
   expect(screen.getByText('Proposed idea')).toBeTruthy();
