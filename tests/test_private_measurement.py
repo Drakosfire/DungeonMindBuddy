@@ -193,7 +193,9 @@ def test_turn_equivalence(
             folder = tmp_path / mode
             folder.mkdir()
             case = make_lane(folder, patch, narrow=True)
-            _turn(case, folder, patch, native_read_admission_probes, failure, mode)
+            saved = _turn(case, folder, patch, native_read_admission_probes, failure, mode)
+            if failure is None:
+                record.append(("saved", _saved_projection(saved)))
         assert any(item[0] == "request" for item in record)
         assert any(item[0] == "response" for item in record)
         observed.append(record)
@@ -205,7 +207,7 @@ def _turn(lane, tmp_path, monkeypatch, native_read_admission_probes, failure, mo
     if mode == "fault":
         monkeypatch.setattr(m._Window, "tag", lambda *_: 1 / 0)
     with m.measure(owner, "operation", "turn", "scope") if mode != "off" else nullcontext() as read:
-        _ordinary_native_case(
+        retained = _ordinary_native_case(
             lane, tmp_path, monkeypatch, False, False, None, failure, False, native_read_admission_probes
         )
         if read:
@@ -217,6 +219,38 @@ def _turn(lane, tmp_path, monkeypatch, native_read_admission_probes, failure, mo
                     kinds
                 )
                 assert "B fled" not in repr(rows)
+        return retained
+
+
+def _saved_projection(turn):
+    # Cross-world UUIDs differ. Resolve each citation to its retained read and
+    # segment, and compare the exact source interval, body and passage digests.
+    completion = turn.completion
+    events = {e.event_id: e for e in turn.graph_context_execution.events}
+    citations = []
+    for c in completion.native_assertion_citations:
+        e = events[c.read_event_id]
+        (read,) = [r for r in e.reads if r.assertion.assertion_id == c.assertion_id]
+        (span,) = [s for s in read.spans if s.evidence_ref_id == c.evidence_ref_id]
+        assert c.provider_attempt_id == completion.producing_provider_attempt_id
+        assert c.span_sha256 == span.span_sha256 and c.source_revision_id == span.source_revision_id
+        citations.append(
+            (
+                c.segment_index,
+                e.sequence,
+                read.assertion.predicate,
+                c.start_byte,
+                c.end_byte,
+                c.body_sha256,
+                c.span_sha256,
+            )
+        )
+    assert citations
+    return (
+        completion.answer_context_status,
+        tuple((s.kind, s.text) for s in completion.answer_segments),
+        tuple(citations),
+    )
 
 
 def test_statement_equivalence(statement_lane):
@@ -335,3 +369,24 @@ def test_statement_citations_join_same_segment():
         assert a[0] == b[0] == 0
         assert a[4:] == view(owner, references=("one", "head", "source", "clauseone"))
         assert b[4:] == view(owner, references=("two", "head", "source", "clausetwo"))
+
+
+def test_interrupted_selection_and_retry(lane, monkeypatch):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    publish(lane)
+    owner = object()
+    with m.measure(owner, "operation", "turn", "scope") as read:
+        ctx, _ = query(lane)
+        auth = grant(ctx)
+        with monkeypatch.context() as patch:
+
+            def stop(*args, **kwargs):
+                raise asyncio.CancelledError
+
+            patch.setattr(native, "_read_assertions", stop)
+            with pytest.raises(asyncio.CancelledError):
+                read_selected(ctx, auth, GM)
+        assert read_selected(ctx, auth, GM)[0]
+        q, ref = read(owner, references=(auth.query_sha256, auth.assertion_ids[0]))
+        assert m.first_losses(read(owner), q, "assertion", (ref,)) == (("unknown", "delivered"),)

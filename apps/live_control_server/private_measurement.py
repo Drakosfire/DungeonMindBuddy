@@ -86,6 +86,11 @@ def phase(name):
             try:
                 result = fn(*args, **kwargs)
             except BaseException:
+                if name == "selected":
+                    note(
+                        "selection_interrupted",
+                        lambda tag: (tag((args[1] if len(args) > 1 else kwargs["authorization"]).event_id),),
+                    )
                 note("interrupted", lambda _: ())
                 raise
             else:
@@ -266,6 +271,8 @@ def first_losses(snapshot, query, family, expected):
                     raise ValueError("Overlapping grant retries")
                 pending[event] = [ids, None]
                 attempts.append(pending[event])
+        elif kind == "selection_interrupted":
+            pending.pop(payload[0], None)
         elif kind == "delivery" and payload[0] in pending:
             pending.pop(payload[0])[1] = payload
     outcomes = {}
