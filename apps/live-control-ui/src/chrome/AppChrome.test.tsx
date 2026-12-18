@@ -197,6 +197,11 @@ describe("AppChrome Ingest peek composition", () => {
     measure?.([], {} as ResizeObserver);
     expect(document.documentElement.style.getPropertyValue("--app-chrome-top")).toBe("142px");
 
+    const write = vi.spyOn(document.documentElement.style, "setProperty");
+    window.dispatchEvent(new Event("scroll"));
+    expect(write).not.toHaveBeenCalledWith("--app-chrome-top", "142px");
+    write.mockRestore();
+
     bottom = -18;
     window.dispatchEvent(new Event("scroll"));
     expect(document.documentElement.style.getPropertyValue("--app-chrome-top")).toBe("0px");

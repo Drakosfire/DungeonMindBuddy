@@ -20,8 +20,9 @@ Verify cold deep links, reloads and document switches on supported viewports
 with delayed and failed responses. Compare header height, control positions
 and the top of the content at every visible transition from first paint through
 settlement. Fail review on any loading-induced shift, even if the final layout
-fits. In Build the combined rows must stay within roughly one twelfth of the
-viewport height throughout.
+fits. Desktop navigation uses 44px plus 36px on routes with contextual actions.
+Target 80px throughout. Reserve room for long World names and lazy controls.
+Allow larger text and recovery messages to expand the rows when necessary.
 
 - Keep the workspace navigation in the shared shell. Show the same destinations
   in the same order across surfaces, make the active destination recognizable,
@@ -64,8 +65,7 @@ viewport height throughout.
   separate workspace toolbar. Use the Toolbox icon to keep optional tools
   off the writing surface.
 - In [compact Build](../Reports/REPORT-build-ingestion-r7.md), measure the
-  entire distance from viewport top to paper. Target about one twelfth of
-  the viewport for both rows. Keep type, target, save status and one
+  entire distance from viewport top to paper. Target 80px on desktop. Keep type, target, save status and one
   processing action or receipt together. At narrow widths move title editing
   into Page details and type selection into the target picker. Keep layout
   and populated outlines in Page details. Format selections in the editor.

@@ -10,6 +10,15 @@ function readCss(relativeFromSrc: string): string {
 }
 
 describe("app chrome band", () => {
+  it("shares desktop row sizes across routes and allows taller recovery messages", () => {
+    const css = readCss("styles.css");
+    expect(css).toContain("--workspace-nav-height: 44px");
+    expect(css).toContain("--workspace-action-height: 36px");
+    expect(css).toContain("min-height: var(--workspace-action-height)");
+    expect(readCss("chrome/CompactAppNavigation.css")).toContain("min-height: var(--workspace-nav-height)");
+    expect(readCss("buildSurface/buildAuthoring.css")).not.toContain(".app-site-nav__routes");
+  });
+
   it("declares the inset once on :root for composable hosts outside .app-shell", () => {
     const css = readCss("styles.css");
     expect(css).toMatch(/:root\s*\{[^}]*--app-chrome-top:/s);

@@ -1,5 +1,5 @@
 /* Shared authoring rail: identity/new, tools, persistence, deletion. */
-.app-chrome-header .surface-context-host:has(:is(.build-surface-context, .plan-surface-context, .play-surface-context)) { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; padding:.45rem .65rem; }
+.app-chrome-header .surface-context-host:has(:is(.build-surface-context, .plan-surface-context, .play-surface-context)) { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; }
 .app-chrome-header .surface-context-host :where(.surface-context-host__slot, .build-surface-context, .plan-surface-context, .play-surface-context,
 .build-surface-context > .surface-context-module__body, .plan-surface-context > .surface-context-module__body,
 .build-surface-context__row, .plan-surface-context__row, .world-plan-context-toolbar, .build-document-create--context) { display:contents; }

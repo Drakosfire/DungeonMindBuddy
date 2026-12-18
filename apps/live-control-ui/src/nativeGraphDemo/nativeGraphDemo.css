@@ -160,7 +160,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: .25rem .45rem;
-  padding: .35rem .55rem;
+  padding-inline: .55rem;
   border-color: #50462f;
   background: linear-gradient(110deg, rgb(30 31 27 / 98%), rgb(23 26 24 / 97%));
 }
