@@ -3998,6 +3998,7 @@ export function WorldPlanAgentConversation({
   // readiness instead. Keep recovery and other surfaces demand-driven.
   const pendingSurface = sharedConversation?.pendingTurn?.surface;
   const historySurface = pendingSurface === "plan" && presentationHosts && sending
+    && replyTiming.current?.turnId === sharedConversation?.pendingTurn?.turnId
     ? undefined : pendingSurface;
   useEffect(() => {
     let active = true;

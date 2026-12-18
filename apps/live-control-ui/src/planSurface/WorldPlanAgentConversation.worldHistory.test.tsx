@@ -6674,6 +6674,33 @@ it('shows saved text immediately but keeps Send gated until a retained pending r
   expect(postAsk).toHaveBeenCalledTimes(1);
 });
 
+it('keeps a docked Adventure retry observable through a disconnect without streaming',async()=>{
+  const failed={...makeTurn(1,'light-retry','Original question',null),lifecycle_status:'interrupted' as const};
+  const api=setupApi(history('conversation-a',4,[failed]),false);
+  const pending=deferred<never>();
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
+  const messages=document.createElement('div'),composer=document.createElement('div');
+  document.body.append(messages,composer);
+  const presentationHosts={header:null,context:null,messages,composer};
+  const view=render(<WorldAgentConversationProvider worldId={worldId}>{conversationElement({presentationHosts})}</WorldAgentConversationProvider>);
+  try {
+    await waitForConversationReady(false);
+    api.getMessages.mockClear();
+    fireEvent.click(screen.getByRole('button',{name:'Retry question'}));
+    await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][3]).toBeUndefined();
+    await waitFor(()=>expect(api.getMessages).toHaveBeenCalled());
+    api.getMessages.mockClear();
+    await act(async()=>pending.reject(new Error('connection reset after dispatch')));
+    await waitFor(()=>expect(api.getMessages).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    messages.remove();
+    composer.remove();
+  }
+});
+
 it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
   const api=setupApi(history('conversation-a',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
