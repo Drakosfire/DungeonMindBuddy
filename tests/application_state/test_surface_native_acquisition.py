@@ -1515,6 +1515,7 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import nullcontext
     from contextvars import copy_context
+    from application_state.storage_observation import observe_storage
     from application_state.agent_conversation.service import (
         AgentConversationService, _execution_append_transaction, reuse_turn_connection,
     )
@@ -1538,9 +1539,12 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
                 assert second is first
                 second.execute("INSERT INTO turn_commit_witness VALUES (1)")
                 raise RuntimeError("rollback")
-        with service._transaction() as third:
+        with observe_storage() as metrics, service._transaction() as third:
             assert third is first
             assert third.execute("SELECT * FROM turn_commit_witness").fetchall() == []
+        assert metrics["sql_select"].count == 1
+        assert metrics["commit"].count == 1
+        assert "connection" not in metrics
         assert authorized.count(first) == 2
         with ThreadPoolExecutor(max_workers=1) as worker:
             assert worker.submit(inherited.run, independent).result() is not first

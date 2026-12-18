@@ -144,8 +144,8 @@ class _ObservedConnection(psycopg.Connection):
         return result
 
 
-def connect_with_observation(dsn, **options):
-    if _active.get() is None:
+def connect_with_observation(dsn, *, observe_later=False, **options):
+    if not observe_later and _active.get() is None:
         return psycopg.connect(dsn, **options)
     with storage_phase("connection"):
         return _ObservedConnection.connect(dsn, cursor_factory=_ObservedCursor, **options)

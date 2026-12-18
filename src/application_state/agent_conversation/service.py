@@ -387,7 +387,7 @@ def _turn_write(dsn=None, *, source_append=False):
     target = dsn if dsn is not None else load_runtime_dsn()
     conn = session.connection
     if conn is None or conn.closed:
-        session.connection = conn = connect(target)
+        session.connection = conn = connect(target, observe_later=True)
         session.dsn = target
     if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
         # A nested operation must still have its own commit, never a savepoint.
