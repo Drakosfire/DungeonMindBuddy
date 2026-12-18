@@ -1,0 +1,133 @@
+import {useMemo,useState} from "react";
+import "./reading.css";
+
+type Ref=string|[string,number,number];
+type Span={id:string;text:string;page:number;locator:{field?:string;occurrence?:number}};
+type Fact={key:string;printed:string;state:string};
+export type Entry={id:string;label:string;refs:Ref[];facts:Fact[];roles:string[]};
+export type Link={id:string;from:string;to:string;kind:string;facts:Fact[]};
+type Group={id:string;label:string;entries:string[];layout:string};
+export type Reading={
+  evidence:{source:{managed_world:string;native_world:string;pc:string;revision:number|null;sha256:string};spans:Span[]};
+  interpretation:{version:string;review:string;entries:Entry[];links:Link[];
+    unresolved:{reason:string;refs:Ref[];candidates:string[]}[]};
+  view:{groups:Group[]};
+};
+export type Preview={reading:Reading;exceptions:{page:number|null;reason:string;text:string}[]};
+
+function indexReading({evidence,interpretation,view}:Reading){
+  const spans=new Map(evidence.spans.map(s=>[s.id,s]));
+  const entries=new Map(interpretation.entries.map(e=>[e.id,e]));
+  // PDF offsets count Unicode code points. JS substring counts UTF-16 units.
+  function source(ref:Ref){
+    const span=spans.get(typeof ref==="string"?ref:ref[0])!;
+    return {span,text:typeof ref==="string"?span.text:Array.from(span.text).slice(ref[1],ref[2]).join("")};
+  }
+  const related=new Map<string,Link[]>();
+  for(const link of interpretation.links){
+    for(const id of new Set([link.from,link.to])){
+      const links=related.get(id)??[];
+      links.push(link);
+      related.set(id,links);
+    }
+  }
+  // Keep each printed occurrence. Only a reviewed identity link joins descriptions.
+  function occurrences(id:string){
+    const ids=new Set([id]);
+    for(const key of ids)for(const link of related.get(key)??[]){
+      if(link.kind==="alternate-description")ids.add(link.from===key?link.to:link.from);
+    }
+    return [...ids].map(key=>entries.get(key)!);
+  }
+  const primary:Group[]=[], secondary:Group[]=[];
+  for(const group of view.groups){
+    const prominent=group.layout==="list"||group.entries.some(id=>{
+      const item=entries.get(id)!;
+      return related.has(id)||item.roles.some(r=>!["statistic","passage"].includes(r))||
+        item.facts.some(f=>f.key==="printed_usage")||
+        (item.roles.includes("passage")&&(item.label!==group.label||group.entries.length>1||
+          item.refs.some(ref=>source(ref).text.includes("\n"))));
+    });
+    (prominent?primary:secondary).push(group);
+  }
+  return {entries,source,related,occurrences,primary,secondary};
+}
+
+function LazyDetails({title,children}:{title:string;children:()=>React.ReactNode}){
+  const [open,setOpen]=useState(false);
+  return <details onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>{title}</summary>{open&&children()}
+  </details>;
+}
+
+export function ReadingView({reading,exceptions}:Preview){
+  const {entries,source,related,occurrences,primary,secondary}=useMemo(()=>indexReading(reading),[reading]);
+  const {unresolved}=reading.interpretation;
+  function sources(refs:Ref[]){
+    return refs.map((ref,i)=>{
+      const {span,text}=source(ref);
+      return <div key={i}><small>Page {span.page}{span.locator.field&&" · "+span.locator.field}
+        {!!span.locator.occurrence&&" · #"+(span.locator.occurrence+1)}</small>
+        <div className="reading-quote">{text||"Blank"}</div></div>;
+    });
+  }
+  function detail(item:Entry){
+    const all=occurrences(item.id);
+    const links=new Set(all.flatMap(e=>related.get(e.id)??[]));
+    return <>
+      {all.map(e=>{
+        const text=e.refs.map(r=>source(r).text).join("\n").trim();
+        const first=text.split(/[\r\n]/)[0];
+        const title=first.replace(/^\*\s+/,"").split("•")[0].trim();
+        const body=title===e.label?text.slice(first.length).trim():
+          text.startsWith(e.label+" - ")?text.slice(e.label.length+3):text;
+        return <div key={e.id}>
+          {body&&<p>{body}</p>}
+          <LazyDetails title={"Source · page "+source(e.refs[0]).span.page}>{()=>sources(e.refs)}</LazyDetails>
+        </div>;
+      })}
+      {[...links].filter(l=>!["alternate-description","contains"].includes(l.kind)).map(l=>{
+        const target=entries.get(all.some(e=>e.id===l.from)?l.to:l.from)!;
+        return <LazyDetails key={l.id} title={entries.get(l.from)!.label+" "+l.kind+" "+entries.get(l.to)!.label}>
+          {()=> <>{l.facts.map(f=><div key={f.key}>{f.key} · {f.printed||f.state}</div>)}{sources(target.refs)}</>}
+        </LazyDetails>;
+      })}
+      {unresolved.filter(u=>u.candidates.some(id=>all.some(e=>e.id===id))).map((u,i)=>
+        <small key={i}>{u.reason}</small>)}
+    </>;
+  }
+  function row(item:Entry){
+    const usage=item.facts.find(f=>f.key==="printed_usage");
+    const trait=item.roles.includes("trait");
+    const first=trait?source(item.refs[0]).text.split(/[\r\n]/)[0]:"";
+    const citation=first.includes("•")?first.slice(first.indexOf("•")+1).trim():"";
+    const heading=<><b>{item.label}</b>{usage&&" · "+usage.printed}{citation&&<small> · {citation}</small>}</>;
+    if(usage)return <div key={item.id} className="reading-pool">{heading}{detail(item)}</div>;
+    return <details key={item.id}><summary>{heading}</summary>{detail(item)}</details>;
+  }
+  function group(g:Group){
+    const items=g.entries.map(id=>entries.get(id)!);
+    if(g.layout==="list"){
+      const parent=related.get(items[0]?.id)?.find(l=>l.kind==="contains"&&l.to===items[0].id);
+      const label=parent?entries.get(parent.from)!.label:g.label;
+      return <section key={g.id}><b>{label}</b>
+        <ul>{items.map(item=><li key={item.id}>{item.label}</li>)}</ul>
+        {parent&&<LazyDetails title="List source">{()=>sources(entries.get(parent.from)!.refs)}</LazyDetails>}
+      </section>;
+    }
+    return <section key={g.id}>
+      {(!items.some(item=>item.label===g.label))&&<h3>{g.label}</h3>}
+      {items.map(row)}
+    </section>;
+  }
+  const issues=exceptions.length+unresolved.length;
+  return <div className="character-reading">
+    {primary.map(group)}
+    {!!secondary.length&&<LazyDetails title={"Other fields · "+secondary.length}>{()=>secondary.map(group)}</LazyDetails>}
+    {!!issues&&<LazyDetails title={"Review source wording · "+issues}>{()=> <>
+      {exceptions.map((e,i)=><p key={i}>{e.page&&"Page "+e.page+" · "}{e.reason} {e.text}</p>)}
+      {unresolved.map((u,i)=><div key={i}><b>{u.reason}</b>{sources(u.refs)}</div>)}
+    </>}</LazyDetails>}
+    {!issues&&!primary.length&&!secondary.length&&<p>No readable entries. Check the original sheet.</p>}
+  </div>;
+}

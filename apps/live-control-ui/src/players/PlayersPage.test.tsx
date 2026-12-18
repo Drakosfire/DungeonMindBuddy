@@ -6,7 +6,7 @@ import {Players} from "./PlayersPage";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
-vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),original:vi.fn(),save:vi.fn()}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),readCharacter:vi.fn().mockResolvedValue(null),original:vi.fn(),save:vi.fn()}));
 
 const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"test",
   created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
@@ -27,6 +27,7 @@ it("keeps same-level revisions distinct, compares history and restores current",
   expect(screen.getByText("Edit sheet")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Search party"),{target:{value:"Morgan"}});
   expect(screen.getByRole("button",{name:/Scout/})).toBeTruthy();
+  await screen.findByText("Preview actions & features");
 });
 
 it("requires explicit catalog review in older Worlds",async()=>{
@@ -148,4 +149,49 @@ it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
   });
   expect(line.every((value,i)=>sent[i]===value)).toBe(true);
   expect(bytes.every((value,i)=>sent[line.length+i]===value)).toBe(true);
+});
+
+it("reads a reviewed sheet without PDF downloads and suppresses stale failures",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const original=vi.mocked(api.original).mockClear();
+  let reject!:(e:Error)=>void;
+  vi.mocked(api.readCharacter).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}))
+    .mockResolvedValueOnce(null).mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({
+      base:"base",exceptions:[],reading:{
+        evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+          spans:[{id:"a",page:2,text:"🌙\nGlow • 0 / Day\nLight the path.",locator:{field:"Lamps"}}]},
+        interpretation:{version:"v",review:"accepted",links:[],unresolved:[],entries:[
+          {id:"x",label:"Glow",roles:["passage"],facts:[{key:"printed_usage",printed:"0 / Day",state:"known"}],
+            refs:[["a",2,32]]}]},
+        view:{groups:[{id:"g",layout:"rows",label:"Lamps",entries:["x"]}]}
+      }});
+  const view=render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
+  await Promise.resolve();
+  view.rerender(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  fireEvent.click(await screen.findByText("Preview actions & features"));
+  fireEvent.click(await screen.findByText("Retry reading"));
+  expect((await screen.findByText("Glow")).tagName).toBe("B");
+  expect(screen.getByText("Glow").parentElement).toHaveTextContent("Glow · 0 / Day");
+  expect(screen.getByText("Light the path.")).toBeVisible();
+  reject(Error("stale"));
+  await Promise.resolve();
+  expect(screen.queryByText("stale")).toBeNull();
+  expect(original).not.toHaveBeenCalled();
+});
+
+it("shows roster values during a switch but waits for history before allowing combat",async()=>{
+  const next={...records[0],pc_id:"two",operation_id:"another",sheet:{...records[0].sheet,name:"Vale"}};
+  const list={...data,sheets:[records[0],next]};
+  let reject!:(error:Error)=>void;
+  vi.mocked(roster).mockResolvedValueOnce(list).mockResolvedValueOnce({...data,sheets:records})
+    .mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
+  render(<Players world="test" name="Demo"/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Vale/}));
+  expect(screen.getByRole("heading",{name:"Vale"})).toBeVisible();
+  expect(screen.queryByText("Add to combat")).toBeNull();
+  reject(Error("History unavailable"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("History unavailable");
+  expect(screen.getByRole("heading",{name:"Scout"})).toBeVisible();
+  await screen.findByText("Preview actions & features");
 });
