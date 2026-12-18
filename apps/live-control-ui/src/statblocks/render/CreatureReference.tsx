@@ -20,6 +20,12 @@ export function creatureReference(view:StatblockViewModel):ReferenceView {
       activation.kind,activation.trigger,activation.timingText,rule.usage.summary,
       rule.rulesText||rule.summary,...rule.mechanicDetails.lines,
     ].filter(Boolean).join("\n"));
+    const resource=rule.usage.resourceKey;
+    if(resource&&!rule.costs.some(cost=>cost.resourceKey===resource)){
+      if(view.resources.some(pool=>pool.key===resource)){
+        links.push({id:id+"/usage",kind:"uses",from:id,to:"pool/"+resource,facts:[]});
+      }else unresolved.push({reason:"Unresolved resource · "+resource,refs:[id],candidates:[id]});
+    }
     rule.costs.forEach((cost,i)=>{
       if(!view.resources.some(r=>r.key===cost.resourceKey)){
         unresolved.push({reason:"Unresolved cost · "+cost.amount+" × "+cost.resourceKey,refs:[id],candidates:[id]});
