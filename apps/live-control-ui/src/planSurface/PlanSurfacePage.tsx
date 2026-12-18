@@ -3510,7 +3510,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               onCancel={() => setDeletion(null)}>
               <strong>Delete “{deleting.title}”?</strong>
               <p>{deleting.kind === "beat" ? "This removes this parent and all its cards and choices." : "This removes the card and its choices."}
-                {navigationScenes.every(item => item.id === deleting.id || item.parentId === deleting.id)
+                {(deleting.kind === "beat" ? navigationScenes.every(item => item.parentId === deleting.id)
+                  : !navigationScenes.some(item => item.id !== deleting.id && item.parentId === deleting.parentId))
                   && " A blank card will take its place."}</p>
               <button type="button" autoFocus onClick={() => setDeletion(null)}>Cancel</button>
               <button type="button" onClick={() => {

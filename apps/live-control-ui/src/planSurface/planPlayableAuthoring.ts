@@ -224,7 +224,7 @@ export function deleteOutlineCard(editor: Editor, id: string, selected: string |
   const {doc, tr} = editor.state;
   const structure = indexPlayableStructureV2(doc.toJSON());
   if (structure.status !== "ready") throw new Error("Check the adventure structure before deleting.");
-  const {scenes, beats, options} = structure.index;
+  const {scenes, beats, choices, options} = structure.index;
   const parent = beats.some(item => item.beatId === id);
   let from = -1, to = doc.content.size;
   doc.forEach((node, pos) => {
@@ -235,10 +235,25 @@ export function deleteOutlineCard(editor: Editor, id: string, selected: string |
     else if (from >= 0 && to === doc.content.size) to = pos;
   });
   if (from < 0 || (!parent && !scenes.some(item => item.sceneId === id))) throw new Error("This card no longer exists.");
-  const removed = new Set<string>();
+  // Physical placement alone does not imply ownership. A choice may belong
+  // to the parent or an earlier card even when it follows this card's text.
+  const removed = new Set([id]);
+  if (parent) for (const scene of scenes) {
+    if (scene.beatId === id) removed.add(scene.sceneId);
+  }
+  for (const choice of choices) {
+    if (removed.has(choice.sceneId ?? choice.beatId)) {
+      removed.add(choice.choiceId);
+      for (const option of choice.optionOrder) removed.add(option);
+    }
+  }
+  const physical = new Set<string>();
   doc.nodesBetween(from, to, node => {
-    if (node.attrs.playableElementId) removed.add(node.attrs.playableElementId);
+    if (node.attrs.playableElementId) physical.add(node.attrs.playableElementId);
   });
+  if (physical.size !== removed.size || [...physical].some(key => !removed.has(key))) {
+    throw new Error("A choice is stored outside its owning card. Move it to that card before deleting.");
+  }
   if (options.some(option => !removed.has(option.optionId)
     && [...option.activates, ...option.suppresses].some(target => removed.has(target)))) {
     throw new Error("Another card links here. Update its choice or link before deleting this card.");
@@ -248,7 +263,8 @@ export function deleteOutlineCard(editor: Editor, id: string, selected: string |
   const next = remaining.find(item => item.sceneId === selected)
     ?? remaining.find(item => item.order > (firstRemoved?.order ?? -1))
     ?? remaining.at(-1);
-  if (next) {
+  const needsBlank = !parent && !remaining.some(scene => scene.beatId === firstRemoved?.beatId);
+  if (next && !needsBlank) {
     tr.delete(from, to);
     commitCardStructure(editor, tr, removed);
     return next.sceneId;
@@ -260,7 +276,7 @@ export function deleteOutlineCard(editor: Editor, id: string, selected: string |
     blank, editor.schema.nodes.paragraph.create(),
   ]);
   commitCardStructure(editor, tr, removed);
-  return blank.attrs.playableElementId as string;
+  return next?.sceneId === selected ? selected : blank.attrs.playableElementId as string;
 }
 
 export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineAction) {

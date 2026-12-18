@@ -705,3 +705,21 @@ it("protects incoming routes and removes outgoing choices with their owner", () 
   expect(deleteOutlineCard(editor, "scene:one", "scene:one")).toBe("scene:two");
   expect(editor.getText()).not.toContain("Route");
 });
+
+it.each(["", " scene=scene:one"])("protects choices belonging to other cards (%s)", association => {
+  mount(decisionSource + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path" + association + " -->\n### Path\n");
+  const before = editor.state.doc;
+  expect(() => deleteOutlineCard(editor, "scene:two", "scene:two")).toThrow("owning card");
+  expect(editor.state.doc).toBe(before);
+});
+
+it("keeps a linked parent accessible when deleting its only card", () => {
+  mount(decisionSource + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:two -->\n### Path\n\n<!-- dmb-playable-element:v2 kind=option id=option:next activates=beat:next -->\n- Continue\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:next beat_kind=spine -->\n## Next\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:last -->\n### Last\n");
+  expect(() => deleteOutlineCard(editor, "beat:next", "scene:one")).toThrow("links here");
+  expect(deleteOutlineCard(editor, "scene:last", "scene:one")).toBe("scene:one");
+  const parsed = indexPlayableStructureV2(editor.getJSON());
+  if (parsed.status !== "ready") throw new Error("invalid outline");
+  expect(parsed.index.beats[1].sceneOrder).toHaveLength(1);
+  expect(parsed.index.beats[1].sceneOrder).not.toContain("scene:last");
+  expect(parsed.index.options[0].activates).toEqual(["beat:next"]);
+});
