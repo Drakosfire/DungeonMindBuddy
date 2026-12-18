@@ -1,3 +1,4 @@
+import {resumeLibrary} from "./useToolboxImages";
 import { importWorldImage } from "./importWorldImage";
 import { useSelectedWorld } from '../selectedWorld/SelectedWorldContext';
 import { guestBuildActive } from '../guestWorld/guestBuildSession';
@@ -333,6 +334,21 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
   const placementLabel = chooseLabel === 'Insert into page' ? 'Place on page' : chooseLabel;
   const phase = placing ? (selectionOnly ? 'Selecting image…' : directPlacement ? 'Placing image…' : placeAfterBlock ? 'Click or drop on a block to place the image after it' : 'Click the page or drop the image to place it') : pending ? 'Generating…' : saving ? 'Saving…' : error ? 'Couldn’t finish — expand for details' : completion || result ? 'Image ready' : 'Ready';
+  const libraryButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selectionOnly) return;
+    const resume = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setCollapsed(false);
+      if (!collapsed) {
+        libraryButton.current?.click();
+        libraryButton.current?.focus();
+      }
+    };
+    window.addEventListener(resumeLibrary, resume);
+    return () => window.removeEventListener(resumeLibrary, resume);
+  }, [selectionOnly, collapsed]);
   const studio = <section className={'media-image-wizard' + (collapsed ? ' is-collapsed' : '')} aria-label="Create an image" aria-busy={pending}>
     <header className="media-image-wizard__header" role="toolbar" aria-label="Image Studio controls">
       <h2>Image Studio</h2>
@@ -373,7 +389,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       {(["library", "generation"] as const).map(view => {
         const libraryTab = view === "library";
         const selected = libraryTab === libraryOpen;
-        return <button key={view} id={panelId + view} type="button" role="tab" aria-selected={selected}
+        return <button ref={libraryTab ? libraryButton : undefined} key={view} id={panelId + view} type="button" role="tab" aria-selected={selected}
           aria-controls={panelId} tabIndex={selected ? 0 : -1} autoFocus={libraryTab && initialView === "library"}
           disabled={!selected && (placing || saving !== null || uploading || deleting || (libraryTab && !libraryReady))}
           onClick={() => { if (!selected) libraryTab ? void openLibrary() : showCreate(); }}

@@ -115,10 +115,14 @@ describe("compact command-board navigation", () => {
     const view = render(<><CompactAppNavigation activeRoute="plan" /><Target /></>);
     fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
     expect(open).toHaveBeenCalledOnce();
-    view.rerender(<CompactAppNavigation activeRoute="combat" />);
+    view.rerender(<><CompactAppNavigation activeRoute="combat" /></>);
     fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
     expect(open).toHaveBeenCalledOnce();
-    expect(await screen.findByRole("region", {name: "Image library"})).toBeVisible();
+    const library = await screen.findByRole("region", {name: "Image library"});
+    view.rerender(<><CompactAppNavigation activeRoute="combat" /><Target /></>);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByRole("region", {name: "Image library"})).toBe(library);
   });
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);

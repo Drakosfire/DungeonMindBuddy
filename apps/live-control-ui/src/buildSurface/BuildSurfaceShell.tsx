@@ -1,4 +1,4 @@
-import {useImageLibraryTarget} from "../media/useToolboxImages";
+import {resumeImageLibrary, useImageLibraryTarget} from "../media/useToolboxImages";
 import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { compactBuild } from "./buildAuthoring";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
@@ -127,7 +127,7 @@ function BuildPresentableSourceView({
   useEffect(() => {
     const handle = (event: Event) => {
       const action = (event as CustomEvent<BuildStudioAction>).detail;
-      if (action === "image") void openMedia();
+      if (action === "image" && !resumeImageLibrary()) void openMedia();
     };
     window.addEventListener(BUILD_STUDIO_ACTION, handle);
     return () => window.removeEventListener(BUILD_STUDIO_ACTION, handle);
