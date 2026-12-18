@@ -632,9 +632,9 @@ function worldPlanCardBasisFromSnapshot(
       status: "verified",
       revision: snapshot.loaded_revision,
       contentSha256: snapshot.content_sha256,
-      ...(snapshot.work_revision_id && isCanonicalUuid(snapshot.work_revision_id)
+      ...(typeof snapshot.work_revision_id === "string" && isCanonicalUuid(snapshot.work_revision_id)
         && typeof snapshot.revision_n === "number" && Number.isSafeInteger(snapshot.revision_n)
-        && snapshot.revision_n > 0 && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
+        && snapshot.revision_n > 0 && typeof snapshot.content_sha256 === "string" && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
         ? { pin: {
             worldId: snapshot.record.world_id, documentId: snapshot.record.document_id,
             objectRevision: snapshot.loaded_revision, workRevisionId: snapshot.work_revision_id,

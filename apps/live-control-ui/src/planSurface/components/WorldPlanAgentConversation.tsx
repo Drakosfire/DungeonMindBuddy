@@ -1116,6 +1116,7 @@ function graphContextPreDispatchFailure(reason: unknown): string | null {
   if (!(reason instanceof LiveApiError)) return null;
   const failure: unknown = reason.planContextFailure;
   if (!isValidWorldPlanGraphContextFailure(failure, reason.code, reason.status)) return null;
+  if (failure.failure_code === "plan_missing") return "The saved Plan is no longer available. Your question was not sent."
   if (failure.failure_code === "plan_revision_changed") return "The saved Plan changed. Refresh the Plan before sending this question again."
   return `The server confirmed provider dispatch did not begin (${failure.failure_code}). ${reason.message} This Ask did not start and no answer was saved. Resolve the issue, then submit a new Ask if you want another attempt.`;
 }

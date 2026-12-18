@@ -3996,8 +3996,9 @@ def test_plan_agent_route_dispatches_only_atomic_committed_content(
     assert markdown not in json.dumps(response)
 
 
+@pytest.mark.parametrize(("status", "code"), [(409, "plan_revision_changed"), (404, "plan_missing")])
 def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
-    tmp_path: Path, monkeypatch: Any
+    tmp_path: Path, monkeypatch: Any, status: int, code: str
 ) -> None:
     from fastapi import HTTPException
 
@@ -4011,7 +4012,7 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
     def stale_read(*_args: Any, **_kwargs: Any) -> Any:
         raise agent_route.WorkspaceDocumentRegistryError(
             "World Plan current revision does not match the requested pin",
-            status_code=409,
+            status_code=status,
         )
 
     monkeypatch.setattr(agent_route, "repo_root", lambda: tmp_path)
@@ -4044,12 +4045,12 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
     with pytest.raises(HTTPException) as exc_info:
         agent_route.post_agent_turn(request, SimpleNamespace(app=app, headers={}))
 
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.detail["code"] == "plan_revision_changed"
+    assert exc_info.value.status_code == status
+    assert exc_info.value.detail["code"] == code
     assert exc_info.value.detail["plan_context_failure"] == {
         "schema": "dmb_plan_world_graph_context_failure_v1",
         "status": "pre_dispatch_failed",
-        "failure_code": "plan_revision_changed",
+        "failure_code": code,
         "provider_dispatched": False,
         "automatic_downgrade": False,
     }
