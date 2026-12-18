@@ -8884,3 +8884,44 @@ def test_character_reading_visual_review_after_empty_preview(hosted, monkeypatch
     accepted = call("POST", path + "/accept", json=dict(decision, base=second.json()["base"]))
     assert accepted.status_code == 200, accepted.text
     assert len(accepted.json()["evidence"]["spans"]) == 2
+
+
+def test_character_reading_unsaved_upload(hosted, monkeypatch):
+    from hashlib import sha256
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet, widget, NameObject
+
+    path = "/api/live/worlds/managed/players/reading/upload"
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    monkeypatch.setattr(players.readings, "stage", lambda *a, **k: pytest.fail("stored preview"))
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    pdf, _ = sheet([widget("Actions", "Jump - Move.", FT=NameObject("/Tx"))])
+
+    def upload(content=pdf, mime="application/pdf", **kwargs):
+        return hosted.client.request("POST", path, content=content,
+                                     headers={"Content-Type": mime}, **kwargs)
+
+    assert upload(session="other-session").status_code == 403
+    assert upload(origin="https://else.invalid").status_code == 403
+    assert upload(params={"world_id": "elsewhere"}).status_code == 403
+    assert upload(mime="text/plain").status_code == 415
+    assert upload(content=b"%PDF-broken").status_code == 422
+    result = upload()
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    data = result.json()
+    assert data["binding_version"] == 1
+    reading = data["reading"]
+    source = reading["evidence"]["source"]
+    assert source["draft"] and source["revision"] is None
+    assert source["sha256"] == sha256(pdf).hexdigest()
+    assert reading["interpretation"]["entries"][0]["label"] == "Jump"
+    interpret = players.interpret
+
+    def rebind(extraction):
+        binding["binding_version"] = 2
+        return interpret(extraction)
+
+    monkeypatch.setattr(players, "interpret", rebind)
+    assert upload().status_code == 409
