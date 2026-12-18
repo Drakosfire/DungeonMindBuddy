@@ -261,7 +261,7 @@ function cloneDraft(draft: CombatEncounterDraft): CombatEncounterDraft {
 
 export interface PreparedCombatOwnerReading {record:AnyCombatRecord|null;blocked:boolean;error:string|null;acknowledged:{dispatchScope:TourDispatchScope|null;scope:TourEncounterScope;before:CombatEncounterRecord;saved:CombatEncounterRecord}|null}
 export type CombatHostScope = {worldId:string;encounterId:string;label:string;initialRecord?:AnyCombatRecord;onPreparedState?:(reading:PreparedCombatOwnerReading|null)=>void;runScope?:import("../../combat/runEncountersApi").RunEncounterScope};
-export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{toolbar?:HTMLDivElement|null;scope?:CombatHostScope;variant?:SavedConversationVariantTarget;encounterListHref?:string} = {}) {
+export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resumeLast=false}:{resumeLast?:boolean;toolbar?:HTMLDivElement|null;scope?:CombatHostScope;variant?:SavedConversationVariantTarget;encounterListHref?:string} = {}) {
   const [manualActions, setManualActions] = useState<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const turnRailRef = useRef<HTMLElement>(null);
@@ -301,7 +301,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       worldRequestGeneration.current += 1;
       recoverySession.current.close();
     };
-  }, [worldId, scope?.encounterId]);
+  }, [worldId, scope?.encounterId, resumeLast]);
 
   useEffect(() => {
     let alive = true;
@@ -333,12 +333,23 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       return ()=>{alive=false;};
     }
     void listWorldCombatEncounterPicker(worldId)
-      .then((items) => {
+      .then(async (items) => {
         if (alive && generation === worldRequestGeneration.current) {
           setEncounters(items);
           setLoadedWorldId(worldId);
           const selected = localStorage.getItem(combatSelectionKey(worldId));
-          if (items.some(item => item.world_id === worldId && item.encounter_id === selected)) setSelectedEncounterId(selected!);
+          if (!selected || !items.some(item => item.world_id === worldId && item.encounter_id === selected)) return;
+          setSelectedEncounterId(selected);
+          if (!resumeLast) return;
+          setBusy("open");
+          try {
+            const opened = await getAnyWorldCombatEncounter(worldId, selected);
+            if (alive && generation === worldRequestGeneration.current) {
+              await adoptRecord(opened, worldId, selected, generation);
+            }
+          } finally {
+            if (alive && generation === worldRequestGeneration.current) setBusy(null);
+          }
         }
       })
       .catch((caught) => {
@@ -351,7 +362,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
         if (alive && generation === worldRequestGeneration.current) setLoading(false);
       });
     return () => { alive = false; };
-  }, [worldId, scope?.encounterId]);
+  }, [worldId, scope?.encounterId, resumeLast]);
 
   const visibleRecord = record?.world_id === worldId ? record : null;
   const visibleDraft = visibleRecord ? draft : null;

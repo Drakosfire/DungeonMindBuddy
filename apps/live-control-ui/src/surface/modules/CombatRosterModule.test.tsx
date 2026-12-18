@@ -114,7 +114,7 @@ describe("CombatRosterModule", () => {
     return screen.getByRole("dialog", {name: `Edit ${name}`});
   }
 
-  function mount(toolbar?: HTMLDivElement) {
+  function mount(toolbar?: HTMLDivElement, resumeLast = false) {
     let worldId = "elderwyld";
     vi.spyOn(selectedWorld, "useSelectedWorld").mockImplementation(() => ({
       kind: "managed",
@@ -122,15 +122,29 @@ describe("CombatRosterModule", () => {
       name: worldId === "elderwyld" ? "Elderwyld" : "Conks and Cons",
       documentId: null,
     }));
-    const view = render(<CombatRosterModule toolbar={toolbar} />);
+    const view = render(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
     return {
       ...view,
       setWorld(nextWorldId: string) {
         worldId = nextWorldId;
-        view.rerender(<CombatRosterModule toolbar={toolbar} />);
+        view.rerender(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
       },
     };
   }
+
+  it('resumes the remembered encounter only in its World and skips stale selections', async () => {
+    const saved = record();
+    localStorage.setItem(combatSelectionKey(saved.world_id), saved.encounter_id);
+    localStorage.setItem(combatSelectionKey('another'), 'missing');
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([saved]);
+    const read = vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(saved);
+    const view = mount(undefined, true);
+    expect(await screen.findByLabelText('Encounter title')).toHaveValue(saved.draft.title);
+    view.setWorld('another');
+    await screen.findByLabelText('New encounter title');
+    expect(screen.queryByLabelText('Encounter title')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 
   it.each([false, true])("uses the standalone header without duplicating editor controls (custom=%s)", async custom => {
     const initial = custom ? {...manualCombatRecord(), world_id: "elderwyld"} : record();

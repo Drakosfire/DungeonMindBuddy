@@ -32,6 +32,6 @@ export function CombatSurfacePage(){
       : target && worldId && encounterId ? <CombatRosterModule toolbar={toolbar}
           scope={{worldId,encounterId,label:'Saved encounter'}} variant={admittedVariant} encounterListHref={encounterListHref}/>
       : target ? <p role="status">Open this link in its World to view the encounter.</p>
-      : <CombatRosterModule toolbar={toolbar} variant={admittedVariant}/>}
+      : <CombatRosterModule resumeLast toolbar={toolbar} variant={admittedVariant}/>}
   </main></AppChrome>;
 }
