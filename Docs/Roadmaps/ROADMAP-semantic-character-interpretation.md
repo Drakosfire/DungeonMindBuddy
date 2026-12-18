@@ -1,6 +1,6 @@
 # Semantic character interpretation
 
-**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · C3 next**
+**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · [C4 decision](../../evals/character_interpretation/decision-v1.md) · C5 next**
 [Roadmap index](README.md) · [Players foundation](../Plans/ROADMAP-players.md) · [Buddy design patterns](../Guides/GUIDE-buddy-design-patterns.md)
 
 A GM should be able to find an ability, see what it costs, check when it
@@ -8,7 +8,7 @@ returns and open the exact passage that supports the answer. The same facts
 should survive a change of view, a level comparison or a question to Buddy.
 
 Buddy owns this workstream. Players is the first consumer. This roadmap
-registers a design and delivery sequence. Implementation, inference runs,
+registers a design and delivery sequence. Private storage,
 data migration and live acceptance remain open.
 
 ## The first acceptance scenario
