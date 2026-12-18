@@ -3,7 +3,7 @@ import "./reading.css";
 
 type Ref=string|[string,number,number];
 type Span={id:string;text:string;page:number;locator:{field?:string;occurrence?:number}};
-type Fact={key:string;printed:string;state:string};
+type Fact={key:string;printed:string;state:string;value?:string|number|{expression:string}|null};
 export type Entry={id:string;label:string;refs:Ref[];facts:Fact[];roles:string[]};
 export type Link={id:string;from:string;to:string;kind:string;facts:Fact[]};
 type Group={id:string;label:string;entries:string[];layout:string};
@@ -71,6 +71,18 @@ export function ReadingView({reading,exceptions}:Preview){
         <div className="reading-quote">{text||"Blank"}</div></div>;
     });
   }
+  function facts(link:Link){
+    const quotes=new Set(link.facts.map(f=>f.printed).filter(Boolean));
+    return <>
+      {link.facts.map((f,i)=><div key={i}>{f.key} · {
+        f.value!=null?(typeof f.value==="object"?f.value.expression:f.value):f.printed||f.state
+      }{!f.printed&&f.value!=null&&<small> · Owner supplied</small>}</div>)}
+      {[...quotes].map(q=><div className="reading-quote" key={q}>{q}</div>)}
+    </>;
+  }
+  function linked(id:string){
+    return related.get(id)?.some(l=>l.kind!=="contains");
+  }
   function detail(item:Entry){
     const all=occurrences(item.id);
     const links=new Set(all.flatMap(e=>related.get(e.id)??[]));
@@ -89,7 +101,7 @@ export function ReadingView({reading,exceptions}:Preview){
       {[...links].filter(l=>!["alternate-description","contains"].includes(l.kind)).map(l=>{
         const target=entries.get(all.some(e=>e.id===l.from)?l.to:l.from)!;
         return <LazyDetails key={l.id} title={entries.get(l.from)!.label+" "+l.kind+" "+entries.get(l.to)!.label}>
-          {()=> <>{l.facts.map(f=><div key={f.key}>{f.key} · {f.printed||f.state}</div>)}{sources(target.refs)}</>}
+          {()=> <>{facts(l)}{sources(target.refs)}</>}
         </LazyDetails>;
       })}
       {unresolved.filter(u=>u.candidates.some(id=>all.some(e=>e.id===id))).map((u,i)=>
@@ -110,8 +122,9 @@ export function ReadingView({reading,exceptions}:Preview){
     if(g.layout==="list"){
       const parent=related.get(items[0]?.id)?.find(l=>l.kind==="contains"&&l.to===items[0].id);
       const label=parent?entries.get(parent.from)!.label:g.label;
-      return <section key={g.id}><b>{label}</b>
-        <ul>{items.map(item=><li key={item.id}>{item.label}</li>)}</ul>
+      return <section key={g.id}>
+        {parent&&linked(parent.from)?row(entries.get(parent.from)!):<b>{label}</b>}
+        <ul>{items.map(item=><li key={item.id}>{linked(item.id)?row(item):item.label}</li>)}</ul>
         {parent&&<LazyDetails title="List source">{()=>sources(entries.get(parent.from)!.refs)}</LazyDetails>}
       </section>;
     }

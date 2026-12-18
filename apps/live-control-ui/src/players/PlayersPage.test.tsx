@@ -194,4 +194,34 @@ it("shows roster values during a switch but waits for history before allowing co
   expect(await screen.findByRole("alert")).toHaveTextContent("History unavailable");
   expect(screen.getByRole("heading",{name:"Scout"})).toBeVisible();
   await screen.findByText("Preview actions & features");
+  vi.mocked(roster).mockResolvedValueOnce(list).mockResolvedValueOnce({...list,sheets:[next]});
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByRole("heading",{name:"Vale"});
+  expect(roster).toHaveBeenLastCalledWith("test","two");
+  await screen.findByText("Preview actions & features");
+});
+
+it("opens reviewed links on collections and options and separates assertions from quotations",async()=>{
+  const {ReadingView}=await import("./Reading");
+  const names=["Signals","Beacon","Flint"];
+  render(<ReadingView exceptions={[]} reading={{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:names.map(id=>({id,page:1,text:id,locator:{field:id}}))},
+    interpretation:{version:"v",review:"accepted",unresolved:[],entries:names.map((id,i)=>({
+      id,label:id,roles:[["collection","option","resource"][i]],refs:[[id,0,id.length]],facts:[],
+    })),links:[
+      {id:"c",from:"Signals",to:"Beacon",kind:"contains",facts:[]},
+      {id:"a",from:"Beacon",to:"Flint",kind:"spends",facts:[{key:"amount",value:2,state:"known",printed:""}]},
+      {id:"b",from:"Signals",to:"Flint",kind:"restores",facts:["amount","trigger"].map((key,i)=>({
+        key,value:i?"sunset":1,state:"known",printed:"Restore 1 at sunset.",
+      }))},
+    ]},view:{groups:[{id:"g",layout:"list",label:"Signals",entries:["Beacon"]}]}
+  }}/>);
+  fireEvent.click(screen.getByText("Beacon"));
+  fireEvent.click(screen.getByText("Beacon spends Flint"));
+  expect(await screen.findByText("amount · 2")).toHaveTextContent("Owner supplied");
+  fireEvent.click(screen.getByText("Signals"));
+  fireEvent.click(screen.getByText("Signals restores Flint"));
+  expect(await screen.findByText("trigger · sunset")).toBeVisible();
+  expect(screen.getAllByText("Restore 1 at sunset.")).toHaveLength(1);
 });

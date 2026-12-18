@@ -24,12 +24,14 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   const [plan,setPlan]=useState<ProfilePlan>(),[notice,inform]=useState("");
   const initialization=useRef<ReturnType<typeof initializeWorldGraph>|null>(null);
   const seq=useRef(0);
+  const failedPc=useRef<string|undefined>(undefined);
   const [pending,switching]=useState<Snapshot>();
   const active=versions[0],selected=pending??versions[index];
   function pick(i:number){view(i);diff(false);}
   async function load(pc?:string,refresh=false) {
     const id=++seq.current;
     work(true);fail("");
+    failedPc.current=undefined;
     switching(refresh?undefined:data?.sheets.find(s=>s.pc_id===pc&&s.revision>1));
     try{
       // Players is keyed by World. Share initialization across StrictMode effects.
@@ -51,7 +53,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       const latest=history?.sheets[0];
       setData(latest&&history?{...history,sheets:list.sheets.map(s=>s.pc_id===latest.pc_id?latest:s)}:list);
       setVersions(history?.sheets??[]);pick(0);setPlan(undefined);
-    }catch(e){if(id===seq.current)fail(message(e));}
+    }catch(e){if(id===seq.current){failedPc.current=pc;fail(message(e));}}
     finally{if(id===seq.current){switching(undefined);work(false);}}
   }
   useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
@@ -77,7 +79,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     if(!data?.graph_revision)return;
     work(true);fail("");
     try{
-      if(plan){await confirmProfile(plan);setPlan(undefined);await load(active?.pc_id,true);}
+      if(plan){await confirmProfile(plan);setPlan(undefined);await load(failedPc.current??active?.pc_id,true);}
       else setPlan(await prepareProfile({schema:"dmb_native_profile_transition_prepare_v1",managedWorldId:world,
         expectedNativeWorldId:data.native_world_id,expectedBindingVersion:data.binding_version,
         expectedParentRevisionId:data.graph_revision,publicationId:crypto.randomUUID()}));
@@ -88,7 +90,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   return <main className="pc" aria-label="Players">
     <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
       <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={()=>void edit("add")}>＋ Add player</button></header>
-    {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(active?.pc_id,true)}>Retry</button></div>}
+    {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(failedPc.current??active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}
     {data&&data.can_create===false&&<section className="pc-panel">
       <h2>Enable player characters</h2><p>This World needs the expanded graph catalog to create PCs.</p>
