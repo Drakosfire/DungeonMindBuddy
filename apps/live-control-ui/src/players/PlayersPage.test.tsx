@@ -23,6 +23,7 @@ it("keeps same-level revisions distinct, compares history and restores current",
   expect(screen.getByText(/Upload new sheet/)).toBeDisabled();
   fireEvent.click(screen.getByText("Compare with current"));
   expect(screen.getByText(/29 → 30/)).toBeTruthy();
+  await screen.findByText(/Accept readings for both revisions/);
   fireEvent.click(screen.getByText("Back to current"));
   expect(screen.getByText("Edit sheet")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Search party"),{target:{value:"Morgan"}});
@@ -494,4 +495,37 @@ it("keeps a delayed queue acceptance on its own revision and refreshes the roste
     page.unmount();
     Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
   }
+});
+
+import {compareReadings} from "./Progression";
+import type {Reading} from "./Reading";
+
+function comparison(cost:number,group:string):Reading{
+  const labels=["Beacon","Beacon","Signal Flint",cost===2?"Flash":"Spark"];
+  return {
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:3-cost,sha256:"test"},
+      spans:labels.map((label,i)=>({id:String(i),page:1,locator:{field:i===1?"Equipment":"Actions"},
+        text:[label+" fires","lantern","Restore one at sunset",label][i]}))},
+    interpretation:{version:"v",review:"accepted",unresolved:[],
+      entries:labels.map((label,i)=>({label,id:String(i),refs:[String(i)],roles:["passage"],facts:[]})),
+      links:[{id:"link",from:"0",to:"2",kind:"spends",facts:[{key:"amount",state:"known",printed:"",value:cost}]}]},
+    view:{groups:[{id:"g",label:group,entries:["1"],layout:"rows"}]},
+  };
+}
+
+it("compares reviewed costs separately from printed and grouping changes",()=>{
+  const a=comparison(2,"Gear"),b=comparison(1,"Equipment");
+  const diff=compareReadings(a,b);
+  expect(diff.map(d=>d.kind)).toEqual(["Interpretation changed","Grouping only","Removed from reading","Added to reading"]);
+  expect(diff[0].before?.terms[0]).toContain("amount 2");
+  expect(diff[0].after?.terms[0]).toContain("amount 1");
+  b.evidence.spans[0].text="Beacon fires twice";
+  expect(compareReadings(a,b)[0].kind).toBe("Source changed");
+});
+
+it("abstains on repeated identities within one field and on moved entries",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  b.evidence.spans[1].locator.field="Actions";
+  b.evidence.spans[2].locator.field="Pools";
+  expect(compareReadings(a,b).map(d=>d.kind)).toEqual(Array(6).fill("Uncertain match"));
 });
