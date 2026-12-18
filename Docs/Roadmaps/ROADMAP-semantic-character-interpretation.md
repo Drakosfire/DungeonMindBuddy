@@ -1,15 +1,56 @@
 # Semantic character interpretation
 
-**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · [C4 decision](../../evals/character_interpretation/decision-v1.md) · C5 next**
+**Registered · 2026-12-18 · C1–C8 and four follow-on consumers delivered · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · [C4 decision](../../evals/character_interpretation/decision-v1.md) · [Delivery evidence](#delivery-evidence)**
 [Roadmap index](README.md) · [Players foundation](../Plans/ROADMAP-players.md) · [Buddy design patterns](../Guides/GUIDE-buddy-design-patterns.md)
 
 A GM should be able to find an ability, see what it costs, check when it
 returns and open the exact passage that supports the answer. The same facts
 should survive a change of view, a level comparison or a question to Buddy.
 
-Buddy owns this workstream. Players is the first consumer. This roadmap
-registers a design and delivery sequence. Private storage,
-data migration and live acceptance remain open.
+Buddy owns this workstream. Players is the first consumer. The delivery record below separates hosted acceptance, local fixture checks and research limits.
+
+## Delivery evidence
+
+2026-12-18 · The linked activation logs and individual PR threads retain image identities, exact-head reviews, checks and retries.
+
+### Players
+
+| Gate | Evidence |
+| --- | --- |
+| C1–C2 | #7573, #7575, #7578. Ordered widget and reviewed-region fixtures. 5,394 text widgets checked against six private exports. Unsupported controls stay explicit. |
+| C3–C4 | #7579, #7580, #7581, #7583, #7585, #7586, #7587, #7592. [Frozen decision](../../evals/character_interpretation/decision-v1.md). The six populated synthetic sheets and 30 blind reviews did not qualify automatic semantic inference. Keep deterministic drafts and explicit review. |
+| C5 | #7593, #7595, #7598, #7606. Private App 0256 revisions, owner and binding checks, original evidence, replay, conflicts, revocation, immutable history and retry. Offline PostgreSQL rehearsal from 0255. |
+| C6 | #7601, #7609–#7611, #7614. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50374689556) at 3ae29a34e46b. Responsive options at 390, 1140 and 1360 px. Synthetic signed-in upload, explicit acceptance, linked spenders, alternate descriptions and same-source replay. |
+| C7 | #7616, #7618. [Inventory](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50375391992) at 6efeeb560fe4 and [queue](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50376432811) at f0d73cd5cfed. In a disposable World, one prepared draft persisted across close. Pause and reopen recovered another completed request. Resume finished the remaining two. All five revisions remained, with one accepted and four drafts. No user roster batch. |
+| C8 | #7620. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50378530069) at 6decc28777d9 after a checkout failure before staging. Signed-in revisions 1 and 2 showed two charges becoming one, the same partial sunset and full dawn recovery, removal and addition. The equipment namesake stayed separate. Both archived page citations reopened. Combat kept 25/31 HP after the new maximum became 39. |
+
+**Release incident.** [0256 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50367645495) committed the migration and then failed startup because an import resolved only in the checkout. Production returned 502s and timeouts. #7612 corrected the package path and added a final-image import check. After restore verification and journal inspection, the operator recovered forward with #7613 at 5373174c on [run 50372519398](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50372519398). No migration replay, database restore or rollback. Public checks and signed-in archived PDF access recovered. A later interrupted combat save retained an exact retry, verified by reloading the saved damage.
+
+### Performance
+
+Same Chromium device, local Vite, intercepted six-character roster, 1360 × 920, 12 samples per phase before and after. Milliseconds show median / nearest-rank p95. The after run at 0ec44b21aaec includes C8 and the first three consumers. Local timings exclude hosted storage and network latency.
+
+| Phase | Roster or selection before | After | First usable option before | After |
+| --- | --- | --- | --- | --- |
+| Cold | 384 / 876 | 380 / 865 | 576 / 1422 | 389 / 875 |
+| Warm | 347 / 379 | 344 / 348 | 524 / 557 | 349 / 353 |
+| Switch | 9.45 / 10.5 | 4.35 / 5.3 | 176.5 / 196 | 13.85 / 14.8 |
+
+Automatic PDF requests fell from two per phase under development StrictMode to zero. Hosted route tests reject graph projection for populated sheet reads. The accepted read path loads saved material without provider calls. These are separate checks from the timing harness. No paired hosted timing baseline was collected.
+
+### Separate consumers and recovery
+
+- Combat #7621 and creatures #7623 reached [a8f5eeedd849](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50380830580) after the earlier build failed to fetch a locked dependency before staging. Opening the pinned v1 combat reference after v2 showed the original two-charge cost, both spenders and recovery. Closing it kept the encounter saved at 25/31 HP and AC 16. No spending controls.
+- The shared creature detail links explicit costs and usage-only resource references without assigning amounts to the latter. Both renderer layouts passed exact revision tests. Local Chromium opened Greatclub and its rule-key citation from the saved revision fixture through the full page. The disposable hosted World had no saved creature. No live generation ran for this check.
+- Availability #7624 and compatible reader #7625 reached [0371ff5f437a](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50381540198) after retrying a pre-stage connection timeout. The bounded Players question rechecks authorization through the owner-only exact reading. From Features on v1 it cited two pages, three entries and the two-charge cost while declining to claim remaining uses. View source opened the archived two-page PDF. On v2 the owner replaced an incomplete link to restore its outdoors condition. Reinterpretation kept the one-charge amount, condition and original passage at v2. This question uses a structured selection and does not add character text to general chat.
+- In local Chromium, a refused preview, a 30-second timeout and a successful retry produced zero sheet writes. Escape originally lost focus. #7627 restored the initiating button on repeat. Verified Enter and Space, ordered options, a long unbroken label, 390 px width and 200% CSS zoom without horizontal page overflow. DOM and Chromium accessibility-tree order matched. No screen reader session was conducted.
+- Additional systems #7626 and focus restoration #7627 reached [32733a680038](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50382809479) after a registry push failed before staging. No rollback. Two synthetic, populated widget PDFs saved as revision 1 without a level in the disposable World. After reload, Fate Accelerated preserved zero fate points, refresh 3 and a once-per-scene restriction. The unfamiliar Lantern Fleet sheet kept three stations in source order, a once-per-watch cost and distinct order and tool entries named Chime. Both used the same reading components. Escape returned focus to Add player. Reopening combat again confirmed the v1 cost and 25/31 HP.
+
+### Verification scope
+
+The final application revision passed 105 UI tests covering Players, saved creature pages, both statblock layouts and encounter assembly. Two overlapping Python runs passed 40 focused storage, import, review and hosted authorization cases and 48 evidence, interpretation, structure and correction cases. Counts are per run. The full synthetic scenario spans hosted verification and fixtures. The split Brace passage and Mend’s separate recovery clauses are fixture checks. Hosted tests used a different synthetic sheet with a repeated feature and a partially recovering shared pool. The six private discovery sheets were not a held-out sample.
+
+Keep level-free snapshots readable on rollback. Once a null level is stored, never roll the application back behind 0371ff5f437a without an equivalent reader. Normal roster, PDF and graph identity rules still apply. Level-free saves require a fresh explicit choice on replacement uploads. The owner supplies the name when the PDF lacks a recognized name widget. Support for reading unfamiliar sheets does not establish automatic understanding of every game rule.
 
 ## The first acceptance scenario
 
@@ -33,12 +74,12 @@ twice, split a description across columns and leave one condition incomplete.
 ## What discovery established
 
 - [Current sheet storage](../../src/application_state/player_sheets.py) binds
-  immutable revisions to a World and PC. It requires level 1–20 and has
+  immutable revisions to a World and PC. At discovery it required level 1–20 and had
   system-specific fields. Leave that legacy constraint at the adapter boundary.
 - [Widget import](../../apps/live-control-ui/src/players/importSheet.ts) and
   [visual extraction](../../apps/live_control_server/services/player_import.py)
   address transcription. [Action display](../../apps/live-control-ui/src/players/SheetActions.tsx)
-  still reads the source on selection. Repeated headings, clipped summaries
+  originally read the source on selection. Repeated headings, clipped summaries
   and different recovery clauses make whitespace cleanup insufficient.
 - Six private exports contained 132 feature headings. These are candidate
   boundaries, not a count of distinct abilities. All three previous model
@@ -219,5 +260,4 @@ Recompute the canonical input digest over evidence and unresolved items before
 accepting or reusing interpretations. Include further human edits in the
 reviewed input bundle when C5 adds correction storage. C3 must independently
 check coverage against the original document, including unsupported fields,
-and freeze the evaluation plan before any candidate runs. No hosted reads
-or writes are connected to this adapter yet.
+and freeze the evaluation plan before any candidate runs. C5 subsequently connected this adapter to owner-authorized review.
