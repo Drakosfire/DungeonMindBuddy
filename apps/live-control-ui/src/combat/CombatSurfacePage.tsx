@@ -26,7 +26,7 @@ export function CombatSurfacePage(){
   const encounterListHref=worldId ? '/combat?'+new URLSearchParams({world:worldId}) : '/combat';
   const admittedVariant=variant?.worldId===worldId&&!variant.portraitOperationId?variant:undefined;
   return <AppChrome activeRoute="combat" contextToolbarRef={setToolbar}><main className="native-combat-surface" aria-label="Combat encounters">
-    {worldId && handoff(worldId) && <p className="module-muted">Open or create a standard encounter, then confirm the player under Add combatants.</p>}
+    {worldId && handoff(worldId) && <p className="module-muted">Open or create a standard encounter, then confirm the player using ＋ Add combatant below the roster.</p>}
     {target && !encounterId && <a href={encounterListHref}>All encounters</a>}
     {target === 'invalid' ? <p role="alert">This encounter link is invalid.</p>
       : target && worldId && encounterId ? <CombatRosterModule toolbar={toolbar}

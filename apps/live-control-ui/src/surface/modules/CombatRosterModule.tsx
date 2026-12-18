@@ -694,8 +694,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     worldId: preparedRecord.world_id, encounterId: preparedRecord.encounter_id,
   })}>Encounter link</a>;
   const encounterSetup = running && (
-    <details className="combat-roster-setup" name={disclosureGroup} open={adoptionBlocked ? true : undefined}><summary>Setup</summary>
-      <div className="combat-toolbar-panel">
+    <>
         <header className="combat-encounter-heading">
           <label>
             <span className="eyebrow">Encounter title</span>
@@ -721,8 +720,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             setRecord(current);setDraft(draftRef.current);setAvailableRecovery(null);setRecoveryMessage(null);
             setEncounters(items=>[combatEncounterPickerRecord(current),...items.filter(item=>item.encounter_id!==current.encounter_id)]);
           }}/>
-      </div>
-    </details>
+    </>
   );
   const [anchor,setAnchor]=useState<HTMLElement|null>(null);
   const addTrigger=useRef<HTMLButtonElement>(null);
@@ -743,14 +741,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
     if(!updateDraft(()=>proposed))return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
   }
-  const assembly = running && worldId && <>
-    <button type="button" ref={addTrigger} disabled={replacingDraft} aria-haspopup="dialog" aria-expanded={!!anchor}
-      onClick={event=>togglePicker(event.currentTarget)}>Add combatants</button>
-    {anchor&&<CombatPickerPanel key={JSON.stringify([worldId,visibleRecord.encounter_id,variant])}
+  const assembly = running && worldId && anchor && <CombatPickerPanel key={JSON.stringify([worldId,visibleRecord.encounter_id,variant])}
       anchor={anchor} close={()=>setAnchor(null)} entities={visibleDraft.entities}
       worldId={worldId} variant={variant} disabled={replacingDraft} remainingSlots={100-visibleDraft.entities.length}
-      onAdd={appendEntities}/>}
-  </>;
+      onAdd={appendEntities}/>;
 
   const saveWarning = pendingSave.current
     ? busy === "save" ? null : "Save outcome unconfirmed · exact request retained"
@@ -793,7 +787,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       </button>
       {!toolbar && encounterLink}
       {!showSetup && !running && (!toolbar || !worldListLoading) && (toolbar ?
-        <details name={disclosureGroup}><summary>{manualRecord ? "More" : "New encounter"}</summary>
+        <details name={disclosureGroup}>{manualRecord ? <summary aria-label="Encounter options" title="Encounter options">…</summary> : <summary>New encounter</summary>}
           <div className="combat-toolbar-panel">{encounterLink}{dndSetup}{customSetup}</div>
         </details> : dndSetup)}
       </>}
@@ -810,25 +804,24 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0}>Next turn</button>
         </div>
-        {assembly}
       </>}
       {toolbar && manualRecord && <div className="combat-manual-actions" ref={setManualActions} />}
       {!manualRecord && (!toolbar || running) && <>
         <button type="button" disabled={operationsBlocked || ((!dirty || !validDraft) && !pendingSave.current)} onClick={() => void saveEncounter()}>
           {toolbar && pendingSave.current && busy !== "save" ? "Retry Save" : "Save"}
         </button>
-        {running ? <>
-          {encounterSetup}
-          <details className="combat-toolbar-more" name={disclosureGroup}>
-            <summary>More</summary>
+        {running ? (
+          <details className="combat-toolbar-more" name={disclosureGroup} open={adoptionBlocked ? true : undefined}>
+            <summary aria-label="Encounter options" title="Encounter options">…</summary>
             <div className="combat-toolbar-panel">
               <button type="button" onClick={sortInitiative} disabled={replacingDraft || visibleDraft.entities.length < 2}>Sort initiative</button>
               <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>
+              {encounterSetup}
               {!scope && <>{dndSetup}{customSetup}</>}
               <p className="module-muted">Durable encounter · {visibleRecord.encounter_id} · revision {visibleRecord.revision}</p>
             </div>
           </details>
-        </> : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
+        ) : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
         {visibleRecord && <span className={saveWarning ? "module-muted" : "sr-only"} role="status" aria-live={saveWarning ? "polite" : "off"} title={saveWarning ?? undefined}>
           {toolbar ? saveStatus : saveWarning ?? (dirty ? "Unsaved changes" : "Saved · rev " + visibleRecord.revision)}
         </span>}
@@ -894,9 +887,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           ) : null}
           {!showSample && visibleRecord && visibleDraft ? (
             <>
+                {assembly}
                 <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
-                  footer={<button className="combat-add-row" type="button" disabled={replacingDraft}
+                  footer={<button ref={addTrigger} className="combat-add-row" type="button" disabled={replacingDraft}
                     aria-haspopup="dialog" aria-expanded={!!anchor} onClick={event=>togglePicker(event.currentTarget)}>＋ Add combatant</button>}
                   corpusScope={scope?.runScope ? undefined : {worldId, encounterId: visibleRecord.encounter_id}}
                   renderRow={(entity, projection) => (
