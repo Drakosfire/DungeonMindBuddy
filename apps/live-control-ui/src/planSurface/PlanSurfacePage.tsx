@@ -2992,7 +2992,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       <WorldPlanSurfaceContext
         worldId={worldId}
         documentId={documentId}
-        documentTitle={title}
         localDraftId={localDraftId}
         records={records}
         inventoryStatus={inventoryStatus}
