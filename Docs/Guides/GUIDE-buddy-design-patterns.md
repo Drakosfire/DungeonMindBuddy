@@ -6,6 +6,31 @@ for implementation and the owning contracts for surface behavior. The
 owns shared behavior. The [surface contributor map](GUIDE-surface-contributor-map.md)
 locates its entry points.
 
+## Use screen space efficiently
+
+Give the primary task the largest useful share of the workspace. Keep spacing
+that supports grouping, readable lines, visible focus and comfortable targets.
+Combine repeated context and keep frequent actions visible. When a secondary
+panel is useful only occasionally, put a clearly labeled control near the
+content it affects and return the closed panel’s space to the primary task.
+
+Check wide and narrow windows with representative content. Measure where
+the main content starts, how much is visible before scrolling and how much
+width each column reserves after its content ends. Count the full height of
+toolbars including surrounding gaps. Check that resizing or opening a panel
+keeps essential controls reachable.
+
+### Players example from 18 December 2026
+
+With six players and two revisions, the 1440 × 900 layout reserved 19.4% of
+grid width for the roster and 18.0% for history. Half the visible history
+column was empty. The title, World label and Add player occupied 0.76% of
+the visible area below navigation, while their row including spacing took
+12.9%. At 693 × 964 the roster took 27.6% of that area and history followed
+the entire sheet. Compare a compact player switcher and a history control
+beside the current level. Keep Add player visible. These measurements
+describe one sheet and serve as a baseline for comparing designs.
+
 ## Shared navigation and page identity
 
 **Stable navigation from first paint is mandatory.** Reserve the final route's
