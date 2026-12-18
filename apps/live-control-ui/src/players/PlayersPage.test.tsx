@@ -639,3 +639,15 @@ it("answers from the linked Actions passage when asked via Features",async()=>{
   expect(screen.getByText("p. 1 · Actions · 0")).toBeVisible();
   expect(screen.getByText("p. 1 · Actions · 3")).toBeVisible();
 });
+
+it("renders a level-free revision without fabricated scores or a null level",async()=>{
+  const sheet={...records[2].sheet,level:null,name:"Pilot",inventory:"Chart"};
+  vi.mocked(roster).mockResolvedValueOnce({...data,sheets:[{...records[2],sheet}]});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Pilot"});
+  expect(screen.getByText("Sheet history")).toBeVisible();
+  expect(screen.queryByText("Ability scores")).toBeNull();
+  expect(screen.queryByText(/Level null/)).toBeNull();
+  fireEvent.click(screen.getByText("Saved fields"));
+  expect(screen.getByText(/Chart/)).toBeVisible();
+});

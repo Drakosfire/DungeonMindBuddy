@@ -77,7 +77,7 @@ export function ReadingQueue({world,catalog,close}:{
     stop();
     close(changed.current);
   }
-  const title=(row:ProgressRow)=>row.name+" · Level "+(row.level??"unknown")+" · v"+row.revision;
+  const title=(row:ProgressRow)=>row.name+(row.level?" · Level "+row.level:"")+" · v"+row.revision;
   return <dialog ref={dialog} aria-label="Review saved sheets" onCancel={e=>{e.preventDefault();exit();}}>
     <div className="pc-row"><h2>Review saved sheets</h2>
       <button className="pc-push" disabled={saving} aria-label="Close review" onClick={exit}>×</button></div>

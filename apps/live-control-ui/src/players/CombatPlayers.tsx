@@ -38,7 +38,7 @@ export function CombatPlayers({world,disabled,add}:{world:string;disabled:boolea
     {catalog&&catalog.sheets.length>0&&<label>Player character
       <select disabled={disabled} value={selected?key:""} onChange={e=>{pick(e.target.value);say("");}}>
         <option value="">Choose a character</option>
-        {catalog.sheets.map(s=><option key={s.operation_id} value={s.operation_id}>{s.sheet.name} · Level {s.sheet.level} · v{s.revision}</option>)}
+        {catalog.sheets.map(s=><option key={s.operation_id} value={s.operation_id}>{s.sheet.name}{s.sheet.level==null?"":" · Level "+s.sheet.level} · v{s.revision}</option>)}
       </select></label>}
     {selected&&catalog&&<>
       <span>AC {selected.sheet.ac??"—"} · HP {selected.sheet.current_hp??selected.sheet.max_hp??"—"} / {selected.sheet.max_hp??"—"} · Initiative bonus {selected.sheet.initiative??"—"}</span>

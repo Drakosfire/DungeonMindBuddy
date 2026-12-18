@@ -209,6 +209,9 @@ def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
             body, pdf = decode_sheet(raw, binary)
+            # Enable level-free writes only once the rollback reader supports them.
+            if body.sheet.level is None:
+                raise ValueError("Level required")
         except (ValidationError, ValueError):
             raise HTTPException(422, "Check the character fields and PDF.") from None
         if (body.native_world_id, body.binding_version) != (

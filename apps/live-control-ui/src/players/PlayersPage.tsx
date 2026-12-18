@@ -114,7 +114,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
         {!!data?.sheets.length&&<button className="pc-wide" disabled={loading} onClick={()=>showQueue(true)}>Review saved sheets</button>}
       </aside>
       {selected&&active?<><article className="pc-panel pc-center">
-        <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"} · Level {selected.sheet.level}</span>
+        <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
           <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
         {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
@@ -124,15 +124,15 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
           <><button className="pc-push" disabled={loading} onClick={()=>void edit("correct")}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
-      <aside className="pc-panel pc-history"><h3>Level history</h3>
+      <aside className="pc-panel pc-history"><h3>{active.sheet.level==null?"Sheet history":"Level history"}</h3>
         <button disabled={loading||index!==0} className="pc-wide" onClick={()=>void edit("update")}>↑ Upload new sheet</button>
         {!pending&&versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
-          <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
-            <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>
+          <span className="pc-level">{sheet.level??"·"}</span><span>{sheet.level==null?"Revision "+revision:"Level "+sheet.level} {!i&&<em>Current</em>}
+            {sheet.level!=null&&<small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>}
             <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
         {versions.length>1&&<button disabled={loading} className="pc-wide" onClick={()=>{if(!index)view(1);diff(!compare);}}>
-          {compare?"Hide changes":index?"Compare with current":"Compare previous level"}</button>}
-        <small>Each save keeps the previous version, even at the same level.</small>
+          {compare?"Hide changes":index?"Compare with current":active.sheet.level==null?"Compare previous sheet":"Compare previous level"}</button>}
+        <small>Each save keeps the previous version.</small>
       </aside></>:<section className="pc-panel">
         {loading?<p role="status">Opening the roster…</p>:!error&&data?.can_create&&<><h2>Bring your party together</h2>
           <p>Choose Add player to review a character PDF or link it to an existing World character.</p></>}

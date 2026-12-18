@@ -32,7 +32,7 @@ class Sheet(Record):
     name: Name
     player: Text = ""
     classes: Text = ""
-    level: Annotated[int, Field(strict=True, ge=1, le=20)]
+    level: Annotated[int, Field(strict=True, ge=1, le=20)] | None
     species: Text = ""
     background: Text = ""
     ac: Count | None = None
