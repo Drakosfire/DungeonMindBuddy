@@ -10,6 +10,7 @@ import type { WorldMechanicsAssociation } from "../../api/worldMechanicsTypes";
 import * as combatApi from "../../combat/combatApi";
 import type { CombatEncounterRecord } from "../../combat/combatTypes";
 import * as selectedWorld from "../../selectedWorld/SelectedWorldContext";
+import {duplicateCombatant} from '../../combat/CombatDuplicate';
 import { CombatRosterModule } from "./CombatRosterModule";
 import {manualCombatRecord} from '../../combat/ManualCombat.testSupport';
 import {TourRunProvider} from "../../guidedTour/RunScope";
@@ -238,6 +239,65 @@ describe("CombatRosterModule", () => {
       expect(notes.selectionStart).toBe(3);
       expect(read).toHaveBeenCalledTimes(1);
     } finally { view.unmount(); toolbar.remove(); }
+  });
+
+  it('makes an independent custom copy of a pinned player without reusing the sheet or turn state',()=>{
+    const player={...entity,team:'pc' as const,waiting_to_enter:true,defeated:true,name:'M'.repeat(160),
+      player_sheet:{native_world_id:'native',pc_id:'pc1',revision:3,operation_id:'op',initiative_bonus:2}};
+    const copy=duplicateCombatant(player,[player]);
+    expect(copy.player_sheet).toBeUndefined();
+    expect(copy.waiting_to_enter).toBeUndefined();
+    expect(copy.name).toHaveLength(160);
+    expect(copy).toMatchObject({team:'pc',source:'manual',defeated:false,ac:15,hp:76});
+    expect(player.player_sheet.pc_id).toBe('pc1');
+  });
+
+  it.each(['sheet','World'])('does not append a stale %s link until the user explicitly chooses a custom copy',async(kind)=>{
+    const snapshot={origin:'world_accepted_mechanics_v1',managed_world_id:'elderwyld',draft_id:'old',draft_version:2} as CombatMechanicsSnapshot;
+    const world_identity={managed_world_id:'elderwyld',native_world_id:'native',binding_version:1,graph_revision_id:'rev',node_id:'a',label:'Original',kind:'npc',role:'',campaign_scope:null};
+    vi.spyOn(liveApi,'listWorldCreatures').mockResolvedValue({schema:'dmb_native_world_creatures_v1',managed_world_id:'elderwyld',native_world_id:'other',binding_version:2,revision_id:'rev2',completeness:'complete',targets:[]});
+    const initial=record({draft:{...record().draft,entities:[{...entity,...(kind==='sheet'?{mechanics_snapshot:snapshot}:{world_identity})}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'previewAcceptedCombatMechanics').mockRejectedValue(Error('revision changed'));
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    fireEvent.contextMenu(await screen.findByLabelText('Name for Geomantic Drake'));
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
+    expect(screen.queryByLabelText('Name for Geomantic Drake 2')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate as custom'}));
+    await screen.findByText('Saved · rev 2',{},{timeout:2500});
+    expect(save.mock.calls[0][3].entities[1].mechanics_snapshot).toBeNull();
+  });
+
+  it('duplicates fresh rows without changing the active actor or original and supports keyboard dismissal',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,hp:2,temp_hp:3,conditions:['Prone']}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    const input=await screen.findByLabelText('Name for Geomantic Drake');
+    fireEvent.keyDown(input,{key:'F10',shiftKey:true});
+    await userEvent.keyboard('{Escape}');
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole('menu')).toBeNull();
+    for(const suffix of [2,3]){
+      fireEvent.contextMenu(input);
+      await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate'}));
+      expect(screen.getByLabelText('Name for Geomantic Drake '+suffix)).toBeInTheDocument();
+    }
+    await screen.findByText('Saved · rev 2',{},{timeout:2500});
+    const submitted=save.mock.calls[0][3];
+    expect(submitted.active_turn_entity_id).toBe(entity.id);
+    expect(submitted.entities[0]).toEqual(initial.draft.entities[0]);
+    expect(submitted.entities[1]).toMatchObject({hp:76,max_hp:76,ac:15,temp_hp:0,conditions:[],notes:'',init:null});
+    expect(new Set(submitted.entities.map(e=>e.id)).size).toBe(3);
   });
 
   it('edits a complete roster row without a dialog and autosaves the same actor', async () => {

@@ -469,3 +469,13 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
   .combat-roster-workspace .combat-inline-hp input { padding-inline:.1rem; text-align:center; font-size:.875rem; }
   .combat-roster-hp-meter { margin:0; height:.2rem; }
 }
+.combat-duplicate {
+  position:fixed; z-index:1500; padding:.25rem; max-width:min(18rem,90vw);
+  color:var(--ui-text-primary); background:var(--ui-background-app); font-size:.875rem;
+  border:1px solid var(--ui-border-subtle); border-radius:.45rem; box-shadow:0 6px 20px #0004;
+}
+.combat-duplicate button {
+  color:inherit; font:inherit; background:transparent; cursor:pointer; border:0;
+  padding:.4rem .8rem; border-radius:.3rem;
+}
+.combat-duplicate button:is(:hover,:focus-visible) { background:var(--ui-background-chrome); }
