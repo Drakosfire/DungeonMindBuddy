@@ -286,3 +286,21 @@ conditional update predicate and the exact installed validation body.
 Check a populated upgrade, SQL rejection, replay and claim fencing.
 Release 0257 through the App reader fence with candidate forward recovery.
 Compare live claim and acceptance separately on the same Adventure.
+
+After 0257 (#7645, #7646) the four live claim mutations took 41/34/58/34 ms.
+Median acceptance plus claim fell from 431 to 322 ms. Acceptance alone
+still took 228–306 ms. All four answers retained both scene facts and
+loaded traces. Three subsequent sends had median context 1546 ms,
+estimated visible wait 2931 ms, usable answer 2824 ms and saved 3104 ms.
+
+## First hosted Pi exchange
+
+The first observed send after cutover took 4073 ms to context, 7926 ms
+visible wait, 7821 ms to usable answer and 8322 ms to saved answer.
+The Pi exchange took 722 ms, controller round 1315 ms and writer call
+about 2.8 seconds. These timings do not establish a sum or p95.
+Bring up one idle Node process on successful hosted startup, overlapping
+bundle loading with the existing garbage collection and readiness work.
+Send no dialogue or warmup request. Keep the normal lease, liveness
+check, turn validation and shutdown path. Compare first exchange and
+overall delivery separately, including any cost to deployment readiness.

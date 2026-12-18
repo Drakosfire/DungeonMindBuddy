@@ -121,6 +121,15 @@ def _lease():
             worker.close()
 
 
+def prestart_worker():
+    """Let Node load the bundle without starting a turn or waiting for IPC."""
+    try:
+        with _lease():
+            pass
+    except (OSError, PiUnavailable):
+        _LOG.warning("Pi prestart unavailable; first turn will retry")
+
+
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
