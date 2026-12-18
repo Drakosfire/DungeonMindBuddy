@@ -866,7 +866,7 @@ function prepareCandidateCopy(source: StatblockDefinitionV1_Input): StatblockDef
       const trait = matches[0];
       if (matches.length !== 1 || trait === element || trait.section !== "trait" ||
           trait.automation_support !== "manual" || !trait.rules_text.trim()) return effect;
-      return { kind: "human_adjudicated" as const, adjudication_text: trait.rules_text };
+      return { kind: "human_adjudicated" as const, adjudication_text: `Apply the rules of the trait keyed "${trait.key}".` };
     });
     return { ...element, mechanic: { ...mechanic, failure_effects } };
   });

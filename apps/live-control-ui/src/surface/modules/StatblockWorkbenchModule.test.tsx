@@ -1209,7 +1209,7 @@ describe("StatblockWorkbenchModule", () => {
     expect(validate.mock.calls[0][0].definition.vitality.hit_points).toEqual(hp);
   });
 
-  it.each(["generated", "restored", "phase", "missing", "ambiguous"])(
+  it.each(["generated", "restored", "phase", "missing", "automated"])(
     "resolves only an unambiguous manual trait mistaken for a save phase (%s)", async (scenario) => {
       const proposal = structuredClone(candidate);
       const key = "lure";
@@ -1226,7 +1226,7 @@ describe("StatblockWorkbenchModule", () => {
           target: { kind: "creature" as const }, failure_effects: [charm, transition] },
       };
       proposal.definition.rule_elements = scenario === "missing" ? [action] : [action, trait];
-      if (scenario === "ambiguous") proposal.definition.rule_elements.push(structuredClone(trait));
+      if (scenario === "automated") proposal.definition.rule_elements[1].automation_support = "full";
       if (scenario === "phase") proposal.definition.phases = [{ key, name: "Lure", default: true }];
       const original = structuredClone(proposal.definition);
       if (scenario === "restored") {
@@ -1237,12 +1237,19 @@ describe("StatblockWorkbenchModule", () => {
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
       const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
       const user = await loadId("cand_fixture1");
+      if (scenario === "generated") {
+        const rules = await screen.findByLabelText("Rule element rules text lure");
+        await user.clear(rules);
+        await user.type(rules, "Edited lure.");
+      }
       await user.click(await screen.findByRole("button", { name: "Validate working copy" }));
       const sent = validate.mock.calls[0][0].definition;
       const expected = scenario === "generated" || scenario === "restored"
-        ? { kind: "human_adjudicated", adjudication_text: scenario === "restored" ? "Follow the scent." : trait.rules_text }
+        ? { kind: "human_adjudicated", adjudication_text: 'Apply the rules of the trait keyed "lure".' }
         : transition;
       expect(sent.rule_elements[0].mechanic).toEqual({ ...action.mechanic, failure_effects: [charm, expected] });
+      if (scenario === "generated") expect(sent.rule_elements[1].rules_text).toBe("Edited lure.");
+      if (scenario === "restored") expect(sent.rule_elements[1].rules_text).toBe("Follow the scent.");
       expect(proposal.definition).toEqual(original);
     },
   );
