@@ -287,7 +287,7 @@ def test_controller_sdk_failure_before_authorization_retains_failed_interval(mon
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="synthetic", runtime="test",
                                   backend="generationengine", mode="graph")
     adapter = SimpleNamespace(fence=None, trace=trace,
-        request=SimpleNamespace(message="Inspect the park", surface=SimpleNamespace(surface_id="plan")),
+        request=SimpleNamespace(message="Inspect the park", world_question=False, surface=SimpleNamespace(surface_id="plan")),
         bootstrap=SimpleNamespace(world_scope=SimpleNamespace(revision_id="park:1")))
     dispatch = controller(adapter)
     failure = ValueError("synthetic pre-authorization SDK failure")
@@ -300,7 +300,8 @@ def test_controller_sdk_failure_before_authorization_retains_failed_interval(mon
         asyncio.run(dispatch.run(transport=Wire(adapter), api_key="synthetic-not-secret"))
     assert raised.value is failure
     assert dispatch.authorization is None and not trace._jev_transport
-    staged, preparation = trace._retrieval_work
+    staged, preparation, close = trace._retrieval_work
+    assert close["operation"] == "controller_owned_client_close" and not close["failed"]
     assert staged["operation"] == "plan_jev_request_preparation" and not staged["failed"]
     assert preparation["operation"] == "controller_sdk_preparation" and preparation["failed"]
     assert staged["end_offset_ms"] <= preparation["start_offset_ms"] <= preparation["end_offset_ms"]
@@ -529,3 +530,22 @@ def test_controller_times_existing_usage_and_only_closes_owned_client(monkeypatc
         [close] = closes
         assert usage['end_offset_ms'] <= close['start_offset_ms'] <= close['end_offset_ms']
         assert close['failed'] is False
+
+
+@pytest.mark.parametrize("target, focus, saved_reply, expected", [
+    (None, None, False, "v5"),
+    ("encounter", None, False, "v5"),
+    ("scene", "caret", False, "v7"),
+    ("scene", None, False, "v7"),
+    ("scene", "text_selection", False, "v6"),
+    ("scene", "text_selection", True, "v7"),
+])
+def test_opening_source_version(target, focus, saved_reply, expected):
+    from application_state.agent_conversation.native_execution import NativePlanActionV3
+    from apps.live_control_server.services.plan_jev_dispatch import _opening_source_version
+
+    action = NativePlanActionV3.model_construct(
+        intent=SimpleNamespace(playable_target=SimpleNamespace(kind=target) if target else None),
+        authoring_capture=SimpleNamespace(saved_reply=saved_reply),
+    )
+    assert _opening_source_version(action, focus) == expected

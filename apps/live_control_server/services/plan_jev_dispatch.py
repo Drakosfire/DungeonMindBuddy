@@ -175,6 +175,17 @@ def _pending_ballot_identity(turn):
         turn.provenance, turn.graph_context_receipt)
 
 
+def _opening_source_version(action, editor_focus):
+    from application_state.agent_conversation.native_execution import NativePlanActionV3
+
+    if (type(action) is NativePlanActionV3 and editor_focus == 'text_selection'
+            and not action.authoring_capture.saved_reply):
+        return 'v6'
+    if getattr(action.intent.playable_target, 'kind', None) == 'scene':
+        return 'v7'
+    return 'v5'
+
+
 class PlanJevDispatch:
     """One actual GE call, durable dispatch gate and typed-result admission.
 
@@ -371,14 +382,11 @@ class PlanJevDispatch:
         review = tuple(NativePlanOpeningScopeBindingV1(
             observation_event_id=event.event_id, observation=event.scope_observation) for event in review_scope)
         dispatch = cls(adapter, (), dialogue=dialogue)
-        from application_state.agent_conversation.native_execution import NativePlanActionV3
         action = turn.graph_context_execution.policy.action
         editor_focus = author_editor_focus(action)
         source_version = None
         if type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1:
-            exact_selection = (type(action) is NativePlanActionV3 and editor_focus == 'text_selection'
-                               and not action.authoring_capture.saved_reply)
-            source_version = 'v6' if exact_selection else 'v5'
+            source_version = _opening_source_version(action, editor_focus)
         objective = getattr(adapter, "revision_objective", None)
         if not (intent_opening and objective and adapter.request.plan_requested_operation is None
                 and not getattr(adapter.request.authored_references, "references", ())
