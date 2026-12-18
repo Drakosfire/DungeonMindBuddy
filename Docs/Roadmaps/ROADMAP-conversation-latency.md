@@ -230,3 +230,21 @@ capture and server-side ownership and current-revision checks in place.
 Keep fresh reads for missing or malformed pins, references, continuations,
 explicit operations, retries and guest discussion. Compare the first send
 after reload separately from warm follow-ups.
+
+Production after #7641 dispatched four first questions in 13–15 ms
+without a second revision download. One new chat reached context in
+2.17 s. Three first sends after reload had medians of 1.62 s to context,
+4.24 s to visible preparation ending (browser automation estimate),
+4.17 s to usable answer and 4.37 s to saved answer. All four answers
+retained both scene facts. This small sample cannot establish p95.
+
+## Trace writes during reply delivery
+
+The slowest reload reached context in 1.62 s but displayed its answer
+at 5.53 s. Trace appends took 771 ms across that turn. Writer reply,
+draft, usage and completion phases recorded 171, 69, 74 and 158 ms
+of connection time respectively. These clocks can overlap. Ordinary
+trace appends bypassed the turn connection. Route them through the
+service transaction and keep independent commits, live schema and
+claim checks. Compare writer connection counts and visible timing
+after deployment before attributing any end-to-end gain.

@@ -566,3 +566,27 @@ def test_prompt_projection_still_requires_durable_authorization(application_stat
         service.append_context_trace(**identity, observation=observation, following_authorization=following)
     [trace] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
     assert not trace.observations
+
+
+def test_trace_session_reuses_connection_with_independent_commits(application_state_dsn):
+    from application_state.agent_conversation.context_trace import TraceFailure
+    from application_state.agent_conversation.service import reuse_turn_connection
+    from application_state.storage_observation import observe_storage
+
+    service, turn, identity, _ = _setup_turn()
+    snapshot = TraceContextSnapshot(
+        sequence=0, elapsed_ms=1, stage="after", snapshot_kind="provider_response",
+        materials=[TraceContextMaterial(item_id="response", state="model_context", role="assistant", text="Result")],
+    )
+    failure = TraceFailure(sequence=1, elapsed_ms=2, phase="delivery", code="delivery_error")
+    with reuse_turn_connection():
+        with observe_storage() as first:
+            saved = service.append_context_trace(**identity, observation=snapshot)
+        assert first["connection"].count == first["commit"].count == 1
+        assert service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id) == [saved]
+        with observe_storage() as second:
+            saved = service.append_context_trace(**identity, observation=failure)
+        assert "connection" not in second
+        assert second["commit"].count == 1
+        assert saved.observations == [snapshot, failure]
+        assert service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id) == [saved]

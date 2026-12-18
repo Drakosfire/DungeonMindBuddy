@@ -5875,7 +5875,7 @@ class AgentConversationService:
         following_decisions: tuple[TraceContextDecision, ...] = (),
         following_authorization: TraceProviderCall | None = None,
     ) -> TurnContextTraceV1:
-        return self._trace_store().append(
+        return TurnContextTraceStore(transaction=self._transaction).append(
             world_id=_world_id(world_id), conversation_id=conversation_id,
             turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
             trace_id=trace_id, observation=observation, following_decisions=following_decisions,
