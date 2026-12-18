@@ -14,3 +14,7 @@ it("keeps explicit zeros and signed saves without copying player identity", () =
 it("keeps a scanned sheet editable and refuses to guess ambiguous values", () => {
   expect(fromFields([{AC:"14 or 17"}])).toMatchObject({level:null, ac:null, current_hp:null, extraction:"manual"});
 });
+
+it.each(["Fighter 4 (Level 4)", "Fighter 3 or 4", "Fighter 3 / Rogue"])("leaves ambiguous level blank for %s", classes => {
+  expect(fromFields([{"CLASS  LEVEL":classes}]).level).toBeNull();
+});

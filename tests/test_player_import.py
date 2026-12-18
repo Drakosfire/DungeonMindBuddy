@@ -75,3 +75,22 @@ def test_visual_player_import_wire(monkeypatch):
 def test_render_limit_before_work():
     with pytest.raises(HTTPException, match="ten pages"):
         importer.render(b"", 11)
+
+
+def test_owner_revocation_stops_visual_dispatch(monkeypatch):
+    _inline_openai_platform_lookup(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    calls = []
+
+    async def denied():
+        calls.append("denied")
+        raise HTTPException(403, "Revoked")
+
+    def handle(request):
+        calls.append("sent")
+        return httpx.Response(403)
+
+    pages = [{"role": "user", "content": [{"type": "input_text", "text": importer.PROMPT}]}]
+    with pytest.raises(Exception):
+        asyncio.run(importer.extract(pages, denied, transport=httpx.MockTransport(handle)))
+    assert calls == ["denied"]

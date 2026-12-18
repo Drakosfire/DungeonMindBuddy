@@ -24,8 +24,10 @@ export function fromFields(pages: Fields[]): Sheet {
   const first = pages[0] ?? {};
   const equipment = pages.find(p => "Eq Name0" in p || "GP" in p) ?? {};
   const classes = first["CLASS  LEVEL"] ?? "";
-  const levels = Array.from(classes.matchAll(/\b(\d{1,2})\b/g), m => +m[1]);
-  const level = levels.reduce((a,b) => a+b, 0);
+  // Sum only unambiguous multiclass rows. Numeric notes need human review.
+  const parts = classes.split(/[,/+]/).map(part => part.trim().match(/^[^0-9]+?\s+(\d{1,2})$/));
+  const level = parts.every(part => part && +part[1] > 0)
+    ? parts.reduce((total, part) => total + Number(part?.[1]), 0) : 0;
   const attacks = Array.from({length:6}, (_,i) => {
     const n = i+1;
     const weapon = first[i ? "Wpn Name "+n : "Wpn Name"];
