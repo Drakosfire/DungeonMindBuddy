@@ -766,17 +766,27 @@ it("automatically previews only missing revisions and never accepts on open",asy
   expect(screen.queryByText(/Preview actions|Read action fields/)).toBeNull();
 });
 
-it("uses verified PDF fields when preview extraction fails",async()=>{
+it.each(["invalid","unavailable"])("uses verified PDF fields when preview is %s",async kind=>{
   const {CharacterReader}=await import("./CharacterReader");
   const api=await import("./api");
-  vi.mocked(api.readCharacter).mockResolvedValueOnce(null).mockRejectedValueOnce(new api.InvalidSheet("Unreadable"));
+  const saved={base:"saved",reading:comparison(2,"Signals"),exceptions:[]};
+  saved.reading.interpretation.entries[1].refs=[["1",0,7]];
+  const read=vi.mocked(api.readCharacter);
+  if(kind==="invalid")read.mockResolvedValueOnce(null).mockRejectedValueOnce(new api.InvalidSheet("Unreadable"));
+  else read.mockResolvedValueOnce(saved).mockRejectedValueOnce(new api.PreviewUnavailable("offline")).mockResolvedValueOnce(saved);
   vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File([],"pc.pdf"),{arrayBuffer:async()=>new ArrayBuffer(0)}));
   const pdf=await import("pdfjs-dist");
   const task={promise:Promise.resolve({numPages:1,getPage:async()=>({getAnnotations:async()=>[{fieldName:"Actions1",fieldValue:"Parry"}]})}),destroy:async()=>{}};
   const spy=vi.spyOn(pdf,"getDocument").mockReturnValue(task as unknown as ReturnType<typeof pdf.getDocument>);
   try{
     render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+    if(kind==="unavailable")fireEvent.click(await screen.findByText("Reinterpret saved source"));
     await screen.findByText("Parry");
+    if(kind==="unavailable"){
+      fireEvent.click(screen.getByText("Back to saved reading"));
+      await screen.findByText("Beacon");
+      expect(screen.queryByText("Parry")).toBeNull();
+    }
   }finally{spy.mockRestore();}
 });
 

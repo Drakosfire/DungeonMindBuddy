@@ -45,6 +45,7 @@ function Reader({world,catalog,record}:Props){
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
       data===null?<SheetActions world={world} record={record}/>:
       <p role="status">Loading actions…</p>}
+    {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
   </section>;
   return <>
     <h3>Actions &amp; features</h3>
