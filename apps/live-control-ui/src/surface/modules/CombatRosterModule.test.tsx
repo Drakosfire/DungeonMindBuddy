@@ -1139,6 +1139,11 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('Conditions for Watch guard')).toHaveAttribute('rows','1');
     expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
     expect(screen.queryByText('⋯')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Now · Turn and HP for Watch guard'}));
+    const panel = screen.getByRole('dialog',{name:'Edit Watch guard'});
+    expect(within(panel).getByLabelText('Damage for Watch guard')).toBeVisible();
+    expect(within(panel).getByRole('button',{name:'Wait to enter'})).toBeEnabled();
+    await userEvent.click(within(panel).getByRole('button',{name:'Done'}));
     const damage=await screen.findByLabelText('Damage for Geomantic Drake');fireEvent.change(damage,{target:{value:'7'}});
     await userEvent.click(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}));
     expect(await screen.findByRole('heading',{name:'Ironhide Brute'})).toBeInTheDocument();

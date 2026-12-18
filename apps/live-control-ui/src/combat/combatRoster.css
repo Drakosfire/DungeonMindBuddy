@@ -331,7 +331,7 @@
   padding:.15rem .38rem;
   margin:.1rem;
 }
-.combat-roster-actor-editor { width:min(37rem,calc(100vw - 2rem)); }
+.combat-roster-actor-editor { white-space:normal; width:min(37rem,calc(100vw - 2rem)); }
 .combat-roster-edit-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; }
 .combat-roster-edit-fields label { display:grid; gap:.25rem; min-width:0; }
 .combat-roster-edit-fields :is(.combat-roster-edit-deltas,.combat-roster-edit-text,.combat-roster-edit-options) { grid-column:1 / -1; }
