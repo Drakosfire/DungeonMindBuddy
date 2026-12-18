@@ -39,7 +39,7 @@ export function SheetActions({world,record}:{world:string;record:Snapshot}){
       for(let i=1;i<=pdf.numPages&&active;i++){
         pages.push(await (await pdf.getPage(i)).getAnnotations());
       }
-      if(active)setResult(actionSections(pages));
+      if(active){setResult(actionSections(pages));fail(false);}
     }
     void load().catch(()=>{if(active)fail(true);}).finally(()=>{void dispose?.();dispose=undefined;});
     return ()=>{active=false;void dispose?.();dispose=undefined;};
