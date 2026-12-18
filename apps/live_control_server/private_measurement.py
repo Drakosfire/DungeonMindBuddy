@@ -196,6 +196,10 @@ def clauses(completed):
                         tag(getattr(c, "read_event_id", None)),
                         tag(getattr(c, "assertion_id", None)),
                         tag(getattr(c, "evidence_ref_id", None)),
+                        tag(getattr(c, "statement_id", None)),
+                        tag(getattr(c, "read_revision_id", None)),
+                        tag(getattr(c, "source_revision_id", getattr(c, "native_source_revision_id", None))),
+                        tag(getattr(c, "clause_sha256", getattr(c, "excerpt_sha256", None))),
                     )
                     for c in getattr(answer, group, ())
                 )
@@ -252,28 +256,28 @@ def first_losses(snapshot, query, family, expected):
     if len(offers) != 1:
         raise ValueError("Require an unambiguous observed offer")
     offered = offers[0][3 if family == "assertion" else 4]
-    attempts = {}
+    attempts = []
+    pending = {}
     for _, _, _, kind, payload in rows:
         if kind == "grant":
             q, event, lane, ids = payload
             if (q, lane) == (query, family):
-                attempts.setdefault(event, []).append([ids, None])
-        elif kind == "delivery" and payload[0] in attempts:
-            current = attempts[payload[0]][-1]
-            if current[1] is not None:
-                raise ValueError("Ambiguous delivery")
-            current[1] = payload
+                if event in pending:
+                    raise ValueError("Overlapping grant retries")
+                pending[event] = [ids, None]
+                attempts.append(pending[event])
+        elif kind == "delivery" and payload[0] in pending:
+            pending.pop(payload[0])[1] = payload
     outcomes = {}
-    for group in attempts.values():
-        for ids, result in group:
-            for identity in ids:
-                state = "unknown"
-                if result is not None:
-                    if identity in result[2]:
-                        state = "unavailable"
-                    elif any(row[0] == identity for row in result[1]):
-                        state = "delivered"
-                outcomes.setdefault(identity, []).append(state)
+    for ids, result in attempts:
+        for identity in ids:
+            state = "unknown"
+            if result is not None:
+                if identity in result[2]:
+                    state = "unavailable"
+                elif any(row[0] == identity for row in result[1]):
+                    state = "delivered"
+            outcomes.setdefault(identity, []).append(state)
     return tuple(
         ("absent",) if item not in offered else tuple(outcomes.get(item, ["not_granted"]))
         for item in expected

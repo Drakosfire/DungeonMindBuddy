@@ -163,8 +163,44 @@ def test_guest_release_and_denied_labels(monkeypatch):
 
 
 @pytest.mark.parametrize("failure", [None, "incomplete", "timeout", "malformed", "opening_timeout"])
-@pytest.mark.parametrize("mode", ["off", "on", "fault"])
-def test_turn_equivalence(lane, tmp_path, monkeypatch, native_read_admission_probes, failure, mode):
+def test_turn_equivalence(
+    application_state_dsn, tmp_path, monkeypatch, native_read_admission_probes, failure
+):
+    from tests.test_source_statements import make_lane
+    import httpx2
+    from fastapi.testclient import TestClient
+
+    send, post = httpx2.AsyncClient.send, TestClient.post
+    observed = []
+    for mode in ("off", "on", "fault"):
+        record = []
+
+        async def capture(client, request, *args, **kwargs):
+            record.append(("request", request.content))
+            return await send(client, request, *args, **kwargs)
+
+        def reply(client, *args, **kwargs):
+            result = post(client, *args, **kwargs)
+            data = result.json()
+            record.append(
+                ("response", result.status_code, data.get("detail"), data.get("answer", {}).get("text"))
+            )
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(httpx2.AsyncClient, "send", capture)
+            patch.setattr(TestClient, "post", reply)
+            folder = tmp_path / mode
+            folder.mkdir()
+            case = make_lane(folder, patch, narrow=True)
+            _turn(case, folder, patch, native_read_admission_probes, failure, mode)
+        assert any(item[0] == "request" for item in record)
+        assert any(item[0] == "response" for item in record)
+        observed.append(record)
+    assert observed[0] == observed[1] == observed[2]
+
+
+def _turn(lane, tmp_path, monkeypatch, native_read_admission_probes, failure, mode):
     owner = object()
     if mode == "fault":
         monkeypatch.setattr(m._Window, "tag", lambda *_: 1 / 0)
@@ -259,3 +295,43 @@ def test_lanes_preserve_actual_shared_spend(monkeypatch):
                     "assertion",
                 ]
                 assert [r[-1] for r in rows if r[3] == "refusal"] == [("transfer",)]
+
+
+def test_interleaved_retries():
+    rows = [(0, 0, "discovery", "offer", ("query", "world", "revision", ("a", "b"), ()))]
+    for event, success in (("A", True), ("B", False), ("A", True)):
+        rows.append((len(rows), 0, "selected", "grant", ("query", event, "assertion", ("a",))))
+        result = (event, (("a", ("evidence",)),), ()) if success else (event, (), ("a",))
+        rows.append((len(rows), 0, "selected", "delivery", result))
+    assert m.first_losses((False, rows), "query", "assertion", ("a", "b", "c")) == (
+        ("delivered", "unavailable", "delivered"),
+        ("not_granted",),
+        ("absent",),
+    )
+
+
+def test_statement_citations_join_same_segment():
+    owner = object()
+    citations = [
+        SimpleNamespace(
+            statement_id=i,
+            segment_index=0,
+            read_revision_id="head",
+            source_revision_id="source",
+            clause_sha256="clause" + i,
+        )
+        for i in ("one", "two")
+    ]
+    answer = SimpleNamespace(
+        producing_provider_attempt_id="writer",
+        answer_segments=["sentence"],
+        native_clause_citations=citations,
+    )
+    with m.measure(owner, "op", "turn", "scope") as view:
+        m.clauses(SimpleNamespace(completion=answer))
+        bad, rows = view(owner)
+        assert not bad
+        a, b = rows[-1][-1][2][1]
+        assert a[0] == b[0] == 0
+        assert a[4:] == view(owner, references=("one", "head", "source", "clauseone"))
+        assert b[4:] == view(owner, references=("two", "head", "source", "clausetwo"))
