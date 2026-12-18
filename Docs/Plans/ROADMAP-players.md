@@ -135,3 +135,11 @@ have their own user-defined resource fields and do not assume D&D semantics.
 A saved encounter with a player pin needs the Players-capable reader. Retain
 the forward recovery image during App migration. Older encounters omit the
 optional field and keep their original recovery representation.
+
+## Hosted permissions
+
+Migration `20261218_0255` grants schema usage and the existing hosted runtime role SELECT
+and INSERT on the three Players tables. It does not create a role. Keep
+the same restricted grants when provisioning a runtime after migration.
+Rehearse with the role present and verify UPDATE and DELETE are refused.
+Preserve the ACLs and private records during forward recovery.

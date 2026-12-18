@@ -127,3 +127,26 @@ def test_reservation_precedes_graph_dispatch(application_state_dsn):
         results = list(pool.map(attempt, ["create", "link"]))
     assert results.count(None) == 1
     reserve(scope, key, next(result for result in results if result))
+
+
+def test_player_runtime_grants(application_state_dsn, application_state_database):
+    import psycopg
+    from psycopg import sql
+    from application_state.cli import upgrade_to_head
+    from tests.application_state.database_fixture import empty_app_state
+
+    with psycopg.connect(application_state_dsn) as conn:
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").fetchone():
+            pytest.skip("Isolated database does not provision the hosted App role")
+
+    # The pristine fixture is restored without ACLs. Exercise the real migration.
+    with empty_app_state(application_state_database) as dsn:
+        upgrade_to_head(dsn=dsn)
+        with psycopg.connect(dsn) as conn:
+            conn.execute("SET LOCAL ROLE dmb_app_runtime")
+            for table in ("player_sheet_source", "player_sheet_save", "player_sheet_revision"):
+                name = sql.Identifier("public", table)
+                conn.execute(sql.SQL("INSERT INTO {} SELECT * FROM {} WHERE false").format(name, name))
+                for denied in ("DELETE FROM {} WHERE false", "UPDATE {} SET world_id=world_id WHERE false"):
+                    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                        conn.execute(sql.SQL(denied).format(name))
