@@ -8756,6 +8756,9 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
         if expected == 200:
             assert fast.json()["graph_revision"] is None
             assert fast.json()["sheets"] == [{"pc_id": "test"}]
+    binary = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
+                                   headers={"Content-Type": players.SHEET_MEDIA_TYPE}, content=b"{}\n%PDF-test")
+    assert binary.status_code == (422 if expected == 200 else 403)
     result = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
                                    headers={"Content-Type": "application/json"}, content=b"{}")
     assert result.status_code == (422 if expected == 200 else 403), result.text

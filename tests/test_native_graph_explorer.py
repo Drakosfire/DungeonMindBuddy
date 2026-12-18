@@ -2002,6 +2002,7 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
     calls = []
 
     def append(scope, **kwargs):
+        assert kwargs["pdf"] == buffer.getvalue()
         calls.append(kwargs["pc_id"])
         if len(calls) == 1:
             raise players.ApplicationStateError("Interrupted")
@@ -2021,9 +2022,16 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
     assert not reservations
     invalid = x.client.post(path, json=payload | {"pdf": "JVBERi0="})
     assert invalid.status_code == 422 and not calls
+    import json
+    headers = {"Content-Type": players.SHEET_MEDIA_TYPE}
+    metadata = json.dumps({k:v for k,v in payload.items() if k != "pdf"}).encode()
+    assert x.client.post(path, content=metadata, headers=headers).status_code == 422
+    for raw in (metadata + b"\n", metadata.ljust(1024 * 1024 + 1) + b"\n" + buffer.getvalue()):
+        assert x.client.post(path, content=raw, headers=headers).status_code == 422
+    assert not reservations
     interrupted = x.client.post(path, json=payload)
     assert interrupted.status_code == 500, interrupted.text
-    replay = x.client.post(path, json=payload)
+    replay = x.client.post(path, content=metadata + b"\n" + buffer.getvalue(), headers=headers)
     assert replay.status_code == 200, replay.text
     assert calls == [replay.json()["pc_id"]] * 2
     read = _read(x).json()["graph"]

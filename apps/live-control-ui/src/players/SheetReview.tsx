@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import {InvalidSheet,encodePdf,luna,message,original,save,type Catalog,type Snapshot} from "./api";
+import {InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {Changes,labels} from "./SheetView";
 
@@ -50,7 +50,7 @@ function Fields({sheet:p,set}:{sheet:Sheet;set:(s:Sheet)=>void}) {
 export function SheetReview({mode,world,catalog,prior,close,done}:{
   mode:Mode;world:string;catalog:Catalog;prior?:Snapshot;close:()=>void;done:(s:Snapshot)=>void;
 }) {
-  const dialog=useRef<HTMLDialogElement>(null), pending=useRef<string|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
@@ -98,9 +98,9 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     if(!draft||!file||busy||!draft.name.trim())return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=JSON.stringify({sheet:draft,pdf:await encodePdf(file),expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:draft,expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
-        graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()});
+        graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
       done(saved);
     }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
