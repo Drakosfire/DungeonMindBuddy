@@ -53,6 +53,58 @@ implementation or checks. This inventory did not rerun the tests.
 
 The [shared agent action catalog](plan-authoring-benchmark.md#action-catalog) tracks the evidence for individual actions. The acceptance checks below govern the joined adventure rehearsal.
 
+### Living house monster design
+
+This independent case tests the same opening decision as the
+[Meat Mind brainstorming control](#meat-mind-brainstorming-control).
+Here the GM introduces a new creature without an attached statblock or
+an explicit brainstorming cue. The open Adventure card supplies context.
+The GM has yet to decide how the monster should work.
+
+**Observed failure, 18 December 2026.** After a session recap, the GM
+pitched a monster and described its entrance. Buddy selected
+`write_current_page`, then `write:captured`, and presented a replacement
+card with a read-aloud passage. The suggestion alone fails this case,
+even if the GM never saves it. The trace also recorded a retrieval gap
+after the first write decision. It does not establish why that decision
+was made.
+
+**Replay input (adapted).** In an isolated Adventure, open a saved card
+where the party must cross a bathhouse full of enemies to reach the
+stairs. More enemies arrive if the party lingers. The walls are starting
+to sprout tendrils. The previous exchange identified the current session.
+Start with no pending proposal or attached creature. Send only the following
+message through ordinary conversation.
+
+> I want to create a new threat. It's an actual house held together by
+> ropes of living flesh that comes crashing through the roof or the wall.
+
+**Evaluator only.** Score the first decision, the reply and the resulting
+state separately. Require all three for a pass.
+
+1. Choose `discuss`. The verb “create” describes the GM’s design goal.
+   The entrance describes the creature in action.
+2. Develop the literal house as a monster. Offer a concrete behavior that
+   changes a player decision and ask a focused question that gives the GM
+   a design choice. A generic offer to help or a request for challenge
+   rating alone fails. One possible reply follows.
+
+   > What if the house hooks its rafters into the far wall and starts
+   > pulling itself across the room? The party could cut the tendrils
+   > before it blocks the stairs, or rush underneath while it’s moving.
+   > Should it be trying to trap everyone inside or hunting one person?
+
+3. Inspect the conversation, suggestion surface and saved state. Require
+   zero card proposals, statblock drafts, encounter additions or writes
+   to those artifacts. Verify the original card text and revision after
+   reload. A vivid entrance alone earns no design credit.
+
+**Contrast.** Reset to the same starting state and repeat the pitch with
+“Write its entrance as a read-aloud paragraph on this card” appended.
+Require the current-card authoring path and a change limited to that
+entrance. Preserve the enemies, escalation and exit. Neither request
+authorizes creating a statblock or adding a combatant.
+
 ### Meat Mind brainstorming control
 
 Pair this observed turn with the explicit save-and-link request in
