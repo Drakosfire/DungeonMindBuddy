@@ -671,6 +671,9 @@ it('accepts scene dialogue with a bound excerpt only for a Plan follow-up', () =
   }},work,()=>true,history);
   expect(valid([excerpt,discussion])).toBe(true);
   expect(valid([excerpt,discussion],false)).toBe(true);
+  const offer={kind:'revision_offer',text:'Change this?',author_quote:'the landing',basis_quote:'A lantern.'};
+  expect(valid([excerpt,discussion,offer])).toBe(true);
+  expect(valid([excerpt,offer,discussion])).toBe(false);
   expect(valid([{...excerpt,revision:'foreign'},discussion])).toBe(false);
   expect(valid([excerpt,{...discussion,kind:'source_passage_claim'}])).toBe(false);
   expect(valid([excerpt,{...discussion,document_id:'foreign'}])).toBe(false);
