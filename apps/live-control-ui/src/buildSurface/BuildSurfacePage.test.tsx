@@ -1,3 +1,4 @@
+import { baseCandidateDefinition } from "../test/statblockEditorFixtures";
 import {BuildEmptyLanding} from "./BuildSurfaceShell";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { pdfRegionKey, retainedPdfKey, type RetainedPdf } from "../api/retainedPdfRegions";
@@ -283,6 +284,38 @@ describe("BuildSurfacePage", () => {
     }
   });
 
+  it("keeps dirty PDF review edits on cancel and opens a page in the same World on confirmation", async () => {
+    window.history.replaceState({}, "", "/build?world=elderwyld&pdfReview=review");
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld", name: "Elderwyld", source_root_relpath: "", created_at: ""}],
+    });
+    mockUntitledDraftCreate(DOC_ID, "elderwyld");
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    vi.mocked(liveApi.listWorkspacePageInventory).mockResolvedValue({
+      schema_version: "dmb_workspace_document_registry_v1", campaign_tags: [],
+      next_before_updated_at: null, next_before_document_id: null,
+      records: [{...snapshot.record, world_id: "elderwyld", title: "Warehouse"}],
+    });
+    const request = vi.spyOn(liveApi, "authenticatedApiFetch").mockImplementation(async () => ({
+      response: Response.json({revision: 4, definition: baseCandidateDefinition(), regions: []}), csrf: null, requestEpoch: 0,
+    }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderBuildPage({managedWorld:true});
+      const name = await screen.findByRole("textbox", {name:"Creature name"});
+      fireEvent.change(name, {target:{value:"Unsaved creature"}});
+      fireEvent.click(await screen.findByRole("button", {name:"Open document"}));
+      const page = await screen.findByRole("button", {name:"Warehouse"});
+      fireEvent.click(page);
+      expect(name).toHaveValue("Unsaved creature");
+      expect(window.location.search).toContain("pdfReview=review");
+      confirm.mockReturnValue(true);
+      fireEvent.click(page);
+      expect(window.location.search).toBe("?world=elderwyld&documentId=" + DOC_ID);
+    } finally { request.mockRestore(); confirm.mockRestore(); }
+  });
+
   it("opens the PDF import viewer on a canvas file drop", async () => {
     window.history.replaceState({}, "", "/build?world=elderwyld");
     vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
@@ -295,6 +328,8 @@ describe("BuildSurfacePage", () => {
     fireEvent.drop(canvas, {dataTransfer: {files: [new File(["%PDF"], "creature.pdf", {type: "application/pdf"})]}});
     expect(await within(screen.getByRole("region", {name: "PDF workspace"})).findByText("creature.pdf")).toBeVisible();
     expect(canvas).not.toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Command board navigation" }))
+      .getByRole("button", { name: "Open document" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", {name: "Close PDF"}));
     expect(screen.queryByText("creature.pdf")).not.toBeInTheDocument();
   });

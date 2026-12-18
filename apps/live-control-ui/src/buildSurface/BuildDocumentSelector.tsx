@@ -304,7 +304,7 @@ export function BuildDocumentSelector({
     pickerOpener.current = opener;
     setPickerOpen(true);
     const ids = readRecent(recentKey);
-    setCategory(ids.length || activeId ? "Recent" : "Pages");
+    setCategory(externalOpener && !ids.length ? "Pages" : "Recent");
     setQuery("");
     setRecent(ids);
     showDialog();

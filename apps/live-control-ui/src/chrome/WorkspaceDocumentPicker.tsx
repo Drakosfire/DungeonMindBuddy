@@ -43,5 +43,5 @@ export default function WorkspaceDocumentPicker({ worldId, opener, onClose }: {
     activeDocumentId={null} activeRecord={null} preferredCampaignId={world} switching={false}
     externalOpener={opener} onClose={onClose}
     loadMorePages={cursor ? () => setStatus("loading") : undefined}
-    onSelect={documentId => navigatePrimaryAppHref("/build?" + new URLSearchParams({world, documentId}))} />;
+    onSelect={documentId => navigatePrimaryAppHref("/build?" + new URLSearchParams({ world, documentId }), { allowBuildTargetChange: true })} />;
 }

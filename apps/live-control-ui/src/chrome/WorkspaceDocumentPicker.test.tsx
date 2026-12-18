@@ -10,7 +10,7 @@ vi.mock("../api/liveApi", async original => ({
 }));
 
 it("opens the World catalog only on demand and respects departure guards", async () => {
-  window.history.replaceState({}, "", "/graph?world=edge");
+  window.history.replaceState({}, "", "/build?world=edge&pdfReview=test");
   const inventory = vi.mocked(listWorkspacePageInventory);
   inventory.mockResolvedValueOnce({records: [{document_id:"map",title:"Warehouse"}],
     next_before_updated_at:"yesterday", next_before_document_id:"map"} as never)
@@ -28,7 +28,7 @@ it("opens the World catalog only on demand and respects departure guards", async
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   try {
     fireEvent.click(gate);
-    expect(window.location.pathname).toBe("/graph");
+    expect(window.location.search).toBe("?world=edge&pdfReview=test");
     expect(screen.getByRole("dialog")).toBeVisible();
   } finally { release(); confirm.mockRestore(); }
   fireEvent.click(gate);
