@@ -355,21 +355,39 @@ def test_turn_page_digest_matches_full_view_and_changes_with_retry_lineage(clien
     assert client.client.get(path + "?view=digest&view=full").status_code == 422
 
 
-def test_writer_resource_only_after_authorized_newest_page(client, monkeypatch):
+def test_conversation_warmup_only_after_authorized_newest_page(client, monkeypatch):
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
-    name = routes._WRITER_RESOURCE
+    warmup = routes.conversation_warmup
+    name = warmup._MODULES[0]
     modules = {}
-    monkeypatch.setattr(routes, "sys", SimpleNamespace(modules=modules))
-    load = Mock(side_effect=[ImportError("unavailable"), object()])
-    monkeypatch.setattr(routes, "import_module", load)
+    monkeypatch.setattr(warmup, "sys", SimpleNamespace(modules=modules))
+    def fake_import(module):
+        if module == name and not modules:
+            raise ImportError("unavailable")
+        modules[module] = object()
+
+    load = Mock(side_effect=fake_import)
+    monkeypatch.setattr(warmup, "import_module", load)
     assert TestClient(client.app).get(url).status_code == 403
     assert client.client.get(url, params={"before_sequence": 3}).status_code == 200
     assert client.client.get(url, params={"limit": 1}).status_code == 200
     load.assert_not_called()
     # Import errors after delivery must not break empty or subsequent chats.
     assert client.client.get(url).json() == {"messages": []}
+    assert list(modules) == list(warmup._MODULES[1:])
+    load.reset_mock()
+    assert client.client.get(url).status_code == 200
+    assert client.client.get(url).status_code == 200
     load.assert_called_once_with(name)
-    assert client.client.get(url).status_code == 200
-    modules[name] = object()
-    assert client.client.get(url).status_code == 200
-    assert load.call_count == 2
+
+
+def test_conversation_warmup_skips_concurrent_import(monkeypatch):
+    warmup = routes.conversation_warmup
+    monkeypatch.setattr(warmup, "sys", SimpleNamespace(modules={}))
+    load = Mock()
+    monkeypatch.setattr(warmup, "import_module", load)
+    with warmup._lock:
+        warmup._load()
+    load.assert_not_called()
+    warmup._load()
+    assert load.call_count == len(warmup._MODULES)
