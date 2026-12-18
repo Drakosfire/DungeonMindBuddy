@@ -11,6 +11,7 @@ def upgrade():
     op.execute("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime') THEN
+                GRANT USAGE ON SCHEMA public TO dmb_app_runtime;
                 REVOKE ALL ON public.player_sheet_source, public.player_sheet_revision,
                     public.player_sheet_save FROM dmb_app_runtime;
                 GRANT SELECT, INSERT ON public.player_sheet_source, public.player_sheet_revision,

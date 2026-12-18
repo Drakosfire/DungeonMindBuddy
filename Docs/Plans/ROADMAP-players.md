@@ -138,7 +138,7 @@ optional field and keep their original recovery representation.
 
 ## Hosted permissions
 
-Migration `20261218_0255` grants the existing hosted runtime role SELECT
+Migration `20261218_0255` grants schema usage and the existing hosted runtime role SELECT
 and INSERT on the three Players tables. It does not create a role. Keep
 the same restricted grants when provisioning a runtime after migration.
 Rehearse with the role present and verify UPDATE and DELETE are refused.
