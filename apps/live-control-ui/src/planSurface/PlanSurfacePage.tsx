@@ -2498,7 +2498,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
     editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
       && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving
-      && (!cardsViewActive || starter) && !pendingWriteRef.current && !authoringHoldRef.current
+      && (!cardsViewActive || (!documentId && startsWithCard && navigationScenes.length === 1)) && !pendingWriteRef.current && !authoringHoldRef.current
       && (!documentId || (savedBasis.status === "verified" && savedBasis.revision === revisionRef.current)),
     emptyScene: starter,
     populated: !!markdown.trim() || !!title.trim(),
@@ -3514,6 +3514,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
                     setEditorGeneration(value => value + 1);
                     return;
                   }
+                  // Undo before allocation must leave a truly empty draft, including for the autosave timer.
+                  if (startsWithCard && !documentIdRef.current && !savingRef.current && !createUncertain
+                    && !pendingWriteRef.current && next.trim() === starterMarkdown.trim()) next = "";
                   const nextImport = verifiedImport ?? markdownToTiptapDoc(next);
                   // getLiveFidelityWarnings already checked this editor snapshot before export.
                   const nextFidelityIssues = [...new Set(markdownImportWarnings(nextImport.diagnostics))];
@@ -3529,7 +3532,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
                   const generation = ++editGenerationRef.current;
                   const pendingRecovery = (pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current;
                   setAutoSavePaused(pendingRecovery);
-                  setMarkdownState({ markdown: next, validated: { editorIdentity, imported: nextImport } });
+                  setMarkdownState({ markdown: next, validated: next ? { editorIdentity, imported: nextImport } : undefined });
                   persistEditorDraft(titleRef.current, next, generation);
                   if (!pendingRecovery) setError(null);
                 }

@@ -355,6 +355,10 @@ it("opens an editable starter card without allocating a document and autosaves i
   const { editor } = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
   expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   act(() => { editor.commands.insertContent("The ferryman waits."); });
+  act(() => { editor.commands.undo(); });
+  expect(screen.getByRole("button", { name: "Import outline" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save Adventure" })).toBeDisabled();
+  act(() => { editor.commands.redo(); });
   await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout: 2500});
   expect(create).toHaveBeenCalledOnce();
   const body = prepare.mock.calls[0]![0].markdown;
@@ -581,11 +585,12 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
   const opening = planImageHostCapture.props.readWorkingTarget.prepare("opening");
   act(() => { expect(opening("Notes for the next game.")).toBe(true); });
-  expect(draftEditor.getText()).toBe("Notes for the next game.");
+  expect(draftEditor.state.doc.lastChild?.textContent).toBe("Notes for the next game.");
   act(() => { draftEditor.commands.undo(); });
-  expect(draftEditor.isEmpty).toBe(true);
+  expect(draftEditor.state.doc.lastChild?.textContent).toBe("");
+  expect(screen.getByRole("button", { name: "Import outline" })).toBeVisible();
   act(() => { draftEditor.commands.redo(); });
-  expect(draftEditor.getText()).toBe("Notes for the next game.");
+  expect(draftEditor.state.doc.lastChild?.textContent).toBe("Notes for the next game.");
   const readBlank = planImageHostCapture.props.readWorkingTarget;
   expect(readBlank()).toMatchObject({documentId:null,state:"populated"});
   act(() => window.history.back());
@@ -596,7 +601,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(readBlank()).toBeNull();
   act(() => window.history.forward());
   await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Unsaved history draft"));
-  await screen.findByText("Notes for the next game.");
+  await within(await screen.findByRole("region", { name: "Focused Plan scene" })).findByText("Notes for the next game.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   // Keep exercising browser history with a local draft. Explicit switches now save it first.
@@ -608,7 +613,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };
   localStorage.setItem(historyKey, JSON.stringify(displaced));
   act(() => window.history.forward());
-  await screen.findByText("Notes for the next game.");
+  await within(await screen.findByRole("region", { name: "Focused Plan scene" })).findByText("Notes for the next game.");
   expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(historyKey, displaced.document_id))!))
     .toMatchObject({ pending_write: displaced.pending_write });
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
