@@ -482,7 +482,7 @@ describe("CombatRosterModule", () => {
     expect(await screen.findByLabelText("Encounter title")).toHaveValue("Current World A");
   });
 
-  it("keeps edits made while a save is pending after the submitted snapshot commits", async () => {
+  it("autosaves later edits against the acknowledged revision", async () => {
     const initial = record();
     const pendingSave = deferred<CombatEncounterRecord>();
     vi.spyOn(combatApi, "listWorldCombatEncounterPicker").mockResolvedValue([initial]);
@@ -496,13 +496,14 @@ describe("CombatRosterModule", () => {
     const title = await screen.findByLabelText("Encounter title");
     await userEvent.clear(title);
     await userEvent.type(title, "Submitted title");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
     await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(
       "elderwyld", initial.encounter_id, 1, { ...initial.draft, title: "Submitted title" },
-    ));
+    ), {timeout: 2500});
 
     await userEvent.clear(title);
     await userEvent.type(title, "Newer edit while saving");
+    saveSpy.mockImplementation(async (_world, _id, revision, draft) => record({revision: revision + 1, draft}));
     pendingSave.resolve(record({
       revision: 2,
       draft: { ...initial.draft, title: "Submitted title" },
@@ -510,7 +511,10 @@ describe("CombatRosterModule", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Encounter title")).toHaveValue("Newer edit while saving"));
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await screen.findByText("Saved · rev 3", {}, {timeout: 2500});
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(saveSpy).toHaveBeenLastCalledWith("elderwyld", initial.encounter_id, 2,
+      {...initial.draft, title: "Newer edit while saving"});
   });
 
   it("ignores a stale World A reload after an A→B→A switch", async () => {

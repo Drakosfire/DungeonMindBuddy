@@ -1,3 +1,4 @@
+import {useCombatAutosave} from '../../combat/useCombatAutosave';
 import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
 import {CombatSamplePreview} from "../../combat/CombatSamplePreview";
 import {combatEncounterHref} from "../../combat/combatEncounterLocation";
@@ -242,7 +243,7 @@ function RosterRow({
                 }
               }}>{entity.waiting_to_enter ? "Enter encounter" : "Wait to enter"}</button>
               <button type="button" aria-label={`Remove ${entity.name} from encounter draft`}
-                title="Remove from the draft. Revert restores the saved roster before Save."
+                title="Remove from the roster. Changes save automatically."
                 onClick={() => {editor.current?.close(); onRemove();}}>Remove</button>
             </div>
           </fieldset>
@@ -516,6 +517,9 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
     }
   }
 
+  useCombatAutosave(visibleDraft, dirty && !!visibleDraft?.title.trim() && !operationsBlocked
+    && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
+
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;
     const requestedWorldId = worldId;
@@ -752,7 +756,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                   </div>
                 </details>
               </> : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
-              {pendingSave.current ? <span className="module-muted" role="status">{busy === 'save' ? 'Saving exact request…' : 'Save outcome unconfirmed · exact request retained'}</span> : dirty ? <span className="module-muted" role="status">Unsaved changes</span> : visibleRecord ? <span className="sr-only" role="status">Saved · rev {visibleRecord.revision}</span> : null}
+              {pendingSave.current ? <span className="module-muted" role="status">{busy === 'save' ? 'Saving exact request…' : 'Save outcome unconfirmed · exact request retained'}</span> : dirty ? <span className="module-muted" role="status">Unsaved changes</span> : visibleRecord ? <span className="module-muted" role="status">Saved · rev {visibleRecord.revision}</span> : null}
             </>}
           </section>
           {!scope && (showSetup ? (
