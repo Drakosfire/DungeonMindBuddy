@@ -882,6 +882,44 @@ it("displays legacy placeholder titles as cards without rewriting the saved draf
   expect(dom.editor.getText()).toContain("Untitled beat");
 });
 
+it("writes on blank paper after Read Aloud and before the next card", async () => {
+  const source = twoScenePlanMarkdown.replace("The keeper waits beneath the black arch.",
+    "\n> [!READ-ALOUD]\n> The keeper waits.\n");
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  window.history.replaceState({}, "", location);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  const canvas = within(paper).getByTestId("world-owned-plan-editor");
+  const dom = paper.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  const editor = dom.editor;
+  const callout = dom.querySelector("[data-md-callout]")!;
+  vi.spyOn(callout, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 100));
+  const original = editor.state.doc;
+  const update = vi.fn();
+  editor.on("update", update);
+  vi.spyOn(editor.view, "posAtCoords").mockReturnValue(null);
+  fireEvent.mouseDown(dom, {clientY:150});
+  fireEvent.mouseDown(callout, {clientY:160});
+  fireEvent.mouseDown(dom, {clientY:250, button:2});
+  fireEvent.mouseDown(canvas, {clientY:250, shiftKey:true});
+  expect(editor.state.doc).toBe(original);
+  fireEvent.mouseDown(canvas, {clientY:250});
+  const first = editor.state.doc;
+  expect(first.childCount).toBe(original.childCount + 1);
+  fireEvent.mouseDown(dom, {clientY:250});
+  expect(editor.state.doc).toBe(first);
+  expect(update).not.toHaveBeenCalled();
+  expect(editor.state.selection.$from.depth).toBe(1);
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  act(() => { editor.commands.insertContent("Behind the screen."); });
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
+  const markdown = prepare.mock.calls[0]![0].markdown;
+  expect(markdown).toContain("> The keeper waits.\n\nBehind the screen.\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->");
+  expect(markdown.endsWith(source.slice(source.indexOf("### Warehouse")))).toBe(true);
+});
+
 const currentTwoScenePlanMarkdown = `# Saved Plan
 
 <!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->

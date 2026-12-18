@@ -18,6 +18,7 @@ export function PlanSurfaceCanvasFrame({
   testId,
   editorRef,
   onEditorClick,
+  onPaperMouseDown,
   beforeEditor,
   afterEditor,
   children,
@@ -28,6 +29,7 @@ export function PlanSurfaceCanvasFrame({
   className?: string;
   testId?: string;
   editorRef?: Ref<HTMLDivElement>;
+  onPaperMouseDown?: MouseEventHandler<HTMLElement>;
   onEditorClick?: MouseEventHandler<HTMLDivElement>;
   beforeEditor?: ReactNode;
   afterEditor?: ReactNode;
@@ -36,6 +38,7 @@ export function PlanSurfaceCanvasFrame({
   return (
     <SurfaceCardLayout as="section" active={cardLayout}
       className={`plan-surface-canvas${className ? ` ${className}` : ""}`}
+      onMouseDownCapture={onPaperMouseDown}
       aria-label="Plan content"
       data-testid={testId ?? "plan-surface-canvas-frame"}
     >
