@@ -187,7 +187,7 @@ it("reads a reviewed sheet without PDF downloads and suppresses stale failures",
       base:"base",exceptions:[],reading:{
         evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
           spans:[{id:"a",page:2,text:"🌙\nGlow • 0 / Day\nLight the path.",locator:{field:"Lamps"}}]},
-        interpretation:{version:"v",review:"accepted",links:[],unresolved:[],entries:[
+        interpretation:{version:"v",review:"accepted",links:[],unresolved:[{reason:"Repeated label",refs:["a"],candidates:["x"]}],entries:[
           {id:"x",label:"Glow",roles:["passage"],facts:[{key:"printed_usage",printed:"0 / Day",state:"known"}],
             refs:[["a",2,32]]}]},
         view:{groups:[{id:"g",layout:"rows",label:"Lamps",entries:["x"]}]}
@@ -199,6 +199,9 @@ it("reads a reviewed sheet without PDF downloads and suppresses stale failures",
   fireEvent.click(await screen.findByText("Retry reading"));
   expect((await screen.findByText("Glow")).tagName).toBe("B");
   expect(screen.queryByText(/Printed limits don’t track|Check against the printed sheet/)).toBeNull();
+  expect(screen.queryByText("Repeated label")).toBeNull();
+  fireEvent.click(screen.getByText("Source notes · 1"));
+  expect(await screen.findByText("Repeated label")).toBeVisible();
   expect(screen.getByText("Glow").parentElement).toHaveTextContent("Glow · 0 / Day");
   expect(screen.getByText("Light the path.")).toBeVisible();
   reject(Error("stale"));

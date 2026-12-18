@@ -67,7 +67,7 @@ function LazyDetails({title,children}:{title:string;children:()=>React.ReactNode
   </details>;
 }
 
-export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading">&{reading:ReferenceView|Reading}){
+export function ReadingView({reading,exceptions,decisions,inlineNotes=true}:Omit<Preview,"reading">&{reading:ReferenceView|Reading;inlineNotes?:boolean}){
   const {entries,source,related,occurrences,primary,secondary}=useMemo(()=>indexReading(reading),[reading]);
   const {unresolved}=reading.interpretation;
   function citation(ref:Ref){
@@ -108,6 +108,7 @@ export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading
     return entries.get(link.from)!.label+" "+link.kind+" "+entries.get(link.to)!.label;
   }
   function warnings(parts:Entry[]){
+    if(!inlineNotes)return null;
     return unresolved.filter(u=>u.candidates.some(id=>parts.some(e=>e.id===id))).map((u,i)=>
       <small key={i}>{u.reason}</small>);
   }
@@ -201,7 +202,7 @@ export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading
   return <div className="character-reading">
     {primary.map(group)}
     {!!secondary.length&&<LazyDetails title={"Other fields · "+secondary.length}>{()=>secondary.map(group)}</LazyDetails>}
-    {!!issues&&<LazyDetails title={"Review source wording · "+issues}>{()=> <>
+    {!!issues&&<LazyDetails title={(inlineNotes?"Review source wording":"Source notes")+" · "+issues}>{()=> <>
       {exceptions.map((e,i)=><p key={i}>{e.page&&"Page "+e.page+" · "}{e.reason} {e.text}</p>)}
       {unresolved.map((u,i)=><div key={i}><b>{u.reason}</b>{sources(u.refs)}</div>)}
     </>}</LazyDetails>}
