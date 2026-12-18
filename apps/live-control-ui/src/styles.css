@@ -115,19 +115,19 @@ code {
 
 .world-owned-plan button {
   justify-self: start;
-  min-height: 2.6rem;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid var(--ui-accent-action);
+  min-height: 2rem;
+  padding: .25rem .55rem;
+  border: 1px solid #526178;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-accent-action);
-  color: var(--ui-background-ops);
+  background: transparent;
+  color: inherit;
   font: inherit;
-  font-weight: 700;
+  font-size: .875rem;
   cursor: pointer;
 }
 
 .world-owned-plan button:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background-color: #849ec324;
 }
 
 .world-owned-plan button:disabled {

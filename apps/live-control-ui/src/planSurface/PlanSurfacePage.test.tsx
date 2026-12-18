@@ -348,8 +348,8 @@ it.each([false, true])("opens an editable starter card and autosaves its first t
   }));
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
-  expect(screen.getByRole("button", { name: "Show scene: Untitled scene" })).toHaveAttribute("aria-current", "true");
+  const card = await screen.findByRole("region", { name: "Focused card" });
+  expect(screen.getByRole("button", { name: "Show card: Untitled card" })).toHaveAttribute("aria-current", "true");
   expect(screen.queryByRole("button", { name: "Prepare for Play" })).toBeNull();
   expect(create).not.toHaveBeenCalled();
   const { editor } = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
@@ -368,7 +368,7 @@ it.each([false, true])("opens an editable starter card and autosaves its first t
   await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout: 2500});
   expect(create).toHaveBeenCalledOnce();
   const body = prepare.mock.calls[0]![0].markdown;
-  expect(body).toMatch(/kind=beat .*## Untitled beat.*kind=scene .*### Untitled scene.*The ferryman waits\./s);
+  expect(body).toMatch(/kind=beat .*## Untitled parent card.*kind=scene .*### Untitled card.*The ferryman waits\./s);
 });
 
 it("edits the starter outline from both right-click menus and keeps selection after allocation", async () => {
@@ -379,7 +379,7 @@ it("edits the starter outline from both right-click menus and keeps selection af
   }));
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const card = await screen.findByRole("region", { name: "Focused card" });
   const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
   const editor = dom.editor;
   vi.spyOn(editor.view, "posAtCoords").mockImplementation(() => ({pos: editor.state.selection.from, inside: 0}));
@@ -387,8 +387,8 @@ it("edits the starter outline from both right-click menus and keeps selection af
     fireEvent.contextMenu(target, {clientX: 10, clientY: 10});
     fireEvent.click(screen.getByRole("menuitem", {name, exact:true}));
   };
-  menu(dom, "Add Scene");
-  const scenes = () => screen.getAllByRole("button", {name:/^Show scene:/});
+  menu(dom, "Add Card");
+  const scenes = () => screen.getAllByRole("button", {name:/^Show card:/});
   expect(scenes()).toHaveLength(2);
   expect(scenes()[1]).toHaveAttribute("aria-current", "true");
   act(() => { editor.commands.undo(); });
@@ -400,17 +400,18 @@ it("edits the starter outline from both right-click menus and keeps selection af
   expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   act(() => { editor.commands.insertContent("A boat appears."); });
   fireEvent.doubleClick(scenes()[1]);
-  const rename = within(screen.getByRole("form", {name:"Rename outline item"}));
-  fireEvent.change(rename.getByRole("textbox"), { target: {value:"Boat"} });
-  fireEvent.click(rename.getByRole("button", {name:"Rename"}));
-  expect(scenes()[1]).toHaveAccessibleName("Show scene: Boat");
-  menu(scenes()[1], "Insert Scene Before");
-  expect(scenes()[2]).toHaveAccessibleName("Show scene: Boat");
+  const rename = screen.getByRole("textbox", {name:"Card title"});
+  expect(screen.queryByText("Rename card")).toBeNull();
+  fireEvent.change(rename, { target: {value:"Boat"} });
+  fireEvent.keyDown(rename, {key:"Enter"});
+  expect(scenes()[1]).toHaveAccessibleName("Show card: Boat");
+  menu(scenes()[1], "Insert Card Before");
+  expect(scenes()[2]).toHaveAccessibleName("Show card: Boat");
   expect(scenes()[1]).toHaveAttribute("aria-current", "true");
   act(() => { editor.commands.insertContent("On the road."); });
-  menu(dom, "Add Beat");
+  menu(dom, "Add Parent Card");
   expect(scenes()).toHaveLength(4);
-  expect(screen.getAllByRole("button", { name:/Toggle beat:/ })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name:/Toggle parent card:/ })).toHaveLength(2);
   await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
   expect(scenes()[3]).toHaveAttribute("aria-current", "true");
   expect(prepare.mock.calls[0]![0].markdown).toMatch(/On the road\..*### Boat.*A boat appears\./s);
@@ -420,18 +421,41 @@ it("opens a choice from the first card and clears a stale editor menu on navigat
   mockSavedPlanForAgent();
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const card = await screen.findByRole("region", { name: "Focused card" });
   const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
   vi.spyOn(dom.editor.view, "posAtCoords").mockImplementation(() => ({pos: dom.editor.state.selection.from, inside: 0}));
   fireEvent.contextMenu(dom);
   fireEvent.click(screen.getByRole("menuitem", {name:"Add Choice"}));
-  expect(screen.getByRole("form", {name:"Add a scene choice"})).toBeVisible();
-  fireEvent.click(within(screen.getByRole("form", {name:"Add a scene choice"})).getByRole("button", {name:"Cancel"}));
-  fireEvent.click(screen.getByRole("button", {name:"Add scene to outline"}));
+  expect(screen.getByRole("form", {name:"Add a card choice"})).toBeVisible();
+  fireEvent.click(within(screen.getByRole("form", {name:"Add a card choice"})).getByRole("button", {name:"Cancel"}));
+  fireEvent.click(screen.getByRole("button", {name:"Add card to outline"}));
   fireEvent.contextMenu(dom);
-  expect(screen.getByRole("menuitem", {name:"Add Scene"})).toBeVisible();
-  fireEvent.click(screen.getAllByRole("button", {name:/^Show scene:/})[0]);
-  expect(screen.queryByRole("menuitem", {name:"Add Scene"})).toBeNull();
+  expect(screen.getByRole("menuitem", {name:"Add Card"})).toBeVisible();
+  fireEvent.click(screen.getAllByRole("button", {name:/^Show card:/})[0]);
+  expect(screen.queryByRole("menuitem", {name:"Add Card"})).toBeNull();
+});
+
+it("edits a single card heading inline, cancels with Escape and commits on blur", async () => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  const heading = () => within(paper).getByRole("heading", { name:"Untitled card" });
+  const input = () => screen.getByRole("textbox", {name:"Card title"});
+  fireEvent.click(heading());
+  expect(input()).toHaveFocus();
+  fireEvent.change(input(), {target:{value:"Discard"}});
+  fireEvent.keyDown(input(), {key:"Escape"});
+  expect(screen.queryByRole("textbox", {name:"Card title"})).toBeNull();
+  fireEvent.click(heading());
+  fireEvent.change(input(), {target:{value:"The dock"}});
+  fireEvent.blur(input());
+  expect(screen.getByRole("button", {name:"Show card: The dock"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Untitled parent card"}));
+  fireEvent.change(input(), {target:{value:"The harbour"}});
+  fireEvent.keyDown(input(), {key:"Enter"});
+  expect(screen.getByRole("button", {name:"Toggle parent card: The harbour"})).toBeVisible();
+  expect(screen.queryByRole("button", {name:"Rename"})).toBeNull();
 });
 
 it("can switch an untouched starter card to outline import and back", async () => {
@@ -439,9 +463,9 @@ it("can switch an untouched starter card to outline import and back", async () =
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Import outline" }));
-  expect(screen.queryByRole("region", { name: "Focused Plan scene" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Focused card" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Start with a card" }));
-  expect(await screen.findByRole("region", { name: "Focused Plan scene" })).toBeVisible();
+  expect(await screen.findByRole("region", { name: "Focused card" })).toBeVisible();
 });
 
 it.each(["timer", "switch", "failure", "newer edit", "body"])("autosaves a first Adventure before leaving (%s)", async mode => {
@@ -670,7 +694,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(readBlank()).toBeNull();
   act(() => window.history.forward());
   await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Unsaved history draft"));
-  await within(await screen.findByRole("region", { name: "Focused Plan scene" })).findByText("Notes for the next game.");
+  await within(await screen.findByRole("region", { name: "Focused card" })).findByText("Notes for the next game.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   // Keep exercising browser history with a local draft. Explicit switches now save it first.
@@ -682,7 +706,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };
   localStorage.setItem(historyKey, JSON.stringify(displaced));
   act(() => window.history.forward());
-  await within(await screen.findByRole("region", { name: "Focused Plan scene" })).findByText("Notes for the next game.");
+  await within(await screen.findByRole("region", { name: "Focused card" })).findByText("Notes for the next game.");
   expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(historyKey, displaced.document_id))!))
     .toMatchObject({ pending_write: displaced.pending_write });
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
@@ -807,6 +831,24 @@ const twoScenePlanMarkdown = [
   "A lantern moves behind the loading door.",
 ].join("\n") + "\n";
 
+it("displays legacy placeholder titles as cards without rewriting the saved draft", async () => {
+  const source = twoScenePlanMarkdown.replace("## Road", "## Untitled beat")
+    .replace("### Arrival", "### Untitled scene 2");
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  window.history.replaceState({}, "", location);
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  expect(screen.getByRole("button", {name:"Toggle parent card: Untitled parent card"})).toBeVisible();
+  const thumbnail = screen.getByRole("button", {name:"Show card: Untitled card 2"});
+  expect(within(thumbnail).getAllByText("Untitled card 2")).toHaveLength(1);
+  fireEvent.click(within(paper).getByRole("button", {name:"Untitled card 2"}));
+  fireEvent.keyDown(screen.getByRole("textbox", {name:"Card title"}), {key:"Escape"});
+  const dom = paper.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  expect(dom.editor.getText()).toContain("Untitled scene 2");
+  expect(dom.editor.getText()).toContain("Untitled beat");
+});
+
 const currentTwoScenePlanMarkdown = `# Saved Plan
 
 <!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
@@ -830,7 +872,7 @@ it.each([false,true] as const)("captures the current Ask scene without Select fo
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
   expect(await screen.findByRole("region", { name: "Plan content" })).toBeInTheDocument();
-  const reader = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const reader = await screen.findByRole("region", { name: "Focused card" });
   expect(within(reader).queryByRole("button", { name: "Select for Edit" })).not.toBeInTheDocument();
   const conversation = savedWorldPlanConversation();
   expect(within(conversation).getByRole("group", { name: "Selected change target" })).toHaveTextContent("Target: Quiet test scene");
@@ -874,7 +916,7 @@ it("does not send a scene proposal when the mounted snapshot has a stale committ
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
-  await screen.findByRole("region", { name: "Focused Plan scene" });
+  await screen.findByRole("region", { name: "Focused card" });
   const conversation = savedWorldPlanConversation();
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "Append a cue to the current scene." } });
   fireEvent.click(within(conversation).getByRole("button", { name: "Request a Plan change" }));
@@ -1310,8 +1352,8 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   const lookup = vi.spyOn(liveApi, "getNativeGraphObjects").mockResolvedValue(catalog);
   vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at Plan writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
-  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
-  const context = within(card).getByRole("complementary", { name: "Scene context" });
+  const card = await screen.findByRole("region", { name: "Focused card" });
+  const context = within(card).getByRole("complementary", { name: "Card context" });
   const editor = within(card).getByTestId("world-owned-plan-markdown-editor");
   expect(context.closest(".has-scene-context")).toContainElement(editor);
   const tools = within(context);
@@ -1342,7 +1384,7 @@ it("keeps Plan context available across cards and removes it without changing th
   window.history.replaceState({}, "", location);
   vi.spyOn(liveApi, "getNativeGraphObjects").mockResolvedValue(nativeGraphActivationFixture().catalog);
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
-  const panel = await screen.findByRole("complementary", { name: "Plan context" });
+  const panel = await screen.findByRole("complementary", { name: "Adventure context" });
   const context = within(panel);
   expect(screen.queryByRole("button", { name: "Context", exact: true })).not.toBeInTheDocument();
   expect(panel).toBeVisible();
@@ -1356,10 +1398,10 @@ it("keeps Plan context available across cards and removes it without changing th
   const draft = () => JSON.parse(readSelectedPlanDraft(storageKey)!).markdown as string;
   expect(draft()).toMatch(/^Location: .*#dmb-ref:graph-node:loc:ironveil-warehouse/);
   expect(draft()).toContain(markdown);
-  fireEvent.click(screen.getByRole("button", { name: "Next scene" }));
-  expect(screen.getByRole("button", { name: "Show scene: Yard" })).toHaveAttribute("aria-current", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Next card" }));
+  expect(screen.getByRole("button", { name: "Show card: Yard" })).toHaveAttribute("aria-current", "true");
   expect(context.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeVisible();
-  expect(within(screen.getByRole("complementary", { name: "Scene context" }))
+  expect(within(screen.getByRole("complementary", { name: "Card context" }))
     .queryByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).not.toBeInTheDocument();
   fireEvent.click(context.getByRole("button", { name: /Remove Ironveil Warehouse/ }));
   expect(draft()).toBe(markdown);
@@ -1452,7 +1494,7 @@ it("retains the mounted Plan and typed question while browsing cards and collaps
   fireEvent.click(screen.getByRole("button", { name: "Restore conversation dock" }));
   expect(reader).not.toHaveAttribute("hidden");
   expect(screen.getByRole("log")).toBe(transcript);
-  const focusedScene = await screen.findByRole("region", {name:"Focused Plan scene"});
+  const focusedScene = await screen.findByRole("region", {name:"Focused card"});
   expect(focusedScene).toHaveTextContent("Arrival");
   fireEvent.click(screen.getByRole("button", {name:"Close conversation",exact:true}));
   expect(transcript.isConnected).toBe(true);
@@ -1488,11 +1530,11 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   window.history.replaceState({}, "", location);
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at the Plan writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const card = await screen.findByRole("region", { name: "Focused card" });
   if (existing) {
     fireEvent.click(within(card).getByRole("button", { name: "Follow the lantern", exact: true }));
-    expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
+    expect(screen.getByRole("button", { name: "Show card: Warehouse" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Show card: Arrival" }));
   }
   const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
   const editor = dom.editor;
@@ -1500,8 +1542,8 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.selection.from, inside: 0 });
   const openForm = () => {
     fireEvent.contextMenu(dom, { clientX: 10, clientY: 10 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add scene button" }));
-    return within(screen.getByRole("form", { name: "Add scene button" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add card link" }));
+    return within(screen.getByRole("form", { name: "Add card link" }));
   };
   const form = openForm();
   fireEvent.change(form.getByRole("textbox", { name: "Button label" }), { target: { value: "Go to the exchange" } });
@@ -1516,14 +1558,14 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   expect(editor.getJSON()).toEqual(authored);
   expect(button.textContent).toBe("Go to the exchange");
   fireEvent.click(within(card).getByRole("button", { name: "Edit label for Go to the exchange" }));
-  const edit = within(screen.getByRole("form", { name: "Edit scene button label" }));
+  const edit = within(screen.getByRole("form", { name: "Edit card link label" }));
   fireEvent.change(edit.getByRole("textbox", { name: "Button label" }), { target: { value: "Enter the exchange" } });
   fireEvent.click(edit.getByRole("button", { name: "Save label" }));
   await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
     markdown: expect.stringMatching(/activates=scene:warehouse -->\n- Enter the exchange/),
   })));
   fireEvent.click(within(card).getByRole("button", { name: "Enter the exchange", exact: true }));
-  expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "Show card: Warehouse" })).toHaveAttribute("aria-current", "true");
 });
 
 it.each(["saved", "edited", "pending", "stale"])("reopens a %s final scene draft without repeating a normalized save", async mode => {
@@ -1542,7 +1584,7 @@ it.each(["saved", "edited", "pending", "stale"])("reopens a %s final scene draft
   await act(async () => {
     render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   });
-  expect(screen.getByRole("region", { name: "Focused Plan scene" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Focused card" })).toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(prepare).toHaveBeenCalledTimes(mode === "edited" ? 1 : 0);
   const recovered = JSON.parse(readSelectedPlanDraft(key)!);
@@ -1562,7 +1604,7 @@ it("restores Cards from the matching Plan URL after reopen and keeps the local e
   );
   const firstMount = render(pageTree);
   const page = await screen.findByTestId("world-owned-plan");
-  await screen.findByRole("region", { name: "Focused Plan scene" });
+  await screen.findByRole("region", { name: "Focused card" });
   const contextIdentity = screen.getByTestId("world-plan-context-identity").textContent;
   expect(contextIdentity).not.toBe("none");
   const editorSurface = screen.getByTestId("world-owned-plan-markdown-editor");
@@ -1579,7 +1621,7 @@ it("restores Cards from the matching Plan URL after reopen and keeps the local e
 
   render(pageTree);
   const reopenedPage = await screen.findByTestId("world-owned-plan");
-  await screen.findByRole("region", { name: "Focused Plan scene" });
+  await screen.findByRole("region", { name: "Focused card" });
   expect(screen.getByTestId("world-plan-context-identity").textContent).toBe(contextIdentity);
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Draft survives Cards and reload");
   expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").markdown).toBe(savedDraft);
@@ -1616,7 +1658,7 @@ it("clears the Cards route when opening a different saved Plan identity", async 
     </SelectedWorldProvider>,
   );
   const page = await screen.findByTestId("world-owned-plan");
-  await screen.findByRole("region", { name: "Focused Plan scene" });
+  await screen.findByRole("region", { name: "Focused card" });
 
   chooseAdventure(documentB);
   await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Second Plan"));
@@ -1624,7 +1666,7 @@ it("clears the Cards route when opening a different saved Plan identity", async 
   expect(new URLSearchParams(window.location.search).get("view")).toBeNull();
   expect(screen.queryByRole("button", { name: "Cards" })).not.toBeInTheDocument();
   expect(screen.getByTestId("world-plan-document-view")).not.toHaveAttribute("hidden");
-  expect(screen.queryByRole("region", { name: "Focused Plan scene" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Focused card" })).not.toBeInTheDocument();
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${documentB}`);
 });
 
@@ -1718,7 +1760,7 @@ it("targets the current focused scene and records its immutable saved basis", as
   const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const conversation = await openPlanConversation();
-  await screen.findByRole("region", { name: "Focused Plan scene" });
+  await screen.findByRole("region", { name: "Focused card" });
   expect(screen.queryByRole("button", { name: /Select for Ask|Selected for Ask|Back to outline/ })).not.toBeInTheDocument();
   act(() => capturedPlanControls().changeTitle({ target: { value: "Unsaved local title" } }));
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "What happens at the arrival?" } });
@@ -1742,14 +1784,14 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
   const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const conversation = await openPlanConversation();
-  const reader = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const reader = await screen.findByRole("region", { name: "Focused card" });
   let release!: (value: WorldOwnedCommittedRevisionV2) => void;
   getCommitted.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "What happens at the arrival?" } });
   sendDiscussMessage(conversation);
   await waitFor(() => expect(release).toBeTypeOf("function"));
-  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
-  expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next card" }));
+  expect(screen.getByRole("button", { name: "Show card: Warehouse" })).toHaveAttribute("aria-current", "true");
   await act(async () => { release(basis); });
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
   expect(post.mock.calls[0][0].playable_target).toEqual({ schema: "dmb_plan_playable_target_v1", kind: "scene", id: "scene:arrival" });
@@ -1772,7 +1814,7 @@ it("follows focused Scene for a new Ask and Edit while a pending Ask retains its
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
 
-  const reader = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const reader = await screen.findByRole("region", { name: "Focused card" });
   const conversation = savedWorldPlanConversation();
   expect(await within(conversation).findByRole("group", { name: "Question focus" })).toHaveTextContent("Arrival");
   openAdvancedDetails(conversation);
@@ -1787,7 +1829,7 @@ it("follows focused Scene for a new Ask and Edit while a pending Ask retains its
   expect(request.playable_target).toEqual({ schema: "dmb_plan_playable_target_v1", kind: "scene", id: "scene:arrival" });
   expect(request.primary_work).toMatchObject({ expected_revision: 7, expected_content_sha256: "b".repeat(64) });
 
-  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next card" }));
   expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Question focus" })).toHaveTextContent("Warehouse");
   expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Selected change target" })).toHaveTextContent("Warehouse");
   expect(postTurn).toHaveBeenCalledTimes(1);
@@ -1835,13 +1877,13 @@ it("clears the previous saved Ask target when focus moves to a draft-only Scene"
 
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
-  const reader = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const reader = await screen.findByRole("region", { name: "Focused card" });
   const conversation = savedWorldPlanConversation();
   expect(within(conversation).getByRole("group", { name: "Question focus" })).toHaveTextContent("Arrival");
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "A question not yet sent" } });
 
-  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
-  expect(screen.getByRole("button", {name:"Show scene: Warehouse"})).toHaveAttribute("aria-current","true");
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next card" }));
+  expect(screen.getByRole("button", {name:"Show card: Warehouse"})).toHaveAttribute("aria-current","true");
   expect(within(conversation).queryByRole("group", { name: "Question focus" })).not.toBeInTheDocument();
   expect(messageDungeonBuddyField(conversation)).toHaveValue("A question not yet sent");
   expect(postTurn).not.toHaveBeenCalled();
@@ -3942,12 +3984,12 @@ it("offers an opening Scene for an already prepared single-Beat Plan", async () 
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const add = await screen.findByRole("button", {name:"Add opening Scene"});
+  const add = await screen.findByRole("button", {name:"Add opening card"});
   await waitFor(() => expect(add).toBeEnabled());
   fireEvent.click(add);
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening scene");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("A ferryman asks for help.");
-  expect(screen.queryByRole("button", {name:"Add opening Scene"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {name:"Add opening card"})).not.toBeInTheDocument();
 });
 
 it("offers preparation when a marker appears only inside a fenced example", async () => {
@@ -4066,11 +4108,11 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(within(bar).queryByRole("button", { name: /^(Document|Markdown|Download Plan)$/ })).not.toBeInTheDocument();
   expect(within(page).queryByRole("group", { name: "Plan view" })).not.toBeInTheDocument();
   expect(within(page).queryByText("Plan changes stay local until you choose Save Adventure.")).not.toBeInTheDocument();
-  await screen.findByRole('region',{name:'Focused Plan scene'});
+  await screen.findByRole('region',{name:'Focused card'});
   const mountedEditor=screen.getByTestId('world-owned-plan-markdown-editor');
-  expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
-  fireEvent.click(within(bar).getByRole('button',{name:'Next scene'}));
-  expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
+  expect(screen.getByRole('button',{name:'Show card: Arrival'})).toHaveAttribute('aria-current','true');
+  fireEvent.click(within(bar).getByRole('button',{name:'Next card'}));
+  expect(screen.getByRole('button',{name:'Show card: Warehouse'})).toHaveAttribute('aria-current','true');
   const beforeText=mountedEditor.textContent;
   let finishVerification!: (value: WorldOwnedCommittedRevisionV2) => void;
   getCommitted.mockClear();
@@ -4087,7 +4129,7 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(new URLSearchParams(window.location.search).get('documentId')).toBe(record.document_id);
   expect(screen.getByTestId('world-owned-plan-markdown-editor')).toBe(mountedEditor);
   expect(mountedEditor.textContent).toBe(beforeText);
-  expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
+  expect(screen.getByRole('button',{name:'Show card: Warehouse'})).toHaveAttribute('aria-current','true');
   expect(getCommitted).toHaveBeenCalledWith(record.document_id);
   await waitFor(() => expect(preview).toHaveBeenCalledOnce());
   expect(getCommitted.mock.invocationCallOrder.filter(order => order < preview.mock.invocationCallOrder[0])).toHaveLength(1);
@@ -5192,7 +5234,7 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
   await screen.findByRole("button", { name: "Toolbox", exact: true });
-  if (cards) await screen.findByRole("region", { name: "Focused Plan scene" });
+  if (cards) await screen.findByRole("region", { name: "Focused card" });
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   let clickedPosition = 0;
   editor.state.doc.descendants((node, position) => {
@@ -5274,8 +5316,8 @@ Second body.
   await screen.findByLabelText("Synthetic Image Studio");
   vi.spyOn(editor.view,"posAtCoords").mockReturnValue({pos:planCardRange(editor.state.doc,"scene:a")!.from+1,inside:0});
   const placing=mediaWizardCapture.props.onChoose({asset_id:assetId,state:"ready"},{prompt:"Saved map"},{mode:"click",signal:new AbortController().signal});
-  fireEvent.click(screen.getByRole("button",{name:"Show scene: Beta"}));
-  fireEvent.click(screen.getByRole("button",{name:"Show scene: Alpha"}));
+  fireEvent.click(screen.getByRole("button",{name:"Show card: Beta"}));
+  fireEvent.click(screen.getByRole("button",{name:"Show card: Alpha"}));
   fireEvent.pointerUp(editor.view.dom,{clientX:10,clientY:10});
   await act(async()=>{await expect(placing).rejects.toThrow(/changed|again/i);});
   expect(editor.getJSON()).toEqual(before);
@@ -5315,7 +5357,7 @@ it("opens playable material on a card with Contents and without mode toggles", a
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   render(<SelectedWorldProvider locationSnapshot={`/adventure?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const scene = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const scene = await screen.findByRole("region", { name: "Focused card" });
   const editor = within(scene).getByTestId("world-owned-plan-markdown-editor");
   expect(screen.getByRole("navigation", { name: "Contents" })).toBeVisible();
   const controls = within(screen.getByRole("group", { name: "Adventure controls" }));
@@ -5324,8 +5366,8 @@ it("opens playable material on a card with Contents and without mode toggles", a
   for (const name of ["Cards", "Context", "Add a choice"]) {
     expect(controls.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
   }
-  fireEvent.click(controls.getByRole("button", { name: "Next scene" }));
-  expect(within(await screen.findByRole("region", { name: "Focused Plan scene" })).getByTestId("world-owned-plan-markdown-editor")).toBe(editor);
+  fireEvent.click(controls.getByRole("button", { name: "Next card" }));
+  expect(within(await screen.findByRole("region", { name: "Focused card" })).getByTestId("world-owned-plan-markdown-editor")).toBe(editor);
   expect(prepare).not.toHaveBeenCalled();
 });
 
@@ -5340,12 +5382,12 @@ it("browses Cards with reader arrows while retaining the mounted editor and loca
  vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
  await act(async()=>{editor.commands.insertContent("Local card draft. ");});
  const draft=editor.getJSON();
- expect(screen.getByRole("button",{name:"Previous scene",exact:true})).toBeDisabled();
- fireEvent.click(screen.getByRole("button",{name:"Next scene",exact:true}));
- expect(screen.getByRole("button",{name:"Show scene: Warehouse"})).toHaveAttribute("aria-current","true");
- expect(screen.getByRole("button",{name:"Next scene",exact:true})).toBeDisabled();
- fireEvent.click(screen.getByRole("button",{name:"Previous scene",exact:true}));
- expect(screen.getByRole("button",{name:"Show scene: Arrival"})).toHaveAttribute("aria-current","true");
+ expect(screen.getByRole("button",{name:"Previous card",exact:true})).toBeDisabled();
+ fireEvent.click(screen.getByRole("button",{name:"Next card",exact:true}));
+ expect(screen.getByRole("button",{name:"Show card: Warehouse"})).toHaveAttribute("aria-current","true");
+ expect(screen.getByRole("button",{name:"Next card",exact:true})).toBeDisabled();
+ fireEvent.click(screen.getByRole("button",{name:"Previous card",exact:true}));
+ expect(screen.getByRole("button",{name:"Show card: Arrival"})).toHaveAttribute("aria-current","true");
  expect((surface.querySelector(".ProseMirror") as typeof dom).editor).toBe(editor);
  expect(editor.getJSON()).toEqual(draft);
  expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)??"null").markdown).toContain("Local card draft.");
@@ -5436,20 +5478,20 @@ it("restores the selected Plan card after remount without a content write", asyn
     const tree = <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>;
     let page = render(tree);
     await screen.findByTestId("world-owned-plan-markdown-editor");
-    await screen.findByRole("button",{name:"Show scene: Warehouse"});
+    await screen.findByRole("button",{name:"Show card: Warehouse"});
     expect(screen.queryByRole("button", {name:"Cards",exact:true})).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Show scene: Warehouse"}));
-    expect(screen.getByRole("button",{name:"Show scene: Warehouse"})).toHaveAttribute("aria-current","true");
+    fireEvent.click(screen.getByRole("button",{name:"Show card: Warehouse"}));
+    expect(screen.getByRole("button",{name:"Show card: Warehouse"})).toHaveAttribute("aria-current","true");
     page.unmount();
     const url = `/plan?world=${worldId}&documentId=${savedAgentPlanId}`;
     window.history.replaceState({},"",url);
     scroll.mockClear();
     page = render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
     await screen.findByTestId("world-owned-plan-markdown-editor");
-    await screen.findByRole("button",{name:"Show scene: Warehouse"});
-    await waitFor(()=>expect(screen.getByRole("button",{name:"Show scene: Warehouse"})).toHaveAttribute("aria-current","true"));
-    expect(screen.getByRole("button",{name:"Next scene",exact:true})).toBeDisabled();
-    expect(screen.getByRole("button",{name:"Previous scene",exact:true})).toBeEnabled();
+    await screen.findByRole("button",{name:"Show card: Warehouse"});
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Show card: Warehouse"})).toHaveAttribute("aria-current","true"));
+    expect(screen.getByRole("button",{name:"Next card",exact:true})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Previous card",exact:true})).toBeEnabled();
     expect(prepare).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
     page.unmount();
@@ -5464,11 +5506,11 @@ it("does not restore a scene absent from the current Plan draft", async () => {
   window.history.replaceState({},"",`/plan?world=${worldId}&documentId=${savedAgentPlanId}&view=cards`);
   render(<SelectedWorldProvider locationSnapshot={window.location.pathname+window.location.search}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   await screen.findByTestId("world-owned-plan-markdown-editor");
-  const arrival = await screen.findByRole("button",{name:"Show scene: Arrival"});
+  const arrival = await screen.findByRole("button",{name:"Show card: Arrival"});
   await waitFor(()=>expect(arrival).toHaveAttribute("aria-current","true"));
   await openPlanConversation();
   expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Question focus" })).toHaveTextContent("Arrival");
-  expect(screen.getByRole("button",{name:"Previous scene",exact:true})).toBeDisabled();
+  expect(screen.getByRole("button",{name:"Previous card",exact:true})).toBeDisabled();
   expect(prepare).not.toHaveBeenCalled();
 });
 
@@ -5497,13 +5539,13 @@ it("opens the scene handed off from Run ahead of the previous Prep card", async 
   const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}&card=scene%3Awarehouse&view=cards`;
   window.history.replaceState({}, "", url);
   const page = render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const warehouse = await screen.findByRole("button", { name: "Show scene: Warehouse" });
+  const warehouse = await screen.findByRole("button", { name: "Show card: Warehouse" });
   await waitFor(() => expect(warehouse).toHaveAttribute("aria-current", "true"));
-  fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show card: Arrival" }));
   expect(new URLSearchParams(window.location.search).has("card")).toBe(false);
   page.unmount();
   render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const arrival = await screen.findByRole("button", { name: "Show scene: Arrival" });
+  const arrival = await screen.findByRole("button", { name: "Show card: Arrival" });
   await waitFor(() => expect(arrival).toHaveAttribute("aria-current", "true"));
   expect(prepare).not.toHaveBeenCalled();
 });
@@ -5532,7 +5574,7 @@ it('opens a citation from the editable Plan card without writing to the Plan', a
   });
   const save = vi.spyOn(liveApi, 'prepareTiptapMarkdownWrite');
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const editor = within(await screen.findByRole('region', {name:'Focused Plan scene'}));
+  const editor = within(await screen.findByRole('region', {name:'Focused card'}));
   const chip = await editor.findByRole('button', {name:'Supporting cue'});
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(chip);
@@ -5548,10 +5590,10 @@ it('opens a citation from the editable Plan card without writing to the Plan', a
   read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   fireEvent.click(chip);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', {name:'Show scene: Warehouse'}));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Warehouse'}));
   await act(async () => { finish(response); });
   expect(screen.queryByRole('region', {name:'Opened source passage'})).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', {name:'Show scene: Arrival'}));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Arrival'}));
   expect(screen.queryByRole('region', {name:'Opened source passage'})).not.toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
 });
@@ -5571,7 +5613,7 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   });
   const read = vi.spyOn(liveApi, 'getSavedPagePassage').mockResolvedValue(snapshot);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Show card: Warehouse'}));
   await openPlanToolboxTab('Sources');
   const prep = within(await screen.findByRole('region', {name: 'Sources for Warehouse'}));
   fireEvent.click(prep.getByRole('button', {name: 'Load World sources'}));
@@ -5618,7 +5660,7 @@ it('opens a saved scene card from the Plan outline', async () => {
   const outline = screen.getByRole('list', { name: 'Plan cards' });
   fireEvent.click(within(outline).getByRole('button', { name: 'Warehouse' }));
   expect(screen.queryByRole('list', { name: 'Plan cards' })).not.toBeInTheDocument();
-  expect(await screen.findByRole('region', { name: 'Focused Plan scene' })).toBeVisible();
+  expect(await screen.findByRole('region', { name: 'Focused card' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Edit cards and choices', exact: true }));
   fireEvent.click(within(screen.getByRole('list', { name: 'Plan cards' }))
     .getByRole('button', { name: 'Add a choice to Warehouse' }));
@@ -5626,11 +5668,11 @@ it('opens a saved scene card from the Plan outline', async () => {
   expect(await prep.findByLabelText('Choice title')).toBeVisible();
 });
 
-it('connects a named choice from the selected scene without using the editor cursor', async () => {
+it('connects a named choice from the selected card without using the editor cursor', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
-  const scene = within(await screen.findByRole('region', {name: 'Focused Plan scene'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Show card: Warehouse'}));
+  const scene = within(await screen.findByRole('region', {name: 'Focused card'}));
   const prep = within(scene.getByRole('region', {name: 'Prepare Warehouse'}));
   expect(within(screen.getByRole('group', {name: 'Adventure controls'})).queryByRole('button', {name: 'Add a choice'})).not.toBeInTheDocument();
   fireEvent.click(prep.getByRole('button', {name: 'Add a choice'}));
@@ -5646,7 +5688,7 @@ it('connects a named choice from the selected scene without using the editor cur
   expect(prep.getByRole('alert')).toHaveTextContent('different labels');
   fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Retreat quietly'}});
   fireEvent.change(prep.getByLabelText('Destination 2'), {target: {value: 'new'}});
-  fireEvent.change(prep.getByLabelText('New scene title for outcome 2'), {target: {value: 'The quiet lane'}});
+  fireEvent.change(prep.getByLabelText('New card title for outcome 2'), {target: {value: 'The quiet lane'}});
   fireEvent.change(prep.getByLabelText('Rejoin after outcome 2'), {target: {value: 'scene:arrival'}});
   fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
   expect(prep.queryByRole('form')).not.toBeInTheDocument();

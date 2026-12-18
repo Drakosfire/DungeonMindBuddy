@@ -45,19 +45,19 @@ export function PlanCardDeck({ outline, entries, sceneId, onSelect, visible, onI
   const [error, setError] = useState("");
 
   return <>
-    {pending && onInsertOnPath && <form className="plan-card-path-insert" aria-label="Insert scene on path" onSubmit={event => {
+    {pending && onInsertOnPath && <form className="plan-card-path-insert" aria-label="Insert card on path" onSubmit={event => {
       event.preventDefault();
       const title = String(new FormData(event.currentTarget).get("sceneTitle") ?? "");
       try {
         onInsertOnPath(pending.optionId, pending.targetId, title);
         setPending(null);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not insert the scene.");
+        setError(cause instanceof Error ? cause.message : "Could not insert the card.");
       }
     }}>
       <p>{pending.label} → {pending.sceneTitle}</p>
-      <label>New scene title <input name="sceneTitle" required maxLength={120} autoFocus /></label>
-      <button type="submit">Insert scene</button>
+      <label>New card title <input name="sceneTitle" required maxLength={120} autoFocus /></label>
+      <button type="submit">Insert card</button>
       <button type="button" onClick={() => setPending(null)}>Cancel</button>
       {error && <p role="alert">{error}</p>}
     </form>}

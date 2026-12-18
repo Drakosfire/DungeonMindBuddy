@@ -54,8 +54,8 @@ export type ContentsEntry = {
   paths?: readonly { optionId: string; targetId: string; label: string; sceneId: string; sceneTitle: string }[];
 };
 
-const ScenePreview = memo(function ScenePreview({ title, bodyContent, bodyText, visible }:
-  Pick<ContentsEntry, "title" | "bodyContent" | "bodyText"> & { visible: boolean }) {
+const ScenePreview = memo(function ScenePreview({ title, bodyContent, bodyText, visible, card }:
+  Pick<ContentsEntry, "title" | "bodyContent" | "bodyText"> & { visible: boolean; card: boolean }) {
   const admitted = bodyContent === undefined || isReadableBodyContent(bodyContent);
   const media = admitted && visible ? firstMedia(bodyContent ?? []) : undefined;
   const preview = !admitted ? "Preview unavailable" : (bodyContent !== undefined
@@ -63,13 +63,14 @@ const ScenePreview = memo(function ScenePreview({ title, bodyContent, bodyText, 
   return <span className="surface-contents__page" aria-hidden="true">
     <strong>{title || "Untitled scene"}</strong>
     {typeof media?.attrs?.assetId === "string" ? <ThumbnailImage assetId={media.attrs.assetId} /> : null}
-    <span className="surface-contents__preview">{preview || "Open scene to read its content"}</span>
+    <span className="surface-contents__preview">{preview || (card ? "" : "Open scene to read its content")}</span>
   </span>;
 });
 
 export type OutlineControls = {
   onAdd: () => void;
   onRename: (id: string) => void;
+  editingGroup?: { id: string; input: React.ReactNode };
   onMenu: (event: React.MouseEvent, id: string) => void;
   disabled: boolean;
 };
@@ -167,10 +168,10 @@ export function Contents({ outline, entries, selectedId, onSelect, visible, expa
         controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
       {expanded && outline && <>
         <strong className="plan-outline-label">Outline</strong>
-        <button type="button" className="plan-outline-add" aria-label="Add scene to outline" title="Add scene"
+        <button type="button" className="plan-outline-add" aria-label="Add card to outline" title="Add card"
           disabled={outline.disabled} onClick={outline.onAdd}>+</button>
       </>}
-      {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
+      {expanded && visible && flowMemoryKey && <AdventureFlow cards={!!outline} entries={entries} selectedId={selectedId}
         memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
     </div>
     <div id={contentsId} data-testid={bodyTestId} hidden={!expanded} className="surface-contents__contents">
@@ -184,28 +185,28 @@ export function Contents({ outline, entries, selectedId, onSelect, visible, expa
           if (hidden && !first) return null;
           return <li key={scene.id}>
             {first && <div className="plan-outline-group">
-              <button type="button" aria-expanded={!hidden} aria-label={`Toggle beat: ${scene.groupTitle}`}
+              <button type="button" aria-expanded={!hidden} aria-label={`Toggle parent card: ${scene.groupTitle}`}
                 onClick={() => setCollapsed(previous => {
                   const next = new Set(previous);
                   if (hidden) next.delete(group); else next.add(group);
                   return next;
                 })}>{hidden ? "▸" : "▾"}</button>
-              <button type="button" title="Double-click to rename beat" onDoubleClick={() => outline.onRename(group)}
+              {outline.editingGroup?.id === group ? outline.editingGroup.input : <button type="button" title="Rename parent card" onClick={() => outline.onRename(group)}
                 onContextMenu={event => outline.onMenu(event, group)}
                 onKeyDown={event => { if (event.key === "F2" || event.key === "Enter") outline.onRename(group); }}>
                 {scene.groupTitle}
-              </button>
+              </button>}
             </div>}
             {!hidden && <>
-            <button type="button" className="surface-contents__card" data-current={scene.current ? "true" : undefined} aria-label={`Show scene: ${scene.title || "Untitled scene"}`}
+            <button type="button" className="surface-contents__card" data-current={scene.current ? "true" : undefined} aria-label={`Show ${outline ? "card" : "scene"}: ${scene.title || "Untitled card"}`}
               onContextMenu={outline ? event => outline.onMenu(event, scene.id) : undefined}
               onDoubleClick={outline ? () => outline.onRename(scene.id) : undefined}
               onKeyDown={event => { if (event.key === "F2") outline?.onRename(scene.id); }}
               aria-current={scene.id === selectedId ? "true" : undefined} onClick={() => {
                 select(() => onSelect(scene.id));
               }}>
-              <ScenePreview title={scene.title} bodyContent={scene.bodyContent} bodyText={scene.bodyText} visible={visible} />
-              <span className="surface-contents__label">{index + 1}. {scene.title || "Untitled scene"}</span>
+              <ScenePreview card={!!outline} title={scene.title} bodyContent={scene.bodyContent} bodyText={scene.bodyText} visible={visible} />
+              {!outline && <span className="surface-contents__label">{index + 1}. {scene.title || "Untitled scene"}</span>}
               {!outline && scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
             </button>
@@ -214,8 +215,8 @@ export function Contents({ outline, entries, selectedId, onSelect, visible, expa
                 <button type="button" className="surface-contents__path-link" title={`${path.label} → ${path.sceneTitle}`} onClick={() => select(() => onSelect(path.sceneId))}>
                   {path.label} → {path.sceneTitle}
                 </button>
-                {onInsertOnPath && <button type="button" aria-label={`Insert scene on ${path.label} to ${path.sceneTitle}`}
-                  onClick={() => onInsertOnPath(path)}>Insert scene</button>}
+                {onInsertOnPath && <button type="button" aria-label={`Insert ${outline ? "card" : "scene"} on ${path.label} to ${path.sceneTitle}`}
+                  onClick={() => onInsertOnPath(path)}>{outline ? "Insert card" : "Insert scene"}</button>}
               </li>)}
             </ul> : null}
             </>}

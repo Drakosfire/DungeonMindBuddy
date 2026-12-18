@@ -22,7 +22,37 @@
 .plan-cards-workspace > .world-plan-document-view { min-width: 0; }
 .plan-cards-workspace .world-owned-plan__canvas { margin: 0; width: 100%; }
 .plan-cards-workspace .plan-surface-kicker:empty { display: none; }
-.plan-card-title { cursor: default; }
+.plan-card-title { cursor: text; }
+.world-owned-plan__canvas:has(> :is(.plan-inline-title, .plan-placeholder-title)) .plan-card-title { display: none; }
+.plan-inline-title {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.world-owned-plan__canvas > .plan-placeholder-title,
+.world-owned-plan__canvas > .plan-inline-title {
+  color: #4b3c27;
+  font: bold 1.2rem/1.75 Georgia, serif;
+}
+.plan-card-tools {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.world-owned-plan .plan-card-tools button {
+  background: transparent;
+  color: inherit;
+  font-size: .82rem;
+  font-weight: 400;
+  padding: .25rem .5rem;
+}
 
 .plan-card-path-insert {
   grid-column: 1 / -1;
@@ -38,11 +68,17 @@
   display: none;
 }
 
-.plan-card-start-writing {
-  background: var(--ui-background-paper, #f7ebd7);
-  color: var(--ui-text-on-paper, #332d25);
-  border: 1px solid var(--ui-border-paper, #c0ad6a);
+.world-owned-plan .ProseMirror .plan-card-start-writing {
+  width: 100%;
+  cursor: text;
+  text-align: start;
+  background: transparent;
+  color: #71644f;
+  border: 0;
+  padding: 0;
+  font: inherit;
 }
+.plan-card-start-writing::after { content: "…"; }
 
 .plan-card-scene-option { list-style: none; }
 .plan-card-scene-option--plain > p:first-of-type { display: none; }
@@ -121,7 +157,7 @@
 .world-plan-context-rail:empty,
 .world-plan-context-rail[hidden] { display: none; }
 
-.plan-outline-mode {
+.world-owned-plan .plan-outline-mode {
   align-self: flex-end;
   background: transparent;
   color: inherit;
@@ -131,7 +167,7 @@
   text-decoration: underline;
   text-underline-offset: .2em;
 }
-.plan-card-title + p:has(> br:only-child):last-child::before {
+.plan-card-title + p:has(> br:only-child):is(:last-child, :has(+ .plan-card-outside))::before {
   content: "Start writing…";
   opacity: .6;
   pointer-events: none;
@@ -162,3 +198,10 @@
 .world-owned-plan .plan-outline-group button:hover,
 .world-owned-plan .plan-outline-add:hover { color: #e8c678; }
 .world-owned-plan .surface-contents__toolbar { flex-wrap: wrap; }
+
+.world-owned-plan .world-owned-plan__canvas > .plan-placeholder-title {
+  cursor: text;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}

@@ -653,7 +653,7 @@ it.each(["nested", "switch", "draft switch", "Session 29"])("limits section prop
   window.history.replaceState({}, "", location);
   const view = render(<SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider>);
   try {
-    await screen.findByRole("region", {name: "Focused Plan scene"});
+    await screen.findByRole("region", {name: "Focused card"});
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
     const conversation = within(await screen.findByRole("region", {name: "World conversation"}));
     await waitFor(() => expect(conversation.getByRole("region", {name: "World conversation transcript"})).toHaveAttribute("aria-busy", "false"));
@@ -669,7 +669,7 @@ it.each(["nested", "switch", "draft switch", "Session 29"])("limits section prop
     await conversation.findByText(/inside this scene|no heading sections/i);
     if (switching) {
       await within(select).findByRole("option", {name: /Inside the scene/});
-      fireEvent.click(await screen.findByRole("button", {name:"Show scene: Second scene"}));
+      fireEvent.click(await screen.findByRole("button", {name:"Show card: Second scene"}));
       if (fixture === "switch") {
         expect(select).not.toBeInTheDocument();
         expect(conversation.getByLabelText("Actual Plan change target")).toHaveTextContent("Replace scene body: Second scene");
@@ -1089,7 +1089,7 @@ async function currentSceneBodyRoundTrip(
     const before = editor.getJSON();
     const target = await act(async () => resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId}));
     expect(target.targetBodyMarkdown).toBe(originalBody);
-    const reader = await screen.findByRole("region", {name: "Focused Plan scene"});
+    const reader = await screen.findByRole("region", {name: "Focused card"});
     expect(within(reader).queryByRole("button", {name: "Select for Edit"})).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
     const conversation = await screen.findByRole("region", {name: "World conversation"});
@@ -1121,8 +1121,8 @@ async function currentSceneBodyRoundTrip(
       current.commands.mockImplementation(async (...args) => {
         const review = await dispatch(...args);
         if (args[2].operation === "prepare") {
-          fireEvent.click(screen.getByRole("button", { name: "Show scene: Second scene" }));
-          if (changeViewDuringSave === "round-trip") fireEvent.click(screen.getByRole("button", { name: "Previous scene" }));
+          fireEvent.click(screen.getByRole("button", { name: "Show card: Second scene" }));
+          if (changeViewDuringSave === "round-trip") fireEvent.click(screen.getByRole("button", { name: "Previous card" }));
         }
         return review;
       });
@@ -1227,7 +1227,7 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Show card: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});
     await waitFor(() => expect(within(conversation).getByRole("region", {name:"World conversation transcript"})).toHaveAttribute("aria-busy","false"));
@@ -1239,7 +1239,7 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     fireEvent.click(send);
     await waitFor(() => expect(current.post).toHaveBeenCalledTimes(1));
     expect(current.post.mock.calls[0]![0].playable_target).toMatchObject({kind:"scene",id:"scene:dogfood-smoke"});
-    fireEvent.click(screen.getByRole("button", {name:"Show scene: Second scene"}));
+    fireEvent.click(screen.getByRole("button", {name:"Show card: Second scene"}));
     await waitFor(() => expect(within(conversation).getByLabelText("Actual Plan change target")).toHaveTextContent("scene:second"));
     await act(async () => {release(); await current.post.mock.results[0]!.value;});
     expect(screen.queryByRole("region", {name:"Suggestion review"})).not.toBeInTheDocument();
@@ -1268,7 +1268,7 @@ it("does not submit a newer Scene request while the first capture is pending", a
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Show card: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});
     await waitFor(() => expect(within(conversation).getByRole("region", {name:"World conversation transcript"})).toHaveAttribute("aria-busy","false"));

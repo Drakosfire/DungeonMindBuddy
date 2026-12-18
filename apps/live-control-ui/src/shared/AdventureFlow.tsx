@@ -59,10 +59,11 @@ function lineStyle(x: number, y: number, endX: number, endY: number): CSSPropert
     transform: `rotate(${Math.atan2(endY - y, endX - x)}rad)` };
 }
 
-export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryKey }: {
+export function AdventureFlow({ cards = false, entries, selectedId, onSelect, onInsert, memoryKey }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  cards?: boolean;
   onInsert?: (path: AdventurePath) => void;
   memoryKey?: string;
 }) {
@@ -193,12 +194,12 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
           <button type="button" autoFocus onClick={close}>Close outline</button>
         </div>
       </header>
-      <div ref={viewport} className="adventure-flow__viewport" tabIndex={0} aria-label="Scene map">
+      <div ref={viewport} className="adventure-flow__viewport" tabIndex={0} aria-label={cards ? "Card map" : "Scene map"}>
         {sceneMap}
       </div>
-      <section className="adventure-flow__selection" aria-label="Selected scene">
+      <section className="adventure-flow__selection" aria-label={cards ? "Selected card" : "Selected scene"}>
         <h3>{focused.title}</h3>
-        <button type="button" onClick={() => { close(); onSelect(focused.id); }}>Open scene card</button>
+        <button type="button" onClick={() => { close(); onSelect(focused.id); }}>{cards ? "Open card" : "Open scene card"}</button>
         {focused.paths?.length ? <ul aria-label="Authored paths">
           {focused.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
             <button type="button" onClick={() => {
@@ -206,9 +207,9 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
               const position = layout?.byId.get(path.sceneId);
               if (position && viewport.current) viewport.current.scrollTo((position.x - inset) * zoom / 100, (position.y - inset) * zoom / 100);
             }}>{path.label} → {path.sceneTitle}</button>
-            {onInsert && <button type="button" onClick={() => { close(); onInsert(path); }}>Insert scene</button>}
+            {onInsert && <button type="button" onClick={() => { close(); onInsert(path); }}>{cards ? "Insert card" : "Insert scene"}</button>}
           </li>)}
-        </ul> : <p>No authored paths from this scene.</p>}
+        </ul> : <p>No authored paths from this {cards ? "card" : "scene"}.</p>}
       </section>
     </dialog>}
   </>;

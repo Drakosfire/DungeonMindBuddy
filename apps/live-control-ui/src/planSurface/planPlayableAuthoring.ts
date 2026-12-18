@@ -214,7 +214,7 @@ export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineA
     for (let i = 2; titles.has(title); i++) title = label + " " + i;
     return title;
   };
-  const scene = newOpeningScene(editor, untitled("Untitled scene"));
+  const scene = newOpeningScene(editor, untitled("Untitled card"));
   const blocks = [scene, editor.schema.nodes.paragraph.create()];
   let position = action === "before" ? range.heading : range.to;
   if (action === "beat") {
@@ -222,7 +222,7 @@ export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineA
     blocks.unshift(editor.schema.nodes.heading.create({
       level: 2, playableElementKind: "beat", playableElementId: generatePlayableElementId("beat"),
       playableElementVersion: "v2", playableBeatKind: "spine",
-    }, editor.schema.text(untitled("Untitled beat"))));
+    }, editor.schema.text(untitled("Untitled parent card"))));
   }
   tr.insert(position, blocks);
   const body = position + blocks.reduce((size, block) => size + block.nodeSize, 0) - 1;

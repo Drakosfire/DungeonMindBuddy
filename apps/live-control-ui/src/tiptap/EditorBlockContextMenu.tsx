@@ -141,7 +141,7 @@ export function EditorBlockContextMenu({ editor, editable, openImage, addSceneBu
           {addSceneButton && <button type="button" role="menuitem" onClick={() => {
             setAnchor(null);
             if (!editor.isDestroyed && editor.isEditable && editor.state.doc.eq(anchor.document)) addSceneButton(anchor.position);
-          }}>Add scene button</button>}
+          }}>Add card link</button>}
         </div>,
         document.body,
       )}
