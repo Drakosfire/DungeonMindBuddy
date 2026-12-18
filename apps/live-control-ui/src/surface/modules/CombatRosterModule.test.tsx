@@ -252,6 +252,26 @@ describe("CombatRosterModule", () => {
     expect(player.player_sheet.pc_id).toBe('pc1');
   });
 
+  it('does not append a stale sheet until the user explicitly chooses a custom copy',async()=>{
+    const snapshot={origin:'world_accepted_mechanics_v1',managed_world_id:'elderwyld',draft_id:'old',draft_version:2} as CombatMechanicsSnapshot;
+    const initial=record({draft:{...record().draft,entities:[{...entity,mechanics_snapshot:snapshot}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'previewAcceptedCombatMechanics').mockRejectedValue(Error('revision changed'));
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    fireEvent.contextMenu(await screen.findByLabelText('Name for Geomantic Drake'));
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
+    expect(screen.queryByLabelText('Name for Geomantic Drake 2')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate as custom'}));
+    await screen.findByText('Saved · rev 2',{},{timeout:2500});
+    expect(save.mock.calls[0][3].entities[1].mechanics_snapshot).toBeNull();
+  });
+
   it('duplicates fresh rows without changing the active actor or original and supports keyboard dismissal',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,hp:2,temp_hp:3,conditions:['Prone']}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);

@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  previewAcceptedCombatMechanics,
+  previewConversationVariantMechanics,
+  previewWorldCombatMechanics,
+} from './combatApi';
+import { combatDraftEqual } from './combatRecovery';
 import type { CombatEntity } from './combatTypes';
 
 // These references are either unique to a player or managed only by the server.
@@ -12,7 +18,7 @@ function customCopy(actor: CombatEntity) {
   );
 }
 
-export function duplicateCombatant(actor: CombatEntity, roster: CombatEntity[]): CombatEntity {
+export function duplicateCombatant(actor: CombatEntity, roster: CombatEntity[], unlinked = false): CombatEntity {
   const names = new Set(roster.map((e) => e.name));
   const base = actor.name.replace(/\s+\d+$/, '');
   let n = 2,
@@ -38,7 +44,7 @@ export function duplicateCombatant(actor: CombatEntity, roster: CombatEntity[]):
     init: null,
   };
   delete copy.waiting_to_enter;
-  if (customCopy(actor)) {
+  if (unlinked || customCopy(actor)) {
     delete copy.player_sheet;
     delete copy.deleted_mechanics;
     Object.assign(copy, {
@@ -56,6 +62,22 @@ export function duplicateCombatant(actor: CombatEntity, roster: CombatEntity[]):
   return copy;
 }
 
+async function verifySheet(sheet: NonNullable<CombatEntity['mechanics_snapshot']>) {
+  if ('association_id' in sheet) {
+    const { association_id, association_version, target } = sheet;
+    return previewWorldCombatMechanics(target.managed_world_id, { association_id, association_version, target });
+  }
+  if (sheet.origin === 'world_accepted_mechanics_v1') {
+    const { draft_id, draft_version } = sheet;
+    return previewAcceptedCombatMechanics(sheet.managed_world_id, { draft_id, draft_version });
+  }
+  if (sheet.origin === 'conversation_variant_mechanics_v1') {
+    const { conversation_id, turn_id, review_id } = sheet;
+    return previewConversationVariantMechanics(sheet.managed_world_id, { conversation_id, turn_id, review_id });
+  }
+  throw Error('This sheet is managed by the server.');
+}
+
 export type MenuPosition = { x: number; y: number; trigger: HTMLElement };
 export function CombatDuplicateMenu({
   actor,
@@ -66,10 +88,42 @@ export function CombatDuplicateMenu({
   actor: CombatEntity;
   position: MenuPosition;
   close: () => void;
-  duplicate: () => string | void;
+  duplicate: (unlinked: boolean) => string | void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [unlinked, setUnlinked] = useState(customCopy(actor));
+  const request = useRef(0);
+  useLayoutEffect(() => {
+    setChecking(false);
+    setError('');
+    setUnlinked(customCopy(actor));
+    return () => { request.current++; };
+  }, [actor, position]);
+  async function add() {
+    if (checking) return;
+    if (!unlinked && actor.mechanics_snapshot) {
+      const id = ++request.current;
+      setChecking(true);
+      try {
+        const verified = await verifySheet(actor.mechanics_snapshot);
+        if (id !== request.current) return;
+        if (!combatDraftEqual(verified, actor.mechanics_snapshot)) throw Error('Sheet changed');
+      } catch {
+        if (id === request.current) {
+          setError('Could not verify the original sheet. Duplicate without a link or reopen to retry.');
+          setUnlinked(true);
+        }
+        return;
+      } finally {
+        if (id === request.current) setChecking(false);
+      }
+    }
+    const refusal = duplicate(unlinked);
+    if (refusal) setError(refusal);
+    else dismiss();
+  }
   useLayoutEffect(() => {
     const el = panel.current!;
     el.style.left = Math.max(6, Math.min(position.x, innerWidth - el.offsetWidth - 6)) + 'px';
@@ -106,16 +160,8 @@ export function CombatDuplicateMenu({
         }
       }}
     >
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          const refusal = duplicate();
-          if (refusal) setError(refusal);
-          else dismiss();
-        }}
-      >
-        {customCopy(actor) ? 'Duplicate as custom' : 'Duplicate'}
+      <button type="button" role="menuitem" aria-disabled={checking} onClick={() => void add()}>
+        {checking ? 'Checking sheet…' : unlinked ? 'Duplicate as custom' : 'Duplicate'}
       </button>
       {error && <div role="alert">{error}</div>}
     </div>,

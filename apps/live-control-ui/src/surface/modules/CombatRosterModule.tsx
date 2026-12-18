@@ -91,7 +91,7 @@ function RosterRow({
   onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
-  onDuplicate: () => string|void;
+  onDuplicate: (unlinked:boolean) => string|void;
   projection: CombatProjectionControl;
   onMove: (direction: 'earlier' | 'later') => void;
   canMoveEarlier: boolean;
@@ -912,7 +912,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           disabled={replacingDraft}
                           onChange={(updated) => updateEntity(entity.id, updated)}
                           onSetActive={() => setActive(entity.id)}
-                          onDuplicate={()=>appendEntities([duplicateCombatant(entity,visibleDraft.entities)])}
+                          onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
