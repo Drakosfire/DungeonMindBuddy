@@ -371,6 +371,63 @@ it.each([false, true])("opens an editable starter card and autosaves its first t
   expect(body).toMatch(/kind=beat .*## Untitled beat.*kind=scene .*### Untitled scene.*The ferryman waits\./s);
 });
 
+it("edits the starter outline from both right-click menus and keeps selection after allocation", async () => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  vi.spyOn(liveApi, "createWorldOwnedPlan").mockImplementation(async request => ({
+    ...worldPlanRecord("outline-card", worldId), title: request.title, content_status: "draft",
+  }));
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  const editor = dom.editor;
+  vi.spyOn(editor.view, "posAtCoords").mockImplementation(() => ({pos: editor.state.selection.from, inside: 0}));
+  const menu = (target: HTMLElement, name: string) => {
+    fireEvent.contextMenu(target, {clientX: 10, clientY: 10});
+    fireEvent.click(screen.getByRole("menuitem", {name, exact:true}));
+  };
+  menu(dom, "Add Scene");
+  const scenes = () => screen.getAllByRole("button", {name:/^Show scene:/});
+  expect(scenes()).toHaveLength(2);
+  expect(scenes()[1]).toHaveAttribute("aria-current", "true");
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  act(() => { editor.commands.insertContent("A boat appears."); });
+  fireEvent.doubleClick(scenes()[1]);
+  const rename = within(screen.getByRole("form", {name:"Rename outline item"}));
+  fireEvent.change(rename.getByRole("textbox"), { target: {value:"Boat"} });
+  fireEvent.click(rename.getByRole("button", {name:"Rename"}));
+  expect(scenes()[1]).toHaveAccessibleName("Show scene: Boat");
+  menu(scenes()[1], "Insert Scene Before");
+  expect(scenes()[2]).toHaveAccessibleName("Show scene: Boat");
+  expect(scenes()[1]).toHaveAttribute("aria-current", "true");
+  act(() => { editor.commands.insertContent("On the road."); });
+  menu(dom, "Add Beat");
+  expect(scenes()).toHaveLength(4);
+  expect(screen.getAllByRole("button", { name:/Toggle beat:/ })).toHaveLength(2);
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
+  expect(scenes()[3]).toHaveAttribute("aria-current", "true");
+  expect(prepare.mock.calls[0]![0].markdown).toMatch(/On the road\..*### Boat.*A boat appears\./s);
+});
+
+it("opens a choice from the first card and clears a stale editor menu on navigation", async () => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  vi.spyOn(dom.editor.view, "posAtCoords").mockImplementation(() => ({pos: dom.editor.state.selection.from, inside: 0}));
+  fireEvent.contextMenu(dom);
+  fireEvent.click(screen.getByRole("menuitem", {name:"Add Choice"}));
+  expect(screen.getByRole("form", {name:"Add a scene choice"})).toBeVisible();
+  fireEvent.click(within(screen.getByRole("form", {name:"Add a scene choice"})).getByRole("button", {name:"Cancel"}));
+  fireEvent.click(screen.getByRole("button", {name:"Add scene to outline"}));
+  fireEvent.contextMenu(dom);
+  expect(screen.getByRole("menuitem", {name:"Add Scene"})).toBeVisible();
+  fireEvent.click(screen.getAllByRole("button", {name:/^Show scene:/})[0]);
+  expect(screen.queryByRole("menuitem", {name:"Add Scene"})).toBeNull();
+});
+
 it("can switch an untouched starter card to outline import and back", async () => {
   mockSavedPlanForAgent();
   window.history.replaceState({}, "", `/plan?world=${worldId}`);

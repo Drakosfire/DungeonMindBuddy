@@ -52,6 +52,7 @@ export type MarkdownEditorCoreProps = {
   content: Content;
   editable?: boolean;
   editorBlockContextMenu?: boolean;
+  sceneActions?: import("./EditorBlockContextMenu").SceneActions;
   addContextSceneButton?: (position: number) => void;
   openContextImage?: import("./EditorBlockContextMenu").OpenContextImage;
   /** Full override of the default StarterKit/callout/reference extension set. */
@@ -78,6 +79,7 @@ export function MarkdownEditorCore({
   editorBlockContextMenu = false,
   openContextImage,
   addContextSceneButton,
+  sceneActions,
   baseExtensions = DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,
   extensions = NO_EXTRA_EXTENSIONS,
   documentKey = "default",
@@ -152,7 +154,7 @@ export function MarkdownEditorCore({
   const contentView = children ? children(editor) : <EditorContent editor={editor} />;
   return (
     <div className={className} data-testid={dataTestId} data-markdown-editor-status="ready">
-      {editorBlockContextMenu ? <EditorBlockContextMenu key={documentKey} editor={editor} editable={editable} openImage={openContextImage} addSceneButton={addContextSceneButton}>{contentView}</EditorBlockContextMenu> : contentView}
+      {editorBlockContextMenu ? <EditorBlockContextMenu key={documentKey} editor={editor} editable={editable} openImage={openContextImage} sceneActions={sceneActions} addSceneButton={addContextSceneButton}>{contentView}</EditorBlockContextMenu> : contentView}
     </div>
   );
 }

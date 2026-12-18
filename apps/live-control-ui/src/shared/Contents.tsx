@@ -49,6 +49,7 @@ export type ContentsEntry = {
   bodyContent?: readonly JSONContent[];
   bodyText?: string;
   groupTitle?: string;
+  groupId?: string;
   current?: boolean;
   paths?: readonly { optionId: string; targetId: string; label: string; sceneId: string; sceneTitle: string }[];
 };
@@ -66,9 +67,17 @@ const ScenePreview = memo(function ScenePreview({ title, bodyContent, bodyText, 
   </span>;
 });
 
-export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
+export type OutlineControls = {
+  onAdd: () => void;
+  onRename: (id: string) => void;
+  onMenu: (event: React.MouseEvent, id: string) => void;
+  disabled: boolean;
+};
+
+export function Contents({ outline, entries, selectedId, onSelect, visible, expanded: controlledExpanded,
   onInsertOnPath, onOpenFlowScene, flowMemoryKey, showPathsInList = true, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, resizeOwner, dismissFocusRef, fallbackDismissFocusRef }: {
+  outline?: OutlineControls;
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -88,6 +97,16 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
   dismissFocusRef?: RefObject<HTMLButtonElement | null>;
   fallbackDismissFocusRef?: RefObject<HTMLButtonElement | null>;
 }) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const selectedGroup = entries.find(item => item.id === selectedId)?.groupId;
+  useLayoutEffect(() => {
+    if (selectedGroup) setCollapsed(previous => {
+      if (!previous.has(selectedGroup)) return previous;
+      const next = new Set(previous);
+      next.delete(selectedGroup);
+      return next;
+    });
+  }, [selectedGroup, selectedId]);
   const [localExpanded, setLocalExpanded] = useState(() => !(window.matchMedia?.("(max-width: 700px)").matches ?? false));
   const expanded = controlledExpanded ?? localExpanded;
   const setExpanded = (next: boolean) => {
@@ -146,6 +165,11 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
     <div className="surface-contents__toolbar">
       <ContentsToggle buttonRef={toggleRef} expanded={expanded}
         controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
+      {expanded && outline && <>
+        <strong className="plan-outline-label">Outline</strong>
+        <button type="button" className="plan-outline-add" aria-label="Add scene to outline" title="Add scene"
+          disabled={outline.disabled} onClick={outline.onAdd}>+</button>
+      </>}
       {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
         memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
     </div>
@@ -154,14 +178,35 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
       {expanded && <ul ref={listRef} className="surface-contents__list"
         onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }}>
         {entries.map((scene, index) => {
+          const group = outline && scene.groupId;
+          const first = group && entries[index - 1]?.groupId !== group;
+          const hidden = group && collapsed.has(group);
+          if (hidden && !first) return null;
           return <li key={scene.id}>
+            {first && <div className="plan-outline-group">
+              <button type="button" aria-expanded={!hidden} aria-label={`Toggle beat: ${scene.groupTitle}`}
+                onClick={() => setCollapsed(previous => {
+                  const next = new Set(previous);
+                  if (hidden) next.delete(group); else next.add(group);
+                  return next;
+                })}>{hidden ? "▸" : "▾"}</button>
+              <button type="button" title="Double-click to rename beat" onDoubleClick={() => outline.onRename(group)}
+                onContextMenu={event => outline.onMenu(event, group)}
+                onKeyDown={event => { if (event.key === "F2" || event.key === "Enter") outline.onRename(group); }}>
+                {scene.groupTitle}
+              </button>
+            </div>}
+            {!hidden && <>
             <button type="button" className="surface-contents__card" data-current={scene.current ? "true" : undefined} aria-label={`Show scene: ${scene.title || "Untitled scene"}`}
+              onContextMenu={outline ? event => outline.onMenu(event, scene.id) : undefined}
+              onDoubleClick={outline ? () => outline.onRename(scene.id) : undefined}
+              onKeyDown={event => { if (event.key === "F2") outline?.onRename(scene.id); }}
               aria-current={scene.id === selectedId ? "true" : undefined} onClick={() => {
                 select(() => onSelect(scene.id));
               }}>
               <ScenePreview title={scene.title} bodyContent={scene.bodyContent} bodyText={scene.bodyText} visible={visible} />
               <span className="surface-contents__label">{index + 1}. {scene.title || "Untitled scene"}</span>
-              {scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
+              {!outline && scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
             </button>
             {showPathsInList && scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
@@ -173,6 +218,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
                   onClick={() => onInsertOnPath(path)}>Insert scene</button>}
               </li>)}
             </ul> : null}
+            </>}
           </li>;
         })}
       </ul>}

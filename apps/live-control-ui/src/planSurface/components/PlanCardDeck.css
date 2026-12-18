@@ -138,3 +138,27 @@
   float: left;
   height: 0;
 }
+
+.plan-outline-group {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  margin: .25rem 0;
+}
+.plan-outline-label { margin-right: auto; }
+.world-owned-plan .plan-outline-group button,
+.world-owned-plan .plan-outline-add {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: .35rem;
+}
+.world-owned-plan .plan-outline-add { font-size: 1.2rem; }
+.world-owned-plan .plan-outline-group button:hover,
+.world-owned-plan .plan-outline-add:hover { color: #e8c678; }
+.world-owned-plan .surface-contents__toolbar { flex-wrap: wrap; }

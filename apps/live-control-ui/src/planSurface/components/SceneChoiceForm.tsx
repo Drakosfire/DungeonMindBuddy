@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { SceneChoiceOutcome } from '../planPlayableAuthoring';
 import { SurfaceContextPopover } from '../../surfaceInteraction/contextHost';
 
-export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = false }: {
+export function SceneChoiceForm({ scenes, disabled, onSave, onClose, openRequested = false }: {
   scenes: readonly { id: string; title: string }[];
   disabled: boolean;
   openRequested?: boolean;
+  onClose?: () => void;
   onSave: (title: string, outcomes: readonly SceneChoiceOutcome[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -24,6 +25,7 @@ export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = fals
     setError('');
     setNewDestinations({});
     setOpen(false);
+    onClose?.();
   }
   return <SurfaceContextPopover open={open} onOpenChange={next => { if (!next) close(); }}
     title="Add a scene choice" trigger={<button ref={trigger} type="button" className="surface-context-action"
