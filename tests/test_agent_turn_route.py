@@ -1205,7 +1205,7 @@ def test_policy_predispatch_failure_has_strict_typed_projection(
         )
     ))
     with pytest.raises(HTTPException) as caught:
-        agent_route.post_agent_turn(body, SimpleNamespace(app=SimpleNamespace(), headers={}))
+        agent_route.post_agent_turn(body, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), headers={}))
     assert caught.value.status_code == status_code
     assert caught.value.detail["code"] == failure_code
     assert caught.value.detail["plan_context_failure"] == {
@@ -4017,12 +4017,18 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
     monkeypatch.setattr(agent_route, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent_route, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent_route, "get_current_world_plan_revision", stale_read)
+    monkeypatch.setattr(agent_route, "_conversation_service", lambda _request: agent_route.AgentConversationService())
     runtime = FakeRuntime()
     request = AgentTurnRequest.model_validate(
         {
             **_payload(),
             "surface": {"surface_id": "plan", "instance_id": "plan-pane"},
             "owner_scope": {"kind": "world", "world_id": managed_world.world_id},
+            "conversation_baseline": {
+                "expected_active_conversation_id": None,
+                "expected_pointer_revision": 0,
+                "observed_reply_id": None,
+            },
             "primary_work": {
                 "kind": "plan",
                 "object_id": "plan-1",
