@@ -146,6 +146,7 @@ def _managed_world_root():
         ) from exc
 
 _PLAN_PREDISPATCH_FAILURES = {
+    "plan_revision_changed": ("plan_revision_changed", 409),
     "managed_world_unresolved": ("managed_world_unresolved", 404),
     "world_owner_unavailable": ("managed_world_unresolved", 404),
     "native_binding_invalid": ("native_binding_invalid", 409),
@@ -298,6 +299,7 @@ def _work_resolver(
                 str(exc),
                 code=code,
                 status_code=exc.status_code,
+                provider_dispatched=False if exc.status_code == 409 else None,
             ) from exc
 
         content_basis = AgentTurnContentBasis(
@@ -2722,7 +2724,7 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         return payload
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
-        if body.plan_context_policy is not None and exc.provider_dispatched is False:
+        if exc.provider_dispatched is False and (body.plan_context_policy is not None or exc.code == "plan_revision_changed"):
             mapping = _PLAN_PREDISPATCH_FAILURES.get(exc.code)
             if mapping is not None:
                 failure_code, status_code = mapping
