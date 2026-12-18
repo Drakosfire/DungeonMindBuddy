@@ -5301,6 +5301,10 @@ it.each(["reload", "new", "rejected"])("reopens an unfinished visual edit on the
     await screen.findByText("Couldn’t load Adventure");
     fireEvent.click(screen.getByRole("button",{name:"New Adventure"}));
     await screen.findByText("First line.");
+    fireEvent.click(screen.getByRole("button", {name:"New Adventure"}));
+    await waitFor(() => expect(screen.queryByText("First line.")).toBeNull());
+    act(() => window.history.back());
+    await screen.findByText("First line.");
   } else {
     first.unmount();
     open();

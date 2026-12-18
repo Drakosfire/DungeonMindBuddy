@@ -394,6 +394,19 @@ function planDraftHistoryKey(worldId: string, scope: string, id: string): string
 }
 const inMemoryPlanHistory = new Map<string, string>();
 
+// Load/New replaces the World selection slot. Back must still address
+// the exact unallocated draft even before its first edit on this visit.
+function rememberVisualDraftEntry(worldId: string, scope: string, id: string) {
+  try {
+    const current = planDraftHistoryEntry();
+    if (current?.id !== id || current.worldId !== worldId || current.scope !== scope) {
+      window.history.replaceState({ ...window.history.state,
+        prepDraft: {id, worldId, scope} satisfies PlanDraftHistoryEntry }, "");
+    }
+    return !inMemoryPlanHistory.has(planDraftHistoryKey(worldId, scope, id));
+  } catch { return false; }
+}
+
 function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: string): WorldPlanLocalDraftV2 | null {
   let latest: WorldPlanLocalDraftV2 | null = null;
   try {
@@ -1400,6 +1413,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           updateLayout(draftLayout);
           setComposing(Boolean(draftLayout || localDraft.visual_draft?.composing));
           persistDraft(localDraft, localDraft, true);
+          if (localDraft.visual_draft) {
+            setVolatileDraft(!rememberVisualDraftEntry(worldId, draftScope, localDraftIdRef.current));
+          }
         }
         if (!cancelled) {
           setRetryTarget(null);
@@ -2404,15 +2420,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       let retained = !!stored?.visual_draft && stored.edit_generation === generation
         && stored.document_id === documentIdRef.current && stored.title === nextTitle
         && (stored.document_id !== null || stored.local_draft_id === id);
-      if (!documentIdRef.current) {
-        // The World selection slot changes on Load/New. Give direct blank
-        // entries a history identity so Back can still recover this copy.
-        try {
-          window.history.replaceState({ ...window.history.state,
-            prepDraft: {id, worldId, scope:draftScope} satisfies PlanDraftHistoryEntry }, "");
-          retained = retained && !inMemoryPlanHistory.has(planDraftHistoryKey(worldId, draftScope, id));
-        } catch { retained = false; }
-      }
+      if (!documentIdRef.current) retained = rememberVisualDraftEntry(worldId, draftScope, id) && retained;
       setVolatileDraft(!retained);
     }
   };
