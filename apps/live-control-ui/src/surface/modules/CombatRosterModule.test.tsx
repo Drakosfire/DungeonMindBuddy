@@ -109,11 +109,6 @@ describe("CombatRosterModule", () => {
   beforeEach(() => { restoreActorDialogs = mockActorDialogs(); });
   afterEach(() => restoreActorDialogs());
 
-  async function openActorEditor(name: string) {
-    await userEvent.click(await screen.findByRole("button", {name: `Edit ${name}`}));
-    return screen.getByRole("dialog", {name: `Edit ${name}`});
-  }
-
   function mount(toolbar?: HTMLDivElement, resumeLast = false) {
     let worldId = "elderwyld";
     vi.spyOn(selectedWorld, "useSelectedWorld").mockImplementation(() => ({
@@ -204,6 +199,33 @@ describe("CombatRosterModule", () => {
     } finally { view.unmount(); toolbar.remove(); }
   });
 
+  it('edits a complete roster row without a dialog and autosaves the same actor', async () => {
+    const initial = record();
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    mount();
+    await screen.findByRole('option', {name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'), initial.encounter_id);
+    await userEvent.click(screen.getByRole('button', {name:'Open'}));
+    const row = within(await screen.findByRole('row', {name:/Geomantic Drake/}));
+    for (const [field, value] of Object.entries({
+      Initiative:'-2', Team:'ally', AC:'17', HP:'21', 'Maximum HP':'45', 'Temp HP':'5',
+      Conditions:'Prone, Stunned', Notes:'Behind cover', Name:'River Drake',
+    })) {
+      const input = row.getByLabelText(field + ' for Geomantic Drake');
+      expect(input).toBeVisible();
+      fireEvent.change(input, {target:{value}});
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await screen.findByText('Saved · rev 2', {}, {timeout:2500});
+    expect(save.mock.calls[0][3].entities[0]).toMatchObject({
+      id:entity.id, name:'River Drake', init:-2, team:'ally', ac:17, hp:21, max_hp:45, temp_hp:5,
+      conditions:['Prone','Stunned'], notes:'Behind cover',
+    });
+  });
+
   it("renders known zero separately from unrecorded HP and uses the existing draft for quick adjustments", async () => {
     const initial = record({draft: {...record().draft, entities: [
       {...entity, hp: 0, max_hp: 76},
@@ -219,14 +241,14 @@ describe("CombatRosterModule", () => {
 
     const drake = within(await screen.findByRole("row", {name: /Geomantic Drake/}));
     const unknown = within(screen.getByRole("row", {name: /Uncharted Guardian/}));
-    expect(drake.getByText("0 / 76")).toBeVisible();
+    expect(drake.getByLabelText("HP for Geomantic Drake")).toHaveValue("0");
     expect(drake.getByRole("meter")).toHaveAttribute("value", "0");
-    expect(unknown.getByText("Unrecorded")).toBeVisible();
+    expect(unknown.getByLabelText("HP for Uncharted Guardian")).toHaveValue("");
     expect(unknown.queryByRole("meter")).not.toBeInTheDocument();
     expect(unknown.getByRole("button", {name: "Heal Uncharted Guardian by 1"})).toBeDisabled();
 
     await userEvent.click(drake.getByRole("button", {name: "Heal Geomantic Drake by 1"}));
-    expect(drake.getByText("1 / 76")).toBeVisible();
+    expect(drake.getByLabelText("HP for Geomantic Drake")).toHaveValue("1");
     expect(drake.getByRole("meter")).toHaveAttribute("value", "1");
     expect(save).not.toHaveBeenCalled();
   });
@@ -924,12 +946,10 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Remove Geomantic Drake from encounter draft'}));
     expect(screen.queryByLabelText('HP for Geomantic Drake')).not.toBeInTheDocument();
     expect(screen.getByRole('row',{name:/Living guard/})).toHaveClass('combat-roster-active-row');
     expect(screen.getByText('Round').parentElement).toHaveTextContent('7');
-    await openActorEditor('Fallen guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Fallen guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
@@ -938,7 +958,6 @@ describe("CombatRosterModule", () => {
     expect(saved.groups).toEqual([initial.draft.groups[1]]);
     expect(saved).toMatchObject({round:7,active_turn_entity_id:guard.id,round_start_entity_id:null,provenance:initial.draft.provenance});
     await screen.findByText('Saved · rev 2');
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
@@ -954,7 +973,6 @@ describe("CombatRosterModule", () => {
     const first=mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     expect(screen.getByRole('row',{name:/Geomantic Drake/})).toHaveClass('combat-roster-active-row');
     first.unmount();mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
@@ -964,7 +982,6 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByText("More", {selector: "summary"}));
     await userEvent.click(screen.getByRole('button',{name:'Revert'}));
     expect(screen.getByLabelText('HP for Living guard')).toHaveValue('76');
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
@@ -986,7 +1003,6 @@ describe("CombatRosterModule", () => {
       await userEvent.click(screen.getByRole('button',{name:'Save'}));
       await screen.findByRole('alert');
     }
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Remove Geomantic Drake from encounter draft'}));
     expect(await screen.findByRole('alert')).toHaveTextContent(mode==='storage'?'Storage quota exceeded':'previous Save outcome is unknown');
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
@@ -1120,7 +1136,7 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('Move Watch guard later')).toBeDisabled();
     expect(screen.getByLabelText('Move Fallen guard earlier')).toBeDisabled();
     expect(screen.getByLabelText('Move Fallen guard later')).toBeDisabled();
-    const move=within(await openActorEditor('Geomantic Drake')).getByRole('button',{name:'Move Geomantic Drake later'});move.focus();await userEvent.keyboard('{Enter}');
+    const move=screen.getByRole('button',{name:'Move Geomantic Drake later'});move.focus();await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole("dialog", {name: "Edit Geomantic Drake"})).not.toBeInTheDocument();
     expect(screen.getByLabelText('Damage for Geomantic Drake')).toBe(damage);expect(damage).toHaveValue(7);
     expect(screen.getByRole('complementary',{name:'Projected statblock for Geomantic Drake'})).toBeInTheDocument();
@@ -1131,7 +1147,6 @@ describe("CombatRosterModule", () => {
     expect(moved.entities).toEqual([{...guard,order:1},fallen,{...first,order:3}]);
     expect(moved.groups).toEqual(initial.draft.groups);
     expect(moved).toMatchObject({active_turn_entity_id:'guard',round_start_entity_id:first.id,round:4});
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Move Geomantic Drake earlier'}));
     await userEvent.click(screen.getByText("More", {selector: "summary"}));
     await userEvent.click(screen.getByRole('button',{name:'Revert',exact:true}));
@@ -1150,7 +1165,6 @@ describe("CombatRosterModule", () => {
     const first=mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Move Geomantic Drake later'}));first.unmount();
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
@@ -1178,8 +1192,7 @@ describe("CombatRosterModule", () => {
     fireEvent.change(drakeDamage,{target:{value:'8'}});
     const guardDamage=screen.getByLabelText('Damage for Watch guard');
     fireEvent.change(guardDamage,{target:{value:'9'}});
-    await openActorEditor('Geomantic Drake');
-    await userEvent.click(within(row).getByRole('checkbox',{name:'Defeated'}));
+    await userEvent.click(within(row).getByRole('button',{name:'Defeated: Geomantic Drake'}));
     expect(screen.getByLabelText('Damage for Watch guard')).toBe(guardDamage);
     expect(guardDamage).toHaveValue(9);
     expect(screen.getByRole('row',{name:/Watch guard/})).toHaveClass('combat-roster-active-row');
@@ -1189,8 +1202,7 @@ describe("CombatRosterModule", () => {
     expect(drakeDamage).toHaveValue(8);
     expect(within(fallen).getByLabelText('Notes for Geomantic Drake')).toHaveValue('Guards the pass');
     expect(within(fallen).getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
-    await openActorEditor('Geomantic Drake');
-    await userEvent.click(within(fallen).getByRole('checkbox',{name:'Defeated'}));
+    await userEvent.click(within(fallen).getByRole('button',{name:'Defeated: Geomantic Drake'}));
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][3]).toMatchObject({round:4,active_turn_entity_id:'guard',entities:[entity,guard]});

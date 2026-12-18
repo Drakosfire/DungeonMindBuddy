@@ -183,7 +183,6 @@ it('removes the current round anchor without a round jump or dangling group memb
   record.draft.groups=[{id:'crew-group',label:'Crew group',member_ids:[first.id,second.id],collapsed:false}];
   await open(record);
   const crew=within(screen.getByRole('row',{name:'Crew',exact:true}));
-  fireEvent.click(crew.getByText('Notes and participant options'));
   fireEvent.click(crew.getByRole('button',{name:'Remove Crew from encounter draft'}));
   expect(screen.queryByRole('row',{name:'Crew',exact:true})).toBeNull();
   expect(screen.getByText('Round 4')).toBeTruthy();
@@ -215,7 +214,6 @@ it('keeps source projection and edited fields on the same participant through re
   const projection=screen.getByRole('complementary',{name:'Exact source for Crew'});
   expect(projection).toHaveFocus();
   fireEvent.change(screen.getByLabelText('Position for Crew'),{target:{value:'Covered'}});
-  fireEvent.click(within(screen.getByRole('row',{name:'Crew',exact:true})).getByText('Notes and participant options'));
   fireEvent.click(screen.getByRole('button',{name:'Move Crew later'}));
   fireEvent.click(screen.getByRole('button',{name:'Bridge team · 2 participants'}));
   expect(screen.getByRole('row',{name:'Crew',exact:true})).toBeVisible();

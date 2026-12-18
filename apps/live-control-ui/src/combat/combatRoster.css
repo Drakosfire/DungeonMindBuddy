@@ -292,14 +292,15 @@
   vertical-align:middle;
   padding:.38rem .45rem;
 }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(1),
-.combat-roster-workspace .combat-roster-table thead th:nth-child(3) { width:5%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(2) { width:21%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(4) { width:11%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:8%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:14%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:24%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:12%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(1) { width:2.8rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(2) { width:6%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(3) { width:18%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(4) { width:7%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:15%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:3rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:16%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:auto; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(9) { width:7rem; }
 .combat-roster-workspace .combat-roster-table tbody tr { background:var(--ui-background-chrome); }
 .combat-roster-workspace .combat-roster-table tbody .combat-roster-active-row {
   background:color-mix(in srgb, var(--ui-accent-action) 16%, var(--ui-background-app));
@@ -374,7 +375,7 @@
     display:grid;
     grid-template-columns:minmax(0,.65fr) minmax(0,.65fr) minmax(0,1.3fr) minmax(0,1.4fr);
     grid-template-areas:
-      "participant participant participant actions"
+      "order participant participant actions"
       "initiative defense health adjust"
       "conditions conditions conditions conditions"
       "notes notes notes notes";
@@ -383,6 +384,7 @@
   }
   .combat-roster-workspace .combat-roster-table .combat-roster-group:not([hidden]) { display:block; }
   .combat-roster-workspace .combat-roster-table :is(td,th) { min-width:0; }
+  .combat-order { grid-area:order; }
   .combat-roster-init { grid-area:initiative; }
   .combat-roster-participant { grid-area:participant; }
   .combat-roster-defense { grid-area:defense; }
@@ -412,3 +414,41 @@
 .combat-roster-long-note[open] summary span { display:none; }
 .combat-roster-long-note[open] summary::after { content:"Full note"; }
 .combat-roster-long-note p { margin:.35rem 0 0; }
+
+.combat-roster-workspace .combat-roster-table :is(td,th):not(.combat-roster-group *) > :is(input,textarea,select),
+.combat-roster-workspace .combat-inline-hp input {
+  box-sizing:border-box; width:100%; padding:.28rem; min-height:1.9rem; font:inherit;
+  color:inherit; background:transparent; border:1px solid transparent; border-radius:.3rem;
+}
+.combat-roster-workspace .combat-roster-table :is(td,th) > textarea { resize:vertical; display:block; }
+.combat-roster-workspace .combat-roster-table .combat-roster-participant > select { width:auto; font-size:.78rem; }
+.combat-roster-workspace .combat-roster-table tbody tr:is(:hover,:focus-within) :is(td,th) :is(input,textarea,select) {
+  border-color:var(--ui-border-subtle);
+}
+.combat-roster-workspace .combat-roster-table :is(input,textarea,select):focus-visible {
+  outline:2px solid var(--ui-accent-action);
+}
+.combat-roster-table input[type=number] { appearance:textfield; }
+.combat-roster-table input::-webkit-inner-spin-button { appearance:none; }
+.combat-roster-defeated-row .combat-roster-participant > input { text-decoration:line-through; }
+.combat-inline-hp { display:flex; align-items:center; gap:.1rem; font-variant-numeric:tabular-nums; }
+label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
+.combat-inline-hp input { flex:1; min-width:0; }
+.manual-combat-participant .combat-order { float:left; margin-right:.45rem; }
+.manual-combat-participant > .combat-order + label { display:block; overflow:hidden; }
+:is(.combat-roster-table,.manual-combat-table) .combat-order button,
+:is(.combat-roster-table,.manual-combat-table) button.combat-icon,
+.combat-roster-table .combat-roster-row-actions > button[aria-haspopup] {
+  background:transparent; color:inherit; border:1px solid transparent; border-radius:.3rem;
+  min-height:1.85rem; width:1.85rem; padding:0; margin:0; font:inherit; font-size:1.15rem;
+}
+.combat-order button { display:block; }
+:is(.combat-roster-table,.manual-combat-table) :is(.combat-order button,button.combat-icon):enabled:hover {
+  border-color:var(--ui-border-subtle); background:var(--ui-background-ops);
+}
+:is(.combat-roster-table,.manual-combat-table) button.combat-icon:is([aria-pressed=true],:hover) { color:#ed8787; }
+@container (max-width:48rem) {
+  .combat-roster-workspace .combat-roster-table tbody tr:not(.combat-roster-group,[hidden]) {
+    grid-template-columns:2.8rem minmax(3.2rem,1fr) minmax(6.8rem,2fr) minmax(4.8rem,1fr);
+  }
+}
