@@ -55,6 +55,7 @@ def test_private_revision_lineage(application_state_dsn):
     for changed in [
         dict(operation_id=uuid4()),
         dict(pdf=b"%PDF-other"),
+        dict(sheet=correction.sheet),
         dict(pc_id="pc2"),
     ]:
         with pytest.raises(ApplicationStateConflictError):
@@ -79,3 +80,27 @@ def test_closed_snapshot(override):
         Sheet.model_validate(
             dict(name="Scout", level=4, extraction="manual") | override
         )
+
+
+def test_two_writers_cannot_fork_history(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    scope = Scope(world_id="test", native_world_id="one")
+    ready = Barrier(2, timeout=10)
+
+    def save(hp):
+        ready.wait()
+        try:
+            return append(
+                scope, pc_id="pc1", expected=0, operation_id=uuid4(),
+                sheet=Sheet(name="Scout", level=1, extraction="manual", max_hp=hp),
+                pdf=b"%PDF-example",
+            )
+        except ApplicationStateConflictError:
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(save, [10, 11]))
+    assert results.count(None) == 1
+    assert history(scope, "pc1") == [result for result in results if result]
