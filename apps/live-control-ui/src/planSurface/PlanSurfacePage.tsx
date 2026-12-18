@@ -36,7 +36,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery, planDocumentDraftKey, readSelectedPlanDraft, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOutlineCard, renameOutlineItem, type OutlineAction, createAdventureBranch, addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { cardDisplayName, addOutlineCard, renameOutlineItem, type OutlineAction, createAdventureBranch, addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -164,13 +164,6 @@ function hasAdventureContent(title: string, markdown: string) {
 
 function adventureTitle(value: string): string {
   return value.trim() || "Untitled Adventure";
-}
-
-// Translate only the former generated placeholders. Keep saved Markdown and IDs intact.
-function cardDisplayName(kind: string, title: string) {
-  if (kind === "beat") return title.replace(/^Untitled beat(?= \d+$|$)/, "Untitled parent card");
-  if (kind === "scene") return title.replace(/^Untitled scene(?= \d+$|$)/, "Untitled card");
-  return title;
 }
 
 function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
@@ -2800,14 +2793,25 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     onBlur={event => {
       const name = event.currentTarget.value.trim();
       if (!name || name === renameItem.title) { setRenameId(null); return; }
-      if (renameItem.kind === "scene" && renameItem.id === navigationSceneId && editor
-        && isCurrentEditTarget(true) && !recoveryConflict && !fidelityBlocked && !authoringHoldRef.current) {
-        if (renameFocusedPlanCard(editor, renameItem.id, name)) setRenameId(null);
-        else setCardEditNotice("Could not rename this card.");
-      } else if (!canEditOutline) {
-        setCardEditNotice("Finish saving before renaming this card.");
-      } else {
-        editOutline(active => { renameOutlineItem(active, renameItem.id, name); setRenameId(null); });
+      // Like typing, a title edit can finish while the previous generation autosaves.
+      if (!editor || editor !== editorRef.current || !isCurrentEditTarget(true)
+        || sourceEditingRef.current || recoveryConflict || fidelityBlocked || createUncertain
+        || authoringHoldRef.current || (pendingWriteRef.current && !savingRef.current)) {
+        setCardEditNotice("Resolve the save issue before renaming this card.");
+        return;
+      }
+      try {
+        if (renameItem.kind === "scene") {
+          if (renameItem.id !== navigationSceneId || !renameFocusedPlanCard(editor, renameItem.id, name)) {
+            throw new Error("Could not rename this card.");
+          }
+        } else {
+          withPlanStructureEditing(editor, () => renameOutlineItem(editor, renameItem.id, name));
+        }
+        setRenameId(null);
+        setCardEditNotice(null);
+      } catch (cause) {
+        setCardEditNotice(cause instanceof Error ? cause.message : "Could not rename this card.");
       }
     }} />;
   const insertCard = (id: string, placement: OutlineAction) => editOutline(active => {
@@ -3391,7 +3395,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
-          {status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={documentId ? `adventure-flow:${worldId}:${documentId}` : undefined} visible={true} entries={sceneEntries}
+          {status === "ready" ? <PlanCardDeck key={editorMount} flowMemoryKey={documentId ? `adventure-flow:${worldId}:${documentId}` : undefined} visible={true} entries={sceneEntries}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
             outline={focusedCardEditable && navigationSceneId ? {
               disabled: !canEditOutline,

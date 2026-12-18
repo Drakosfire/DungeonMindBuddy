@@ -458,6 +458,39 @@ it("edits a single card heading inline, cancels with Escape and commits on blur"
   expect(screen.queryByRole("button", {name:"Rename"})).toBeNull();
 });
 
+it.each([true, false])("preserves the parent card title through allocation (blur during save: %s)", async blurDuringSave => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockImplementation(async request => {
+    await gate;
+    return { ...worldPlanRecord("parent-card", worldId), title: request.title, content_status: "draft" as const };
+  });
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  const dom = paper.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  if (blurDuringSave) act(() => { dom.editor.commands.insertContent("Morning fog."); });
+  else fireEvent.change(screen.getByLabelText("Adventure title"), {target:{value:"Morning fog"}});
+  fireEvent.click(screen.getByRole("button", {name:"Untitled parent card"}));
+  const input = screen.getByRole("textbox", {name:"Card title"});
+  fireEvent.change(input, {target:{value:"Harbour"}});
+  await waitFor(() => expect(create).toHaveBeenCalledOnce(), {timeout:2000});
+  if (blurDuringSave) fireEvent.blur(input);
+  await act(async () => { release(); await gate; });
+  await waitFor(() => expect(window.location.search).toContain("parent-card"));
+  if (!blurDuringSave) {
+    expect(screen.getByRole("textbox", {name:"Card title"})).toHaveValue("Harbour");
+    fireEvent.blur(input);
+  }
+  expect(screen.getByRole("button", {name:"Toggle parent card: Harbour"})).toBeVisible();
+  if (blurDuringSave) {
+    await waitFor(() => expect(prepare).toHaveBeenCalled(), {timeout:2000});
+    expect(prepare.mock.calls[0]![0].markdown).toContain("## Harbour");
+  }
+});
+
 it("can switch an untouched starter card to outline import and back", async () => {
   mockSavedPlanForAgent();
   window.history.replaceState({}, "", `/plan?world=${worldId}`);

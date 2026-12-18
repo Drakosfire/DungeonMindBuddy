@@ -188,6 +188,13 @@ function newOpeningScene(editor: Editor, label: string) {
     editor.schema.text(label));
 }
 
+// Translate only the former generated placeholders. Keep saved Markdown and IDs intact.
+export function cardDisplayName(kind: string, title: string) {
+  if (kind === "beat") return title.replace(/^Untitled beat(?= \d+$|$)/, "Untitled parent card");
+  if (kind === "scene") return title.replace(/^Untitled scene(?= \d+$|$)/, "Untitled card");
+  return title;
+}
+
 export type OutlineAction = "after" | "before" | "beat";
 
 function commitCardStructure(editor: Editor, tr: Transaction) {
@@ -208,7 +215,8 @@ export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineA
   const {doc, tr} = editor.state;
   const range = planCardRange(doc, sceneId);
   if (!range) throw new Error("Select a scene in this adventure.");
-  const titles = new Set(doc.content.content.filter(node => node.attrs.playableElementKind).map(node => node.textContent));
+  const titles = new Set(doc.content.content.filter(node => node.attrs.playableElementKind)
+    .map(node => cardDisplayName(node.attrs.playableElementKind, node.textContent)));
   const untitled = (label: string) => {
     let title = label;
     for (let i = 2; titles.has(title); i++) title = label + " " + i;
