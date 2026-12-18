@@ -1,3 +1,4 @@
+import {requestImageLibrary} from './useToolboxImages';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MediaImageWizard, type ImageGenerationPort } from './MediaImageWizard';
@@ -551,4 +552,15 @@ it("requires confirmation, keeps failed images, and removes the thumbnail only a
     expect(remove).toHaveBeenCalledWith(item);
     expect(screen.queryByText("Bridge · Saved")).toBeNull();
   } finally { HTMLDialogElement.prototype.showModal = original; }
+});
+
+it('resumes a collapsed generator in the library without losing its prompt', async () => {
+  const port = createPort();
+  render(<MediaImageWizard port={port} initialPrompt="Keep this draft" onClose={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('tab', {name: 'Image library'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', {name: 'Collapse image studio'}));
+  act(() => { expect(requestImageLibrary()).toBe(false); });
+  expect(screen.getByRole('tab', {name: 'Image library', selected: true})).toHaveFocus();
+  fireEvent.click(screen.getByRole('tab', {name: 'Generation'}));
+  expect(screen.getByDisplayValue('Keep this draft')).toBeVisible();
 });

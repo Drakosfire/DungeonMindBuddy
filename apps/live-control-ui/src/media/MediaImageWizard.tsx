@@ -334,6 +334,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
   const placementLabel = chooseLabel === 'Insert into page' ? 'Place on page' : chooseLabel;
   const phase = placing ? (selectionOnly ? 'Selecting image…' : directPlacement ? 'Placing image…' : placeAfterBlock ? 'Click or drop on a block to place the image after it' : 'Click the page or drop the image to place it') : pending ? 'Generating…' : saving ? 'Saving…' : error ? 'Couldn’t finish — expand for details' : completion || result ? 'Image ready' : 'Ready';
+  const [resumeRequested, setResumeRequested] = useState(false);
   const libraryButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (selectionOnly) return;
@@ -341,14 +342,17 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       if (event.defaultPrevented) return;
       event.preventDefault();
       setCollapsed(false);
-      if (!collapsed) {
-        libraryButton.current?.click();
-        libraryButton.current?.focus();
-      }
+      setResumeRequested(true);
     };
     window.addEventListener(resumeLibrary, resume);
     return () => window.removeEventListener(resumeLibrary, resume);
-  }, [selectionOnly, collapsed]);
+  }, [selectionOnly]);
+  useEffect(() => {
+    if (!resumeRequested || collapsed) return;
+    setResumeRequested(false);
+    libraryButton.current?.click();
+    libraryButton.current?.focus();
+  }, [resumeRequested, collapsed]);
   const studio = <section className={'media-image-wizard' + (collapsed ? ' is-collapsed' : '')} aria-label="Create an image" aria-busy={pending}>
     <header className="media-image-wizard__header" role="toolbar" aria-label="Image Studio controls">
       <h2>Image Studio</h2>
