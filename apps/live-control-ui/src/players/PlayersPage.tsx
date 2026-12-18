@@ -114,14 +114,13 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       <button ref={partyButton} aria-expanded={panel==="party"} aria-controls="pc-party"
         onClick={()=>showPanel(panel==="party"?null:"party")}>Party roster <span>{data?.sheets.length??"…"}</span></button>
       <button className="pc-gold" disabled={loading||!data||data.can_create===false} onClick={e=>void edit("add",e.currentTarget)}>＋ Add player</button>
-      {!data&&<div className="pc-reserve" aria-hidden="true"/>}
-      {selected&&active&&<>
-        <span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
+      {(!data||selected&&active)&&<div className="pc-context" aria-hidden={!data}>
+        <span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{!selected?" · Level —":selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
         <button ref={historyButton} aria-expanded={panel==="history"} aria-controls="pc-history"
-          onClick={()=>showPanel(panel==="history"?null:"history")}>{active.sheet.level==null?"Sheet history":"Level history"}</button>
+          onClick={()=>showPanel(panel==="history"?null:"history")}>{active&&active.sheet.level==null?"Sheet history":"Level history"}</button>
         <button disabled={loading||index!==0} className="pc-upload" onClick={e=>void edit("update",e.currentTarget)}>↑ Upload new sheet</button>
         <button disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;review("source");}}>View source</button>
-      </>}
+      </div>}
     </header>
     {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(failedPc.current??active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}

@@ -35,7 +35,10 @@ it("keeps same-level revisions distinct, compares history and restores current",
   expect(screen.getByText("Inventory").parentElement).not.toHaveAttribute("open");
   const history=screen.getByText("Level history");
   expect(history).toHaveAttribute("aria-expanded","false");
+  const party=screen.getByText("Party roster");
+  fireEvent.click(party);
   fireEvent.click(history);
+  expect(party).toHaveAttribute("aria-expanded","false");
   fireEvent.click(screen.getByRole("button",{name:/Level 5.*v2/}));
   expect(history).toHaveFocus();
   fireEvent.click(history);

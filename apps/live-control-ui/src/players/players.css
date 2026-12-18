@@ -31,7 +31,10 @@
 .pc-tools button[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 .pc-tools button[aria-expanded=true]{border-color:var(--gold);color:var(--gold)}
 .pc-tools .pc-tag{margin-left:auto}
-.pc-reserve{width:min(100%,515px);height:35px}
+.pc-context{display:contents}
+.pc-context[aria-hidden=true]{visibility:hidden}
+.pc-tools button:first-child span{min-width:2ch}
+.pc-tools .pc-tag{min-width:16ch}
 .pc .pc-paper .pc-columns>div+div>h3:first-child{margin-top:0}
 .pc-roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px;max-height:45dvh;overflow:auto;padding:4px}
 .pc-history>button{margin-top:8px}
