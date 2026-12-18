@@ -3,9 +3,16 @@
 from datetime import datetime
 from hashlib import sha256
 import json
+import re
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from apps.live_control_server.services.character_evidence import (
     ExceptionText,
@@ -22,8 +29,19 @@ from src.contracts.character_interpretation import (
     Resolver,
 )
 
-Text = Annotated[str, StringConstraints(pattern=r"\S", max_length=512)]
-Key = Annotated[str, StringConstraints(pattern=r"\S", max_length=128)]
+
+def _safe(value):
+    if "\0" in value:
+        raise ValueError("Invalid control character")
+    return value
+
+
+Text = Annotated[
+    str, StringConstraints(pattern=r"\S", max_length=512), AfterValidator(_safe)
+]
+Key = Annotated[
+    str, StringConstraints(pattern=r"\S", max_length=128), AfterValidator(_safe)
+]
 
 
 class Rename(Record):
@@ -118,6 +136,34 @@ class History(Record):
     decisions: tuple[Acceptance, ...] = ()
 
 
+def _supported(correction, entries, resolver):
+    change = correction.change
+    if correction.assertion:
+        return
+    if not isinstance(change, Relation):
+        raise ValueError("Confirm the change as an owner assertion")
+    source = entries[change.origin]
+    quotes = []
+    for ref in correction.support:
+        if isinstance(ref, str) or not any(
+            not isinstance(parent, str)
+            and parent[0] == ref[0]
+            and parent[1] <= ref[1] < ref[2] <= parent[2]
+            for parent in source.refs
+        ):
+            raise ValueError("Cite the affected entry")
+        quotes.append(resolver.resolve(ref))
+    terms = [change.amount, change.trigger, change.condition]
+    if change.origin != change.destination:
+        terms.append(entries[change.destination].label)
+    for term in terms:
+        if term and not any(
+            re.search(r"(?<![\w.+-])" + re.escape(term) + r"(?!\w|\.\d)", q, re.I)
+            for q in quotes
+        ):
+            raise ValueError("Cite the printed terms or supply an owner assertion")
+
+
 def _apply(reading, decision):
     current = reading.interpretation
     entries = {item.id: item for item in current.entries}
@@ -151,6 +197,8 @@ def _apply(reading, decision):
         seen.add(key)
         for ref in correction.support:
             resolver.resolve(ref)
+        if not isinstance(change, Relation):
+            _supported(correction, entries, resolver)
         if isinstance(change, Rename):
             if key not in entries:
                 raise ValueError("Unknown entry")
@@ -177,6 +225,7 @@ def _apply(reading, decision):
         else:
             if change.origin not in entries or change.destination not in entries:
                 raise ValueError("Unknown link endpoint")
+            _supported(correction, entries, resolver)
             if key not in links and not key.startswith("owner-"):
                 raise ValueError("Unknown link")
             if key in links:

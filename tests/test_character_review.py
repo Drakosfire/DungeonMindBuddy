@@ -51,7 +51,9 @@ def spend(target):
 
 def test_replay_and_retarget_keep_original():
     before = example()
-    first, one = apply(before, spend("e2"))
+    first, one = apply(
+        before, Correction(change=spend("e2").change, assertion="Owner assigns spare")
+    )
     rename = Correction(
         change=Rename(kind="label", target="e0", replacement="Sprint"),
         assertion="Owner wording",
@@ -133,3 +135,22 @@ def test_list_correction_updates_view():
     group, detached = reading.view.groups
     assert group.label == "Choices" and group.entries == ("e2", "e3")
     assert detached.entries == ("e1",)
+
+
+def test_claim_must_be_printed_or_owner_asserted():
+    change = spend("e1").change.model_copy(update={"amount": "900"})
+    for support in [(("0", 7, 19),), (("2", 0, 5),)]:
+        with pytest.raises(ValueError):
+            apply(example(), Correction(change=change, support=support))
+    with pytest.raises(ValueError):
+        apply(example(), spend("e2"))
+    history, reading = apply(
+        example(), Correction(change=change, assertion="Explicit owner override")
+    )
+    assert reading.interpretation.links[0].facts[0].printed == ""
+    assert history.decisions[-1].changes[0].assertion == "Explicit owner override"
+
+
+def test_invalid_owner_text():
+    with pytest.raises(ValueError):
+        Correction(change=spend("e1").change, assertion="bad\0text")
