@@ -846,7 +846,11 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
               </aside>
             </section>
           ) : !toolbar && !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor toolbar={manualActions} key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor onOpenError={resumeLast ? message => {
+            setManualRecord(null);
+            setManualBlocked(false);
+            setError(message);
+          } : undefined} toolbar={manualActions} key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
           {availableRecovery && <section aria-label="Combat draft recovery">
             <p>Local Combat draft available from revision {availableRecovery.base.revision}. Current committed revision: {visibleRecord?.revision}. Recover explicitly; newer server state is never overwritten automatically.</p>
             <button type="button" disabled={busy !== null} onClick={recoverDraft}>Recover local Combat draft</button>
