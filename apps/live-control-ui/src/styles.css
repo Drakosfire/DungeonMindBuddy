@@ -8,13 +8,15 @@
   color: var(--ui-text-primary);
   /* Fallback chrome band until AppChrome publishes the rendered header edge.
      Root scope also reaches ProjectionHost / Author Node portals. */
-  --app-chrome-top: 5.5rem;
+  --workspace-nav-height: 44px;
+  --workspace-action-height: 36px;
+  --app-chrome-top: var(--workspace-nav-height);
   --app-chrome-bottom: 0rem;
   --app-ask-open-height: min(64vh, 680px);
 }
 
 :root:has(.app-chrome-header .surface-context-host) {
-  --app-chrome-top: 8rem;
+  --app-chrome-top: calc(var(--workspace-nav-height) + var(--workspace-action-height));
 }
 
 :root:has(.plan-agent-shell.open) {
@@ -248,20 +250,15 @@ code {
 .app-chrome-header {
   flex: 0 0 auto;
   min-width: 0;
-  margin: 6px 20px;
+  margin: 0;
   position: sticky;
-  top: 6px;
+  top: 0;
   z-index: 20;
   overflow: visible;
 }
 
 .workspace-frame:has(.play-cockpit) {
   --workspace-inline-gutter: 20px;
-}
-
-.workspace-frame:has(.play-cockpit) > .app-chrome-header {
-  margin-inline: var(--workspace-inline-gutter);
-  margin-bottom: 0;
 }
 
 .workspace-frame .app-wrap:has(.play-cockpit) {
@@ -275,6 +272,9 @@ code {
   flex-direction: column;
   min-height: 100%;
   height: 100%;
+}
+.workspace-frame[data-action-row] > .app-chrome-header {
+  min-height: calc(var(--workspace-nav-height) + var(--workspace-action-height));
 }
 .workspace-frame__content {
   flex: 1;
@@ -298,35 +298,6 @@ code {
 .workspace-loading-status__message {
   margin: .5rem 0;
   padding-inline: .75rem;
-}
-
-.app-site-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px;
-  border: 1px solid #2a3142;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-background-app) 94%, transparent);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(10px);
-}
-
-.app-site-nav:has(.app-world-selector__menu),
-.app-site-nav:has(.surface-context-popover__panel),
-.app-site-nav:has(.app-world-graph-status__trigger[aria-expanded="true"]) {
-  position: relative;
-  z-index: 1;
-}
-
-.app-site-nav__routes {
-  display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
 }
 
 .app-world-selector {
@@ -380,39 +351,21 @@ code {
   color: var(--ui-text-primary);
 }
 
-.app-site-nav a {
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid #2a3142;
-  color: #9aa3b5;
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.app-site-nav a:hover {
-  color: var(--ui-text-primary);
-  border-color: #565f89;
-}
-
-.app-site-nav a.active {
-  color: var(--ui-text-primary);
-  border-color: #7aa2f7;
-  background: rgba(122, 162, 247, 0.08);
-}
-
-.app-chrome-header:has(.surface-context-host) .app-site-nav {
-  border-radius: 10px 10px 0 0;
-  box-shadow: none;
-}
-
+/* Both standalone routes and portal-backed workspaces use this band. */
 .app-chrome-header .surface-context-host {
-  margin-bottom: 0;
-  border-radius: 0 0 10px 10px;
-  border-top: none;
-  background: color-mix(in srgb, var(--ui-background-app) 88%, transparent);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  box-sizing: border-box;
+  min-height: var(--workspace-action-height);
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  border-radius: 0;
+  background: var(--ui-background-chrome);
+  box-shadow: none;
+  backdrop-filter: none;
   overflow: visible;
 }
+.app-chrome-header .surface-context-module { padding-block: 0; }
 
 .app-chrome-workspace {
   display: grid;
