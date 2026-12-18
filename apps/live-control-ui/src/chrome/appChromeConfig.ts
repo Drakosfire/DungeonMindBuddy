@@ -39,11 +39,6 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     label: "Graph",
   },
   {
-    route: "ingest",
-    href: "/ingest",
-    label: "Ingest",
-  },
-  {
     route: "players",
     href: "/players",
     label: "Players",

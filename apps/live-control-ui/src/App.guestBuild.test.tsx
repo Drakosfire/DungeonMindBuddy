@@ -229,7 +229,6 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
   for (const [link, heading] of [
-    ["Ingest", "Start with your notes"],
     ["Combat Tracker", "Prepare an encounter"],
   ]) {
     await user.click(within(header).getByRole("link", { name: link, exact: true }));

@@ -63,8 +63,9 @@ Allow larger text and recovery messages to expand the rows when necessary.
   with Find a World. Clear the query on reopen. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World
   controls, before Appearance and account. Only context actions use the
-  separate workspace toolbar. Use the Toolbox icon to keep optional tools
-  off the writing surface.
+  separate workspace toolbar. Build and Adventure contribute Toolbox to
+  the main navigation beside Open document. Keep the trigger and its permissions
+  owned by the active editor. Ingest is available only via source links or direct URLs.
 - In [compact Build](../Reports/REPORT-build-ingestion-r7.md), measure the
   entire distance from viewport top to paper. Target 80px on desktop. Keep type, target, save status and one
   processing action or receipt together. At narrow widths move title editing
