@@ -1,3 +1,4 @@
+import { importWorldImage } from "../media/importWorldImage";
 import { useEffect, useRef, useState } from "react";
 import { authenticatedApiFetch } from "../api/liveApi";
 import type { GraphDepiction, InspectionPin } from "../api/nativeGraphInspection";
@@ -64,14 +65,7 @@ export function GraphDepictions({ entityId, scope, initial }: {
 
   function importImage(file: File, asMap: boolean) {
     void run(async signal => {
-      const world = encodeURIComponent(scope.managed_world_id);
-      const { response } = await authenticatedApiFetch(`/api/live/media/images/worlds/${world}/${asMap ? "import-map" : "import"}`, {
-        method: "POST",
-        body: file,
-        signal,
-      });
-      const image = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(typeof image?.detail === "string" ? image.detail : "Image could not be imported.");
+      const image = await importWorldImage(scope.managed_world_id, file, asMap, signal);
       if (!signal.aborted) setPicker(current => current && {
         ...current,
         images: [image, ...current.images.filter(saved => saved.asset_id !== image.asset_id)],

@@ -1,3 +1,4 @@
+import { importWorldImage } from "./importWorldImage";
 import { useSelectedWorld } from '../selectedWorld/SelectedWorldContext';
 import { guestBuildActive } from '../guestWorld/guestBuildSession';
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
@@ -18,6 +19,7 @@ export type ImageGenerationInput = { prompt: string; model: string; width: numbe
 type CatalogModel = { endpoint_id: string; metadata: Record<string, unknown>; executable_model: string | null; selectable: boolean };
 type CatalogPage = { models: CatalogModel[]; next_cursor: string | null; has_more: boolean; fetched_at: string };
 export type ImageGenerationPort = {
+  upload?: typeof importWorldImage;
   capabilities: (worldId?: string) => Promise<{ configured: boolean; library_ready: boolean; storage_configured: boolean; models: Model[]; default_model_id?: string; map_framing?: string }>;
   catalog?: (cursor?: string, worldId?: string) => Promise<CatalogPage>;
   list: (cursor?: string, worldId?: string) => Promise<{ items: MediaRecord[] }>;
@@ -32,6 +34,7 @@ async function request(path: string, input?: ImageGenerationInput | Record<strin
   return body;
 }
 const livePort: ImageGenerationPort = {
+  upload: importWorldImage,
   capabilities: worldId => request('capabilities' + (worldId ? '?' + new URLSearchParams({world_id: worldId}) : '')), catalog: (cursor, worldId) => {
     const query = new URLSearchParams();
     if (cursor) query.set('cursor', cursor);
@@ -184,7 +187,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     finally { inFlight.current = false; setPending(false); }
   };
   const openLibrary = async (more = false) => {
-    if (libraryBusy) return;
+    if (libraryBusy || uploading) return;
     const sequence = ++browseSequence.current;
     setLibraryBusy(true); setLibraryOpen(true); libraryOpenRef.current = true;
     try {
@@ -203,13 +206,14 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   });
   const reopen = async (id: string) => {
     const sequence = ++browseSequence.current;
+    const access = getNativeGraphAccessGeneration();
     setLibraryBusy(true); setError(''); libraryOpenRef.current = true;
     try {
       const record = await port.get(id);
-      if (sequence !== browseSequence.current) return;
-      const prompt = record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Saved image';
-      const savedModel = record.provenance.model ?? 'flux-2-pro';
-      if (!inFlight.current) {
+      if (sequence !== browseSequence.current || access !== getNativeGraphAccessGeneration()) return;
+      const prompt = record.provenance.authored_prompt ?? record.provenance.prompt ?? (record.provenance.origin === 'import' ? 'Uploaded image' : 'Saved image');
+      const savedModel = record.provenance.model ?? (record.provenance.origin === 'import' ? 'import' : 'flux-2-pro');
+      if (!inFlight.current && record.provenance.origin !== 'import') {
         setPrompt(prompt);
         if (models.some(model => model.id === savedModel)) setModelId(savedModel);
         const settings = record.provenance.settings;
@@ -225,6 +229,32 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       setView('preview'); setLibraryOpen(false);
     } catch (error) { if (sequence === browseSequence.current) setError(error instanceof Error ? error.message : 'This image could not be opened.'); }
     finally { if (sequence === browseSequence.current) setLibraryBusy(false); }
+  };
+  const imageFile = useRef<HTMLInputElement>(null);
+  const mapFile = useRef<HTMLInputElement>(null);
+  const uploadController = useRef<AbortController | null>(null);
+  const [uploading, setUploading] = useState(false);
+  useEffect(() => () => uploadController.current?.abort(), []);
+  const upload = async (file: File, asMap: boolean) => {
+    if (!worldId || !port.upload || guest || !libraryReady || libraryBusy || uploadController.current) return;
+    const controller = new AbortController();
+    uploadController.current = controller;
+    const sequence = ++browseSequence.current;
+    const generation = getNativeGraphAccessGeneration();
+    const active = () => !controller.signal.aborted && sequence === browseSequence.current && generation === getNativeGraphAccessGeneration();
+    setUploading(true);
+    setError('');
+    try {
+      const image = await port.upload(worldId, file, asMap, controller.signal);
+      if (!active()) return;
+      setLibrary(items => [image, ...items.filter(item => item.asset_id !== image.asset_id)]);
+      await reopen(image.asset_id);
+    } catch (reason) {
+      if (active()) setError(reason instanceof Error ? reason.message : 'Upload failed. Try again.');
+    } finally {
+      uploadController.current = null;
+      if (mounted.current) setUploading(false);
+    }
   };
   const saveImage = async (id: string) => {
     if (saveBusy.current) return;
@@ -262,7 +292,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       <p className="media-image-wizard__phase" role="status" title={phase}>{phase}</p>
       <div className="media-image-wizard__actions">
         {placing && <button type="button" onClick={cancelPlacement}>Cancel placement</button>}
-        {libraryOpen && <button type="button" autoFocus={initialView === "library"} onClick={showCreate}>Back to studio</button>}
+        {libraryOpen && <button type="button" autoFocus={initialView === "library"} disabled={uploading} onClick={showCreate}>Back to studio</button>}
       {completion && (collapsed || libraryOpen || !result?.images.some(image => image.asset_id === completion.asset_id)) && <button type="button" disabled={placing || saving !== null} onClick={() => { setCollapsed(false); void reopen(completion.asset_id); }} aria-label="Open generated image in library">View generated image</button>}
       {!collapsed && !libraryOpen && <>
         <button type="button" disabled={pending || placing || saving !== null || !configured || !libraryReady || !model || !prompt.trim()} onClick={submit} aria-label={pending ? 'Generating your image…' : result ? 'Generate another image' : 'Generate image'} title={result ? 'Generate another image' : 'Generate image'}>{pending ? 'Generating…' : result ? 'Regenerate' : 'Generate'}</button>
@@ -294,12 +324,28 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     </header>
     <div className="media-image-wizard__body" hidden={collapsed}>
     {libraryOpen && <section className="media-image-wizard__library" aria-label="Image library"><h3>Your images</h3>
-      {libraryBusy && <p role="status">Loading images…</p>}
-      {library.length === 0 && !libraryBusy && <p>No images yet. Generate your first image to begin.</p>}
-      <div className="media-image-wizard__grid">{library.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy} onClick={() => reopen(record.asset_id)}>
+      {worldId && !guest && port.upload && libraryReady && !initialLibraryPending.current && <>
+        {[false, true].map(asMap => {
+          const label = asMap ? "Upload map" : "Upload image";
+          const input = asMap ? mapFile : imageFile;
+          return <span key={label}>
+            <button type="button" disabled={libraryBusy || uploading || pending} onClick={() => input.current?.click()}>{label}</button>{" "}
+            <input ref={input} hidden type="file" aria-label={label} accept="image/png,image/jpeg,image/webp"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file, asMap);
+              }} />
+          </span>;
+        })}
+        <p>PNG, JPEG or WebP up to 10 MB. Uploaded to your private World library.</p>
+      </>}
+      {uploading ? <p role="status">Uploading…</p> : libraryBusy && <p role="status">Loading images…</p>}
+      {library.length === 0 && !libraryBusy && !uploading && <p>No images yet.</p>}
+      <div className="media-image-wizard__grid">{library.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
         <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : 'Not yet on CDN'}</span>
       </button>)}</div>
-      {library.length > 0 && <button type="button" disabled={libraryBusy} onClick={() => openLibrary(true)}>More images</button>}
+      {library.length > 0 && <button type="button" disabled={libraryBusy || uploading} onClick={() => openLibrary(true)}>More images</button>}
       </section>}
     {!libraryReady && models.length > 0 && <p role="status">The media library needs database setup before generation.</p>}
     {error && <p role="alert">{error}</p>}
