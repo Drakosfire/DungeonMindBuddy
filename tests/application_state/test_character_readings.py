@@ -174,7 +174,9 @@ def test_parallel_review(application_state_dsn):
 def test_changed_draft_does_not_replace_decisions(application_state_dsn):
     from application_state.errors import ApplicationStateValidationError
 
-    _, pin, original = fixture()
+    from apps.live_control_server.services.character_storage import inventory
+
+    scope, pin, original = fixture()
     base = stage(pin, original, recheck=allowed)
     first = publish(
         pin, base=base, expected=None, operation_id=uuid4(), changes=(), recheck=allowed
@@ -203,6 +205,8 @@ def test_changed_draft_does_not_replace_decisions(application_state_dsn):
     with pytest.raises(ApplicationStateValidationError):
         publish(pin, base=base, **request)
     assert load(pin)[1] == first
+    row, = inventory(scope, pin.owner_id)
+    assert row["base"] == base and row["version"] == first.interpretation.version
 
 
 def test_staged_alternative_is_readable_and_literal_escapes_survive(
