@@ -391,6 +391,12 @@ it("edits the starter outline from both right-click menus and keeps selection af
   const scenes = () => screen.getAllByRole("button", {name:/^Show scene:/});
   expect(scenes()).toHaveLength(2);
   expect(scenes()[1]).toHaveAttribute("aria-current", "true");
+  act(() => { editor.commands.undo(); });
+  expect(scenes()).toHaveLength(1);
+  expect(screen.getByRole("button", {name:"Import outline"})).toBeVisible();
+  act(() => { editor.commands.redo(); });
+  expect(scenes()).toHaveLength(2);
+  fireEvent.click(scenes()[1]);
   expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   act(() => { editor.commands.insertContent("A boat appears."); });
   fireEvent.doubleClick(scenes()[1]);

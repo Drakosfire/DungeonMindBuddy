@@ -69,3 +69,13 @@ it("indexes choices once and preserves scene, beat and option order", () => {
   expect(entries[99].paths.map(p => p.sceneId)).toEqual(["s1", "s0"]);
   expect(read.mock.calls.length).toBeLessThanOrEqual(100);
 });
+
+it("keeps direct links fixed and opens a beat at its new first scene after insertion", () => {
+  const beat: WorldPlanCardNode = { ...scene, id: "beat:town", kind: "beat", title: "Town", parentId: null };
+  const gate = { ...scene, id: "scene:gate", parentId: beat.id };
+  const road = { ...gate, id: "scene:road" };
+  const choice: WorldPlanCardNode = { ...scene, kind: "choice", sceneId: gate.id,
+    children: [{ ...scene, kind: "option", activates: [beat.id, gate.id] }] };
+  const entries = planSceneEntries([road, gate], [beat, road, gate, choice]);
+  expect(entries[1].paths.map(path => [path.targetId, path.sceneId])).toEqual([[beat.id, road.id], [gate.id, gate.id]]);
+});

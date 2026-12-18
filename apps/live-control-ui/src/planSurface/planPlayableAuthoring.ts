@@ -10,7 +10,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { withPlanStructureEditing, cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
+import { withoutEmptySceneLines, withPlanStructureEditing, cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -139,13 +139,6 @@ export function promotePlanHeading(editor: Editor,kind: Kind,expectedState: Edit
   if(!editor.state.doc.eq(tr.doc))throw new Error('The current editor scope refused this structure change. Open Document.');
   editor.view.focus();
   return id;
-}
-
-// Markdown omits a card's empty typing line. Keep all text, marks and other blocks exact.
-function withoutEmptySceneLines(doc: PMNode) {
-  const blocks = doc.content.content;
-  return doc.type.create(doc.attrs, blocks.filter((node, i) =>
-    !(node.eq(doc.type.schema.nodes.paragraph.create()) && blocks[i - 1]?.attrs.playableElementKind === "scene")));
 }
 
 function verifyRoundtrip(editor: Editor, doc: PMNode) {
