@@ -276,6 +276,7 @@
       "apps/live-control-ui/src/media/OriginalImageDownload.test.tsx",
       "apps/live-control-ui/src/media/PreparedBuildImage.test.tsx",
       "apps/live-control-ui/src/media/documentMediaBridge.test.ts",
+      "apps/live-control-ui/src/media/importWorldImage.test.ts",
       "apps/live-control-ui/src/media/privateArtworkRoundTrip.test.tsx",
       "apps/live-control-ui/src/media/useSavedMediaImage.test.tsx",
       "apps/live-control-ui/src/modules/IngestionModule.savedRuns.test.tsx",
