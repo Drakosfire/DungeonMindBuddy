@@ -3514,8 +3514,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
                     setEditorGeneration(value => value + 1);
                     return;
                   }
-                  // Undo before allocation must leave a truly empty draft, including for the autosave timer.
-                  if (startsWithCard && !documentIdRef.current && !savingRef.current && !createUncertain
+                  // A title-only allocation still has no saved body. Undo must leave it empty.
+                  if (startsWithCard && (!documentIdRef.current || savedBasis.status === "server-draft")
+                    && !serverMarkdownRef.current && !savingRef.current && !createUncertain
                     && !pendingWriteRef.current && next.trim() === starterMarkdown.trim()) next = "";
                   const nextImport = verifiedImport ?? markdownToTiptapDoc(next);
                   // getLiveFidelityWarnings already checked this editor snapshot before export.

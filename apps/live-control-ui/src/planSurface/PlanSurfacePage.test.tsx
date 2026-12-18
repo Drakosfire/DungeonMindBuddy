@@ -340,7 +340,7 @@ it.each(["blank", "saved"])("resumes a pending first save before leaving a rejec
   expect(read).toHaveBeenCalledTimes(1);
 });
 
-it("opens an editable starter card without allocating a document and autosaves its first text", async () => {
+it.each([false, true])("opens an editable starter card and autosaves its first text (title first: %s)", async titleFirst => {
   mockSavedPlanForAgent();
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockImplementation(async request => ({
@@ -353,11 +353,17 @@ it("opens an editable starter card without allocating a document and autosaves i
   expect(screen.queryByRole("button", { name: "Prepare for Play" })).toBeNull();
   expect(create).not.toHaveBeenCalled();
   const { editor } = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  if (titleFirst) {
+    fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Ferry" } });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce(), {timeout: 2000});
+    await screen.findByText("Saved");
+  }
   expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   act(() => { editor.commands.insertContent("The ferryman waits."); });
   act(() => { editor.commands.undo(); });
   expect(screen.getByRole("button", { name: "Import outline" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Save Adventure" })).toBeDisabled();
+  if (!titleFirst) expect(screen.getByRole("button", { name: "Save Adventure" })).toBeDisabled();
+  else expect(screen.getByText("Saved")).toBeVisible();
   act(() => { editor.commands.redo(); });
   await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout: 2500});
   expect(create).toHaveBeenCalledOnce();
