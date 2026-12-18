@@ -1,6 +1,6 @@
 # Semantic character interpretation
 
-**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · C2 next**
+**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · C3 next**
 [Roadmap index](README.md) · [Players foundation](../Plans/ROADMAP-players.md) · [Buddy design patterns](../Guides/GUIDE-buddy-design-patterns.md)
 
 A GM should be able to find an ability, see what it costs, check when it
@@ -203,3 +203,19 @@ synthetic fixtures, ambiguity table and adapter limits. C2 owns the ordered
 evidence implementation and executable round-trip checks. Preserve source
 offsets and joins before qualification. No provider runs or live roster
 writes belong in C2.
+
+## C2 evidence and C3 handoff
+
+Use the [offline adapter](../../apps/live_control_server/services/character_evidence.py)
+with an authorized, bounded PDF and exact source pin. It preserves widget
+order, hierarchy and blank values. For visual transcription provide a complete
+review of the same revision in reading order. Unsupported controls, missing
+pages and readable fallback text remain private review items outside citable
+spans. Never treat an empty extraction as a complete character.
+
+Recompute the canonical input digest over evidence and unresolved items before
+accepting or reusing interpretations. Include further human edits in the
+reviewed input bundle when C5 adds correction storage. C3 must independently
+check coverage against the original document, including unsupported fields,
+and freeze the evaluation plan before any candidate runs. No hosted reads
+or writes are connected to this adapter yet.
