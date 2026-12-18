@@ -64,7 +64,8 @@
 .app-world-graph-status__notice { flex: 1 0 100%; color: var(--ui-text-secondary); font-size: .8rem; line-height: 1.4; }
 @media (max-width: 900px) {
   .app-site-nav.app-site-nav--compact, .app-nav-utilities { flex-wrap: wrap; }
-  .app-site-nav.app-site-nav--compact[data-expanded="true"] { flex-wrap: wrap; }
+  .app-nav-utilities { flex-basis: 100%; }
+  .app-nav-world-context .app-world-selector__menu { left: 0; right: auto; }
   .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { flex: 1 0 calc(100% - 44px); box-sizing: border-box; flex-wrap: wrap; overflow: visible; }
 }
 @media (max-width: 600px) {
@@ -73,9 +74,9 @@
   .app-nav-utilities { flex: 1 1 100%; justify-content: flex-start; gap: 6px; }
   .app-nav-utilities .app-nav-account { margin-inline-start: auto; }
   .app-nav-world-context { display: contents; }
-  .app-nav-world-context .app-world-selector { flex: 0 1 auto; }
+  .app-nav-world-context .app-world-selector { flex: 1 1 72px; max-width: 150px; }
   .app-site-nav--compact .app-site-nav__routes a { padding-inline: .45rem; }
-  .app-nav-world-context .app-world-selector > button { max-width: min(150px, 100%); }
+  .app-nav-world-context .app-world-selector > button { max-width: 100%; }
   .app-nav-world-context .app-world-graph-status { margin-inline-start: 0; }
   .app-nav-world-context .app-world-graph-status__prefix { display: none; }
 }
@@ -148,7 +149,7 @@
   background: var(--ui-background-ops);
   border-color: var(--ui-border-subtle);
 }
-[data-buddy-theme="wayfinder"] .app-site-nav--compact :is(button, a):focus-visible {
+[data-buddy-theme="wayfinder"] .app-site-nav--compact button:focus-visible {
   outline: 2px solid var(--ui-accent-action);
   outline-offset: 2px;
 }
@@ -191,7 +192,7 @@
 .app-nav-world-context .app-world-selector__menu input { box-sizing: border-box; width: 100%; min-width: 0; }
 @media (max-width: 480px) {
   .app-nav-world-context .app-world-selector__menu {
-    width: 100%; min-width: 0; max-width: 100%;
+    width: calc(100vw - 32px); min-width: 0; max-width: calc(100vw - 32px);
   }
 }
 @media (max-width: 480px) and (max-height: 500px) {

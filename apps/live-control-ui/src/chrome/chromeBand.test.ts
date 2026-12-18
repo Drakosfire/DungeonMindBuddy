@@ -15,7 +15,10 @@ describe("app chrome band", () => {
     expect(css).toContain("--workspace-nav-height: 44px");
     expect(css).toContain("--workspace-action-height: 36px");
     expect(css).toContain("min-height: var(--workspace-action-height)");
-    expect(readCss("chrome/CompactAppNavigation.css")).toContain("min-height: var(--workspace-nav-height)");
+    const nav = readCss("chrome/CompactAppNavigation.css");
+    expect(nav).toContain("min-height: var(--workspace-nav-height)");
+    expect(nav).toMatch(/routes a:focus-visible\s*\{[^}]*outline-offset: -3px/);
+    expect(nav).not.toContain('.app-site-nav--compact :is(button, a):focus-visible');
     expect(readCss("buildSurface/buildAuthoring.css")).not.toContain(".app-site-nav__routes");
   });
 
