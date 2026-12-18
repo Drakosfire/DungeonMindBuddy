@@ -44,7 +44,13 @@ def data():
             "from": start,
             "to": end,
             "refs": refs,
-            "facts": [fact("amount", amount, refs), *other],
+            "facts": [
+                dict(
+                    fact("amount", amount, refs),
+                    printed="one" if amount == 1 else str(amount),
+                ),
+                *other,
+            ],
         }
 
     return dict(
@@ -108,6 +114,12 @@ def test_round_trip(data):
     reading = decode(data)
     assert CharacterReading.model_validate_json(reading.model_dump_json()) == reading
     resolver = Resolver(reading.evidence)
+    assert [link.facts[0].printed for link in reading.interpretation.links] == [
+        "one",
+        "one",
+        "one",
+        "all",
+    ]
     entries = reading.interpretation.entries
     assert "".join(map(resolver.resolve, entries[2].refs)) == "Brace spends one spark."
     assert [e.id for e in entries if e.label == "Brace"] == ["3", "5"]
@@ -160,6 +172,7 @@ def test_invalid_ref(data, ref):
         lambda i: i["source"].update(revision=2),
         lambda i: i["entries"][0].update(id="2"),
         lambda i: i["links"][0].update(to="missing"),
+        lambda i: i["links"][0].update(id="1"),
         lambda i: i["links"][2].update(kind="contains"),
         lambda i: i["links"][2]["facts"].append(i["links"][3]["facts"][1]),
         lambda i: i["entries"][0]["facts"][2].update(value=0),
@@ -170,4 +183,15 @@ def test_invalid_ref(data, ref):
 def test_invalid_reading(data, change):
     change(data["interpretation"])
     with pytest.raises(ValidationError):
+        decode(data)
+
+
+@pytest.mark.parametrize("positions", [(1, 0), (0, 2), (13, 14)])
+def test_widget_occurrences(data, positions):
+    spans = data["evidence"]["spans"]
+    spans[0]["locator"]["field"] = "Notes"
+    decode(data)
+    for span, position in zip(spans[2:], positions):
+        span["locator"]["occurrence"] = position
+    with pytest.raises(ValidationError, match="widget occurrence"):
         decode(data)

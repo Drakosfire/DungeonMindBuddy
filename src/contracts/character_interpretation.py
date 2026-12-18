@@ -1,5 +1,6 @@
 """Private, revision-scoped character evidence. No game rules or persistence."""
 
+from collections import Counter
 from graphlib import TopologicalSorter
 from typing import Annotated, Literal, Self
 
@@ -82,6 +83,13 @@ class Evidence(Record):
     def ordered(self) -> Self:
         unique(span.id for span in self.spans)
         unique((span.page, span.locator) for span in self.spans)
+        counts = Counter()
+        for span in self.spans:
+            if isinstance(span.locator, Widget):
+                key = span.page, span.locator.field
+                if span.locator.occurrence != counts[key]:
+                    raise ValueError("Unexpected widget occurrence")
+                counts[key] += 1
         for a, b in zip(self.spans, self.spans[1:]):
             if a.ordinal >= b.ordinal or a.page > b.page:
                 raise ValueError("Out of order spans")
@@ -196,7 +204,7 @@ class Interpretation(Record):
     @model_validator(mode="after")
     def local(self) -> Self:
         ids = unique(e.id for e in self.entries)
-        unique(link.id for link in self.links)
+        unique([*ids, *(link.id for link in self.links)])
         graph = TopologicalSorter()
         for link in self.links:
             if link.origin not in ids or link.to not in ids:
