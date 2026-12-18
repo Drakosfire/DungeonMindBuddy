@@ -319,6 +319,7 @@
       "apps/live-control-ui/src/planSurface/components/BuddyActivity.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyContextTrace.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyContextTraceLoader.test.tsx",
+      "apps/live-control-ui/src/planSurface/components/BuddyContextTraceRecovery.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyHistoricalSourcePassage.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyPromptInspector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyTurnInspection.test.tsx",
