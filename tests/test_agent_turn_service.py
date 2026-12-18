@@ -7253,3 +7253,54 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
         conversation_service=durable, operator_subject='owner',
         native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner"),
     ) == "completed"
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize("lookup", ["history", "reconcile"])
+def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, current, lookup):
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from application_state.agent_conversation import service
+    from application_state.errors import ApplicationStateMigrationError
+
+    conn = object()
+    unit = Mock(return_value=nullcontext(conn))
+    monkeypatch.setattr(service, "unit_of_work", unit)
+    monkeypatch.setattr(service, "_ready_dsn", lambda: pytest.fail("separate readiness connection"))
+    check = Mock(side_effect=None if current else ApplicationStateMigrationError("outdated"))
+    monkeypatch.setattr(service, "assert_connection_at_head", check)
+    row = object()
+    history = lookup == "history"
+    read = Mock(return_value=([row], False) if history else None)
+    monkeypatch.setattr(service.repo, "list_turn_page" if history else "get_turn_by_world_key", read)
+    authorize = Mock()
+    validate = Mock()
+    owner = service.AgentConversationService(authorize_transaction=authorize, validate_transaction=validate)
+    key = uuid4()
+
+    def fetch():
+        if history:
+            return owner.list_turns("world", key, opening=True)
+        return owner.reconcile_turn("world", key, SimpleNamespace(world_id="world"))
+
+    if current:
+        if history:
+            assert fetch() == [row]
+            read.assert_called_once_with(conn, "world", key, limit=50,
+                                         before_sequence=None, lookahead=False, opening=True)
+        else:
+            assert fetch() is None
+            read.assert_called_once_with(conn, "world", key)
+    else:
+        with pytest.raises(ApplicationStateMigrationError):
+            fetch()
+        read.assert_not_called()
+    unit.assert_called_once()
+    check.assert_called_once_with(conn)
+    if current:
+        authorize.assert_called_once_with(conn, read_only=False)
+        validate.assert_called_once_with(conn)
+    else:
+        authorize.assert_not_called()
+        validate.assert_not_called()
