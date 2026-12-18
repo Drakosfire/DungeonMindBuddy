@@ -5792,6 +5792,7 @@ describe("World Plan conversation consumer", () => {
     harness.host = document.createElement("div");
     document.body.appendChild(harness.host);
     await mountComponent(8);
+    expect(await screen.findByText("Current C question")).toBeInTheDocument();
     const recovery = await screen.findByText("Saved request recovery · 1");
     expect(screen.queryByText(/Needs attention ·/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry saved Ask" })).not.toBeInTheDocument();
@@ -5804,7 +5805,6 @@ describe("World Plan conversation consumer", () => {
     expect(sent).toHaveLength(1);
     expect(localStorage.getItem(storedKey)).toBe(storedRaw);
     expect(pendingAskKeys()).toEqual([storedKey]);
-    expect(await screen.findByText("Current C question")).toBeInTheDocument();
     expect(screen.getByText("Current C answer")).toBeInTheDocument();
     expect(localStorage.getItem(localKey)).toBe(legacyBytes);
     expect(harness.agent.updateThread).not.toHaveBeenCalled();
