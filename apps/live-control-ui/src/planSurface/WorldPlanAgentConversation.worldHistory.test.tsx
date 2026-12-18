@@ -6753,6 +6753,11 @@ it.each(['applied', 'discarded'] as const)('shows terminal Adventure review %s w
   expect(screen.getByText(state === 'applied' ? 'Suggestion saved on the Plan.' : 'Suggestion discarded.')).toBeVisible();
   expect(screen.queryByText('Proposed text')).toBeNull();
   expect(api.getHistory).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Trace', {selector:'summary'}));
+  await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(1));
+  await act(async () => { await api.getHistory.mock.results[0]!.value; });
+  expect(screen.getByText(state === 'applied' ? 'Suggestion saved on the Plan.' : 'Suggestion discarded.')).toBeVisible();
+  expect(screen.queryByText('Proposed text')).toBeNull();
 });
 
 it('shows native citations on initial lightweight history without opening Details',async()=>{
