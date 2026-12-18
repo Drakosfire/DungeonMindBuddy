@@ -1,3 +1,4 @@
+import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { compactBuild } from "./buildAuthoring";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import {useWorkingTarget, type ReadWorkingTarget} from "../agentInteraction/workingTarget";
@@ -247,13 +248,14 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
   const [resetGeneration, setResetGeneration] = useState(0);
   const [discardError, setDiscardError] = useState(false);
   const hasBody = hasDraftBody(draft);
-  const canSave = Boolean(hasBody || draft.title.trim());
+  const draftIssue = markdownDraftIssues(draft.content)[0];
+  const canSave = !draftIssue && Boolean(hasBody || draft.title.trim());
   const enrolled = !!worldId && !guestBuildActive() && (draft.allocation
     ? draft.allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true");
   // Only a new edit can allocate a page. Opening a local draft or recovering
   // an interrupted allocation must never replay a creation request.
   const initialGeneration = useRef(draft.generation ?? 0);
-  const automatic = compactBuild() && enrolled && !draft.allocation && !unassigned &&
+  const automatic = !draftIssue && compactBuild() && enrolled && !draft.allocation && !unassigned &&
     loadStatus !== "error" && hasBody && (draft.generation ?? 0) !== initialGeneration.current;
   useEffect(() => {
     if (!automatic || saving || saveError || isLoading || browserStorageUnavailable || !editor) return;
@@ -277,7 +279,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
       window.clearTimeout(timer);
     };
   }, [automatic, saving, saveError, isLoading, browserStorageUnavailable, editor, draft, formId]);
-  const changed = canSave || !!draft.allocation;
+  const changed = canSave || !!draftIssue || !!draft.allocation;
 
   const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
   const readWorkingTarget = useWorkingTarget({
@@ -317,6 +319,7 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
         {draft.allocation && !saving && <p role="alert">
           {saveError ?? "First save interrupted."} Your draft is here. Choose {enrolled ? "Create page" : "Save page"} to retry with the same title.
         </p>}
+        {draftIssue && <p role="status">Keep editing. {draftIssue}</p>}
         <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
           if (!canSave || saving) return;

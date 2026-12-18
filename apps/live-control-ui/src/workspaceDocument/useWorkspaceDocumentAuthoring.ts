@@ -19,7 +19,7 @@ import type {
 } from "../api/types";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { hasBlockingMarkdownImportDiagnostics, hasImportWarnings, markdownToTiptapDoc, type MarkdownImportResult } from "../tiptap/markdown/markdownToTiptap";
-import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
+import { markdownDraftIssues, semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
 import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import {
   buildInitialWorkspaceDocumentLocalState,
@@ -398,7 +398,7 @@ export function useWorkspaceDocumentAuthoring(
     let projectionError: unknown;
     try { if (composing) projected = projectPresentation(tiptapJson, current.exported_markdown, current.page_presentation_pending ? markdownToTiptapDoc(current.exported_markdown).doc : current.tiptap_json as JSONContent, current.page_presentation, retainedPlainBase); }
     catch (error) { projectionError = error; }
-    const serializationUnsafe = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson)).length > 0;
+    const serializationUnsafe = markdownDraftIssues(flattenPresentation(tiptapJson)).length > 0;
     const projectionPending = Boolean(projectionError) && !serializationUnsafe;
     const sourceHasBlockingImport = snap != null && sourceBlocksSave(snap.markdown);
     // When editor JSON is outside the supported Markdown grammar, or the loaded
@@ -699,11 +699,11 @@ export function useWorkspaceDocumentAuthoring(
       || (snapshot.page_presentation != null && (args.supportsPagePresentation || snapshot.page_presentation.items.every(item => item.kind === "block")));
     const tiptapJson = editor.getJSON();
     const flat = flattenPresentation(tiptapJson);
-    const serializationDiagnostics = semanticMarkdownSerializationDiagnostics(flat);
+    const serializationDiagnostics = markdownDraftIssues(flat);
     if (serializationDiagnostics.length > 0) {
       dispatch({
         type: "SAVE_FAILED",
-        message: `This edit cannot be represented safely as Markdown. ${serializationDiagnostics[0].message}`,
+        message: `This edit cannot be represented safely as Markdown. ${serializationDiagnostics[0]}`,
       });
       return;
     }

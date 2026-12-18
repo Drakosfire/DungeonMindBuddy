@@ -1827,6 +1827,34 @@ describe("BuildSurfacePage", () => {
     } finally { user.mockRestore(); hostedWorld.mockRestore(); }
   });
 
+  it("keeps a trailing line break in a Build draft across reload until typing resumes", async () => {
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    vi.stubEnv("VITE_BUILD_AUTHORING","1");
+    vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const open = () => render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
+      <BuildEmptyLanding authenticated worldId="elderwyld" draftScope="temporary-break" saving={false}
+        actionsHost={host} loadStatus="empty"/>
+    </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
+    try {
+      const first = open();
+      const body = async () => await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      const original = await body();
+      act(() => { original.editor.chain().insertContent("First line").setHardBreak().run(); });
+      expect(screen.getByText(/trailing hard break/)).toBeVisible();
+      first.unmount();
+      open();
+      const restored = await body();
+      expect(restored.editor.state.doc.lastChild?.lastChild?.type.name).toBe("hardBreak");
+      expect(screen.getByRole("button",{name:"Create page"})).toBeDisabled();
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+      act(() => { restored.editor.commands.insertContentAt(restored.editor.state.doc.content.size - 1, "Next line"); });
+      expect(screen.queryByText(/trailing hard break/)).toBeNull();
+      expect(restored).toHaveTextContent("Next line");
+    } finally { host.remove(); vi.unstubAllEnvs(); }
+  });
+
   it.each(["empty","error"] as const)("offers explicit creation for a restored draft without replay (%s)", async status => {
     vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
     vi.stubEnv("VITE_BUILD_AUTHORING","1");

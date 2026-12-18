@@ -4410,7 +4410,7 @@ it("preserves unsupported source and recovery bytes and refuses Save before prep
   expect(readSelectedPlanDraft(recoveryKey)).toBe(recoveryBytes);
 });
 
-it("reverts an editor transaction that the semantic Markdown serializer cannot preserve", async () => {
+it("continues writing after Shift Enter in a heading without resetting the editor", async () => {
   mockSavedPlanForAgent();
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("prepare must not be called"));
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockRejectedValue(new Error("commit must not be called"));
@@ -4437,17 +4437,16 @@ it("reverts an editor transaction that the semantic Markdown serializer cannot p
   selection?.addRange(range);
   fireEvent.mouseUp(proseMirror);
 
-  const recoveryKey = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const originalRecovery = readSelectedPlanDraft(recoveryKey);
+  const editor = (proseMirror as HTMLElement & {editor: Editor}).editor;
+  editor.view.setProps({handleScrollToSelection: () => true});
+  act(() => { editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1); });
   fireEvent.keyDown(proseMirror, { key: "Enter", code: "Enter", shiftKey: true });
-
-  expect(await screen.findByRole("alert")).toHaveTextContent(/edit was reverted to protect the saved Plan/i);
-  expect(screen.getByRole("alert")).toHaveTextContent(/Hard breaks in headings/i);
-  expect(readSelectedPlanDraft(recoveryKey)).toBe(originalRecovery);
-  const restoredEditor = editorSurface.querySelector(".ProseMirror") as HTMLElement;
-  expect(restoredEditor).not.toBe(proseMirror);
-  expect(restoredEditor).toHaveTextContent("The keeper waits beneath the black arch.");
-  expect(restoredEditor.querySelector("br")).not.toBeInTheDocument();
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  act(() => { editor.commands.insertContent("New paragraph."); });
+  expect(editorSurface.querySelector(".ProseMirror")).toBe(proseMirror);
+  expect(proseMirror).toHaveTextContent("New paragraph.");
+  expect(proseMirror).toHaveTextContent("The keeper waits beneath the black arch.");
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(prepare).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
 });
