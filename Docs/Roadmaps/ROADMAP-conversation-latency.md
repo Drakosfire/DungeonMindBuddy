@@ -41,3 +41,14 @@ The earlier refresh overlaps generation. Do not add overlapping intervals.
    Record sample counts, median, p95, visible transitions, answer checks,
    failures and release revisions. Verify shared changes in Build. Continue
    until remaining costs have measured explanations.
+
+## Terminal reply delivery
+
+The Plan writer emits context readiness immediately before generation.
+That signal cannot establish when the busy indicator disappeared. In the
+disposable run, a usable answer waited behind the 1835 ms transcript read.
+For fresh, validated Plan replies without streamed prose, use the existing
+preview while waiting for history. Require the original active conversation,
+scope and presentation fence. Replays and mismatches stay on the saved path.
+Only the correlated history row supplies citations and the saved-render mark.
+This changes delivery after preparation. Measure it separately from readiness.

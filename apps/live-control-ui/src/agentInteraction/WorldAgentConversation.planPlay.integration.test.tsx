@@ -3041,6 +3041,41 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postTurn).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a validated Plan answer before delayed history and replaces it once", async () => {
+    let saved: WorldAgentConversationHistoryResponse | undefined;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => {
+      if (!saved) return history();
+      await pending;
+      return saved;
+    });
+    vi.mocked(postWorldPlanAgentTurn).mockImplementation(async (request, _progress, transport) => {
+      transport?.onDispatch?.();
+      const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+      saved = {...history(), schema:"dmb_agent_conversation_history_v3", turns:[{
+        ...turn("plan", 1, "Late Plan answer"), turn_id:"44444444-4444-4444-8444-444444444444",
+        idempotency_key, user_text:request.message,
+      }]};
+      transport?.onTerminal?.();
+      return planResponse(request);
+    });
+    render(<Harness initial="plan" />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    await disablePlanWorldFacts();
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target:{value:"Show the saved answer"}});
+    fireEvent.click(screen.getByRole("button", {name:"Send message"}));
+    const preview = await screen.findByText("Late Plan answer");
+    expect(preview.closest("[data-plan-reply-preview]")).toBeTruthy();
+    expect(performance.getEntriesByName("buddy-reply:plan:saved-reply-render")).toHaveLength(0);
+    await act(async () => { release(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+    await waitFor(() => expect(performance.getEntriesByName("buddy-reply:plan:saved-reply-render")).toHaveLength(1));
+    expect(screen.getAllByText("Late Plan answer")).toHaveLength(1);
+    expect(document.querySelector("[data-plan-reply-preview]")).toBeNull();
+  });
+
   it.each([
     ["plan", false, true], ["plan", true, true], ["play", false, true],
     ["plan", false, false], ["play", false, false],

@@ -4831,6 +4831,17 @@ export function WorldPlanAgentConversation({
       }
 
       keepPreviewUntilHistory = streamedPlanTurn.current === envelope.request.turn_id;
+      // A terminal-only writer can finish before the active-message page arrives.
+      // Use the preview slot until history supplies the durable row and citations.
+      if (!keepPreviewUntilHistory && prosePaint && canPresentProse() && timing === replyTiming.current
+        && originConversationId === validation.value.conversationId
+        && (!origin.conversationId || origin.conversationId === originConversationId)
+        && historySnapshotRef.current?.active_conversation_id === originConversationId
+        && !validation.value.replayed && validation.value.answer.trim()) {
+        streamedPlanTurn.current = envelope.request.turn_id;
+        keepPreviewUntilHistory = true;
+        prosePaint.append({ text: validation.value.answer, sequence: 1 });
+      }
       // A validated durable reply settles its exact stored bytes even after navigation.
       const clearResult = await clearPendingAskIfUnchanged(stored);
       dispatchPendingAskSettlement(stored, clearResult);
