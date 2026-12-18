@@ -41,6 +41,7 @@ import { StatblockDefinitionEditor } from "../../statblocks/editor/StatblockDefi
 import {
   beginValidationAttempt,
   createEditorStateFromOutput,
+  readHitPointsMax,
   getUiStatus,
   markValidationAssociated,
   markValidationUnavailable,
@@ -836,6 +837,19 @@ function patchWorkbenchJoin(storageKey: string, patch: Partial<StoredWorkbenchJo
   });
 }
 
+// Generated proposals can round half points up. The editor and validator
+// round down. Repair only the derived value, never the source or dice.
+function alignCandidateAverage(copy: StatblockDefinitionV1_Input): StatblockDefinitionV1_Input {
+  const hp = copy.vitality?.hit_points;
+  if (hp?.method !== "formula" || !hp.formula || hp.displayed_average == null) return copy;
+  const average = readHitPointsMax(hp);
+  if (!Number.isSafeInteger(average) || hp.displayed_average === average) return copy;
+  return {
+    ...copy,
+    vitality: { ...copy.vitality, hit_points: { ...hp, displayed_average: average } },
+  };
+}
+
 function restoreWorkingCopyForCandidate(
   base: StatblockEditorState,
   draftId: string | null,
@@ -847,7 +861,7 @@ function restoreWorkingCopyForCandidate(
       readCandidateWorkingCopy(draftId, candidateId) ??
       readLegacyJoinWorkingCopyForCandidate(draftId, candidateId);
     if (scoped) {
-      return updateWorkingCopy(base, () => scoped);
+      return updateWorkingCopy(base, () => alignCandidateAverage(scoped));
     }
   }
   return editorStateWithRestoredWorkingCopy(base, candidateId, stored);
@@ -866,7 +880,7 @@ function editorStateWithRestoredWorkingCopy(
   ) {
     return base;
   }
-  return updateWorkingCopy(base, () => stored.working_copy as StatblockDefinitionV1_Input);
+  return updateWorkingCopy(base, () => alignCandidateAverage(stored.working_copy as StatblockDefinitionV1_Input));
 }
 
 function clearWorkbenchJoin(storageKey: string): void {
@@ -2330,9 +2344,10 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
           setDraftSnapshotUnavailable(false);
           const stored = readStoredWorkbenchJoin();
           const admittedStored = stored?.draft_id === identity.draft_id ? stored : null;
-          let nextEditor = createEditorStateFromOutput(response.candidate.definition);
-          nextEditor = restoreWorkingCopyForCandidate(
-            nextEditor,
+          const source = response.candidate.definition;
+          const base = createEditorStateFromOutput(alignCandidateAverage(source));
+          const nextEditor = restoreWorkingCopyForCandidate(
+            { ...base, sourceOutput: source },
             identity.draft_id,
             loadedCandidateId,
             admittedStored,
