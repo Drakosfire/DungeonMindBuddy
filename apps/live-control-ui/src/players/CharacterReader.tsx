@@ -1,3 +1,4 @@
+import {ReadingReview} from "./ReadingReview";
 import {useEffect,useState} from "react";
 import {message,readCharacter,type SavedReading,type Catalog,type Snapshot} from "./api";
 import {ReadingView} from "./Reading";
@@ -42,5 +43,6 @@ function Reader({world,catalog,record}:Props){
     <p>{data.reading.interpretation.review==="draft"?"Preview · Check against the printed sheet. ":""}
       Printed limits don’t track remaining uses.</p>
     <ReadingView {...data}/>
+    <ReadingReview world={world} catalog={catalog} record={record} data={data} reload={load}/>
   </>;
 }

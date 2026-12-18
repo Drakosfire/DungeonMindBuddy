@@ -61,3 +61,18 @@ export async function readCharacter(world:string,c:Catalog,s:Snapshot,preview=fa
   }
   return result;
 }
+
+export type Change=
+  |{kind:"label";target:string;replacement:string}
+  |{kind:"remove";target:string}
+  |{kind:"relation";target:string;origin:string;destination:string;relationship:string;
+    amount?:string;trigger?:string;condition?:string};
+export type Correction={change:Change;assertion:string};
+export function acceptance(c:Catalog,s:Snapshot,data:SavedReading,changes:Correction[]){
+  const interpretation=data.reading.interpretation;
+  return {...readingPin(c,s),base:data.base,changes,operation_id:crypto.randomUUID(),
+    expected:interpretation.review==="accepted"?interpretation.version:null};
+}
+export async function acceptReading(world:string,body:ReturnType<typeof acceptance>){
+  await api(world,"/reading/accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
