@@ -402,7 +402,7 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     pointer = SimpleNamespace(active_conversation_id=cid, revision=3)
     service = Mock()
     service.get_world_pointer.return_value = pointer
-    service.list_turns.side_effect = [RuntimeError("unavailable"), [], []]
+    service.list_turns.side_effect = [RuntimeError("unavailable"), [], [], []]
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
     monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
@@ -429,3 +429,11 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     read()
     assert service.list_turns.call_count == 3
     service.list_build_dialogue.assert_not_called()
+
+    page["messages"].insert(0, {**row, "turn_id": str(uuid4()), "provenance": {"surface_id": "build"}})
+    pointer.revision = page["pointer_revision"] = 6
+    read()
+    row["turn_id"] = str(uuid4())
+    read()
+    assert service.list_turns.call_count == 4
+    assert service.list_build_dialogue.call_count == 2
