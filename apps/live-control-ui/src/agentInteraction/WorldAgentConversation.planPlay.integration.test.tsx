@@ -3041,7 +3041,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a validated Plan answer before delayed history and replaces it once", async () => {
+  it.each([true, false])("shows a validated Plan answer before delayed history only with correlation (%s)", async hasKey => {
     let saved: WorldAgentConversationHistoryResponse | undefined;
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
@@ -3052,7 +3052,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     vi.mocked(postWorldPlanAgentTurn).mockImplementation(async (request, _progress, transport) => {
       transport?.onDispatch?.();
-      const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+      const idempotency_key = hasKey ? await expectedHistoryCorrelationKey(WORLD, request.turn_id) : "11111111-1111-4111-8111-000000000001";
       saved = {...history(), schema:"dmb_agent_conversation_history_v3", turns:[{
         ...turn("plan", 1, "Late Plan answer"), turn_id:"44444444-4444-4444-8444-444444444444",
         idempotency_key, user_text:request.message,
@@ -3066,12 +3066,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:"Show the saved answer"}});
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const spy = hasKey ? null : vi.spyOn(crypto.subtle, "digest").mockImplementation((algorithm, bytes) =>
+      algorithm === "SHA-1" ? Promise.reject(new Error("digest unavailable")) : digest(algorithm, bytes));
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
-    const preview = await screen.findByText("Late Plan answer");
-    expect(preview.closest("[data-plan-reply-preview]")).toBeTruthy();
+    try {
+      await waitFor(() => expect(performance.getEntriesByName("buddy-reply:plan:reply-validated")).toHaveLength(1));
+      if (hasKey) expect((await screen.findByText("Late Plan answer")).closest("[data-plan-reply-preview]")).toBeTruthy();
+      else expect(screen.queryByText("Late Plan answer")).toBeNull();
+    } finally {
+      spy?.mockRestore();
+    }
     expect(performance.getEntriesByName("buddy-reply:plan:saved-reply-render")).toHaveLength(0);
     await act(async () => { release(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
-    await waitFor(() => expect(performance.getEntriesByName("buddy-reply:plan:saved-reply-render")).toHaveLength(1));
+    await screen.findByText("Late Plan answer");
+    if (hasKey) await waitFor(() => expect(performance.getEntriesByName("buddy-reply:plan:saved-reply-render")).toHaveLength(1));
     expect(screen.getAllByText("Late Plan answer")).toHaveLength(1);
     expect(document.querySelector("[data-plan-reply-preview]")).toBeNull();
   });

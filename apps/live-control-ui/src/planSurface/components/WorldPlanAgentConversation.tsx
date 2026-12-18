@@ -4833,11 +4833,14 @@ export function WorldPlanAgentConversation({
       keepPreviewUntilHistory = streamedPlanTurn.current === envelope.request.turn_id;
       // A terminal-only writer can finish before the active-message page arrives.
       // Use the preview slot until history supplies the durable row and citations.
-      if (!keepPreviewUntilHistory && prosePaint && canPresentProse() && timing === replyTiming.current
+      if (idempotencyKey && !keepPreviewUntilHistory && prosePaint && canPresentProse() && timing === replyTiming.current
         && originConversationId === validation.value.conversationId
         && (!origin.conversationId || origin.conversationId === originConversationId)
         && historySnapshotRef.current?.active_conversation_id === originConversationId
         && !validation.value.replayed && validation.value.answer.trim()) {
+        const key = idempotencyKey;
+        setSubmittedMessage(current => current?.id === envelope.request.turn_id
+          ? { ...current, idempotencyKey: key } : current);
         streamedPlanTurn.current = envelope.request.turn_id;
         keepPreviewUntilHistory = true;
         prosePaint.append({ text: validation.value.answer, sequence: 1 });
