@@ -94,6 +94,23 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
   function linked(id:string){
     return related.get(id)?.some(l=>l.kind!=="contains");
   }
+  function connection(link:Link){
+    return entries.get(link.from)!.label+" "+link.kind+" "+entries.get(link.to)!.label;
+  }
+  function linkedDetail(item:Entry,via:Link){
+    // Walk a single additional hop. Self-recovery and cycles are legal.
+    const parts=occurrences(item.id);
+    const ids=new Set(parts.map(e=>e.id));
+    const inbound=new Set(parts.flatMap(e=>related.get(e.id)??[]).filter(l=>
+      l.id!==via.id&&ids.has(l.to)&&["spends","restores"].includes(l.kind)));
+    return <>
+      {facts(via)}
+      {parts.map(e=><div key={e.id}>{sources(e.refs)}</div>)}
+      {[...inbound].map(l=><LazyDetails key={l.id} title={connection(l)}>
+        {()=> <>{facts(l)}{!ids.has(l.from)&&sources(entries.get(l.from)!.refs)}</>}
+      </LazyDetails>)}
+    </>;
+  }
   function detail(item:Entry){
     const all=occurrences(item.id);
     const links=new Set(all.flatMap(e=>related.get(e.id)??[]));
@@ -113,8 +130,8 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
       })}
       {[...links].filter(l=>!["alternate-description","contains"].includes(l.kind)).map(l=>{
         const target=entries.get(all.some(e=>e.id===l.from)?l.to:l.from)!;
-        return <LazyDetails key={l.id} title={entries.get(l.from)!.label+" "+l.kind+" "+entries.get(l.to)!.label}>
-          {()=> <>{facts(l)}{sources(target.refs)}</>}
+        return <LazyDetails key={l.id} title={connection(l)}>
+          {()=>linkedDetail(target,l)}
         </LazyDetails>;
       })}
       {unresolved.filter(u=>u.candidates.some(id=>all.some(e=>e.id===id))).map((u,i)=>
