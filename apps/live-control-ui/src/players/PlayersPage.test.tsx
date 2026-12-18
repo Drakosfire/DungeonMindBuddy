@@ -594,3 +594,48 @@ it("opens the pinned combat revision on demand and refuses mismatched sources",a
   }
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+import {Availability} from "./Availability";
+
+it("answers only from the reauthorized revision and never reports capacity as remaining",async()=>{
+  const api=await import("./api");
+  const reading=comparison(2,"Gear");
+  reading.interpretation.entries[2].facts=[{state:"known",key:"printed_usage",printed:"4 per trip"}];
+  const read=vi.mocked(api.readCharacter).mockClear()
+    .mockResolvedValueOnce({base:"v",reading,exceptions:[]})
+    .mockRejectedValueOnce(Error("private"))
+    .mockResolvedValueOnce({base:"v",reading,exceptions:[]});
+  render(<Availability world="test" record={records[2]} catalog={data} reading={reading}/>);
+  fireEvent.click(screen.getByText("Ask Buddy about availability"));
+  const entry=await screen.findByLabelText("Sheet entry");
+  fireEvent.change(entry,{target:{value:"0"}});
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText("Beacon · Revision 1")).toBeVisible();
+  expect(screen.getByText("Printed limit · 4 per trip")).toBeVisible();
+  expect(screen.getByText(/Remaining uses and current conditions are unknown/)).toBeVisible();
+  expect(screen.getByText(/amount 2/)).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 2")).toBeVisible();
+  fireEvent.change(entry,{target:{value:"1"}});
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  await screen.findByText(/Unable to verify access/);
+  expect(screen.queryByText(/Printed limit/)).toBeNull();
+  fireEvent.click(screen.getByText("Dismiss answer"));
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText("No reviewed usage terms found.")).toBeVisible();
+});
+
+it("answers from the linked Actions passage when asked via Features",async()=>{
+  const api=await import("./api");
+  const reading=comparison(2,"Gear");
+  reading.interpretation.entries[3].label="Beacon (see Actions)";
+  reading.interpretation.links.push({id:"alt",kind:"alternate-description",from:"0",to:"3",facts:[]});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"v",reading,exceptions:[]});
+  render(<Availability world="test" record={records[2]} catalog={data} reading={reading}/>);
+  fireEvent.click(screen.getByText("Ask Buddy about availability"));
+  fireEvent.change(await screen.findByLabelText("Sheet entry"),{target:{value:"3"}});
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText(/amount 2/)).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 0")).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 3")).toBeVisible();
+});
