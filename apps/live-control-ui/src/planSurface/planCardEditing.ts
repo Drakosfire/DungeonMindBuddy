@@ -21,12 +21,20 @@ const structuralHistory = new WeakMap<Editor, { before: PMNode; after: PMNode }[
 // never arbitrary empty paragraphs authored elsewhere.
 const paperTypingLines = new WeakSet<PMNode>();
 
+const normalizedHistory = new WeakMap<PMNode, PMNode>();
+const normalizedMarkdown = new WeakMap<PMNode, PMNode>();
+
 // Markdown omits a card's empty typing line. Keep all text, marks and other blocks exact.
 export function withoutEmptySceneLines(doc: PMNode, includeOpeningLines = true) {
+  const cache = includeOpeningLines ? normalizedMarkdown : normalizedHistory;
+  const cached = cache.get(doc);
+  if (cached) return cached;
   const blocks = doc.content.content;
-  return doc.type.create(doc.attrs, blocks.filter((node, i) =>
+  const normalized = doc.type.create(doc.attrs, blocks.filter((node, i) =>
     !(node.eq(doc.type.schema.nodes.paragraph.create())
       && (paperTypingLines.has(node) || (includeOpeningLines && blocks[i - 1]?.attrs.playableElementKind === "scene")))));
+  cache.set(doc, normalized);
+  return normalized;
 }
 
 function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode, fromMarkdown = false): boolean {
