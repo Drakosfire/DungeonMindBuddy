@@ -1209,6 +1209,51 @@ describe("StatblockWorkbenchModule", () => {
     expect(validate.mock.calls[0][0].definition.vitality.hit_points).toEqual(hp);
   });
 
+  it.each(["generated", "restored", "phase", "missing", "automated"])(
+    "resolves only an unambiguous manual trait mistaken for a save phase (%s)", async (scenario) => {
+      const proposal = structuredClone(candidate);
+      const key = "lure";
+      const charm = { kind: "condition" as const, condition: "charmed" };
+      const transition = { kind: "enter_phase" as const, phase_key: key };
+      const trait = {
+        ...proposal.definition.rule_elements[0], key, name: "Lure", section: "trait" as const,
+        automation_support: "manual" as const, rules_text: "Draw the target closer.",
+        mechanic: { kind: "human_adjudicated" as const },
+      };
+      const action = {
+        ...proposal.definition.rule_elements[0], automation_support: "partial" as const,
+        mechanic: { kind: "save_effect" as const, save: { ability: "wisdom" as const, dc: 13 },
+          target: { kind: "creature" as const }, failure_effects: [charm, transition] },
+      };
+      proposal.definition.rule_elements = scenario === "missing" ? [action] : [action, trait];
+      if (scenario === "automated") proposal.definition.rule_elements[1].automation_support = "full";
+      if (scenario === "phase") proposal.definition.phases = [{ key, name: "Lure", default: true }];
+      const original = structuredClone(proposal.definition);
+      if (scenario === "restored") {
+        const restored = structuredClone(proposal.definition);
+        restored.rule_elements[1].rules_text = "Follow the scent.";
+        writeCandidateWorkingCopy("td_fixture", proposal.candidate_id, restored);
+      }
+      vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+      const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+      const user = await loadId("cand_fixture1");
+      if (scenario === "generated") {
+        const rules = await screen.findByLabelText("Rule element rules text lure");
+        await user.clear(rules);
+        await user.type(rules, "Edited lure.");
+      }
+      await user.click(await screen.findByRole("button", { name: "Validate working copy" }));
+      const sent = validate.mock.calls[0][0].definition;
+      const expected = scenario === "generated" || scenario === "restored"
+        ? { kind: "human_adjudicated", adjudication_text: 'Apply the rules of the trait keyed "lure".' }
+        : transition;
+      expect(sent.rule_elements[0].mechanic).toEqual({ ...action.mechanic, failure_effects: [charm, expected] });
+      if (scenario === "generated") expect(sent.rule_elements[1].rules_text).toBe("Edited lure.");
+      if (scenario === "restored") expect(sent.rule_elements[1].rules_text).toBe("Follow the scent.");
+      expect(proposal.definition).toEqual(original);
+    },
+  );
+
   it.each(["generated", "restored"])("validates the visible HP average for a %s proposal", async (origin) => {
     const proposal = structuredClone(candidate);
     const formula = { count: 5, die: 10, modifier: 10 };
