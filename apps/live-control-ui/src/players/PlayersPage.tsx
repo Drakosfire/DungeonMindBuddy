@@ -42,7 +42,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       }
       const list=refresh||!data?await roster(world):data;
       const current=list.sheets.find(s=>s.pc_id===pc)??list.sheets[0];
-      const history=current?await roster(world,current.pc_id):null;
+      const history=current?.revision===1?{...list,sheets:[current]}:current?await roster(world,current.pc_id):null;
       if(id!==seq.current)return;
       const latest=history?.sheets[0];
       setData(latest&&history?{...history,sheets:list.sheets.map(s=>s.pc_id===latest.pc_id?latest:s)}:list);
@@ -51,8 +51,26 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     finally{if(id===seq.current)work(false);}
   }
   useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
+  async function edit(mode:Mode){
+    if(!data||loading)return;
+    if(data.graph_revision){review(mode);return;}
+    const id=++seq.current;
+    work(true);fail("");
+    try{
+      const full=await roster(world,undefined,true);
+      if(id!==seq.current)return;
+      if(full.native_world_id!==data.native_world_id||full.binding_version!==data.binding_version||
+         (active&&!full.sheets.some(s=>s.operation_id===active.operation_id))){
+        fail("The World or sheet changed. Retry to refresh the roster.");return;
+      }
+      if(!full.graph_revision)throw Error("World catalog unavailable.");
+      setData(full);
+      if(mode!=="add"||full.can_create)review(mode);
+    }catch(e){if(id===seq.current)fail(message(e));}
+    finally{if(id===seq.current)work(false);}
+  }
   async function adopt(){
-    if(!data)return;
+    if(!data?.graph_revision)return;
     work(true);fail("");
     try{
       if(plan){await confirmProfile(plan);setPlan(undefined);await load(active?.pc_id,true);}
@@ -65,10 +83,10 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     .sort((a,b)=>a.sheet.name.localeCompare(b.sheet.name));
   return <main className="pc" aria-label="Players">
     <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
-      <button className="pc-push pc-gold" disabled={loading||!data?.can_create} onClick={()=>review("add")}>＋ Add player</button></header>
+      <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={()=>void edit("add")}>＋ Add player</button></header>
     {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}
-    {data&&!data.can_create&&<section className="pc-panel">
+    {data&&data.can_create===false&&<section className="pc-panel">
       <h2>Enable player characters</h2><p>This World needs the expanded graph catalog to create PCs.</p>
       {plan&&<p>Adopt the manual knowledge catalog in {name}. This changes the World’s graph profile for all future contributions, including characters, items and relationships. Existing records stay in place.</p>}
       <div className="pc-row"><button disabled={loading} onClick={adopt}>{plan?"Confirm World update":"Review World update"}</button>
@@ -88,11 +106,11 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
         <SheetView key={selected.operation_id} sheet={selected.sheet}><SheetActions world={world} record={selected}/></SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {index?<button className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
-          <><button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>
+          <><button className="pc-push" disabled={loading} onClick={()=>void edit("correct")}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>Level history</h3>
-        <button disabled={loading||index!==0} className="pc-wide" onClick={()=>review("update")}>↑ Upload new sheet</button>
+        <button disabled={loading||index!==0} className="pc-wide" onClick={()=>void edit("update")}>↑ Upload new sheet</button>
         {versions.map(({revision,sheet,created_at},i)=><button key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
           <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
             <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>

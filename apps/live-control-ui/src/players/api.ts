@@ -5,7 +5,7 @@ export interface Snapshot {
   pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
 }
 export interface Catalog {
-  native_world_id:string; binding_version:number; graph_revision:string; can_create:boolean;
+  native_world_id:string; binding_version:number; graph_revision:string|null; can_create:boolean|null;
   characters:{id:string; name:string}[]; sheets:Snapshot[];
 }
 export class InvalidSheet extends Error {}
@@ -18,8 +18,11 @@ async function api(world:string, suffix:string, init?:RequestInit) {
   }
   return response;
 }
-export async function roster(world:string,pc?:string):Promise<Catalog> {
-  return (await api(world,pc?"?"+new URLSearchParams({pc_id:pc}):"")).json();
+export async function roster(world:string,pc?:string,full=false):Promise<Catalog> {
+  const query=new URLSearchParams();
+  if(pc)query.set("pc_id",pc);
+  if(!full)query.set("view","sheets");
+  return (await api(world,query.size?"?"+query:"")).json();
 }
 export async function original(world:string,s:Snapshot) {
   const response=await api(world,"/source?"+new URLSearchParams({pc_id:s.pc_id,revision:String(s.revision)}));

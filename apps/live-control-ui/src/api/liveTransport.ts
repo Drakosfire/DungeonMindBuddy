@@ -409,10 +409,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     if (method !== "GET" || init?.body != null || players[1] === "/extract") return false;
     if (path === base) return !players[1];
     const params = new URLSearchParams(path.slice(base.length + 1));
+    if (!players[1] && path === base + "?view=sheets") return true;
     const pc = params.get("pc_id");
     const rev = params.get("revision");
     if (!pc || pc.length > 256 || /\s/.test(pc)) return false;
     const exact = new URLSearchParams({pc_id:pc});
+    if (!players[1] && params.get("view") === "sheets") exact.set("view","sheets");
     if (players[1]) {
       if (!rev || !/^[1-9][0-9]*$/.test(rev)) return false;
       exact.set("revision", rev);

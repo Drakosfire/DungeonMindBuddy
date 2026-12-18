@@ -103,14 +103,18 @@ def catalog(scope, version, principal):
 
 @router.get("")
 def roster(
-    request: Request, response: Response, world_id: str, pc_id: str | None = None
+    request: Request, response: Response, world_id: str, pc_id: str | None = None,
+    view: Literal["sheets"] | None = None,
 ):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (principal, scope, version):
-        return {
-            **catalog(scope, version, principal),
-            "sheets": store.history(scope, pc_id),
-        }
+        sheets = store.history(scope, pc_id)
+        # Saved sheets are scoped by both World IDs. Only editing and empty
+        # World onboarding require discovery of the current graph capabilities.
+        if view == "sheets" and (sheets or pc_id is not None):
+            return dict(native_world_id=scope.native_world_id, binding_version=version,
+                        graph_revision=None, can_create=None, characters=[], sheets=sheets)
+        return {**catalog(scope, version, principal), "sheets": sheets}
 
 
 @router.get("/source")
