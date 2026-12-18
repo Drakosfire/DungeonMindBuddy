@@ -203,3 +203,29 @@ def test_changed_draft_does_not_replace_decisions(application_state_dsn):
     with pytest.raises(ApplicationStateValidationError):
         publish(pin, base=base, **request)
     assert load(pin)[1] == first
+
+
+def test_staged_alternative_is_readable_and_literal_escapes_survive(
+    application_state_dsn,
+):
+    from application_state.errors import ApplicationStateValidationError
+
+    _, pin, original = fixture()
+    base = stage(pin, original, recheck=allowed)
+    accepted = publish(
+        pin, base=base, expected=None, operation_id=uuid4(), changes=(), recheck=allowed
+    )
+    evidence = original.reading.evidence
+
+    def alternative(text):
+        revised = evidence.model_copy(
+            update=dict(spans=(evidence.spans[0].model_copy(update=dict(text=text)),))
+        )
+        return Original.from_draft(interpret(Extraction(revised, ())))
+
+    different = alternative(r"Literal \u0000")
+    other = stage(pin, different, recheck=allowed)
+    assert load(pin, base=other)[1] == different.reading
+    with pytest.raises(ApplicationStateValidationError):
+        stage(pin, alternative("actual \0 character"), recheck=allowed)
+    assert load(pin)[1] == accepted

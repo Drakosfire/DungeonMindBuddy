@@ -70,9 +70,17 @@ def _validate(pin, digest, original):
         raise Conflict("Sheet source changed. Reopen Players.")
 
 
+def _has_null(value):
+    if isinstance(value, dict):
+        return any(_has_null(k) or _has_null(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(map(_has_null, value))
+    return isinstance(value, str) and "\0" in value
+
+
 def _json(record):
     data = record.model_dump(mode="json", by_alias=True)
-    if r"\u0000" in json.dumps(data):
+    if _has_null(data):
         raise Invalid("Invalid null character in reading")
     return Jsonb(data)
 
@@ -92,7 +100,7 @@ def stage(pin: Pin, original: Original, *, recheck: Callable[[], None]) -> str:
     return base
 
 
-def _history(conn, pin, *, base=None, version=None):
+def _history(conn, pin, *, base=None, version=None, preview=False):
     rows = conn.execute(
         f"SELECT base,version,decision FROM public.character_decision WHERE {_SCOPE} ORDER BY sequence",
         pin.params(),
@@ -102,6 +110,14 @@ def _history(conn, pin, *, base=None, version=None):
         if end is None:
             raise Missing("Unknown reading version")
         rows = rows[:end]
+    if (
+        preview
+        and base is not None
+        and rows
+        and rows[-1][0] != base
+        and version is None
+    ):
+        rows = []
     if rows:
         if base is not None and base != rows[-1][0]:
             raise Conflict("Draft changed. Review the earlier corrections.")
@@ -141,7 +157,7 @@ def load(
 ) -> tuple[History, CharacterReading] | None:
     """Default to the latest accepted version. A draft must be requested explicitly."""
     with checked_unit_of_work() as conn:
-        return _history(conn, pin, base=base, version=version)
+        return _history(conn, pin, base=base, version=version, preview=True)
 
 
 def publish(
