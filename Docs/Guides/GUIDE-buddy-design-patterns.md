@@ -226,7 +226,11 @@ identify a draft as disposable by comparing its content to an example.
   use the same authored content.
 - Combat Tracker uses the 36px context row below primary navigation.
   Keep encounter selection, turn controls and Save in reach. Open Add combatants,
-  Setup and More over the roster. Wrap turns onto a separate line on narrow
+  Setup and More over the roster. The toolbar and the last row open the same
+  combatant picker, even for an empty encounter. Search players, saved statblocks
+  and World creatures together. Add directly and keep search focused for the
+  next entry. Show pre-add overrides only on request. Add party skips players
+  already present by sheet identity. Copies stay independent. Wrap turns onto a separate line on narrow
   screens. Custom systems keep their turn rules beside the roster. Embedded
   encounters retain their own controls inside the Adventure drawer.
 - Keep Play’s scene arrows, scene picker, active party, and Notes in the

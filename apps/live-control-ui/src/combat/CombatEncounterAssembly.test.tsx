@@ -7,6 +7,7 @@ import type { AssociatedCombatMechanicsSnapshot as CombatMechanicsSnapshot } fro
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import * as api from '../api/liveApi';
 import { ManualCombatSourcePicker } from './ManualCombatSourcePicker';
+import {CombatPicker} from './CombatPicker';
 import { CombatEncounterAssembly } from './CombatEncounterAssembly';
 import type { WorldCreatureCatalog } from '../api/worldMechanicsTypes';
 const world:WorldCreatureCatalog = {schema:'dmb_native_world_creatures_v1',managed_world_id:'elderwyld',native_world_id:'native-world',binding_version:2,revision_id:'revision-a',completeness:'complete',targets:[
@@ -17,7 +18,7 @@ afterEach(() => {cleanup();vi.restoreAllMocks();});
 function mount(disabled = false, remainingSlots = 100) {
   const onAdd = vi.fn();
   const view = render(<CombatEncounterAssembly worldId="elderwyld" disabled={disabled} remainingSlots={remainingSlots} onAdd={onAdd} />);
-  fireEvent.click(screen.getByText('Add combatants'));
+  fireEvent.click(screen.getByText('Configure before adding'));
   return {...view,onAdd};
 }
 it('adds independent ungrouped manual actors to the draft without fetching or inventing mechanics', async () => {
@@ -25,7 +26,7 @@ it('adds independent ungrouped manual actors to the draft without fetching or in
   await userEvent.type(screen.getByLabelText('Combatant name'),'Scout');
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
   await userEvent.selectOptions(screen.getByLabelText('Combatant team'),'ally');
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   const [actors]=onAdd.mock.calls[0];
   expect(actors).toHaveLength(2);expect(actors[0].id).not.toBe(actors[1].id);
   expect(actors[0]).toMatchObject({name:'Scout 1',team:'ally',source:'manual',world_identity:null,ac:null,hp:null,max_hp:null,init:null});
@@ -40,7 +41,7 @@ it('requires explicit World selection, searches locally and stores exact identit
   await userEvent.type(screen.getByLabelText('Search statblocks'),'Scout');
   await userEvent.click(screen.getByRole('button',{name:'World Scout npc · World · npc-a'}));
   await userEvent.type(screen.getByLabelText('Combatant HP'),'18');
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   expect(read).toHaveBeenCalledTimes(1);
   expect(onAdd.mock.calls[0][0][0]).toMatchObject({hp:18,max_hp:18,ac:null,source:'manual',world_identity:{
     managed_world_id:'elderwyld',native_world_id:'native-world',binding_version:2,graph_revision_id:'revision-a',node_id:'npc-a',label:'World Scout'}});
@@ -60,7 +61,7 @@ it('refuses a foreign projection and preserves manually entered name', async () 
 });
 it('prevents assembly while the host is saving or replacing a draft', () => {
   mount(true);expect(screen.getByRole('checkbox',{name:'Include other World creatures'})).toBeDisabled();
-  expect(screen.getByLabelText('Combatant name')).toBeDisabled();expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
+  expect(screen.getByLabelText('Combatant name')).toBeDisabled();expect(screen.getByRole('button',{name:'Add'})).toBeDisabled();
 });
 
 it.each([
@@ -71,13 +72,13 @@ it.each([
   const {onAdd}=mount();fireEvent.change(screen.getByLabelText('Combatant name'),{target:{value:'Scout'}});
   if(label==='Combatant name') fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
   fireEvent.change(screen.getByLabelText(label),{target:{value}});
-  expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add'})).toBeDisabled();
   expect(screen.getByRole('status')).toHaveTextContent(message);expect(onAdd).not.toHaveBeenCalled();
 });
 it('keeps copies within the remaining owning draft capacity', () => {
   mount(false,1);fireEvent.change(screen.getByLabelText('Combatant name'),{target:{value:'Scout'}});
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
-  expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add'})).toBeDisabled();
   expect(screen.getByRole('status')).toHaveTextContent('between 1 and 1');
 });
 it('distinguishes same-name World identities by campaign and exact node', async () => {
@@ -91,7 +92,7 @@ it('distinguishes same-name World identities by campaign and exact node', async 
   expect(screen.queryByRole('button',{name:'Load associated mechanics'})).toBeNull();
   expect(screen.getByRole('button',{name:'World Scout npc · campaign-one · npc-a'})).toHaveAttribute('aria-pressed','false');
   expect(screen.getByRole('button',{name:'World Scout npc · campaign-two · npc-a'})).toHaveAttribute('aria-pressed','true');
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   expect(onAdd.mock.calls[0][0][0].world_identity).toMatchObject({node_id:'npc-a',campaign_scope:'campaign-two'});
 });
 
@@ -128,7 +129,7 @@ it('loads mechanics only explicitly and copies exact snapshots without inferring
   await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
   await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   const actors=onAdd.mock.calls[0][0];expect(actors).toHaveLength(2);
   expect(actors[0].id).not.toEqual(actors[1].id);
   expect(actors[0].mechanics_snapshot).toEqual(mechanics);expect(actors[1].mechanics_snapshot).toEqual(mechanics);
@@ -140,17 +141,17 @@ it('removes loaded mechanics before adding a manual actor',async()=>{
   vi.spyOn(mechanicsApi,'previewWorldCombatMechanics').mockResolvedValue(mechanics);
   const {onAdd}=await selectAssociated();await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
   await userEvent.click(await screen.findByRole('button',{name:'Remove loaded mechanics'}));
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   expect(onAdd.mock.calls[0][0][0].mechanics_snapshot).toBeNull();
 });
 it('discards a late mechanics preview after removing the selected identity',async()=>{
   let finish!:(snapshot:CombatMechanicsSnapshot)=>void;
   vi.spyOn(mechanicsApi,'previewWorldCombatMechanics').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
   const {onAdd}=await selectAssociated();await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
-  expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add'})).toBeDisabled();
   await userEvent.click(screen.getByRole('button',{name:'Use name only'}));
   await act(async()=>finish(mechanics));expect(screen.queryByText('Exact saved mechanics loaded. You can edit AC and HP before adding.')).toBeNull();
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null,mechanics_snapshot:null});
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null,mechanics_snapshot:null});
 });
 it('discards a late preview on World or encounter unmount',async()=>{
   let finish!:(snapshot:CombatMechanicsSnapshot)=>void;
@@ -203,7 +204,7 @@ it('selects accepted mechanics without World discovery and adds independent copi
   expect(screen.getByLabelText('Combatant HP')).toHaveValue(15);
   fireEvent.change(screen.getByLabelText('Combatant AC'),{target:{value:'17'}});
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   const actors=onAdd.mock.calls[0][0];expect(actors).toHaveLength(2);
   expect(actors[0].id).not.toBe(actors[1].id);
   expect(actors[0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics,hp:15,max_hp:15,ac:17});
@@ -231,7 +232,7 @@ it('replaces a selected World creature only after verifying a saved statblock', 
   await userEvent.click(wolf);
   await screen.findByDisplayValue('Saved Wolf');
   expect(screen.queryByRole('button',{name:'Load associated mechanics'})).toBeNull();
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics});
 });
 
@@ -243,7 +244,7 @@ it('rejects foreign or stale direct previews without changing entered name',asyn
   await userEvent.click(await screen.findByRole('button',{name:'Saved Wolf Statblock'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('did not match');
   expect(screen.getByLabelText('Combatant name')).toHaveValue('My PC');
-  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button',{name:'Add'}));
   expect(onAdd.mock.calls[0][0][0].mechanics_snapshot).toBeNull();
 });
 it('ignores direct preview after unmount and searches beyond the first page automatically',async()=>{
@@ -254,7 +255,7 @@ it('ignores direct preview after unmount and searches beyond the first page auto
   const mounted=mount();
   await waitFor(()=>expect(list).toHaveBeenLastCalledWith('elderwyld',20,100));
   await userEvent.click(await screen.findByRole('button',{name:'Saved Wolf Statblock'}));
-  expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add'})).toBeDisabled();
   mounted.unmount();mount();await act(async()=>finish(directMechanics));
   expect(screen.queryByText('Exact saved mechanics loaded. You can edit AC and HP before adding.')).toBeNull();
 });
@@ -264,7 +265,7 @@ it('ignores the old World read when a host changes its World without unmounting'
   vi.spyOn(api,'listWorldCreatures').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
   const mounted=mount();await userEvent.click(screen.getByRole('checkbox',{name:'Include other World creatures'}));
   mounted.rerender(<CombatEncounterAssembly worldId="another-world" disabled={false} remainingSlots={100} onAdd={mounted.onAdd}/>);
-  fireEvent.click(screen.getByText('Add combatants'));
+  fireEvent.click(screen.getByText('Configure before adding'));
   await act(async()=>finish(world));
   expect(screen.queryByRole('list',{name:'World creatures'})).toBeNull();
   expect(screen.getByRole('checkbox',{name:'Include other World creatures'})).toBeEnabled();
@@ -282,10 +283,10 @@ it('loads the linked variant only on request and adds its exact snapshot', async
   render(<CombatEncounterAssembly worldId="elderwyld" variant={variant}
     disabled={false} remainingSlots={10} onAdd={onAdd}/>);
   expect(preview).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Add combatants'));
+  fireEvent.click(screen.getByText('Configure before adding'));
   await userEvent.click(screen.getByRole('button', {name:'Load saved statblock variant'}));
   await screen.findByDisplayValue('Saved variant');
-  await userEvent.click(screen.getByRole('button', {name:'Add to encounter draft'}));
+  await userEvent.click(screen.getByRole('button', {name:'Add'}));
   expect(preview).toHaveBeenCalledExactlyOnceWith('elderwyld', selection);
   expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null, mechanics_snapshot:snapshot});
 });
@@ -357,11 +358,11 @@ it.each([[null,30],[0,0],[17,17]])("adds an independent PC with printed current 
   vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"space",binding_version:1,
     graph_revision:"revision",can_create:true,characters:[],sheets:[{
       sheet,operation_id:op,revision:2,pc_id:"pc1",created_at:"today",digest:"test"}]});
-  const {onAdd}=mount();
-  await userEvent.click(screen.getByText("Choose a player"));
-  await userEvent.selectOptions(await screen.findByLabelText("Player character"),op);
+  const onAdd=vi.fn();
+  render(<CombatPicker entities={[]} worldId="elderwyld" disabled={false} remainingSlots={5} onAdd={onAdd}/>);
+  const add=await screen.findByRole('button',{name:'Add Scout'});
   expect(onAdd).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByText("Add player to draft"));
+  await userEvent.click(add);
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({team:"pc",name:"Scout",ac:16,hp,max_hp:30,init:null,
     player_sheet:expect.objectContaining({pc_id:"pc1",revision:2,initiative_bonus:3,operation_id:op})})]);
 });
@@ -377,12 +378,100 @@ it("requires a fresh choice when the Players handoff is no longer current",async
   try {
     history.replaceState(null,"","/combat?world=elderwyld&playerSheet="+crypto.randomUUID());
     const onAdd=vi.fn();
-    render(<CombatEncounterAssembly worldId="elderwyld" disabled={false} remainingSlots={5} onAdd={onAdd}/>);
+    render(<CombatPicker entities={[]} worldId="elderwyld" disabled={false} remainingSlots={5} onAdd={onAdd}/>);
     await screen.findByText(/That sheet has changed/);
     expect(screen.queryByText("Add player to draft")).toBeNull();
     expect(onAdd).not.toHaveBeenCalled();
-    await userEvent.selectOptions(screen.getByLabelText("Player character"),op);
-    await userEvent.click(screen.getByText("Add player to draft"));
+
+    await userEvent.click(screen.getByRole("button",{name:"Add Scout"}));
     expect(onAdd.mock.calls[0][0][0].player_sheet.revision).toBe(3);
   } finally { history.replaceState(null,"",previous); }
+});
+
+async function quickPicker() {
+  sessionStorage.clear();
+  const players=await import('../players/api');
+  const {fromFields}=await import('../players/importSheet');
+  vi.spyOn(players,'roster').mockResolvedValue({native_world_id:'space',binding_version:1,
+    graph_revision:'revision',can_create:true,characters:[],sheets:['Mira','Rook'].map(name=>({
+      sheet:{...fromFields([]),name,level:4},operation_id:name,revision:3,pc_id:name,created_at:'today',digest:'test'}))});
+  vi.spyOn(api,'listWorldCreatures').mockResolvedValue(world);
+  vi.mocked(mechanicsApi.listAcceptedCombatMechanics).mockResolvedValue({choices:[acceptedChoice],nextOffset:null});
+  vi.spyOn(mechanicsApi,'previewAcceptedCombatMechanics').mockResolvedValue(directMechanics);
+  const add=vi.fn();
+  const props={worldId:'elderwyld',disabled:false,remainingSlots:8,onAdd:add};
+  const view=render(<CombatPicker entities={[]} {...props}/>);
+  await screen.findByRole('button',{name:'Add Mira'});
+  return {add,view,props};
+}
+
+it('adds only missing party members, even after an actor is renamed',async()=>{
+  const {add,view,props}=await quickPicker();
+  await userEvent.click(screen.getByRole('button',{name:'Add Mira'}));
+  view.rerender(<CombatPicker entities={[{...add.mock.calls[0][0][0],name:'Alias'}]} {...props}/>);
+  expect(screen.getByText('In roster')).toBeVisible();
+  await userEvent.click(screen.getByText('Add party +'));
+  expect(add.mock.calls[1][0]).toEqual([expect.objectContaining({name:'Rook',team:'pc'})]);
+});
+
+it('adds independent copies with saved stats and keeps search focused for a custom addition',async()=>{
+  const {add}=await quickPicker();
+  const input=screen.getByLabelText('Search combatants');
+  expect(input).toHaveFocus();
+  fireEvent.change(screen.getByLabelText('Copies of Saved Wolf'),{target:{value:'3'}});
+  await userEvent.click(screen.getByRole('button',{name:'Add Saved Wolf'}));
+  const rows=add.mock.calls[0][0];
+  expect(rows).toHaveLength(3);
+  expect(rows[2]).toMatchObject({name:'Saved Wolf 3',ac:14,hp:15,max_hp:15,mechanics_snapshot:directMechanics});
+  expect(rows[0].id).not.toBe(rows[1].id);
+  expect(input).toHaveFocus();
+  await userEvent.type(input,'Imp{Enter}');
+  expect(add.mock.calls[1][0][0]).toMatchObject({name:'Imp',team:'enemy',mechanics_snapshot:null});
+});
+
+it('requires the matched linked mechanics and never falls back to an unlinked actor on failure',async()=>{
+  vi.mocked(api.listWorldMechanicsAssociations).mockResolvedValue([{association_id:'a',version:1,request:{target:world.targets[0]}} as WorldMechanicsAssociation]);
+  const preview=vi.spyOn(mechanicsApi,'previewWorldCombatMechanics').mockRejectedValueOnce(Error('Unavailable'))
+    .mockResolvedValue({...mechanics,association_id:'a',association_version:1,target:world.targets[0]});
+  const {add}=await quickPicker();
+  const button=await screen.findByRole('button',{name:'Add World Scout'});
+  await userEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+  expect(add).not.toHaveBeenCalled();
+  await userEvent.click(button);
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(add.mock.calls[0][0][0]).toMatchObject({world_identity:world.targets[0],mechanics_snapshot:{association_id:'a'}});
+});
+
+it('keeps quantity through preview and validates keyboard copies',async()=>{
+  const inspection=await import('./CombatMechanicsInspection');
+  vi.spyOn(inspection,'CombatSavedStatblock').mockReturnValue(<span>Wolf sheet</span>);
+  const {add}=await quickPicker();
+  const search=screen.getByLabelText('Search combatants');
+  fireEvent.change(search,{target:{value:'Saved Wolf'}});
+  const count=screen.getAllByLabelText('Copies of Saved Wolf').at(-1)!;
+  fireEvent.change(count,{target:{value:'21'}});
+  fireEvent.keyDown(search,{key:'Enter'});
+  expect(add).not.toHaveBeenCalled();
+  fireEvent.change(count,{target:{value:'3'}});
+  await userEvent.click(screen.getByRole('button',{name:'View sheet for Saved Wolf'}));
+  await userEvent.click(await screen.findByText('← Back to results'));
+  fireEvent.keyDown(screen.getByLabelText('Search combatants'),{key:'Enter'});
+  await waitFor(()=>expect(add).toHaveBeenCalledOnce());
+  expect(add.mock.calls[0][0]).toHaveLength(3);
+});
+
+it('never guesses a custom actor while sources are incomplete', async()=>{
+  const players=await import('../players/api');
+  vi.spyOn(players,'roster').mockRejectedValue(Error('Unavailable'));
+  let finish!:(v:WorldCreatureCatalog)=>void;
+  vi.spyOn(api,'listWorldCreatures').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  const onAdd=vi.fn();
+  render(<CombatPicker entities={[]} worldId="elderwyld" disabled={false} remainingSlots={8} onAdd={onAdd}/>);
+  await screen.findByText(/Could not load players/);
+  await userEvent.type(screen.getByLabelText('Search combatants'),'World Scout{Enter}');
+  expect(onAdd).not.toHaveBeenCalled();
+  await act(async()=>finish(world));
+  await userEvent.click(await screen.findByRole('button',{name:'Add World Scout'}));
+  expect(onAdd.mock.calls[0][0][0].world_identity).toEqual(world.targets[0]);
 });

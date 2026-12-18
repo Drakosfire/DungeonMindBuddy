@@ -1,16 +1,16 @@
-import {CombatPlayers,handoff} from '../players/CombatPlayers';
+import {stats, linkedSheet, savedSheet, savedChoices} from './combatPickerSources';
 import type {SavedConversationVariantTarget} from '../statblocks/savedStatblockLocation';
 import {creatureAssociation, worldCreatureChoiceKey} from '../api/worldMechanicsTypes';
 import { useEffect, useRef, useState } from 'react';
 import { listWorldMechanicsAssociations, listWorldCreatures } from '../api/liveApi';
-import { listAcceptedCombatMechanics, previewAcceptedCombatMechanics, previewConversationVariantMechanics, previewWorldCombatMechanics } from './combatApi';
+import { previewConversationVariantMechanics } from './combatApi';
 import { CombatMechanicsInspection } from './CombatMechanicsInspection';
 import type { WorldMechanicsAssociation, WorldCreatureCatalog } from '../api/worldMechanicsTypes';
 import type { AcceptedCombatMechanicsChoice, CombatMechanicsSnapshot, CombatEntity, CombatWorldIdentity } from './combatTypes';
 import './combatAssembly.css';
 
 /** A Surface-owned draft editor. Loading identity never invents or loads mechanics. */
-type AssemblyProps = {
+export type AssemblyProps = {
   worldId: string; disabled: boolean; remainingSlots: number; variant?: SavedConversationVariantTarget;
   disclosureGroup?: string;
   onAdd: (entities: CombatEntity[]) => string | void;
@@ -33,16 +33,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   const [hpOverride, setHp] = useState<string>();
   const [associations, setAssociations] = useState<WorldMechanicsAssociation[]>([]);
   const [snapshot, setSnapshot] = useState<CombatMechanicsSnapshot | null>(null);
-  // Undefined follows the preview. Clearing a field is an explicit override.
-  const definition = snapshot?.resource.definition;
-  const profiles = definition?.defenses?.armor_classes ?? [];
-  const armor = (profiles.find(profile => profile.default) ?? profiles[0])?.value;
-  const points = definition?.vitality?.hit_points;
-  const formula = points?.formula;
-  const maximum = points?.method === 'fixed' ? points.fixed_value
-    : points?.method === 'formula' && formula
-      ? Math.floor(formula.count * (formula.die + 1) / 2) + (formula.modifier ?? 0)
-      : undefined;
+  const {armor,maximum} = stats(snapshot);
   const ac = acOverride ?? String(armor ?? '');
   const hp = hpOverride ?? String(maximum ?? '');
   const [previewing, setPreviewing] = useState(false);
@@ -61,13 +52,8 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     const generation = ++selectionGeneration.current;
     setPreviewing(true); setError(null); setSnapshot(null);
     try {
-      const result = await previewWorldCombatMechanics(worldId, {association_id: association.association_id,
-        association_version: association.version, target: selected});
+      const result = await linkedSheet(worldId,selected,association);
       if (!alive.current || selectionGeneration.current !== generation) return;
-      if (result.association_id !== association.association_id || result.association_version !== association.version
-          || !Object.entries(selected).every(([field,value]) => result.target[field as keyof CombatWorldIdentity] === value)) {
-        throw new Error('Mechanics preview did not match the selected creature.');
-      }
       setSnapshot(result);
     } catch (caught) { if (alive.current && selectionGeneration.current === generation) setError(String(caught)); }
     finally { if (alive.current && selectionGeneration.current === generation) setPreviewing(false); }
@@ -75,18 +61,10 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   async function loadAccepted() {
     const generation = ++catalogGeneration.current;
     setCatalogLoading(true); setCatalogError(false);
-    const choices = new Map<string, AcceptedCombatMechanicsChoice>();
     try {
-      let offset = 0;
-      while (true) {
-        const page = await listAcceptedCombatMechanics(worldId, offset, 100);
-        if (!alive.current || catalogGeneration.current !== generation) return;
-        for (const choice of page.choices) choices.set(choice.draft_id, choice);
-        if (page.nextOffset === null) break;
-        if (page.nextOffset <= offset) throw new Error('Invalid statblock page');
-        offset = page.nextOffset;
-      }
-      setAcceptedChoices([...choices.values()]);
+      const choices = await savedChoices(worldId, () => alive.current && catalogGeneration.current === generation);
+      if (!choices) return;
+      setAcceptedChoices(choices);
       setAcceptedLoaded(true);
     } catch {
       if (alive.current && catalogGeneration.current === generation) {
@@ -100,12 +78,8 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     const generation = ++selectionGeneration.current;
     setPreviewing(true); setError(null);
     try {
-      const result = await previewAcceptedCombatMechanics(worldId, {draft_id:choice.draft_id, draft_version:choice.draft_version});
+      const result = await savedSheet(worldId,choice);
       if (!alive.current || selectionGeneration.current !== generation) return;
-      if (result.origin !== 'world_accepted_mechanics_v1' || result.managed_world_id !== worldId
-        || result.draft_id !== choice.draft_id || result.draft_version !== choice.draft_version) {
-        throw new Error('Mechanics preview did not match the selected saved draft.');
-      }
       setSelected(null); setSnapshot(result); setName(choice.name);
     } catch (caught) { if (alive.current && selectionGeneration.current === generation) setError(String(caught)); }
     finally { if (alive.current && selectionGeneration.current === generation) setPreviewing(false); }
@@ -183,11 +157,11 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     setAc(undefined); setHp(undefined);
     setError(null); setName(''); setSelected(null); discardPreview();
   }
-  return <details open={handoff(worldId)?true:undefined} className="combat-assembly" name={disclosureGroup} onToggle={event => {
+  return <details  className="combat-assembly" name={disclosureGroup} onToggle={event => {
     if (event.currentTarget.open) void loadAccepted();
-  }}><summary>Add combatants</summary>
+  }}><summary>Configure before adding</summary>
     <div className="combat-assembly-content">
-    <CombatPlayers world={worldId} disabled={disabled||remainingSlots<1} add={actor=>onAdd([actor])}/>
+
     {variant && <button type="button" disabled={disabled || previewing} onClick={() => void loadVariant()}>
       Load saved statblock variant
     </button>}
@@ -243,10 +217,10 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
       <label>Initiative<input aria-label="Combatant initiative" type="number" value={initiative} disabled={disabled} onChange={event => setInitiative(event.target.value)} /></label>
       <label>AC<input aria-label="Combatant AC" type="number" value={ac} disabled={disabled} onChange={event => setAc(event.target.value)} /></label>
       <label>Max HP (starts full)<input aria-label="Combatant HP" type="number" min="0" value={hp} disabled={disabled} onChange={event => setHp(event.target.value)} /></label>
-      <button type="button" disabled={!canAdd} onClick={add}>Add to encounter draft</button>
+      <button type="button" disabled={!canAdd} onClick={add}>Add</button>
     </div>
     {validationError && <p role="status">{validationError}</p>}
-    <p className="module-muted">Save the encounter to keep these combatants.</p>
+
     </div>
   </details>;
 }

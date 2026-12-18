@@ -23,7 +23,7 @@ async function add(page, actor, copies) {
   await page.getByLabel('Combatant copies', { exact: true }).fill(String(copies));
   await page.getByLabel('Combatant AC', { exact: true }).fill(String(actor.ac));
   await page.getByLabel('Combatant HP', { exact: true }).fill(String(actor.hp));
-  await page.getByRole('button', { name: 'Add to encounter draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
 }
 
 async function revealSetupControl(setup, control) {
@@ -53,20 +53,21 @@ async function assembleEncounter(page, fixture, portrait) {
     page.getByRole('button', { name: 'Create', exact: true }).click());
   assert.equal(created.world_id, worldId);
   await page.getByText('Add combatants', { exact: true }).click();
+  await page.getByText('Configure before adding', { exact: true }).click();
   const variant = await resultFor(page, api('/conversation-variant/preview'), 'POST', () =>
     page.getByRole('button', { name: 'Load saved statblock variant', exact: true }).click());
   assert.deepEqual(variant.locator, boss.baseLocator);
   await add(page, boss, 1);
 
-  await page.getByRole('button', { name: 'Find saved mechanics', exact: true }).click();
+  await page.getByLabel('Search statblocks').fill(minion.savedMechanicsLabel.split(' Saved mechanics · draft ')[0]);
   const accepted = await resultFor(page, api('/accepted-mechanics/preview'), 'POST', () =>
-    page.getByRole('button', { name: minion.savedMechanicsLabel, exact: true }).click());
+    page.getByRole('list', {name:'Saved statblocks'}).getByRole('button').filter({hasText:minion.savedMechanicsLabel.split(' Saved mechanics · draft ')[0]}).click());
   assert.deepEqual(accepted.locator, minion.originalLocator);
   await add(page, minion, 3);
   const saved = await resultFor(page, api('/' + created.encounter_id), 'PUT', () =>
     page.getByRole('button', { name: 'Save', exact: true }).click());
   assert.equal(saved.draft.entities.length, 4);
-  assert.equal(saved.draft.groups.length, 1);
+  assert.equal(saved.draft.groups.length, 0);
   assert.equal(saved.draft.entities.filter(actor =>
     actor.mechanics_snapshot?.snapshot_digest === accepted.snapshot_digest).length, 3);
 

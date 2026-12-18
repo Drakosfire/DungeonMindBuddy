@@ -27,7 +27,8 @@ import {ManualCombatProfileForm} from "../../combat/ManualCombatProfileForm";
 import {isManualCombatRecord,type AnyCombatRecord,type ManualCombatRecord} from "../../combat/ManualCombatTypes";
 import type { CombatEncounterDraft, CombatEncounterRecord, CombatEntity } from "../../combat/combatTypes";
 import { CombatMechanicsAdoption } from '../../combat/CombatMechanicsAdoption';
-import { CombatEncounterAssembly } from "../../combat/CombatEncounterAssembly";
+import {CombatPickerPanel} from '../../combat/CombatPicker';
+import {handoff} from '../../players/CombatPlayers';
 import {CombatRosterWorkspace, type CombatProjectionControl} from '../../combat/CombatRosterWorkspace';
 import "../../combat/combatRoster.css";
 import {CombatRecoverySession, combatDraftEqual, combatSelectionKey, type CombatRecovery} from "../../combat/combatRecovery";
@@ -706,20 +707,33 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       </div>
     </details>
   );
-  const assembly = running && worldId && (
-    <CombatEncounterAssembly key={`${worldId}:${worldRequestGeneration.current}:${visibleRecord.encounter_id}`}
-      worldId={worldId} variant={variant} disclosureGroup={disclosureGroup} disabled={replacingDraft} remainingSlots={100 - visibleDraft.entities.length}
-      onAdd={entities => {
-        const proposed = {...visibleDraft,
-          entities: [...visibleDraft.entities, ...entities].map((entity, index) => ({...entity, order: index + 1})),
-        };
-        // Mirror the owning APP draft limit over the complete UTF-8 payload.
-        if (new TextEncoder().encode(JSON.stringify(proposed)).byteLength > 700 * 1024) {
-          return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
-        }
-        if (!updateDraft(() => proposed)) return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
-      }} />
-  );
+  const [anchor,setAnchor]=useState<HTMLElement|null>(null);
+  const addTrigger=useRef<HTMLButtonElement>(null);
+  useLayoutEffect(()=>{
+    setAnchor(worldId && handoff(worldId) ? addTrigger.current : null);
+  },[worldId,visibleRecord?.encounter_id]);
+  function togglePicker(trigger:HTMLElement){
+    setAnchor(current=>current===trigger?null:trigger);
+  }
+  function appendEntities(entities:CombatEntity[]){
+    const current=draftRef.current;
+    if(!current||replacingDraft)return 'Encounter is unavailable.';
+    if(current.entities.length+entities.length>100)return 'This encounter holds up to 100 combatants.';
+    const proposed = {...current,
+      entities:[...current.entities,...entities].map((entity,index)=>({...entity,order:index+1})),
+    };
+    if(new TextEncoder().encode(JSON.stringify(proposed)).byteLength>700*1024)
+      return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
+    if(!updateDraft(()=>proposed))return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
+  }
+  const assembly = running && worldId && <>
+    <button type="button" ref={addTrigger} disabled={replacingDraft} aria-haspopup="dialog" aria-expanded={!!anchor}
+      onClick={event=>togglePicker(event.currentTarget)}>Add combatants</button>
+    {anchor&&<CombatPickerPanel key={JSON.stringify([worldId,visibleRecord.encounter_id,variant])}
+      anchor={anchor} close={()=>setAnchor(null)} entities={visibleDraft.entities}
+      worldId={worldId} variant={variant} disabled={replacingDraft} remainingSlots={100-visibleDraft.entities.length}
+      onAdd={appendEntities}/>}
+  </>;
 
   const saveWarning = pendingSave.current
     ? busy === "save" ? null : "Save outcome unconfirmed · exact request retained"
@@ -863,11 +877,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           ) : null}
           {!showSample && visibleRecord && visibleDraft ? (
             <>
-              {visibleDraft.entities.length === 0 ? (
-                <p className="module-muted">Add combatants to assemble this encounter.</p>
-              ) : (
                 <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
+                  footer={<button className="combat-add-row" type="button" disabled={replacingDraft}
+                    aria-haspopup="dialog" aria-expanded={!!anchor} onClick={event=>togglePicker(event.currentTarget)}>＋ Add combatant</button>}
                   corpusScope={scope?.runScope ? undefined : {worldId, encounterId: visibleRecord.encounter_id}}
                   renderRow={(entity, projection) => (
                         <RosterRow
@@ -885,7 +898,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
-              )}
               {error?.includes("changed since it was opened") ? (
                 <button type="button" disabled={operationsBlocked} onClick={() => void reloadEncounter()}>Reload latest revision</button>
               ) : null}

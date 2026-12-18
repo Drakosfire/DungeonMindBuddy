@@ -141,13 +141,14 @@ async function verifyLinkedVariant(page, fixture, variant, evidence) {
   await fresh.getByRole('button',{name:'Create',exact:true}).click();
   const created=await create;assert.ok(created.ok());const enc=await created.json();
   await fresh.getByText('Add combatants',{exact:true}).click();
+  await fresh.getByText('Configure before adding',{exact:true}).click();
   const preview=fresh.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/conversation-variant/preview')&&r.request().method()==='POST');
   await fresh.getByRole('button',{name:'Load saved statblock variant',exact:true}).click();
   const response=await preview;assert.ok(response.ok());const value=await response.json();
   assert.deepEqual(value.locator,variant.locator);
   await fresh.getByLabel('Combatant name',{exact:true}).fill(variant.name);
   await fresh.getByLabel('Combatant team',{exact:true}).selectOption('enemy');
-  await fresh.getByRole('button',{name:'Add to encounter draft',exact:true}).click();
+  await fresh.getByRole('button',{name:'Add',exact:true}).click();
   const path='/api/live/combat/encounters/'+enc.encounter_id;
   const commit=fresh.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==='PUT');
   await fresh.getByRole('button',{name:'Save',exact:true}).click();
