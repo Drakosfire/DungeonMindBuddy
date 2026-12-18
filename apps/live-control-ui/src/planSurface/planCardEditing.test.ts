@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { insertSceneBeforeOutlineCard } from "./planPlayableAuthoring";
 import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
@@ -257,4 +258,16 @@ it("shows the saved statblock disclosure in the editable focused card without ch
  await act(async () => { setPlanCardScope(editor, { active: true, sceneId: "scene:b" }); });
  expect(editor.view.dom.querySelector(".scene-card-statblock")).toBeNull();
  expect(editor.state.doc).toBe(before);
+});
+
+it("shows the writing hint only for an empty card body, even with one soft break", () => {
+  const css = readFileSync("src/planSurface/components/PlanCardDeck.css", "utf8");
+  const selector = css.match(/([^{}]+)::before\s*\{\s*content: "Start writing…"/)?.[1].trim();
+  expect(selector).toBeTruthy();
+  const card = document.createElement("div");
+  card.innerHTML = '<h3 class="plan-card-title">Title</h3><p><br class="ProseMirror-trailingBreak"></p>';
+  const body = card.querySelector("p")!;
+  expect(body.matches(selector!)).toBe(true);
+  body.innerHTML = "First line<br>Second line";
+  expect(body.matches(selector!)).toBe(false);
 });

@@ -167,7 +167,7 @@
   text-decoration: underline;
   text-underline-offset: .2em;
 }
-.plan-card-title + p:has(> br:only-child):is(:last-child, :has(+ .plan-card-outside))::before {
+.plan-card-title + p:has(> br.ProseMirror-trailingBreak:only-child):is(:last-child, :has(+ .plan-card-outside))::before {
   content: "Start writing…";
   opacity: .6;
   pointer-events: none;
