@@ -6,7 +6,7 @@ import {Players} from "./PlayersPage";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
-vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockResolvedValue(null),original:vi.fn(),save:vi.fn()}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),readingInventory:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockResolvedValue(null),original:vi.fn(),save:vi.fn()}));
 
 const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"test",
   created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
@@ -401,4 +401,97 @@ it("follows a shared pool from either spender and keeps split evidence and recov
   expect(screen.getAllByText("Incomplete text").some(el=>el.closest("details")?.open)).toBe(true);
   expect(screen.getAllByText("Mend restores Mend")).toHaveLength(2);
   expect(screen.getAllByText("Mend (see Techniques) restores Mend")).toHaveLength(2);
+});
+
+it("resumes only unprepared revisions after a pause and never publishes a draft silently",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const list=records.map((s,i)=>({...s,name:"Scout",level:"4",base:i===0?"accepted":null,
+    version:i===0?"version":null,exceptions:null,unresolved:null}));
+  vi.mocked(api.readingInventory).mockResolvedValueOnce(list)
+    .mockResolvedValueOnce(list.map((r,i)=>i===1?{...r,base:"staged",exceptions:0,unresolved:0}:r));
+  const draft={base:"staged",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},spans:[]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }};
+  const read=vi.mocked(api.readCharacter).mockClear().mockResolvedValueOnce(draft)
+    .mockImplementationOnce(()=>new Promise<null>(()=>{})).mockResolvedValueOnce(draft);
+  const accept=vi.mocked(api.acceptReading).mockClear();
+  const page=render(<ReadingQueue world="test" catalog={data} close={vi.fn()}/>);
+  try{
+    fireEvent.click(await screen.findByText("Prepare 2 remaining"));
+    await screen.findByText(/Preparing 2 of 2/);
+    fireEvent.click(screen.getByText("Pause"));
+    expect(read.mock.calls[1][4]?.aborted).toBe(true);
+    fireEvent.click(screen.getByText("Refresh progress"));
+    fireEvent.click(await screen.findByText("Prepare 1 remaining"));
+    await screen.findByText(/2 to review · 0 unprepared/);
+    expect(read.mock.calls.map(call=>call[2].revision)).toEqual([2,1,1]);
+    expect(accept).not.toHaveBeenCalled();
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("skips an unreadable PDF but stops on an authorization failure",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const list=records.map(s=>({...s,name:"Scout",level:"4",base:null,version:null,exceptions:null,unresolved:null}));
+  vi.mocked(api.readingInventory).mockResolvedValueOnce(list);
+  const read=vi.mocked(api.readCharacter).mockClear().mockRejectedValueOnce(new api.InvalidSheet("bad PDF"))
+    .mockResolvedValueOnce({base:"ok",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},spans:[]},
+      interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+    }}).mockRejectedValueOnce(Error("Access revoked"));
+  const page=render(<ReadingQueue world="test" catalog={data} close={vi.fn()}/>);
+  try{
+    fireEvent.click(await screen.findByText("Prepare 3 remaining"));
+    expect(await screen.findByRole("alert",{hidden:true})).toHaveTextContent("Access revoked");
+    expect(screen.getByText(/Check PDF/)).toBeTruthy();
+    expect(screen.getByText(/1 to review · 2 unprepared/)).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("keeps a delayed queue acceptance on its own revision and refreshes the roster on close",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const row={...records[0],name:"Scout",level:"5",base:"a",version:null,exceptions:0,unresolved:0};
+  vi.mocked(api.readingInventory).mockResolvedValueOnce([row]).mockResolvedValueOnce([{...row,version:"accepted"}]);
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"a",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:3,sha256:"test"},
+      spans:[{id:"a",page:2,text:"Glow",locator:{field:"Lamps"}}]},
+    interpretation:{version:"v",review:"draft",links:[],unresolved:[],entries:[
+      {id:"x",label:"Glow",roles:["passage"],facts:[],refs:[["a",0,4]]}]},
+    view:{groups:[]}
+  }});
+  let complete!:()=>void;
+  vi.mocked(api.acceptReading).mockImplementationOnce(()=>new Promise<void>(resolve=>{complete=resolve;}));
+  const close=vi.fn();
+  const page=render(<ReadingQueue world="test" catalog={data} close={close}/>);
+  try{
+    fireEvent.click(await screen.findByText("Review"));
+    fireEvent.click(await screen.findByText("Accept reading"));
+    expect(screen.getByText(/All revisions/)).toBeDisabled();
+    expect(screen.getByLabelText("Close review")).toBeDisabled();
+    fireEvent(page.container.querySelector("dialog")!,new Event("cancel",{cancelable:true}));
+    expect(close).not.toHaveBeenCalled();
+    complete();
+    await screen.findByText(/1 accepted/);
+    fireEvent.click(screen.getByLabelText("Close review"));
+    expect(close).toHaveBeenCalledWith(true);
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
 });

@@ -43,12 +43,21 @@ export const message=(e:unknown)=>e instanceof Error?e.message:"Unable to comple
 
 import type {Preview} from "./Reading";
 export type SavedReading=Preview & {base:string};
-export function readingPin(c:Catalog,s:Snapshot){
+type Revision=Pick<Snapshot,"pc_id"|"revision"|"digest">;
+export type ProgressRow=Revision & {
+  name:string;level:string|null;base:string|null;version:string|null;exceptions:number|null;unresolved:number|null;
+};
+export async function readingInventory(world:string,c:Catalog,signal:AbortSignal):Promise<ProgressRow[]>{
+  const params=new URLSearchParams({native_world_id:c.native_world_id,binding_version:String(c.binding_version)});
+  return (await api(world,"/reading/inventory?"+params,{signal})).json();
+}
+export function readingPin(c:Catalog,s:Revision){
   return {native_world_id:c.native_world_id,binding_version:c.binding_version,pc_id:s.pc_id,revision:s.revision};
 }
-export async function readCharacter(world:string,c:Catalog,s:Snapshot,preview=false,signal?:AbortSignal):Promise<SavedReading|null>{
+export async function readCharacter(world:string,c:Catalog,s:Revision,preview=false,signal?:AbortSignal,base?:string):Promise<SavedReading|null>{
   const pin=readingPin(c,s);
   const params=new URLSearchParams(Object.entries(pin).map(([k,v])=>[k,String(v)]));
+  if(base)params.set("base",base);
   const response=preview?await api(world,"/reading/preview",{signal,
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...pin,digest:s.digest}),
   }):await api(world,"/reading?"+params,{signal});
@@ -68,7 +77,7 @@ export type Change=
   |{kind:"relation";target:string;origin:string;destination:string;relationship:string;
     amount?:string;trigger?:string;condition?:string};
 export type Correction={change:Change;assertion:string};
-export function acceptance(c:Catalog,s:Snapshot,data:SavedReading,changes:Correction[]){
+export function acceptance(c:Catalog,s:Revision,data:SavedReading,changes:Correction[]){
   const interpretation=data.reading.interpretation;
   return {...readingPin(c,s),base:data.base,changes,operation_id:crypto.randomUUID(),
     expected:interpretation.review==="accepted"?interpretation.version:null};

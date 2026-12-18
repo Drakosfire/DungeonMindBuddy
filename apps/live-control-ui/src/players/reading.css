@@ -25,3 +25,5 @@
 .pc .upload-reading{margin-block:1em;min-width:0;padding:1em}
 .pc .upload-reading input[type=checkbox]{width:auto;margin-inline-end:.6em}
 .pc .upload-reading label{display:block;margin-top:.8em;color:var(--ui-text-on-paper)}
+.pc .pc-review-item{padding-block:.6em;border-block-end:1px solid var(--line)}
+.pc-review-item small{display:block}
