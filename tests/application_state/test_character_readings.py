@@ -229,3 +229,29 @@ def test_staged_alternative_is_readable_and_literal_escapes_survive(
     with pytest.raises(ApplicationStateValidationError):
         stage(pin, alternative("actual \0 character"), recheck=allowed)
     assert load(pin)[1] == accepted
+
+
+def test_reading_inventory_tracks_progress_without_altering_sources(application_state_dsn):
+    from apps.live_control_server.services.character_storage import inventory
+
+    scope, pin, original = fixture()
+    sheets.append(scope, pc_id="a", expected=1, operation_id=uuid4(),
+                  sheet=sheets.Sheet(name="Test", level=4, extraction="widgets"),
+                  pdf=b"%PDF-second")
+    before = sheets.history(scope, "a")
+    initial = inventory(scope, "owner")
+    assert [item["revision"] for item in initial] == [2, 1]
+    assert all(item["base"] is None and item["exceptions"] is None for item in initial)
+    base = stage(pin, original, recheck=allowed)
+    draft = inventory(scope, "owner")
+    assert draft[0] == initial[0]
+    assert draft[1]["base"] == base and draft[1]["version"] is None
+    assert draft[1]["exceptions"] == 0 and draft[1]["unresolved"] == 1
+    accepted = publish(pin, base=base, expected=None, changes=(rename("Edited"),),
+                       operation_id=uuid4(), recheck=allowed)
+    assert inventory(scope, "owner")[1]["version"] == accepted.interpretation.version
+    assert inventory(scope, "other") == initial
+    assert inventory(scope.model_copy(update={"native_world_id": "other"}), "owner") == []
+    assert sheets.history(scope, "a") == before
+    assert sheets.source(scope, "a", 1) == b"%PDF-test"
+    assert sheets.source(scope, "a", 2) == b"%PDF-second"
