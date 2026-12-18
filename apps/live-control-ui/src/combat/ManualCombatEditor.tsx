@@ -102,7 +102,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
       if(combatDraftEqual(later,submitted.draft))session.clear();
       else session.write(result,later);
       state.current={base:result,draft:later,pending:null};setBase(result);setDraft(later);onSaved(result);
-      setMessage(automatic ? null : 'Encounter saved.');
+      setMessage(null);
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
     finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
