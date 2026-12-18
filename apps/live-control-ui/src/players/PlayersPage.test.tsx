@@ -100,3 +100,33 @@ it("ignores a late source error after switching revisions and retries a failed a
     expect(api.original).toHaveBeenLastCalledWith("test",records[1]);
   }finally{spy.mockRestore();}
 });
+
+it("opens first revisions without history or graph discovery and checks binding before edits",async()=>{
+  const list={...data,graph_revision:null,can_create:null,sheets:[{...records[0],revision:1}]};
+  const calls=vi.mocked(roster).mockClear().mockResolvedValueOnce(list)
+    .mockResolvedValueOnce({...data,binding_version:2});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  expect(calls).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Review World update")).toBeNull();
+  fireEvent.click(screen.getByText("Edit sheet"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("World or sheet changed");
+  expect(calls).toHaveBeenLastCalledWith("test",undefined,true);
+});
+
+it("rejects a rebound World between roster and history",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,native_world_id:"other",sheets:records});
+  render(<Players world="test" name="Demo"/>);
+  expect(await screen.findByRole("alert")).toHaveTextContent("World changed");
+  expect(screen.queryByText("Edit sheet")).toBeNull();
+});
+
+it("keeps the current revision selected during edit discovery",async()=>{
+  const fast={...data,graph_revision:null,can_create:null};
+  vi.mocked(roster).mockResolvedValueOnce(fast).mockResolvedValueOnce({...fast,sheets:records})
+    .mockReturnValueOnce(new Promise<Catalog>(()=>{}));
+  render(<Players world="test" name="Demo"/>);
+  fireEvent.click(await screen.findByText("Edit sheet"));
+  expect(screen.getByText("Compare previous level")).toBeDisabled();
+  expect(screen.getByRole("button",{name:/Level 5.*v2/})).toBeDisabled();
+});

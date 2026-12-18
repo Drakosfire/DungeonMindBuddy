@@ -8748,6 +8748,14 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
     assert hosted.client.request("GET", path, session=session).status_code == expected
     assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    monkeypatch.setattr(players.store, "history", lambda scope, pc: [{"pc_id": pc or "test"}])
+    for suffix in ("?view=sheets", "?pc_id=test&view=sheets"):
+        fast = hosted.client.request("GET", path + suffix, session=session)
+        assert fast.status_code == expected
+        if expected == 200:
+            assert fast.json()["graph_revision"] is None
+            assert fast.json()["sheets"] == [{"pc_id": "test"}]
     result = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
                                    headers={"Content-Type": "application/json"}, content=b"{}")
     assert result.status_code == (422 if expected == 200 else 403), result.text
