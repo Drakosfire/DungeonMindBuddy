@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { WorkspaceDocumentButton } from "../chrome/DocumentButton";
 import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -32,6 +35,10 @@ export function BuildSurfacePage() {
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const controller = useBuildWorkspaceDocumentController();
+  const documentHost = useWorkspacePrimaryNavigation()?.documentHost;
+  const standalonePicker = documentHost && worldId && createPortal(
+    <WorkspaceDocumentButton key={JSON.stringify([auth.subject, worldId, window.location.search])}
+      worldId={worldId} disabled={controller.switching || controller.creating} />, documentHost);
   const pageScope = buildDraftScope(auth.status, auth.subject, controller.activeRecord?.world_id ?? null);
   const pageStorage = useMemo(() => hosted ? buildPageStorage(pageScope) : undefined, [hosted, pageScope]);
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
@@ -105,14 +112,14 @@ export function BuildSurfacePage() {
         }
       }} onDrop={handlePdfDrop}>
       {pdfReviewId && reviewWorldId ? (
-        <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
+        <>{standalonePicker}<BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} /></>
       ) : statblock && statblock.worldId === worldId ? (
         <>
           <BuildSurfaceContext {...controller} />
           <SavedStatblockFullView target={statblock} toolbarHost={hosted ? null : primaryActions} />
         </>
       ) : graphPointer && nativeObject && nativeObject.managed_world_id === worldId ? (
-        <BuildGraphObjectContext key={entrySearch} pointer={graphPointer} />
+        <>{standalonePicker}<BuildGraphObjectContext key={entrySearch} pointer={graphPointer} /></>
       ) : nativeDocumentId && worldId ? (
         <>
           <BuildSurfaceContext {...controller} />
@@ -128,6 +135,7 @@ export function BuildSurfacePage() {
         </>
       ) : droppedPdf && droppedPdf.worldId === worldId ? (
         <section className="build-pdf-workspace" aria-label="PDF workspace">
+          {standalonePicker}
           <BuildPdfPreview key={droppedPdf.version} worldId={droppedPdf.worldId} initialFile={droppedPdf.file} persistShortcuts={!hosted}
             toolbarControls={<button type="button" onClick={() => setDroppedPdf(undefined)}>Close PDF</button>} />
         </section>

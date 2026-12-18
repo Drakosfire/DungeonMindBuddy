@@ -1,3 +1,8 @@
+import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
+import { createPortal } from "react-dom";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { DocumentButton, WorkspaceDocumentButton } from "../chrome/DocumentButton";
+import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { navigatePrimaryAppHref } from "../chrome/appNavigation";
@@ -45,6 +50,8 @@ interface BuildDocumentSelectorProps {
   activeRecord: WorkspaceDocumentRecord | null;
   preferredCampaignId: string | null;
   switching: boolean;
+  externalOpener?: HTMLButtonElement;
+  onClose?: () => void;
   onPageTrashed?: (documentId: string) => void;
   activePageTrashBlocked?: boolean;
   loadMorePages?: () => void;
@@ -59,6 +66,8 @@ export function BuildDocumentSelector({
   activeRecord,
   preferredCampaignId,
   switching,
+  externalOpener,
+  onClose,
   onPageTrashed,
   activePageTrashBlocked,
   loadMorePages,
@@ -76,8 +85,8 @@ export function BuildDocumentSelector({
   const [recent, setRecent] = useState<string[]>([]);
   const filter = query.trim().toLowerCase();
   const route = new URLSearchParams(window.location.search);
-  const activePdfId = route.get("pdf");
-  const activeNativeId = route.get("nativeDocument");
+  const activePdfId = externalOpener ? null : route.get("pdf");
+  const activeNativeId = externalOpener ? null : route.get("nativeDocument");
   const recentSources = useMemo(() => {
     const keys = new Set<string>();
     const pdfs = new Set(activePdfId ? [activePdfId] : []);
@@ -94,7 +103,7 @@ export function BuildDocumentSelector({
   const all = Boolean(filter) || category === "All documents";
   const onRecent = !filter && category === "Recent";
   const needReviews = !filter && category === "Statblock drafts";
-  const activeStatblock = readSavedStatblockTarget(window.location.href);
+  const activeStatblock = externalOpener ? null : readSavedStatblockTarget(window.location.href);
   const needStatblocks = all || category === "Statblocks" ||
     (onRecent && (recentSources.keys.has("draft") || Boolean(activeStatblock && activeStatblock.worldId === worldId)));
   const needAssociations = needStatblocks || needReviews;
@@ -117,7 +126,8 @@ export function BuildDocumentSelector({
     if (dialog.current?.open) setRecent(readRecent(recentKey));
   }, [worldId, recentKey]);
   const search = useRef<HTMLInputElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const chrome = useWorkspacePrimaryNavigation();
+  const auth = useHostedAuthStatus();
   const directDeleteTrigger = useRef<HTMLButtonElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<PickerEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -245,6 +255,7 @@ export function BuildDocumentSelector({
     Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && (!currentPdfCatalog || currentPdfCatalog.pending)) || (needNative && !currentNativeCatalog)));
   const errors = [
+    listStatus === "error" && "Pages unavailable",
     needReviews && currentReviews?.failedLoad && "PDF extraction drafts unavailable",
     ((needStatblocks && currentCatalog?.failedLoad) || (needAssociations && associations?.failedLoad)) && "Saved statblocks unavailable",
     needPdfs && currentPdfCatalog?.failedLoad && "PDF documents unavailable",
@@ -263,8 +274,9 @@ export function BuildDocumentSelector({
     setDeleteError("");
     if (dialog.current?.close) dialog.current.close();
     else dialog.current?.removeAttribute("open");
-    const returnFocus = pickerOpener.current?.isConnected ? pickerOpener.current : trigger.current;
-    (directDeleteId ? directDeleteTrigger.current : returnFocus)?.focus();
+    const returnFocus = pickerOpener.current?.isConnected ? pickerOpener.current : null;
+    if (onClose) onClose();
+    else (directDeleteId ? directDeleteTrigger.current : returnFocus)?.focus();
   }
 
   function showDialog() {
@@ -287,16 +299,25 @@ export function BuildDocumentSelector({
     }
   }
 
-  function openPicker() {
+  function openPicker(opener: HTMLButtonElement) {
     if (dialog.current?.open) return;
-    pickerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    pickerOpener.current = opener;
     setPickerOpen(true);
-    setCategory("Recent");
+    const ids = readRecent(recentKey);
+    setCategory(externalOpener && !ids.length ? "Pages" : "Recent");
     setQuery("");
-    setRecent(readRecent(recentKey));
+    setRecent(ids);
     showDialog();
     search.current?.focus();
   }
+
+  useEffect(() => {
+    if (externalOpener) openPicker(externalOpener);
+  }, [externalOpener]);
+
+  const button = !worldId && !guest && auth.status === "authenticated"
+    ? <WorkspaceDocumentButton worldId={null} disabled={switching} />
+    : <DocumentButton build disabled={switching} onOpen={openPicker} />;
 
   async function deleteSource() {
     const target = confirmationTarget;
@@ -328,22 +349,17 @@ export function BuildDocumentSelector({
   }
 
   function openDocument(id: string) {
+    if (externalOpener && !canChangeWorld() && !window.confirm("Leave without saving your statblock edits?")) return;
     closePicker();
     if (id.startsWith("/build?")) navigatePrimaryAppHref(id, { allowBuildTargetChange: true });
-    else if (worldId && (activeStatblock || activeNativeId || route.has("pdf"))) {
+    else if (!externalOpener && worldId && (activeStatblock || activeNativeId || route.has("pdf"))) {
       navigatePrimaryAppHref("/build?" + new URLSearchParams({ world: worldId, documentId: id }), { allowBuildTargetChange: true });
     } else onSelect(id);
   }
 
   return (
     <div className="build-document-selector build-document-selector--context" data-testid="build-document-selector">
-      <button ref={trigger} type="button" className="surface-context-action surface-navbar-icon" data-testid="build-document-select"
-        data-guided-control="source" aria-label="Open Build document" title="Open Build document" aria-haspopup="dialog" disabled={switching} onClick={openPicker}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-        </svg>
-      </button>
+      {!externalOpener && (chrome ? chrome.documentHost && createPortal(button, chrome.documentHost) : button)}
       {directStatblockId && <button ref={directDeleteTrigger} type="button" className="surface-context-action" aria-label="Delete statblock"
         disabled={switching} onClick={openDirectDelete}>Delete</button>}
       <dialog ref={dialog} className="build-document-picker" aria-label={directDeleteId ? "Delete statblock" : "Switch Build document"} data-native-escape-owner
@@ -393,7 +409,7 @@ export function BuildDocumentSelector({
                 worldId={worldId} current={{ kind: "document", id: entry.id, title: page.title, surface: "build", revision: page.revision }}
                 blocked={switching || (entry.id === activeDocumentId && activePageTrashBlocked)}
                 onTrashed={() => onPageTrashed(entry.id)} />}
-              {(entry.withdrawal || entry.statblock) && <button type="button" className="workspace-trash-delete"
+              {!externalOpener && (entry.withdrawal || entry.statblock) && <button type="button" className="workspace-trash-delete"
                 aria-label={`Delete ${entry.label}`} title="Delete document" onClick={() => setDeleteTarget(entry)}>
                 <span aria-hidden="true">×</span>
               </button>}
@@ -402,9 +418,9 @@ export function BuildDocumentSelector({
                 {entry.history.map(item => <div key={item.id}>
                   <button type="button" data-document-id={item.id} aria-current={item.id === activeId ? "page" : undefined}
                     onClick={() => openDocument(item.id)}>Source revision {item.origin?.revision_id.split(":")[1]} · Read only</button>
-                  <button type="button" className="workspace-trash-delete"
+                  {!externalOpener && <button type="button" className="workspace-trash-delete"
                     aria-label={`Delete source revision ${item.origin?.revision_id.split(":")[1]} of ${entry.label}`}
-                    onClick={() => setDeleteTarget({...item, label:`Source revision ${item.origin?.revision_id.split(":")[1]} of ${entry.label}`})}>×</button>
+                    onClick={() => setDeleteTarget({...item, label:`Source revision ${item.origin?.revision_id.split(":")[1]} of ${entry.label}`})}>×</button>}
                 </div>)}
               </details>}
             </li>;

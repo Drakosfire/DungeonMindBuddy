@@ -4,10 +4,8 @@ import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
 import { getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from '../api/liveApi';
 import { createDocumentInspectionCache } from './documentInspectionCache';
 import { followSavedTagLayout } from './followSavedTagLayout';
-import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
 import { DocumentImageContext, type DocumentImage } from './documentImageContext';
 import { DocumentImageInspector } from './DocumentImageInspector';
-import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { deferredComponent } from '../ui/deferredComponent';
 import { findDocumentGraphTag, owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
@@ -17,18 +15,14 @@ const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenc
 
 const DeferredReferenceEditor = deferredComponent(() => import('./DocumentReferenceEditor'), 'document editor');
 
-type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search'; worldId: string | null; identity: string }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
-export function DocumentReferenceProvider({ children, worldId, worldName, sourceIdentity, searchIdentity = sourceIdentity, enabled = true, toolbar, editorAccount, load = resolveDocumentReference }: {
-  children: ReactNode; worldId: string | null; worldName?: string; sourceIdentity: string; searchIdentity?: string; enabled?: boolean;
-  toolbar?: HTMLElement | null;
+type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
+export function DocumentReferenceProvider({ children, worldId, worldName, sourceIdentity, enabled = true, editorAccount, load = resolveDocumentReference }: {
+  children: ReactNode; worldId: string | null; worldName?: string; sourceIdentity: string; enabled?: boolean;
   editorAccount?: string | null;
   load?: typeof resolveDocumentReference;
 }) {
   const cache = useMemo(() => load === resolveDocumentReference ? createDocumentInspectionCache(load) : null,
     [load, sourceIdentity, worldId, enabled]);
-  const [searchWorld, setSearchWorld] = useState<{ id: string; name: string }>();
-  const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
-  const titleInput = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState<Entry[]>([]);
   const [editing, setEditing] = useState<{ entry: Entry; target: Extract<ReferenceParse, { kind: 'document' }>['target']; title: string; digest?: string; scroll: number }>();
   const [editHold, setEditHold] = useState(false);
@@ -47,9 +41,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     readerEncodedBytes?: number;
   }>();
   const positionedDocument = useRef<Entry | null>(null);
-  const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
-  const openButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const generation = useRef(0);
   const sourceScroll = useRef<{ element: HTMLElement; top: number; left: number }[]>([]);
@@ -126,15 +118,13 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     generation.current += 1;
     opening.current = null;
     restoreOnClose.current = true;
-    setHistory([]); setOutcome(null); setSearchWorld(undefined); setMedia(undefined); setEditing(undefined); setEditHold(false); setEditMessage(false);
+    setHistory([]); setOutcome(null); setMedia(undefined); setEditing(undefined); setEditHold(false); setEditMessage(false);
     dialog.current?.close?.();
   }, []);
   useLayoutEffect(() => {
-    // The toolbar can open before the workspace publishes its first document.
-    if (enabled && active?.kind === 'search' && active.worldId === worldId && active.identity === searchIdentity) return;
-    generation.current += 1; setHistory([]); setOutcome(null); setSearchWorld(undefined); setMedia(undefined); setEditing(undefined); setEditHold(false); setEditMessage(false); trigger.current = null;
+    generation.current += 1; setHistory([]); setOutcome(null); setMedia(undefined); setEditing(undefined); setEditHold(false); setEditMessage(false); trigger.current = null;
     sourceScroll.current = []; restoreOnClose.current = false;
-  }, [worldId, sourceIdentity, searchIdentity, enabled]);
+  }, [worldId, sourceIdentity, enabled]);
   useLayoutEffect(() => {
     if (active || !restoreOnClose.current) return;
     for (const saved of sourceScroll.current) {
@@ -145,16 +135,16 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     trigger.current = null;
   }, [active]);
   useEffect(() => {
-    if (!active || active.kind === "search") return;
+    if (!active) return;
     const current = ++generation.current;
     const accessGeneration = getNativeGraphAccessGeneration();
     if (active.kind === 'invalid') { setOutcome({ entry: active, error: active.message }); return; }
-    if (!effectiveWorldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
+    if (!worldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
     if (opening.current && !opening.current.recorded) {
-      opening.current.cached = cache?.isReopen(active.target, effectiveWorldId, accessGeneration) ?? false;
+      opening.current.cached = cache?.isReopen(active.target, worldId, accessGeneration) ?? false;
     }
     DeferredReferenceBody.preload();
-    void (cache?.read(active.target, effectiveWorldId, accessGeneration) ?? load(active.target, effectiveWorldId)).then(data => {
+    void (cache?.read(active.target, worldId, accessGeneration) ?? load(active.target, worldId)).then(data => {
       if (generation.current !== current) return;
       if (getNativeGraphAccessGeneration() !== accessGeneration) {
         cache?.invalidate(active.target.documentId);
@@ -167,34 +157,16 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
       if (generation.current === current) setOutcome({ entry: active, error: error instanceof Error ? error.message : 'Saved document unavailable.' });
     });
     return () => { generation.current += 1; };
-  }, [active, cache, effectiveWorldId, load, refresh]);
+  }, [active, cache, worldId, load, refresh]);
   const open = Boolean(active);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!open || !element) return;
     if (element.showModal) element.showModal();
     else element.setAttribute("open", "");
-    if (active?.kind !== "search") closeButton.current?.focus({ preventScroll: true });
+    closeButton.current?.focus({ preventScroll: true });
     return () => { if (element.open) element.close?.(); };
   }, [open]);
-  useLayoutEffect(() => {
-    // Native modal opening moves focus. Only take it back for a new search.
-    if (active?.kind === 'search' && active.scroll === null) {
-      titleInput.current?.focus({ preventScroll: true });
-    }
-  }, [active, effectiveWorldId]);
-  useEffect(() => {
-    if (!toolbar || !enabled || open) return;
-    const shortcut = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.code !== "KeyO"
-        || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
-      if (event.target instanceof Element && event.target.closest('dialog, input, textarea, select, [contenteditable="true"]')) return;
-      event.preventDefault();
-      openButton.current?.click();
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, [toolbar, enabled, open]);
   function rememberOrigin(element: HTMLElement) {
     trigger.current = element;
     sourceScroll.current = [];
@@ -227,11 +199,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   const error = outcome && outcome.entry === active ? outcome.error : undefined;
   const restoreBodyScroll = useCallback((bundleUrl?: string) => {
     const body = pane.current;
-    if (!body || !active || (active.kind !== 'search' && outcome?.entry !== active)) return;
-    if (active.kind === 'search') {
-      if (active.scroll === null || restoredSearch.current === active) return;
-      restoredSearch.current = active;
-    }
+    if (!body || !active || outcome?.entry !== active) return;
     if (active.kind === 'document') {
       if (positionedDocument.current === active) return;
       positionedDocument.current = active;
@@ -311,20 +279,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     ? passageSample : undefined;
   return <div className="document-reference-capability" onClickCapture={activate} onKeyDownCapture={activate}>
     {children}
-    {toolbar && enabled && createPortal(
-      <button ref={openButton} type="button" className="document-window-open" aria-label="Open document"
-        aria-keyshortcuts="Alt+Shift+O" title="Open document (Alt+Shift+O)"
-        onClick={event => {
-          rememberOrigin(event.currentTarget);
-          setHistory([{ kind: "search", worldId, identity: searchIdentity, scroll: null }]);
-        }}>
-        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-          <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20" />
-        </svg>
-      </button>, toolbar)}
     {active && createPortal(
-      <dialog ref={dialog} className="document-reference-window" aria-label={inspected?.image.alt || (active.kind === 'search' ? 'Open document' : data?.title ?? 'Document reference')}
+      <dialog ref={dialog} className="document-reference-window" aria-label={inspected?.image.alt || data?.title || 'Document reference'}
         onCancel={event => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault(); event.stopPropagation();
@@ -345,19 +301,13 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
           : <DocumentImageInspector {...inspected.image} onUnavailable={() => setMedia({ ...inspected, failed: true })} />)}
         {currentEdit && editorAccount && <>
           <h2>Edit {currentEdit.title}</h2>
-          <p>World · {searchWorld?.name ?? worldName ?? currentEdit.target.worldId}</p>
+          <p>World · {worldName ?? currentEdit.target.worldId}</p>
           {editMessage && <p role="status">Use the editor’s return action to keep your draft. If Save is running, wait for it to finish.</p>}
           <DeferredReferenceEditor target={currentEdit.target} account={editorAccount}
             expectedDigest={currentEdit.digest} onDismiss={dismissEditor} onHold={setEditHold} />
         </>}
         <div hidden={Boolean(inspected || currentEdit)}>
-        {history[0]?.kind === 'search' && effectiveWorldId && <>
-          {searchWorld && active.kind === 'search' && <p>Searching {searchWorld.name}</p>}
-          <DocumentTitleSearch key={effectiveWorldId} worldId={effectiveWorldId} inputRef={titleInput}
-            visible={active.kind === 'search'} onResultsReady={restoreBodyScroll} />
-        </>}
-        {active.kind === 'search' ? effectiveWorldId ? null
-          : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
+        {error ? <p role="alert">{error}</p> : data ? <>
           <h2>{data.title}</h2><p>{data.revisionLabel}</p>
           {editorAccount && active.kind === 'document' && (() => {
             const { digest, registryRevision, revisionN, ...latest } = active.target;
@@ -370,7 +320,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
           <div data-document-reading-body>
           <DocumentImageContext.Provider value={openMedia}>
-            <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} worldId={effectiveWorldId ?? undefined}
+            <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} worldId={worldId ?? undefined}
               buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
           </DocumentImageContext.Provider>
           </div>

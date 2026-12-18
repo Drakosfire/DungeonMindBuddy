@@ -1,3 +1,4 @@
+import { WorkspaceDocumentButton } from "./DocumentButton";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -178,7 +179,12 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef} />}
-      {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef} />}
+      {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef}>
+        {(activeRoute !== "build" || world.kind === "legacy" && localOnly) &&
+          (world.kind === "managed" || auth.status === "authenticated" && world.kind === "legacy") &&
+          <WorkspaceDocumentButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
+            worldId={world.kind === "managed" ? world.worldId : null} />}
+      </div>}
       <AppearanceControl route={activeRoute} />
       {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
         if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();

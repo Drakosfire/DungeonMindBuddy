@@ -246,7 +246,8 @@ describe("compact command-board navigation", () => {
     );
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByTestId("app-chrome-header")).toContainElement(nav);
-    expect(within(nav).getAllByRole("button")).toEqual(controls);
+    const open = within(nav).getByRole("button", { name: "Open document" });
+    expect(within(nav).getAllByRole("button").filter(button => button !== open)).toEqual(controls);
     expect(nav).toHaveTextContent("Adventure");
   });
 
