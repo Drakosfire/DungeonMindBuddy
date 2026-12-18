@@ -249,7 +249,8 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
   const [discardError, setDiscardError] = useState(false);
   const hasBody = hasDraftBody(draft);
   const draftIssue = markdownDraftIssues(draft.content)[0];
-  const canSave = !draftIssue && Boolean(hasBody || draft.title.trim());
+  const populated = Boolean(hasBody || draft.title.trim());
+  const canSave = !draftIssue && populated;
   const enrolled = !!worldId && !guestBuildActive() && (draft.allocation
     ? draft.allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true");
   // Only a new edit can allocate a page. Opening a local draft or recovering
@@ -279,13 +280,13 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
       window.clearTimeout(timer);
     };
   }, [automatic, saving, saveError, isLoading, browserStorageUnavailable, editor, draft, formId]);
-  const changed = canSave || !!draftIssue || !!draft.allocation;
+  const changed = populated || !!draft.allocation;
 
   const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
   const readWorkingTarget = useWorkingTarget({
     editor, titleInput, title: draft.title, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
     editable,
-    populated: canSave, documentId: null, revision: null, dirty: changed,
+    populated, documentId: null, revision: null, dirty: changed,
   });
 
   function updateDraft(change: Partial<Pick<BuildStarterDraft, "title" | "content">>) {

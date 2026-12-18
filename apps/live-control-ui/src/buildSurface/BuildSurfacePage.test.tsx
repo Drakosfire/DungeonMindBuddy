@@ -1838,11 +1838,14 @@ describe("BuildSurfacePage", () => {
         actionsHost={host} loadStatus="empty"/>
     </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
     try {
+      const target = vi.spyOn(await import("../agentInteraction/workingTarget"), "useWorkingTarget");
       const first = open();
       const body = async () => await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
       const original = await body();
       act(() => { original.editor.chain().insertContent("First line").setHardBreak().run(); });
       expect(screen.getByText(/trailing hard break/)).toBeVisible();
+      expect(target.mock.calls.at(-1)?.[0].populated).toBe(true);
+      target.mockRestore();
       first.unmount();
       open();
       const restored = await body();
