@@ -165,3 +165,18 @@ the accepted six-sheet set against a control scored on the same reference.
 It checks the coverage path. No human timing evidence is available. Report
 boundary, identity and utilization outcomes separately. The evaluator
 cannot authorize promotion, verify a reviewer's judgment or infer citations.
+
+## Model comparison
+
+Use the exact model ID as --arm with its own comparison plan. Default
+check-only mode does not construct a client. The registered settings pin
+the SDK, endpoint, prompt, output schema, timeout and token ceiling. Keep
+OPENAI_API_KEY outside all study artifacts. Supply only frozen synthetic
+evidence. The sole client used for each arm first interprets a disjoint
+statistic. Require the requested route and the printed value with its
+citation. Retain that probe including usage even when construction fails.
+
+Save the response, latency, model IDs, usage, and validated draft locally.
+Null cost means unavailable. Keep incomplete, refused, timed out and invalid
+outputs in denominators. Do not count schema validation as semantic proof.
+Abandon a misrouted run. No second model, retries or production writes.
