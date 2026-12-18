@@ -121,3 +121,17 @@ shared before sending. Oversized or unreadable scans require manual review.
 Extraction returns a draft with no graph or App writes. The original upload
 and edited draft travel together only on Save. Server limits are 20 MiB per
 PDF and 18 MiB of PNGs for visual extraction.
+
+## Combat handoff
+
+Add to combat opens Combat Tracker with only the World and sheet operation
+ID. Open or create a standard encounter and confirm Add player to draft.
+Alternatively use Add combatants → Choose a player. A changed sheet requires
+a fresh selection. The initiative bonus appears in the preview and editor.
+Enter the rolled initiative separately. Edit tracked AC and HP and save the
+encounter normally. The pinned source is immutable. Custom manual profiles
+have their own user-defined resource fields and do not assume D&D semantics.
+
+A saved encounter with a player pin needs the Players-capable reader. Retain
+the forward recovery image during App migration. Older encounters omit the
+optional field and keep their original recovery representation.

@@ -348,3 +348,41 @@ it('keeps a pending manual preview attached to the visible choice and clears it 
   await userEvent.selectOptions(select, 'World Scout');
   expect(screen.getByText('Add World Scout as identity only')).toBeEnabled();
 });
+
+it.each([[null,30],[0,0],[17,17]])("adds an independent PC with printed current HP %s",async(current,hp)=>{
+  const players=await import("../players/api");
+  const {fromFields}=await import("../players/importSheet");
+  const sheet={...fromFields([]),name:"Scout",level:5,ac:16,max_hp:30,current_hp:current,initiative:3};
+  const op=crypto.randomUUID();
+  vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"space",binding_version:1,
+    graph_revision:"revision",can_create:true,characters:[],sheets:[{
+      sheet,operation_id:op,revision:2,pc_id:"pc1",created_at:"today",digest:"test"}]});
+  const {onAdd}=mount();
+  await userEvent.click(screen.getByText("Choose a player"));
+  await userEvent.selectOptions(await screen.findByLabelText("Player character"),op);
+  expect(onAdd).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Add player to draft"));
+  expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({team:"pc",name:"Scout",ac:16,hp,max_hp:30,init:null,
+    player_sheet:expect.objectContaining({pc_id:"pc1",revision:2,initiative_bonus:3,operation_id:op})})],null);
+});
+
+it("requires a fresh choice when the Players handoff is no longer current",async()=>{
+  const players=await import("../players/api");
+  const {fromFields}=await import("../players/importSheet");
+  const op=crypto.randomUUID();
+  vi.spyOn(players,"roster").mockResolvedValue({native_world_id:"space",binding_version:1,
+    graph_revision:"revision",can_create:true,characters:[],sheets:[{
+      sheet:{...fromFields([]),name:"Scout",level:6},operation_id:op,revision:3,pc_id:"pc1",created_at:"today",digest:"test"}]});
+  const previous=location.href;
+  try {
+    history.replaceState(null,"","/combat?world=elderwyld&playerSheet="+crypto.randomUUID());
+    const onAdd=vi.fn();
+    render(<CombatEncounterAssembly worldId="elderwyld" disabled={false} remainingSlots={5} onAdd={onAdd}/>);
+    await screen.findByText(/That sheet has changed/);
+    expect(screen.queryByText("Add player to draft")).toBeNull();
+    expect(onAdd).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText("Player character"),op);
+    await userEvent.click(screen.getByText("Add player to draft"));
+    expect(onAdd.mock.calls[0][0][0].player_sheet.revision).toBe(3);
+  } finally { history.replaceState(null,"",previous); }
+});

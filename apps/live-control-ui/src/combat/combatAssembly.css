@@ -11,3 +11,6 @@
 .combat-assembly__world input[type=search] { width: 100%; min-width: 0; }
 .combat-assembly__world label.combat-assembly__include { flex-direction: row; align-items: center; gap: .5rem; margin: .6rem 0; cursor: pointer; }
 .combat-assembly__candidates:empty { display: none; }
+.combat-assembly .pc-combat{display:flex;flex-wrap:wrap;align-items:center;gap:10px;grid-column:1/-1;padding-bottom:8px;border-bottom:1px solid var(--ui-border-subtle)}
+.pc-combat label{display:grid;max-width:100%;min-width:0}
+.pc-combat select{max-width:100%}

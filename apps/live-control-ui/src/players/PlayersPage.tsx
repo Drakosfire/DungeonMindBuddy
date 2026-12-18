@@ -75,7 +75,8 @@ export function Players({world,name}:{world:string;name:string}){
         <SheetView key={selected.operation_id} sheet={selected.sheet}/>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {index?<button className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
-          <button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>}</div>
+          <><button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>
+          <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>Level history</h3>
         <button disabled={loading||index!==0} className="pc-wide" onClick={()=>review("update")}>↑ Upload new sheet</button>

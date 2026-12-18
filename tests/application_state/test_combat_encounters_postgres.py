@@ -307,3 +307,44 @@ def test_actor_removal_with_cleaned_pointers_and_groups_saves_and_reopens(applic
         save_encounter(world_id="elderwyld", encounter_id=created.encounter_id,
             request=SaveCombatEncounterRequest(expected_revision=baseline.revision, draft=original))
     assert get_encounter(world_id="elderwyld", encounter_id=created.encounter_id) == saved
+
+
+def test_player_snapshot_stays_pinned_through_damage_and_level_up(application_state_dsn):
+    from uuid import uuid4
+    from application_state.player_sheets import Scope, Sheet, append, history
+    from application_state.combat_encounters.types import PlayerSheetPin
+
+    scope = Scope(world_id="elderwyld", native_world_id="native")
+    def level_up(expected):
+        return append(
+            scope, pc_id="hero", expected=expected, operation_id=uuid4(), pdf=b"%PDF-test",
+            sheet=Sheet(name="Hero", level=expected+1, max_hp=10+expected, initiative=2, extraction="manual"),
+        )
+
+    initial = level_up(0)
+    pin = PlayerSheetPin(pc_id="hero", revision=1, operation_id=initial.operation_id,
+                         native_world_id="native", initiative_bonus=2)
+    actor = CombatEntity(id="hero", name="Hero", team="pc", order=1, player_sheet=pin,
+                         ac=14, hp=10, max_hp=10)
+    record = create_encounter(world_id=scope.world_id, request=CreateCombatEncounterRequest())
+
+    def save(revision, entity, native="native"):
+        return save_encounter(
+            world_id=scope.world_id, encounter_id=record.encounter_id, verified_player_world=native,
+            request=SaveCombatEncounterRequest(expected_revision=revision,
+                draft=CombatEncounterDraft(title="Camp", entities=[entity])),
+        )
+
+    with pytest.raises(ApplicationStateValidationError):
+        save(1, actor, "another-world")
+    with pytest.raises(ApplicationStateValidationError):
+        save(1, actor.model_copy(update={"player_sheet": pin.model_copy(update={"operation_id": uuid4()})}))
+    save(1, actor)
+    damaged = actor.model_copy(update={"hp": 0, "ac": 18, "init": 14})
+    save(2, damaged)
+    latest = level_up(1)
+    with pytest.raises(ApplicationStateValidationError):
+        save(3, damaged.model_copy(update={"player_sheet": None}))
+    reopened = get_encounter(world_id=scope.world_id, encounter_id=record.encounter_id)
+    assert reopened.draft.entities == [damaged]
+    assert history(scope, "hero") == [latest, initial]

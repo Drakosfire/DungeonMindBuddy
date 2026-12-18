@@ -159,6 +159,15 @@ def save_world_combat_encounter(
             creatures.require_binding(view)
         except ApplicationStateConflictError as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+    player_world = None
+    if isinstance(request, SaveCombatEncounterRequest) and any(
+        entity.player_sheet and entity.id not in prior_ids for entity in request.draft.entities
+    ):
+        from apps.live_control_server.services.native_graph_explorer import _resolve_binding, NativeGraphExplorerError
+        try:
+            player_world = _resolve_binding(world_id)["native_world_id"]
+        except NativeGraphExplorerError as exc:
+            raise ApplicationStateValidationError("Player World binding is unavailable") from exc
     # Persist only the independently built server snapshots.
     verified_draft = request.draft.model_copy(update={"entities": [
         entity.model_copy(update={"mechanics_snapshot": verified_snapshots[entity.id]})
@@ -168,6 +177,7 @@ def save_world_combat_encounter(
             world_id=world_id, encounter_id=encounter_id,
             request=type(request)(expected_revision=request.expected_revision, draft=verified_draft),
             verified_world_identities=verified, verified_mechanics_snapshots=verified_snapshots, scope=scope,
+            verified_player_world=player_world,
             **({"authorize": authorize} if authorize is not None else {}),
         )
 
