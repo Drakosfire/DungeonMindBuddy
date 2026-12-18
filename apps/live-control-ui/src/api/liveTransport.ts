@@ -404,7 +404,10 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   if (players) {
     if (method === "POST" && path === base) {
       return players[1] === "/extract" ? init?.body instanceof Blob
-        : !players[1] && typeof init?.body === "string" && !!requestBodyRecord(init.body);
+        : !players[1] && (init?.body instanceof Blob
+          ? init.body.type === "application/vnd.dungeonmind.player-sheet" && init.body.size > 0
+            && new Headers(init.headers).get("Content-Type") === init.body.type
+          : typeof init?.body === "string" && !!requestBodyRecord(init.body));
     }
     if (method !== "GET" || init?.body != null || players[1] === "/extract") return false;
     if (path === base) return !players[1];

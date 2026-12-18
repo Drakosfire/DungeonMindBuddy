@@ -2159,13 +2159,17 @@ it("admits only scoped Players calls over hosted cookie transport", async () => 
   await api.authenticatedApiFetch(path);
   await api.authenticatedApiFetch(path+"?pc_id=pc%3A1");
   await api.authenticatedApiFetch(path+"?view=sheets");
+  const type="application/vnd.dungeonmind.player-sheet";
+  const body=new Blob(["{}\n%PDF-test"],{type});
+  await api.authenticatedApiFetch(path,{method:"POST",headers:{"Content-Type":type},body});
+  await expect(api.authenticatedApiFetch(path,{method:"POST",body})).rejects.toThrow();
   await api.authenticatedApiFetch(path+"?pc_id=pc%3A1&view=sheets");
   await expect(api.authenticatedApiFetch(path+"?view=sheets&world_id=foreign")).rejects.toThrow();
   await api.authenticatedApiFetch(path+"/source?pc_id=pc%3A1&revision=1");
   await api.authenticatedApiFetch(path+"/extract",{method:"POST",body:new Blob(["test"]),headers:{"Content-Type":"application/pdf"}});
   await api.authenticatedApiFetch(path,{method:"POST",body:JSON.stringify({sheet:{}})});
   await expect(api.authenticatedApiFetch(path+"?world_id=foreign")).rejects.toThrow();
-  expect(fetch.mock.calls).toHaveLength(7);
+  expect(fetch.mock.calls).toHaveLength(8);
   for (const [,init] of fetch.mock.calls) {
     expect(new Headers(init?.headers).has("authorization")).toBe(false);
     expect(init).toMatchObject({credentials:"same-origin",redirect:"error",cache:"no-store"});

@@ -6,7 +6,7 @@ import {Players} from "./PlayersPage";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
-vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),original:vi.fn(),encodePdf:vi.fn(),save:vi.fn()}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),original:vi.fn(),save:vi.fn()}));
 
 const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"test",
   created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
@@ -42,7 +42,6 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   const proto=HTMLDialogElement.prototype;
   Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
   vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
-  vi.spyOn(api,"encodePdf").mockResolvedValue("test");
   const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
     .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
   const done=vi.fn();
@@ -56,7 +55,7 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   await screen.findByText("Uncertain");
   expect(name).toBeDisabled();
   fireEvent.click(screen.getByText("Retry save"));
-  expect(write.mock.calls[2]).toEqual(write.mock.calls[1]);
+  expect(write.mock.calls[2][1]).toBe(write.mock.calls[1][1]);
   unmount();
   Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
 });
@@ -129,4 +128,19 @@ it("keeps the current revision selected during edit discovery",async()=>{
   fireEvent.click(await screen.findByText("Edit sheet"));
   expect(screen.getByText("Compare previous level")).toBeDisabled();
   expect(screen.getByRole("button",{name:/Level 5.*v2/})).toBeDisabled();
+});
+
+it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
+  const {sheetUpload}=await import("./api");
+  const bytes=new Uint8Array(995000);
+  bytes.set([37,80,68,70,45,10,0,255]);
+  const pdf=new File([bytes],"test.pdf");
+  const meta={name:"Écho",notes:"one\ntwo"};
+  const body=sheetUpload(meta,pdf);
+  const line=new TextEncoder().encode(JSON.stringify(meta)+"\n");
+  expect(body.size).toBe(line.length+bytes.length);
+  expect(body.size).toBeLessThan(1024*1024);
+  const sent=new Uint8Array(await body.arrayBuffer());
+  expect(sent.slice(0,line.length)).toEqual(line);
+  expect(sent.slice(line.length,line.length+8)).toEqual(bytes.slice(0,8));
 });

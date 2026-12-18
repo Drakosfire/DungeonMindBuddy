@@ -12,6 +12,8 @@ export class InvalidSheet extends Error {}
 async function api(world:string, suffix:string, init?:RequestInit) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
+    if(response.status===413)throw new InvalidSheet("The upload exceeds the hosted size limit. Choose a smaller PDF.");
+    if(response.status===504)throw Error("The server timed out. The save may still complete. Check the roster before starting a new save.");
     const detail = (await response.json().catch(()=>null))?.detail;
     if (response.status===422) throw new InvalidSheet(typeof detail==="string"?detail:"Check your PDF and fields.");
     throw Error(typeof detail==="string"?detail:response.status===403?"Only the World owner can access Players.":"Unable to verify this request. Try again.");
@@ -31,15 +33,10 @@ export async function original(world:string,s:Snapshot) {
 export async function luna(world:string,file:File):Promise<Sheet> {
   return (await api(world,"/extract",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file})).json();
 }
-export function encodePdf(file:File) {
-  return new Promise<string>((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onload=()=>resolve(String(reader.result).split(",")[1]);
-    reader.onerror=()=>reject(Error("Cannot read this PDF."));
-    reader.readAsDataURL(file);
-  });
+export function sheetUpload(metadata:object,file:File) {
+  return new Blob([JSON.stringify(metadata),"\n",file],{type:"application/vnd.dungeonmind.player-sheet"});
 }
-export async function save(world:string,body:string):Promise<Snapshot> {
-  return (await api(world,"",{method:"POST",headers:{"Content-Type":"application/json"},body})).json();
+export async function save(world:string,body:Blob):Promise<Snapshot> {
+  return (await api(world,"",{method:"POST",headers:{"Content-Type":body.type},body})).json();
 }
 export const message=(e:unknown)=>e instanceof Error?e.message:"Unable to complete request.";

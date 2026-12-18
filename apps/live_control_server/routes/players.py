@@ -37,7 +37,7 @@ class CreatePC(NativeGraphExplorerCreateRequest):
     object_kind: Literal["player_character"] = "player_character"
 
 
-class Save(store.Record):
+class SaveMetadata(store.Record):
     native_world_id: NativeWorldId
     binding_version: int = Field(gt=0, strict=True)
     graph_revision: RevisionId
@@ -45,6 +45,9 @@ class Save(store.Record):
     expected: int = Field(ge=0, lt=2147483647, strict=True)
     operation_id: UUID
     sheet: store.Sheet
+
+
+class Save(SaveMetadata):
     pdf: str
 
 
@@ -183,11 +186,24 @@ def validate_pdf(pdf):
         ) from None
 
 
-def save(request, world_id, raw):
+SHEET_MEDIA_TYPE = "application/vnd.dungeonmind.player-sheet"
+
+
+def decode_sheet(raw: bytes, binary: bool):
+    if binary:
+        # One UTF-8 JSON line followed by the unmodified PDF, including any newlines.
+        line, separator, pdf = raw.partition(b"\n")
+        if not separator or len(line) > 1024 * 1024:
+            raise ValueError("Invalid sheet metadata")
+        return SaveMetadata.model_validate_json(line), pdf
+    body = Save.model_validate_json(raw)
+    return body, base64.b64decode(body.pdf, validate=True)
+
+
+def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
-            body = Save.model_validate_json(raw)
-            pdf = base64.b64decode(body.pdf, validate=True)
+            body, pdf = decode_sheet(raw, binary)
         except (ValidationError, ValueError):
             raise HTTPException(422, "Check the character fields and PDF.") from None
         if (body.native_world_id, body.binding_version) != (
@@ -226,15 +242,15 @@ def save(request, world_id, raw):
 @router.post("")
 async def save_sheet(request: Request, response: Response, world_id: str):
     await run_in_threadpool(require_build_pdf_access, request, world_id)
-    if request.headers.getlist("content-type") != [
-        "application/json"
-    ] or request.headers.get("content-encoding"):
-        raise HTTPException(415, "Expected uncompressed JSON")
+    types = request.headers.getlist("content-type")
+    if types not in (["application/json"], [SHEET_MEDIA_TYPE]) or request.headers.get("content-encoding"):
+        raise HTTPException(415, "Expected an uncompressed player sheet")
+    binary = types == [SHEET_MEDIA_TYPE]
     response.headers["Cache-Control"] = "no-store"
     raw = await hosted_auth._read_bounded_request_body(
-        request, max_bytes=29 * 1024 * 1024
+        request, max_bytes=(21 * 1024 * 1024 + 1) if binary else 29 * 1024 * 1024
     )
-    return await run_in_threadpool(save, request, world_id, raw)
+    return await run_in_threadpool(save, request, world_id, raw, binary)
 
 
 @router.post("/extract")
