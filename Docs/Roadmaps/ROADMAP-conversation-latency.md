@@ -248,3 +248,20 @@ trace appends bypassed the turn connection. Route them through the
 service transaction and keep independent commits, live schema and
 claim checks. Compare writer connection counts and visible timing
 after deployment before attributing any end-to-end gain.
+
+After #7643 the same four writer phases opened 1, 0, 0 and 1 connections
+on each of four turns, down from 2, 1, 1 and 2. All answers and traces
+were correct. Three reloads had median context 1618 ms, estimated visible
+wait 3128 ms, usable answer 3059 ms and saved answer 3259 ms. One warm
+follow-up measured 1690, 2917, 2866 and 3155 ms respectively. Provider
+variation prevents attributing all elapsed differences to connection reuse.
+
+## Writer schema checks
+
+On that follow-up, reply capture and completion still opened connections
+for 13 and 10 ms. Check schema readiness in the transaction that opens
+the Rules ledger, records each provider event or completes the base turn.
+Check before authorization even on reused sessions. Verify separate commits
+and rejection after a schema change. Expect fewer connections, with limited
+impact on median latency. The same follow-up spent 241 and 232 ms in
+acceptance and claim SQL mutations, the larger remaining storage costs.
