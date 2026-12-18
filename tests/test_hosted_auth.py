@@ -212,8 +212,6 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
 
     world_owner = Mock(return_value=principal.subject)
     monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", world_owner)
-    monkeypatch.setattr(hosted_native_graph_access, "_owned_world",
-        lambda subject, world: SimpleNamespace(world_id=world))
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: None)
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "session")
@@ -310,7 +308,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             assert worker() == {"answer": "saved"}
             assert active_turn_http_timing.get() is None
         execute.assert_called_once()
-        assert world_owner.call_count == (2 if streamed else 1)
+        assert world_owner.call_count == (3 if streamed else 2)
         trace = traces[0]
         assert len(traces) == (2 if mode == "stream" else 1)
         assert timing["trace_id"] == trace["trace_id"]
@@ -534,7 +532,6 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     monkeypatch.setattr(routes, "_verified_world_id", lambda value: value)
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
     monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
-    monkeypatch.setattr(access, "_owned_world", lambda subject, world: SimpleNamespace(world_id=world))
 
     app = FastAPI()
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
@@ -1238,17 +1235,12 @@ def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
 
 
 def test_hosted_generated_image_placement_reaches_validation_only_for_world_owner(monkeypatch):
-    from types import SimpleNamespace
 
     from apps.live_control_server.main import create_app
     from apps.live_control_server.services import hosted_native_graph_access
 
-    def owned_world(subject, world):
-        if (subject, world) != ("synthetic-managed-user", "world-alpha"):
-            raise HTTPException(status_code=403, detail="World access denied")
-        return SimpleNamespace(world_id=world)
-
-    monkeypatch.setattr(hosted_native_graph_access, "_owned_world", owned_world)
+    monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner",
+        lambda world: "synthetic-managed-user" if world == "world-alpha" else None)
     app = create_app()
     app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-managed-user"))
     client = _AsyncASGITestClient(app)
@@ -1360,16 +1352,11 @@ def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkey
                 raise ApplicationStateNotFoundError("synthetic private error")
             return []
 
-    def owned_world(_subject, world_id):
-        with storage_phase("sql_select"):
-            return SimpleNamespace(world_id=world_id)
-
     def owner(_world):
         with storage_phase("sql_select"):
             return principal.subject
 
     store = Mock(side_effect=read)
-    monkeypatch.setattr(access, "_owned_world", owned_world)
     monkeypatch.setattr(access.catalog, "get_world_owner", owner)
     monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: SimpleNamespace(list_context_trace_attempts=store))

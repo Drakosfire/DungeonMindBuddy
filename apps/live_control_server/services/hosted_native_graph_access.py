@@ -473,9 +473,9 @@ async def resolve_hosted_conversation_world(request: Request) -> str:
         raise _denied()
     if request.method == "POST" and request.query_params:
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
-    request.state.hosted_conversation_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_conversation_world = world_id
+    return world_id
 
 
 async def resolve_hosted_context_trace_world(request: Request) -> str:
@@ -493,9 +493,10 @@ async def resolve_hosted_chat_turn(request: Request) -> str:
     body = AgentTurnRequest.model_validate(await request.json())
     if not isinstance(body.owner_scope, AgentTurnWorldOwner):
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), body.owner_scope.world_id)
-    request.state.hosted_conversation_world = world.world_id
-    return world.world_id
+    world_id = body.owner_scope.world_id
+    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_conversation_world = world_id
+    return world_id
 
 
 async def resolve_hosted_native_relationship(request: Request) -> str:
