@@ -56,6 +56,22 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
+  const [controller,cancellable]=useState<AbortController>();
+  async function bounded<T,>(run:(signal:AbortSignal)=>Promise<T>){
+    const operation=new AbortController();
+    cancellable(operation);
+    const timer=setTimeout(()=>operation.abort(Error("Reading timed out. Try again.")),30000);
+    try{
+      const cancelled=new Promise<never>((_,reject)=>operation.signal.addEventListener("abort",
+        ()=>reject(operation.signal.reason),{once:true}));
+      return await Promise.race([run(operation.signal),cancelled]);
+    }finally{clearTimeout(timer);cancellable(undefined);}
+  }
+  function cancel(){
+    if(controller)controller.abort(Error("Reading cancelled."));
+    else if(!busy)close();
+  }
+  useEffect(()=>()=>controller?.abort(),[controller]);
   const readOnly=mode==="source";
   useEffect(()=>{
     const element=dialog.current!;
@@ -93,7 +109,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   async function previewReading(){
     if(!file||busy)return;
     work("Organizing printed fields…");fail("");
-    try{show(await previewUpload(world,catalog,file));}
+    try{show(await bounded(signal=>previewUpload(world,catalog,file,signal)));}
     catch(e){fail(message(e));}finally{work("");}
   }
   async function scan(){
@@ -113,16 +129,16 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       let notice="";
       if(preview&&approve){
         work("Sheet saved. Checking the reviewed reading…");
-        try{await acceptUpload(world,catalog,saved,preview);}
+        try{await bounded(signal=>acceptUpload(world,catalog,saved,preview,signal));}
         catch{notice="Reading unconfirmed. Check Actions & features on this revision. Do not upload again.";}
       }
       done(saved,notice);
     }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
-  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
     <div className="pc-row"><h2>{{add:"Add player",source:"Sheet source",update:"Review new version",correct:"Correct sheet"}[mode]}</h2>
-      <button className="pc-push" disabled={!!busy} aria-label="Close" onClick={close}>×</button></div>
+      <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name} · Level {prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
       <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){setFile(f);show(undefined);confirmReading(false);}}}/></label>}
