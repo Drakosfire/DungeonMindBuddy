@@ -8,6 +8,7 @@ import {useSelectedWorld} from '../selectedWorld/SelectedWorldContext';
 import {CombatRosterModule} from '../surface/modules/CombatRosterModule';
 import {buildSurfaceInteractionIdentity} from '../surfaceInteraction/surfaceIdentity';
 import type {SurfaceInteractionPublication} from '../surfaceInteraction/types';
+import {handoff} from '../players/CombatPlayers';
 import {readCombatEncounterTarget} from './combatEncounterLocation';
 
 /** Product host for the same native module used by configurable surfaces. */
@@ -24,6 +25,7 @@ export function CombatSurfacePage(){
   const encounterListHref=worldId ? '/combat?'+new URLSearchParams({world:worldId}) : '/combat';
   const admittedVariant=variant?.worldId===worldId&&!variant.portraitOperationId?variant:undefined;
   return <AppChrome activeRoute="combat"><main className="native-combat-surface" aria-label="Combat encounters">
+    {worldId && handoff(worldId) && <p className="module-muted">Open or create a standard encounter, then confirm the player under Add combatants.</p>}
     {target && !encounterId && <a href={encounterListHref}>All encounters</a>}
     {target === 'invalid' ? <p role="alert">This encounter link is invalid.</p>
       : target && worldId && encounterId ? <CombatRosterModule

@@ -78,6 +78,7 @@ export interface CombatEntity {
   statblock_title: string | null;
   corpus_fingerprint: string | null;
   source: "corpus" | "generated_pending" | "manual" | "imported";
+  player_sheet?: {native_world_id:string;pc_id:string;revision:number;operation_id:string;initiative_bonus:number|null} | null;
   world_identity?: CombatWorldIdentity | null;
   mechanics_snapshot?: CombatMechanicsSnapshot | null;
   deleted_mechanics?: { statblock_id: string; revision_id: string } | null;

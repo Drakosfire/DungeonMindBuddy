@@ -1,3 +1,4 @@
+import {CombatPlayers,handoff} from '../players/CombatPlayers';
 import type {SavedConversationVariantTarget} from '../statblocks/savedStatblockLocation';
 import {creatureAssociation, worldCreatureChoiceKey} from '../api/worldMechanicsTypes';
 import { useEffect, useRef, useState } from 'react';
@@ -183,10 +184,11 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     setAc(undefined); setHp(undefined);
     setError(null); setName(''); setSelected(null); discardPreview();
   }
-  return <details className="combat-assembly" name={disclosureGroup} onToggle={event => {
+  return <details open={handoff(worldId)?true:undefined} className="combat-assembly" name={disclosureGroup} onToggle={event => {
     if (event.currentTarget.open) void loadAccepted();
   }}><summary>Add combatants</summary>
     <div className="combat-assembly-content">
+    <CombatPlayers world={worldId} disabled={disabled||remainingSlots<1} add={actor=>onAdd([actor],null)}/>
     {variant && <button type="button" disabled={disabled || previewing} onClick={() => void loadVariant()}>
       Load saved statblock variant
     </button>}

@@ -187,6 +187,7 @@ function RosterRow({
             <strong>{entity.name}</strong>
             <button type="button" onClick={() => editor.current?.close()}>Done</button>
           </header>
+          {entity.player_sheet && <p className="module-muted">Player sheet v{entity.player_sheet.revision} · Initiative bonus {entity.player_sheet.initiative_bonus??"—"}</p>}
           {(entity.world_identity || entity.statblock_title || entity.statblock_artifact_id) &&
             <p className="module-muted">{entity.world_identity ? `World: ${entity.world_identity.label} · Manual stats` : entity.statblock_title ?? entity.statblock_artifact_id}</p>}
           <fieldset disabled={disabled} className="combat-roster-edit-fields">
