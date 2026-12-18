@@ -1,10 +1,14 @@
 """Conservative draft from printed structure. Never infer activation or availability."""
 
 from collections import Counter
+from dataclasses import dataclass
 from hashlib import sha256
 import re
 
-from apps.live_control_server.services.character_evidence import Extraction
+from apps.live_control_server.services.character_evidence import (
+    Extraction,
+    ExceptionText,
+)
 from src.contracts.character_interpretation import (
     CharacterReading,
     Entry,
@@ -20,7 +24,7 @@ from src.contracts.character_interpretation import (
 )
 
 VERSION = "structure-v1"
-HEADING = re.compile(r"={3,}[ \t]*([^=]+?)[ \t]*={3,}")
+HEADING = re.compile(r"={3,}([^=]+)={3,}")
 USAGE = re.compile(r"(.{1,100}?)\s*[•·]\s*([0-9]{1,9})\s*/\s*(\S.{0,70})")
 METRIC = re.compile(r"([+-]?[0-9]{1,12})")
 NAMED = re.compile(r"(.{1,100}?)\s+[-–—]\s+\S")
@@ -50,17 +54,7 @@ def _blocks(text):
             or bullet
             or (
                 not feature
-                and (
-                    USAGE.fullmatch(line)
-                    or (
-                        previous_blank
-                        and (
-                            NAMED.match(line)
-                            or raw == raw.lstrip()
-                            and not line.endswith((".", "!", "?"))
-                        )
-                    )
-                )
+                and (USAGE.fullmatch(line) or (previous_blank and NAMED.match(line)))
             )
         )
         if start is not None and new:
@@ -138,7 +132,7 @@ class _Draft:
             Unresolved(reason=reason, refs=entry.refs, candidates=(entry.id,))
         )
 
-    def block(self, span: Span, start, end, options):
+    def block(self, span: Span, start, end, options, section=None):
         text = span.text[start:end]
         refs = ((span.id, start, end),)
         first = text.splitlines()[0].strip()
@@ -166,7 +160,7 @@ class _Draft:
                         facts=(),
                     )
                 )
-            self.group(label, "list", ids)
+            self.group(f"{section} / {label}" if section else label, "list", ids)
             return parent
         usage = USAGE.fullmatch(first)
         if usage and usage[1].strip():
@@ -207,6 +201,7 @@ class _Draft:
             self.group(group, "metrics", [entry.id])
             return
         ids = []
+        section = " / ".join(span.path)
         title = None
         for heading, start, end in _blocks(span.text):
             if heading:
@@ -219,7 +214,7 @@ class _Draft:
                         )
                     )
                 self.group(group, "rows", ids)
-                group = heading
+                section = group = heading
                 ids = []
                 title = (span.id, start, end)
                 continue
@@ -235,7 +230,7 @@ class _Draft:
             if options:
                 self.group(group, "rows", ids)
                 ids = []
-            entry = self.block(span, start, end, options)
+            entry = self.block(span, start, end, options, section)
             if "collection" not in entry.roles:
                 ids.append(entry.id)
         self.group(group, "rows", ids)
@@ -247,7 +242,13 @@ class _Draft:
             )
 
 
-def interpret(extraction: Extraction) -> CharacterReading:
+@dataclass(frozen=True)
+class StructureDraft:
+    reading: CharacterReading
+    exceptions: tuple[ExceptionText, ...]
+
+
+def interpret(extraction: Extraction) -> StructureDraft:
     draft = _Draft()
     for span in extraction.evidence.spans:
         draft.read(span)
@@ -278,8 +279,9 @@ def interpret(extraction: Extraction) -> CharacterReading:
         links=tuple(draft.links),
         unresolved=tuple(draft.issues),
     )
-    return CharacterReading(
+    result = CharacterReading(
         evidence=extraction.evidence,
         interpretation=reading,
         view=View(schema="view/v1", version=version, groups=tuple(draft.groups)),
     )
+    return StructureDraft(result, extraction.unresolved)

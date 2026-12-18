@@ -1,4 +1,7 @@
-from apps.live_control_server.services.character_evidence import Extraction
+from apps.live_control_server.services.character_evidence import (
+    Extraction,
+    ExceptionText,
+)
 from apps.live_control_server.services.character_structure import interpret
 from src.contracts.character_interpretation import (
     CharacterReading,
@@ -32,7 +35,7 @@ def draft(*texts):
         extractor=Extractor(method="synthetic", version="1"),
         spans=spans,
     )
-    return interpret(Extraction(evidence, ()))
+    return interpret(Extraction(evidence, ())).reading
 
 
 def test_options_usage_and_paragraphs():
@@ -48,7 +51,7 @@ def test_options_usage_and_paragraphs():
     )
     assert reading.interpretation.review == "draft"
     options, usage = reading.view.groups
-    assert options.layout == "list" and options.label == "Field options"
+    assert options.layout == "list" and options.label == "ROUTES / Field options"
     assert usage.label == "ROUTES"
     entries = reading.interpretation.entries
     assert [e.label for e in entries] == [
@@ -137,3 +140,34 @@ def test_usage_explanation_is_not_an_options_list():
     record = draft("Token • 1 / Cycle\nDawn, Noon, Dusk")
     assert not record.interpretation.links
     assert record.interpretation.entries[0].facts[0].printed == "1 / Cycle"
+
+
+def test_context_and_incomplete_headings():
+    reading = draft(
+        "=== BLOCKED ===\nRoutes: Alpha, Beta, Gamma\n=== OPEN ===\nRoutes: Alpha, Beta, Gamma"
+    )
+    assert [g.label for g in reading.view.groups] == [
+        "BLOCKED / Routes",
+        "OPEN / Routes",
+    ]
+    malformed = draft("===" + " " * 10000 + "not closed")
+    assert len(malformed.interpretation.entries) == 1
+
+
+def test_usage_qualifier_without_final_punctuation():
+    text = "Boost • 4 / Day\n\nOnly when you have a token\n\nRegain 1 at noon."
+    reading = draft(text)
+    (item,) = reading.interpretation.entries
+    assert Resolver(reading.evidence).resolve(item.refs[0]) == text
+
+
+def test_uncitable_text_stays_with_draft():
+    fallback = ExceptionText(1, "needs-visual-review", "Keep this visible")
+    source = draft().evidence
+    output = interpret(Extraction(source, (fallback,)))
+    assert output.exceptions == (fallback,)
+    assert (
+        output.reading.interpretation.input_digest
+        != draft().interpretation.input_digest
+    )
+    assert not output.reading.interpretation.entries
