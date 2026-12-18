@@ -73,7 +73,7 @@ import { useBuildCompose } from "./BuildComposeProposal";
 import { positionLatestAssistantReply } from "./conversationReplyPosition";
 import { createReplyProsePaintBuffer } from "./replyProsePaintBuffer";
 import { LoadedWorldGraphExplorer } from "../../graphLens/LoadedWorldGraphExplorer";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useId, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { BuddyReadiness } from "../../agentInteraction/BuddyReadiness";
 import { ConversationRecovery } from "../../agentInteraction/ConversationRecovery";
@@ -3374,6 +3374,7 @@ export function WorldPlanAgentConversation({
       ? null : current);
   }, [scopeKey, retrievalSurface, observedProseConversationId]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const composerFormId = useId();
   const connectionOptionsRef = useRef<HTMLDetailsElement | null>(null);
   const [traceVisible, setTraceVisible] = useState(false);
   const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
@@ -6017,6 +6018,11 @@ export function WorldPlanAgentConversation({
 
   function submitWorkspace(event: FormEvent<HTMLFormElement>) {
     const findSourcePassage = isEvidenceSubmit(event, "source-passage");
+    if (findSourcePassage || isSceneRulingSubmit(event)) {
+      const menu = presentationHosts?.header?.closest("details") ?? connectionOptionsRef.current;
+      if (menu) menu.open = false;
+      event.currentTarget.querySelector("textarea")?.focus();
+    }
     if (!isReadOnly && !worldOnly && (findSourcePassage || isSceneRulingSubmit(event))) {
       event.preventDefault();
       if (evidenceDisabled || guestBuildActive() || (findSourcePassage && !useWorldGraphForAsk)) return;
@@ -8276,6 +8282,7 @@ export function WorldPlanAgentConversation({
         {graphCredentialStatus ? <p role="status">{graphCredentialStatus}</p> : null}
       </section>
   );
+  const showRuling = !isBuild && !playEditMode;
   const managementDetails = (<>
       {!activityInComposer && replyActivity}
       {verifiedWorldId&&<><button type="button" {...historyIntent} onClick={()=>{
@@ -8286,6 +8293,24 @@ export function WorldPlanAgentConversation({
         {history?.world_id===verifiedWorldId&&history.conversation_id&&<ConversationExport key={`${verifiedWorldId}:${history.conversation_id}`} worldId={verifiedWorldId} conversationId={history.conversation_id}/>}
         {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} continueDisabledReason={libraryWriteDisabledReason} lifecycleDisabledReason={libraryWriteDisabledReason}/>}</>}
 
+      {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
+        <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
+          {showRuling && (
+            <button type="submit" form={composerFormId} value="scene-ruling"
+              title="Ask Buddy for a cited ruling on this card"
+              disabled={evidenceDisabled}>
+              Ask for a ruling
+            </button>
+          )}
+          {!isReadOnly && (
+            <button type="submit" form={composerFormId} value="source-passage"
+              title={useWorldGraphForAsk ? "Find citable passages from the published adventure" : "Enable World context to find passages"}
+              disabled={evidenceDisabled || !useWorldGraphForAsk}>
+              Find source passages
+            </button>
+          )}
+        </div>
+      )}
       {playMode ? <div role="group" aria-label="Play message action">
           <button type="button" aria-pressed={!playEditMode} onClick={() => setPlayEditMode(false)}>Discuss</button>
           <button type="button" aria-pressed={playEditMode} onClick={() => setPlayEditMode(true)} disabled={!playMode.sceneEditBridge}>Propose scene edit</button>
@@ -8696,13 +8721,9 @@ export function WorldPlanAgentConversation({
     </div>
     </PlanCitationTargetContext.Provider>
   );
-  const showRuling = !isBuild && !playEditMode;
   const composer = (
     <section className="world-plan-agent-conversation__composer" aria-label="Conversation composer">
       {presentationHosts?.composer && targetWarnings}
-      {citationTarget && <p className="world-plan-agent-conversation__context">
-        Ask a question with Find source passages. Open a citation in the answer to add it to {citationTarget.label}.
-      </p>}
       {requestedSurfaceTurn?.status==='failed'&&<div role="status">
         <button type="button" onClick={()=>retrySurfaceConversationRequest(requestedSurfaceTurn.id)}>↻ Try build out</button>
         <button type="button" onClick={()=>cancelSurfaceConversationRequest(requestedSurfaceTurn.id)}>Dismiss</button>
@@ -8755,7 +8776,7 @@ export function WorldPlanAgentConversation({
         {recovery.pending !== "error" && (recovery.pending.status === "failed" || recovery.pending.status === "unreadable")
           && <button type="button" onClick={() => void recovery.dismiss()}>{recovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
-      <form onSubmit={submitWorkspace}>
+      <form id={composerFormId} onSubmit={submitWorkspace}>
 
 
         {!worldOnly && !isReadOnly ? <p className="world-plan-agent-conversation__context" aria-label="Actual Plan change target">{displayedEditScope}</p> : null}
@@ -8849,24 +8870,7 @@ export function WorldPlanAgentConversation({
           >
             {sending || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
           </button>
-          {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
-            <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
-              {showRuling && (
-                <button type="submit" value="scene-ruling"
-                  title="Ask Buddy for a cited ruling on this card"
-                  disabled={evidenceDisabled}>
-                  Ask for a ruling
-                </button>
-              )}
-              {!isReadOnly && (
-                <button type="submit" value="source-passage"
-                  title={useWorldGraphForAsk ? "Find citable passages from the published adventure" : "Enable World context to find passages"}
-                  disabled={evidenceDisabled || !useWorldGraphForAsk}>
-                  Find source passages
-                </button>
-              )}
-            </div>
-          )}
+
         </div>
         {error && !authorizationBlocked && !hasUncertainPlanNotice && !hasUncertainPlayNotice
           ? <p role="alert" ref={node => observeReplyFailure(node, error)}>{error}</p> : null}

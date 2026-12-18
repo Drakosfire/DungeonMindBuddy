@@ -274,6 +274,10 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.
 
+In Adventure, keep Send beside the message just as in Build. Put explicit
+rulings and preparation passage searches in Conversation options. A citation
+destination alone never prompts the GM to search.
+
 Follow the [shared conversation dock](../../apps/live-control-ui/src/ui/ConversationDock.tsx)
 and [conversation experience contract](../Design/DESIGN-conversation-experience.md).
 
