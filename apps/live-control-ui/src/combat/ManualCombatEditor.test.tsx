@@ -234,5 +234,7 @@ it('autosaves manual combat changes and clears acknowledged recovery',async()=>{
     ({...record,revision:revision+1,draft}));
   fireEvent.change(screen.getByLabelText('Stress current for Crew'),{target:{value:'0'}});
   await waitFor(()=>expect(saved).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+  expect(screen.queryByText(/Encounter saved/)).toBeNull();
   expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
 });

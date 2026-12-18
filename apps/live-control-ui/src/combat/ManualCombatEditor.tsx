@@ -24,6 +24,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
   const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
   const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
+  const [background,setBackground]=useState(false);
   const [ready,setReady]=useState(false),[saving,setSaving]=useState(false);
   const [recovery,setRecovery]=useState<CombatRecovery<ManualCombatRecord>|null>(null);
   const [error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null);
@@ -87,12 +88,12 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     const assigned=assignManualSide(state.current.draft,actor.id,actor.side_id);
     return update({...assigned,entities:assigned.entities.map(item=>item.id===actor.id?actor:item)});
   }
-  async function save() {
+  async function save(automatic = false) {
     if(blocked||saving)return;
     const submitted=state.current.pending??{expected_revision:state.current.base.revision,draft:copy(state.current.draft)};
     try {
       session.write(state.current.base,state.current.draft,submitted);state.current.pending=submitted;
-      setSaving(true);setError(null);
+      setBackground(automatic);setSaving(true);setError(null);
       const result=await saveManualCombatEncounter(base.world_id,base.encounter_id,submitted.expected_revision,submitted.draft,scope);
       if(!alive.current)return;
       if(result.revision!==submitted.expected_revision+1||!combatDraftEqual(result.draft,submitted.draft)
@@ -101,11 +102,11 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
       if(combatDraftEqual(later,submitted.draft))session.clear();
       else session.write(result,later);
       state.current={base:result,draft:later,pending:null};setBase(result);setDraft(later);onSaved(result);
-      setMessage('Encounter saved.');
+      setMessage(automatic ? null : 'Encounter saved.');
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
-    finally{if(alive.current)setSaving(false);}
+    finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
-  useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, save);
+  useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, () => save(true));
 
   function recover() {
     if(!recovery)return;
@@ -146,16 +147,17 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
-  const status = <span role="status">{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>;
+  const quiet = !message && (!state.current.pending || saving);
+  const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>;
   const actions = (
     <div className="combat-roster-save-rail">
       <span className="combat-manual-system" title={base.ruleset.name}>
         {base.ruleset.name}{!toolbar && " · revision " + base.revision}
       </span>
-      <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving?'Saving…':state.current.pending?'Retry Save':'Save'}</button>
+      <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving&&!background?'Saving…':state.current.pending&&!saving?'Retry Save':'Save'}</button>
       <button disabled={blocked||saving||!dirty||!!state.current.pending} onClick={revert}>Revert</button>
       <button disabled={saving||externallyDisabled} onClick={()=>void reload()}>Reload committed encounter</button>
-      {toolbar ? <span role="status">{state.current.pending ? saving ? "Saving…" : "Unconfirmed" : dirty ? "Unsaved" : "Saved"}</span> : status}
+      {toolbar ? <span role="status" className={quiet ? "sr-only" : undefined} aria-live={quiet ? "off" : "polite"}>{state.current.pending ? saving ? "Saving…" : "Unconfirmed" : dirty ? "Unsaved" : "Saved"}</span> : status}
     </div>
   );
   return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
