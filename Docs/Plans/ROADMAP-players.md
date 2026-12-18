@@ -78,3 +78,13 @@ level up, compare versions and reopen both the original source and encounter.
 Verify the old encounter retains damage and a new one gets updated values.
 Record results and any gaps on the owning PR. No player accounts, automated
 leveling, inventory engine or live synchronization in this release.
+
+## Records rollout
+
+Application-state migration `20261218_0253` adds two private tables with no
+backfill. The managed World and native World jointly scope PC identity and
+PDF digests. A revision number identifies its predecessor by subtraction.
+The history API must authorize the owner before resolving either table.
+Use the normal App backup, isolated restore and migration process. On failure
+keep writes disabled and recover forward. Never drop populated tables or
+point a binary requiring an older migration head at the upgraded database.

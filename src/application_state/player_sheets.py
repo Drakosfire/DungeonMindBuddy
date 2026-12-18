@@ -1,0 +1,174 @@
+"""Private GM snapshots. Only call after owner and graph binding verification."""
+
+from datetime import datetime
+from hashlib import sha256
+from typing import Annotated, Literal
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
+
+from .errors import (
+    ApplicationStateConflictError,
+    ApplicationStateIntegrityError,
+    ApplicationStateValidationError,
+)
+from .unit_of_work import checked_unit_of_work
+
+Text = Annotated[str, Field(max_length=256)]
+Name = Annotated[str, Field(min_length=1, max_length=256)]
+Number = Annotated[int, Field(strict=True, ge=-99999, le=99999)]
+Count = Annotated[int, Field(strict=True, ge=0, le=999999)]
+Ability = Literal["str", "dex", "con", "int", "wis", "cha"]
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, allow_inf_nan=False
+    )
+
+
+class Sheet(Record):
+    name: Name
+    player: Text = ""
+    classes: Text = ""
+    level: Annotated[int, Field(strict=True, ge=1, le=20)]
+    species: Text = ""
+    background: Text = ""
+    ac: Count | None = None
+    max_hp: Count | None = None
+    current_hp: Count | None = None
+    initiative: Number | None = None
+    speed: Text = ""
+    proficiency: Number | None = None
+    abilities: dict[Ability, Count | None] = Field(default_factory=dict)
+    saves: dict[Ability, Number | None] = Field(default_factory=dict)
+    skills: dict[Name, Number | None] = Field(default_factory=dict, max_length=40)
+    senses: dict[Name, Count | None] = Field(default_factory=dict, max_length=10)
+    attacks: str = Field(default="", max_length=8000)
+    spellcasting: str = Field(default="", max_length=16000)
+    inventory: str = Field(default="", max_length=8000)
+    gold: Count | None = None
+    extraction: Literal["widgets", "luna", "manual"]
+
+
+class Scope(Record):
+    world_id: Name
+    native_world_id: Name
+
+    def params(self):
+        return self.world_id, self.native_world_id
+
+
+class Snapshot(Record):
+    pc_id: Name
+    revision: int
+    operation_id: UUID
+    digest: str
+    sheet: Sheet
+    created_at: datetime
+
+
+_COLUMNS = "pc_id, revision, operation_id, digest, sheet, created_at"
+_SCOPE = "world_id = %s AND native_world_id = %s"
+
+
+def _snapshot(row):
+    return Snapshot(**dict(zip(_COLUMNS.split(", "), row, strict=True)))
+
+
+def history(scope: Scope, pc_id: str | None = None) -> list[Snapshot]:
+    """Latest per PC for roster reads, otherwise all revisions of one PC."""
+    with checked_unit_of_work() as conn:
+        if pc_id is None:
+            rows = conn.execute(
+                f"SELECT DISTINCT ON (pc_id) {_COLUMNS} FROM public.player_sheet_revision "
+                f"WHERE {_SCOPE} ORDER BY pc_id, revision DESC",
+                scope.params(),
+            )
+        else:
+            rows = conn.execute(
+                f"SELECT {_COLUMNS} FROM public.player_sheet_revision "
+                f"WHERE {_SCOPE} AND pc_id = %s ORDER BY revision DESC",
+                (*scope.params(), pc_id),
+            )
+        return [_snapshot(row) for row in rows]
+
+
+def source(scope: Scope, pc_id: str, revision: int) -> bytes | None:
+    with checked_unit_of_work() as conn:
+        row = conn.execute(
+            "SELECT digest, pdf FROM public.player_sheet_revision "
+            "JOIN public.player_sheet_source USING (world_id, native_world_id, digest) "
+            f"WHERE {_SCOPE} AND pc_id = %s AND revision = %s",
+            (*scope.params(), pc_id, revision),
+        ).fetchone()
+    if not row:
+        return None
+    if sha256(row[1]).hexdigest() != row[0]:
+        raise ApplicationStateIntegrityError("Player PDF digest mismatch")
+    return row[1]
+
+
+def append(
+    scope: Scope,
+    *,
+    pc_id: str,
+    expected: int,
+    operation_id: UUID,
+    sheet: Sheet,
+    pdf: bytes,
+) -> Snapshot:
+    """Serialize short writes per World. Revision N always supersedes N-1."""
+    if not pdf.startswith(b"%PDF-") or len(pdf) > 20 * 1024 * 1024:
+        raise ApplicationStateValidationError("Expected a PDF of at most 20 MiB")
+    digest = sha256(pdf).hexdigest()
+    values = (*scope.params(), pc_id, expected + 1, operation_id, digest)
+    if (
+        not pc_id.strip()
+        or pc_id.strip() != pc_id
+        or len(pc_id) > 256
+        or not 0 <= expected < 2147483647
+    ):
+        raise ApplicationStateValidationError("Invalid player identity or revision")
+    with checked_unit_of_work() as conn:
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            ("players:" + scope.world_id,),
+        )
+        prior = conn.execute(
+            f"SELECT {_COLUMNS} FROM public.player_sheet_revision WHERE {_SCOPE} AND operation_id = %s",
+            (*scope.params(), operation_id),
+        ).fetchone()
+        if prior:
+            saved = _snapshot(prior)
+            if (saved.pc_id, saved.revision, saved.digest, saved.sheet) != (
+                pc_id,
+                expected + 1,
+                digest,
+                sheet,
+            ):
+                raise ApplicationStateConflictError(
+                    "This save ID was used for a different sheet"
+                )
+            return saved
+        current = conn.execute(
+            f"SELECT max(revision) FROM public.player_sheet_revision WHERE {_SCOPE} AND pc_id = %s",
+            (*scope.params(), pc_id),
+        ).fetchone()[0]
+        if (current or 0) != expected:
+            raise ApplicationStateConflictError(
+                "Sheet changed. Reload the current revision before saving."
+            )
+        conn.execute(
+            "INSERT INTO public.player_sheet_source (world_id, native_world_id, digest, pdf) "
+            "VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            (*scope.params(), digest, pdf),
+        )
+        row = conn.execute(
+            "INSERT INTO public.player_sheet_revision "
+            "(world_id,native_world_id,pc_id,revision,operation_id,digest,sheet) "
+            f"VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING {_COLUMNS}",
+            (*values, Jsonb(sheet.model_dump(mode="json"))),
+        ).fetchone()
+        return _snapshot(row)
