@@ -40,3 +40,24 @@ export async function save(world:string,body:Blob):Promise<Snapshot> {
   return (await api(world,"",{method:"POST",headers:{"Content-Type":body.type},body})).json();
 }
 export const message=(e:unknown)=>e instanceof Error?e.message:"Unable to complete request.";
+
+import type {Preview} from "./Reading";
+export type SavedReading=Preview & {base:string};
+export function readingPin(c:Catalog,s:Snapshot){
+  return {native_world_id:c.native_world_id,binding_version:c.binding_version,pc_id:s.pc_id,revision:s.revision};
+}
+export async function readCharacter(world:string,c:Catalog,s:Snapshot,preview=false):Promise<SavedReading|null>{
+  const pin=readingPin(c,s);
+  const params=new URLSearchParams(Object.entries(pin).map(([k,v])=>[k,String(v)]));
+  const response=preview?await api(world,"/reading/preview",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...pin,digest:s.digest}),
+  }):await api(world,"/reading?"+params);
+  const result:SavedReading|null=await response.json();
+  if(result){
+    const source=result.reading.evidence.source;
+    if(source.pc!==s.pc_id||source.revision!==s.revision||source.sha256!==s.digest||
+       source.native_world!==c.native_world_id||source.managed_world!==world)
+      throw Error("The source changed. Reopen the roster.");
+  }
+  return result;
+}

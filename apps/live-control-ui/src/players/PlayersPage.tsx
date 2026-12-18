@@ -1,4 +1,4 @@
-import {SheetActions} from "./SheetActions";
+import {CharacterReader} from "./CharacterReader";
 import {useEffect,useRef,useState} from "react";
 import {initializeWorldGraph} from "../api/liveApi";
 import {AppChrome} from "../chrome/AppChrome";
@@ -24,11 +24,15 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   const [plan,setPlan]=useState<ProfilePlan>(),[notice,inform]=useState("");
   const initialization=useRef<ReturnType<typeof initializeWorldGraph>|null>(null);
   const seq=useRef(0);
-  const active=versions[0],selected=versions[index];
+  const failedPc=useRef<string|undefined>(undefined);
+  const [pending,switching]=useState<Snapshot>();
+  const active=versions[0],selected=pending??versions[index];
   function pick(i:number){view(i);diff(false);}
   async function load(pc?:string,refresh=false) {
     const id=++seq.current;
     work(true);fail("");
+    failedPc.current=undefined;
+    switching(refresh?undefined:data?.sheets.find(s=>s.pc_id===pc&&s.revision>1));
     try{
       // Players is keyed by World. Share initialization across StrictMode effects.
       if(provisioning && !data){
@@ -49,12 +53,13 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       const latest=history?.sheets[0];
       setData(latest&&history?{...history,sheets:list.sheets.map(s=>s.pc_id===latest.pc_id?latest:s)}:list);
       setVersions(history?.sheets??[]);pick(0);setPlan(undefined);
-    }catch(e){if(id===seq.current)fail(message(e));}
-    finally{if(id===seq.current)work(false);}
+    }catch(e){if(id===seq.current){failedPc.current=pc;fail(message(e));}}
+    finally{if(id===seq.current){switching(undefined);work(false);}}
   }
   useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
   async function edit(mode:Mode){
     if(!data||loading)return;
+    failedPc.current=undefined;
     if(data.graph_revision){review(mode);return;}
     const id=++seq.current;
     work(true);fail("");
@@ -73,6 +78,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   }
   async function adopt(){
     if(!data?.graph_revision)return;
+    failedPc.current=undefined;
     work(true);fail("");
     try{
       if(plan){await confirmProfile(plan);setPlan(undefined);await load(active?.pc_id,true);}
@@ -86,7 +92,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   return <main className="pc" aria-label="Players">
     <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
       <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={()=>void edit("add")}>＋ Add player</button></header>
-    {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(active?.pc_id,true)}>Retry</button></div>}
+    {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(failedPc.current??active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}
     {data&&data.can_create===false&&<section className="pc-panel">
       <h2>Enable player characters</h2><p>This World needs the expanded graph catalog to create PCs.</p>
@@ -97,23 +103,23 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       <aside className="pc-panel"><div className="pc-row"><h3>Party roster</h3><small className="pc-push">{data?.sheets.length??0} PCs</small></div>
         <input type="search" aria-label="Search party" placeholder="Search party…" value={term} onChange={e=>search(e.target.value)}/>
         <div className="pc-roster">{filtered?.map(({pc_id,sheet})=>
-          <button key={pc_id} className="pc-choice" aria-pressed={pc_id===active?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
+          <button key={pc_id} className="pc-choice" aria-pressed={pc_id===(pending??active)?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
             <Emblem sheet={sheet}/><span>{sheet.name}<small>{title(sheet)}</small>{sheet.player&&<small>{sheet.player}</small>}</span></button>)}
           {filtered?.length===0&&term&&<p>No matches</p>}</div>
       </aside>
       {selected&&active?<><article className="pc-panel pc-center">
-        <div className="pc-row pc-bar"><span className="pc-tag">{index?"Archived":"Current"} · Level {selected.sheet.level}</span>
+        <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"} · Level {selected.sheet.level}</span>
           <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
-        {compare&&<Changes before={selected.sheet} after={active.sheet}/>}
-        <SheetView key={selected.operation_id} sheet={selected.sheet}><SheetActions world={world} record={selected}/></SheetView>
+        {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
+        <SheetView key={selected.operation_id} sheet={selected.sheet}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
-          {index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
+          {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
           <><button className="pc-push" disabled={loading} onClick={()=>void edit("correct")}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>Level history</h3>
         <button disabled={loading||index!==0} className="pc-wide" onClick={()=>void edit("update")}>↑ Upload new sheet</button>
-        {versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
+        {!pending&&versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
           <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
             <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>
             <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
