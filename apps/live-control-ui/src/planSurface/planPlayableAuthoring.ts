@@ -197,17 +197,70 @@ export function cardDisplayName(kind: string, title: string) {
 
 export type OutlineAction = "after" | "before" | "beat";
 
-function commitCardStructure(editor: Editor, tr: Transaction) {
+function commitCardStructure(editor: Editor, tr: Transaction, removed = new Set<string>()) {
   const before = indexPlayableStructureV2(editor.getJSON());
   const after = indexPlayableStructureV2(tr.doc.toJSON());
   if (before.status !== "ready" || after.status !== "ready") throw new Error("Check the adventure structure before editing.");
   const next = ownership(after.index);
   for (const [id, relation] of ownership(before.index)) {
-    if (next.get(id) !== relation) throw new Error("This would change an existing route or scene.");
+    if (removed.has(id) ? next.has(id) : next.get(id) !== relation) throw new Error("This would change an existing route or scene.");
   }
   verifyRoundtrip(editor, tr.doc);
   editor.view.dispatch(closeHistory(tr));
   if (!editor.state.doc.eq(tr.doc)) throw new Error("The adventure changed. Try again.");
+}
+
+function newParentCard(editor: Editor, title: string) {
+  return editor.schema.nodes.heading.create({
+      level: 2, playableElementKind: "beat", playableElementId: generatePlayableElementId("beat"),
+      playableElementVersion: "v2", playableBeatKind: "spine",
+    }, editor.schema.text(title));
+}
+
+export function deleteOutlineCard(editor: Editor, id: string, selected: string | null) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("The adventure is not editable.");
+  }
+  const {doc, tr} = editor.state;
+  const structure = indexPlayableStructureV2(doc.toJSON());
+  if (structure.status !== "ready") throw new Error("Check the adventure structure before deleting.");
+  const {scenes, beats, options} = structure.index;
+  const parent = beats.some(item => item.beatId === id);
+  let from = -1, to = doc.content.size;
+  doc.forEach((node, pos) => {
+    if (node.type.name !== "heading") return;
+    const kind = node.attrs.playableElementKind;
+    if (kind !== "beat" && (parent || kind !== "scene")) return;
+    if (node.attrs.playableElementId === id) from = pos;
+    else if (from >= 0 && to === doc.content.size) to = pos;
+  });
+  if (from < 0 || (!parent && !scenes.some(item => item.sceneId === id))) throw new Error("This card no longer exists.");
+  const removed = new Set<string>();
+  doc.nodesBetween(from, to, node => {
+    if (node.attrs.playableElementId) removed.add(node.attrs.playableElementId);
+  });
+  if (options.some(option => !removed.has(option.optionId)
+    && [...option.activates, ...option.suppresses].some(target => removed.has(target)))) {
+    throw new Error("Another card links here. Update its choice or link before deleting this card.");
+  }
+  const remaining = scenes.filter(item => !removed.has(item.sceneId));
+  const firstRemoved = scenes.find(scene => removed.has(scene.sceneId));
+  const next = remaining.find(item => item.sceneId === selected)
+    ?? remaining.find(item => item.order > (firstRemoved?.order ?? -1))
+    ?? remaining.at(-1);
+  if (next) {
+    tr.delete(from, to);
+    commitCardStructure(editor, tr, removed);
+    return next.sceneId;
+  }
+  // Keep the final card writable without retaining any of the deleted content.
+  const blank = newOpeningScene(editor, "Untitled card");
+  tr.replaceWith(from, to, [
+    ...(parent ? [newParentCard(editor, "Untitled parent card")] : []),
+    blank, editor.schema.nodes.paragraph.create(),
+  ]);
+  commitCardStructure(editor, tr, removed);
+  return blank.attrs.playableElementId as string;
 }
 
 export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineAction) {
@@ -227,10 +280,7 @@ export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineA
   let position = action === "before" ? range.heading : range.to;
   if (action === "beat") {
     position = doc.content.size;
-    blocks.unshift(editor.schema.nodes.heading.create({
-      level: 2, playableElementKind: "beat", playableElementId: generatePlayableElementId("beat"),
-      playableElementVersion: "v2", playableBeatKind: "spine",
-    }, editor.schema.text(untitled("Untitled parent card"))));
+    blocks.unshift(newParentCard(editor, untitled("Untitled parent card")));
   }
   tr.insert(position, blocks);
   const body = position + blocks.reduce((size, block) => size + block.nodeSize, 0) - 1;

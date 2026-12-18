@@ -882,6 +882,39 @@ it("displays legacy placeholder titles as cards without rewriting the saved draf
   expect(dom.editor.getText()).toContain("Untitled beat");
 });
 
+it("confirms card deletion from both menus and autosaves only surviving cards", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  window.history.replaceState({}, "", location);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  const dom = paper.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  vi.spyOn(dom.editor.view, "posAtCoords").mockImplementation(() => ({pos: dom.editor.state.selection.from, inside: 0}));
+  dom.editor.view.setProps({handleScrollToSelection: () => true});
+  const remove = (target: HTMLElement) => {
+    fireEvent.contextMenu(target);
+    fireEvent.click(screen.getByRole("menuitem", {name:"Delete Card"}));
+    return screen.getByRole("dialog", {name:"Delete card"});
+  };
+  const dialog = remove(screen.getByRole("button", {name:"Show card: Warehouse"}));
+  expect(dialog).toHaveTextContent("Warehouse");
+  fireEvent.click(within(dialog).getByRole("button", {name:"Cancel"}));
+  expect(screen.getAllByRole("button", {name:/^Show card:/})).toHaveLength(2);
+  const confirm = remove(dom);
+  expect(confirm).toHaveTextContent("Arrival");
+  fireEvent.click(within(confirm).getByRole("button", {name:"Delete card"}));
+  expect(screen.getByRole("button", {name:"Show card: Warehouse"})).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByRole("button", {name:"Show card: Arrival"})).toBeNull();
+  act(() => { dom.editor.commands.undo(); });
+  expect(screen.getAllByRole("button", {name:/^Show card:/})).toHaveLength(2);
+  act(() => { dom.editor.commands.redo(); });
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
+  const markdown = prepare.mock.calls[0]![0].markdown;
+  expect(markdown).not.toContain("scene:arrival");
+  expect(markdown).toContain("A lantern moves behind the loading door.");
+});
+
 it("writes on blank paper after Read Aloud and before the next card", async () => {
   const source = twoScenePlanMarkdown.replace("The keeper waits beneath the black arch.",
     "\n> [!READ-ALOUD]\n> The keeper waits.\n");

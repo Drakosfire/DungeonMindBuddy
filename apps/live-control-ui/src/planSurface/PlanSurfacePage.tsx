@@ -36,7 +36,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery, planDocumentDraftKey, readSelectedPlanDraft, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { cardDisplayName, addOutlineCard, renameOutlineItem, type OutlineAction, createAdventureBranch, addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { cardDisplayName, deleteOutlineCard, addOutlineCard, renameOutlineItem, type OutlineAction, createAdventureBranch, addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -2814,14 +2814,25 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         setCardEditNotice(cause instanceof Error ? cause.message : "Could not rename this card.");
       }
     }} />;
-  const insertCard = (id: string, placement: OutlineAction) => editOutline(active => {
-    const inserted = addOutlineCard(active, id, placement);
+  const [deletion, setDeletion] = useState<{ id: string; doc: Editor["state"]["doc"] } | null>(null);
+  const deleting = deletion && editor?.state.doc === deletion.doc && canEditOutline
+    ? navigationNodes.find(item => item.id === deletion.id) : null;
+  const requestDeletion = (id: string) => {
+    if (editor && canEditOutline) setDeletion({ id, doc: editor.state.doc });
+  };
+  useEffect(() => {
+    if (deletion && !deleting) setDeletion(null);
+  }, [deletion, deleting]);
+  const selectAfterEdit = (inserted: string) => {
     focusFollowedScene.current = inserted;
     setSceneNavigation({ identity: navigationIdentity, sceneId: inserted });
     rememberPlanScene(inserted);
     setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
     setOutlinePreview(null);
     setRenameId(null);
+  };
+  const insertCard = (id: string, placement: OutlineAction) => editOutline(active => {
+    selectAfterEdit(addOutlineCard(active, id, placement));
   });
   const sceneActionsFor = (id: string) => [
     { label: "Add Card", run: () => insertCard(id, "after") },
@@ -2829,6 +2840,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     { label: "Add Parent Card", run: () => insertCard(id, "beat") },
     { label: "Add Choice", run: () => openPlanScenePreparation(id, "choice") },
     { label: "Rename Card", run: () => startRename(id) },
+    { label: "Delete Card", run: () => requestDeletion(id) },
   ];
   useEffect(() => {
     if (!canEditOutline || outlineMenu?.doc !== editor?.state.doc) setOutlineMenu(null);
@@ -2837,6 +2849,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const outlineActions = menuItem?.kind === "beat" ? [
     { label: "Rename Card", run: () => startRename(menuItem.id) },
     { label: "Add Parent Card", run: () => navigationSceneId && insertCard(navigationSceneId, "beat") },
+    { label: "Delete Parent Card", run: () => requestDeletion(menuItem.id) },
   ] : menuItem ? sceneActionsFor(menuItem.id) : [];
   useEffect(() => {
     if (sceneNavigation?.identity !== navigationIdentity || !sceneNavigation.sceneId
@@ -3491,6 +3504,23 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
                   ? "Recover the Plan before editing its layout." : null} />
             </>
           ) : null}
+          {deleting && deletion && createPortal(
+            <dialog className="plan-delete-card" aria-label="Delete card"
+              ref={node => { if (node && !node.open) node.showModal?.(); }}
+              onCancel={() => setDeletion(null)}>
+              <strong>Delete “{deleting.title}”?</strong>
+              <p>{deleting.kind === "beat" ? "This removes this parent and all its cards and choices." : "This removes the card and its choices."}
+                {navigationScenes.every(item => item.id === deleting.id || item.parentId === deleting.id)
+                  && " A blank card will take its place."}</p>
+              <button type="button" autoFocus onClick={() => setDeletion(null)}>Cancel</button>
+              <button type="button" onClick={() => {
+                setDeletion(null);
+                editOutline(active => {
+                  if (active.state.doc !== deletion.doc) throw new Error("The adventure changed. Try again.");
+                  selectAfterEdit(deleteOutlineCard(active, deleting.id, navigationSceneId));
+                });
+              }}>Delete card</button>
+            </dialog>, document.body)}
           {outlineMenu && canEditOutline && editor && editor.state.doc === outlineMenu.doc && createPortal(
             <div className="editor-block-context-menu" role="menu" aria-label="Outline actions"
               style={{ left: outlineMenu.x, top: outlineMenu.y, maxHeight: window.innerHeight - outlineMenu.y - 4 }}
