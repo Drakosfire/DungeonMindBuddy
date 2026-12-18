@@ -7272,7 +7272,8 @@ def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, curre
     read = Mock(return_value=([row], False))
     monkeypatch.setattr(service.repo, "list_turn_page", read)
     authorize = Mock()
-    owner = service.AgentConversationService(authorize_transaction=authorize)
+    validate = Mock()
+    owner = service.AgentConversationService(authorize_transaction=authorize, validate_transaction=validate)
     conversation_id = uuid4()
     if current:
         assert owner.list_turns("world", conversation_id, opening=True) == [row]
@@ -7283,5 +7284,10 @@ def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, curre
             owner.list_turns("world", conversation_id, opening=True)
         read.assert_not_called()
     unit.assert_called_once()
-    authorize.assert_called_once_with(conn, read_only=False)
     check.assert_called_once_with(conn)
+    if current:
+        authorize.assert_called_once_with(conn, read_only=False)
+        validate.assert_called_once_with(conn)
+    else:
+        authorize.assert_not_called()
+        validate.assert_not_called()

@@ -778,11 +778,13 @@ class AgentConversationService:
         self._validate_transaction = validate_transaction
 
     @contextmanager
-    def _transaction(self, dsn=None, *, read_only=False):
+    def _transaction(self, dsn=None, *, read_only=False, check_schema=False):
         """Authorize retained state on the connection that owns its transaction."""
         with unit_of_work(dsn) as conn:
             if read_only:
                 conn.execute("SET TRANSACTION READ ONLY")
+            if check_schema:
+                assert_connection_at_head(conn)
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=read_only)
             yield conn
@@ -1893,8 +1895,7 @@ class AgentConversationService:
         world_id = _world_id(world_id)
         _validate_turn_page(limit, before_sequence)
         if connection is None:
-            with self._transaction() as conn:
-                assert_connection_at_head(conn)
+            with self._transaction(check_schema=True) as conn:
                 return self.list_turn_page(
                     world_id, conversation_id, limit=limit,
                     before_sequence=before_sequence, lookahead=lookahead, opening=opening,
