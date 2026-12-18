@@ -140,7 +140,7 @@ export function TraceFold({ children }: { children: ReactNode }) {
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
 export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
   id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
-  load: (signal: AbortSignal) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
+  load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
   const [tab, setTab] = useState<TraceTab>(initialTab);
   const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
@@ -150,12 +150,12 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  function inspect() {
+  function inspect(disclose = false) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true); setError(null);
-    void load(controller.signal).catch(reason => {
+    void load(controller.signal, disclose).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Reply details are unavailable.');
     }).finally(() => {
       if (!controller.signal.aborted) { request.current = null; setBusy(false); }
@@ -168,7 +168,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   }, [open, loaded]);
 
   return <>
-    {(showSources||reviewLabel) && !loaded && <button type="button" disabled={busy} onClick={inspect}>{reviewLabel??'Show citations'}</button>}
+    {(showSources||reviewLabel) && !loaded && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
     {!open && busy && <p role="status">Loading reply sources…</p>}
     {!open && error && <p role="alert">{error}</p>}
     <details id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
@@ -198,7 +198,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     </TraceTabContext.Provider>
     {open && busy && <p role="status">Loading reply details…</p>}
     {open && error && <div>
-      <p role="alert">{error}</p><button type="button" onClick={inspect}>Retry details</button>
+      <p role="alert">{error}</p><button type="button" onClick={() => inspect()}>Retry details</button>
     </div>}
     </TraceFold>
   </details></>;

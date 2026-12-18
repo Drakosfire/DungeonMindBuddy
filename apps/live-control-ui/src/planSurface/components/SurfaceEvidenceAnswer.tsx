@@ -10,7 +10,8 @@ import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./W
 
 type Composition = {text:string;ranges:{domain:string;base_segment_index:number|null;text_start:number;text_end:number}[]};
 /** Same visible authority and exact passage selector in Plan, Play and Rules compositions. */
-export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,evidenceScope,warmFirst,citationsOnly=false,hasClarification=false}:{
+export function SurfaceEvidenceAnswer({completion,revealQuoteSource=false,composition,worldId,turnId,buildSourceBasis,nativeScope,evidenceScope,warmFirst,citationsOnly=false,hasClarification=false}:{
+  revealQuoteSource?: boolean;
   evidenceScope?:string;warmFirst?:boolean;hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
 }) {
   const [citationsOpen, setCitationsOpen] = useState(false);
@@ -34,10 +35,13 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
     if(s.kind === 'authored_quote' || s.kind === 'authored_excerpt') {
       const sessionUrl=s.source_kind === 'session' && worldId
         ? `/play?${new URLSearchParams({world:worldId,run:s.object_id,evidence_revision:s.revision})}` : null;
+      const source = <span>{sessionUrl
+        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</span>;
       return <figure key={key}>
         <blockquote><WorldPlanAgentAnswer answer={s.text}/></blockquote>
-        <figcaption><details><summary>Show citation</summary><span>{sessionUrl
-        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</span></details></figcaption></figure>;
+        <figcaption>{revealQuoteSource ? source :
+          <details><summary>Show citation</summary>{source}</details>}</figcaption>
+      </figure>;
     }
     const graph=s.kind === 'graph_claim'||s.kind==='native_assertion_claim', source=s.kind === 'source_passage_claim',saved=s.kind==='saved_source_claim';
     const selected=('source_citations' in completion ? completion.source_citations : []).filter(c=>c.segment_index === index);
