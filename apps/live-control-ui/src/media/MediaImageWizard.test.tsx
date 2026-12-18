@@ -425,3 +425,74 @@ it('clears private saved artwork and its generation settings on a World switch',
   expect(screen.getByLabelText('Image purpose')).toHaveValue('illustration');
   await waitFor(() => expect(api.capabilities).toHaveBeenCalledWith('second'));
 });
+
+it.each(["image", "map"])("uploads a private %s and offers placement without generation", async kind => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const record = { asset_id: "uploaded", state: "staged", mime_type: "image/png", provenance: { origin: "import" } };
+  api.upload = vi.fn().mockResolvedValue(record);
+  vi.mocked(api.get).mockResolvedValue({ ...record, created_at: "", data_url: "data:image/png;base64,AAAA" });
+  vi.mocked(api.capabilities).mockResolvedValue({ configured: false, library_ready: true, storage_configured: false, models: [] });
+  const choose = vi.fn();
+  render(<MediaImageWizard initialView="library" onClose={() => {}} onChoose={choose} port={api} />);
+  const label = "Upload " + kind;
+  await waitFor(() => expect(screen.getByRole("button", {name: label})).toBeEnabled());
+  const file = new File(["bytes"], "map.png", {type: "image/png"});
+  fireEvent.change(screen.getByLabelText(label), {target: {files: [file]}});
+  fireEvent.click(await screen.findByRole("button", {name: "Place on page"}));
+  expect(api.upload).toHaveBeenCalledWith("test-world", file, kind === "map", expect.any(AbortSignal));
+  expect(choose.mock.calls[0][0].asset_id).toBe("uploaded");
+  expect(api.generate).not.toHaveBeenCalled();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it("keeps the library usable after an upload fails", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  api.upload = vi.fn().mockRejectedValue(new Error("Choose a smaller image."));
+  render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+  await waitFor(() => expect(screen.getByRole("button", {name: "Upload map"})).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose a smaller image.");
+  expect(screen.getByRole("button", {name: "Upload map"})).toBeEnabled();
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it("hides private uploads from guests", async () => {
+  const guest = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(true);
+  try {
+    selectedWorld.worldId = "guest";
+    const api = createPort();
+    api.upload = vi.fn();
+    render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+    await screen.findByText("No images yet.");
+    expect(screen.queryByRole("button", {name: /Upload/})).toBeNull();
+  } finally { guest.mockRestore(); }
+});
+
+it("protects pending uploads from older previews and cancels them on World switch", async () => {
+  selectedWorld.worldId = "first";
+  const api = createPort();
+  let finish!: () => void;
+  let signal!: AbortSignal;
+  api.upload = (_world, _file, _map, request) => new Promise(resolve => {
+    signal = request;
+    finish = () => resolve({asset_id: "old", state: "staged", mime_type: "image/png", created_at: "", provenance: {}});
+  });
+  const studio = () => <MediaImageWizard onClose={() => {}} port={api} />;
+  const {rerender} = render(studio());
+  fireEvent.change(screen.getByRole("textbox", {name: /What would you like/}), {target: {value: "Edge"}});
+  const generate = screen.getByRole("button", {name: "Generate image"});
+  await waitFor(() => expect(generate).toBeEnabled());
+  fireEvent.click(generate);
+  await screen.findByRole("link", {name: "Download image"});
+  fireEvent.click(screen.getByRole("button", {name: "Image library"}));
+  await screen.findByText("No images yet.");
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  expect(screen.getByRole("button", {name: "Open generated image in library"})).toBeDisabled();
+  selectedWorld.worldId = "second";
+  rerender(studio());
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish());
+  expect(api.get).not.toHaveBeenCalled();
+});
