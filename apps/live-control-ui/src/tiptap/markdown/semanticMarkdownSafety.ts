@@ -314,3 +314,12 @@ export function semanticMarkdownSerializationDiagnostics(
   }
   return diagnostics;
 }
+
+/** The editor document remains the draft even when it has no Markdown representation yet. */
+export function markdownDraftIssues(document: unknown): string[] {
+  try {
+    return semanticMarkdownSerializationDiagnostics(document).map(issue => issue.message);
+  } catch {
+    return ["Markdown conversion is unavailable for this formatting."];
+  }
+}

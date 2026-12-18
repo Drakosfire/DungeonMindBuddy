@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { playInlineSceneBody } from "./playInlineSceneBody";
 import { markdownToTiptapDoc } from "../../tiptap/markdown/markdownToTiptap";
 import { tiptapJsonToSemanticMarkdown } from "../../tiptap/markdown/calloutMarkdown";
-import { semanticMarkdownSerializationDiagnostics } from "../../tiptap/markdown/semanticMarkdownSafety";
+import { markdownDraftIssues } from "../../tiptap/markdown/semanticMarkdownSafety";
 import { SurfaceContextStatus } from "../../surfaceInteraction/contextHost";
 import { buildSurfaceInteractionIdentity } from "../../surfaceInteraction/surfaceIdentity";
 import { PlaySurfaceContext } from "../components/PlaySurfaceContext";
@@ -76,7 +76,7 @@ export function PlaySessionContentEditor({
   const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
     if (meta.programmatic || !slice || !displayedSceneId || editor !== visualEditor) return;
     try {
-      const diagnostics = semanticMarkdownSerializationDiagnostics(json).map(item => item.message);
+      const diagnostics = markdownDraftIssues(json);
       const body = tiptapJsonToSemanticMarkdown(json).trim();
       const original = controller.state.draftMarkdown;
       const markdown = original.slice(0, slice.start) + (body ? "\n\n" + body : "") + "\n\n" + original.slice(slice.end);

@@ -1,7 +1,7 @@
 import {WorkPlanNode} from "../surface/workPlans/WorkPlanNode";
 import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import type { AnyExtension, Content, Editor, JSONContent } from "@tiptap/core";
+import { Extension, type AnyExtension, type Content, type Editor, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -20,8 +20,24 @@ import { StarterIllustration } from "./extensions/StarterIllustration";
 
 export const blankPage = { type: "doc", content: [{ type: "paragraph" }] };
 
+// Markdown headings cannot contain hard breaks. Use the editor's normal
+// paragraph transition there and keep soft breaks everywhere else.
+const HeadingLineBreak = Extension.create({
+  name: "headingLineBreak",
+  priority: 1100,
+  addKeyboardShortcuts() {
+    const newline = () => {
+      const { $from, $to } = this.editor.state.selection;
+      if (!this.editor.isEditable || !$from.sameParent($to) || $from.parent.type.name !== "heading") return false;
+      return this.editor.commands.enter();
+    };
+    return { "Shift-Enter": newline, "Mod-Enter": newline };
+  },
+});
+
 export const DEFAULT_MARKDOWN_EDITOR_EXTENSIONS: AnyExtension[] = [
   StarterKit,
+  HeadingLineBreak,
   PreparedTableNode,
   WorkPlanNode,
   WebSourceLink,

@@ -82,7 +82,7 @@ import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapte
 import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
-import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
+import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { requestedWorldSelection, useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
 import { PLAYABLE_ELEMENT_MARKER_PREFIX } from "../tiptap/playable/playableElementIdentity";
@@ -189,13 +189,7 @@ function markdownFidelityWarnings(
   editorDocument: JSONContent,
 ): string[] {
   const importWarnings = markdownImportWarnings(importDiagnostics);
-  let serializationWarnings: string[];
-  try {
-    serializationWarnings = semanticMarkdownSerializationDiagnostics(editorDocument)
-      .map((diagnostic) => diagnostic.message);
-  } catch {
-    serializationWarnings = ["The editor could not verify this document's Markdown serialization safely."];
-  }
+  const serializationWarnings = markdownDraftIssues(editorDocument);
   return [...new Set([...importWarnings, ...serializationWarnings])];
 }
 
