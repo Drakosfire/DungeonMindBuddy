@@ -42,7 +42,7 @@ function Reader({world,catalog,record}:Props){
   return <>
     <h3>Actions &amp; features</h3>
     <Availability key={data.reading.interpretation.version} world={world} catalog={catalog} record={record} reading={data.reading}/>
-    <ReadingView {...data}/>
+    <ReadingView inlineNotes={false} {...data}/>
     <ReadingReview key={data.base+":"+data.reading.interpretation.version} world={world} catalog={catalog} record={record} data={data} reload={load}/>
   </>;
 }

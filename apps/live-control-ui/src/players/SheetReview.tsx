@@ -156,7 +156,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         {!preview?<button type="button" onClick={previewReading}>Preview actions &amp; features</button>:
           <section className="pc-paper upload-reading">
             <h3>Printed actions &amp; features</h3>
-            <ReadingView {...preview}/>
+            <ReadingView inlineNotes={false} {...preview}/>
             {preview.reading.evidence.spans.some(s=>s.text.trim())&&
               <label><input type="checkbox" checked={approve} onChange={e=>confirmReading(e.target.checked)}/>
                 Accept this reading when saving the sheet</label>}
