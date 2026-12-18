@@ -44,7 +44,7 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
     .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
   const done=vi.fn();
-  render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
+  const {unmount}=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
   fireEvent.click(await screen.findByText("Save new version"));
   await screen.findByText("Fix values");
   const name=screen.getByLabelText("Character *");
@@ -55,5 +55,6 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   expect(name).toBeDisabled();
   fireEvent.click(screen.getByText("Retry save"));
   expect(write.mock.calls[2]).toEqual(write.mock.calls[1]);
+  unmount();
   Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
 });
