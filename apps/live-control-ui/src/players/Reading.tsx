@@ -97,6 +97,16 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
   function connection(link:Link){
     return entries.get(link.from)!.label+" "+link.kind+" "+entries.get(link.to)!.label;
   }
+  function warnings(parts:Entry[]){
+    return unresolved.filter(u=>u.candidates.some(id=>parts.some(e=>e.id===id))).map((u,i)=>
+      <small key={i}>{u.reason}</small>);
+  }
+  function evidence(parts:Entry[]){
+    return <>
+      {parts.map(e=><div key={e.id}>{sources(e.refs)}</div>)}
+      {warnings(parts)}
+    </>;
+  }
   function linkedDetail(item:Entry,via:Link){
     // Walk a single additional hop. Self-recovery and cycles are legal.
     const parts=occurrences(item.id);
@@ -105,9 +115,9 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
       l.id!==via.id&&ids.has(l.to)&&["spends","restores"].includes(l.kind)));
     return <>
       {facts(via)}
-      {parts.map(e=><div key={e.id}>{sources(e.refs)}</div>)}
+      {evidence(parts)}
       {[...inbound].map(l=><LazyDetails key={l.id} title={connection(l)}>
-        {()=> <>{facts(l)}{!ids.has(l.from)&&sources(entries.get(l.from)!.refs)}</>}
+        {()=> <>{facts(l)}{!ids.has(l.from)&&evidence(occurrences(l.from))}</>}
       </LazyDetails>)}
     </>;
   }
@@ -134,8 +144,7 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
           {()=>linkedDetail(target,l)}
         </LazyDetails>;
       })}
-      {unresolved.filter(u=>u.candidates.some(id=>all.some(e=>e.id===id))).map((u,i)=>
-        <small key={i}>{u.reason}</small>)}
+      {warnings(all)}
     </>;
   }
   function row(item:Entry){

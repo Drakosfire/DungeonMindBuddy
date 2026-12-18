@@ -369,9 +369,9 @@ it("accepts only reviewed matching content after assignment of a real revision",
 
 it("follows a shared pool from either spender and keeps split evidence and recovery clauses distinct",async()=>{
   const {ReadingView}=await import("./Reading");
-  const names=["Spark pool","Drift","Brace","Mend","Mend (see Techniques)","Brace"];
+  const names=["Spark pool","Drift","Brace","Mend","Mend (see Techniques)","Brace","Brace notes"];
   const texts=["Spark pool · four d8s.","Drift spends one spark.","Brace spends","Mend · 3 uses.",
-    "Recover all at dawn. Unless…","Brace · iron fitting."," one spark."];
+    "Recover all at dawn. Unless…","Brace · iron fitting."," one spark.","Only if…"];
   const link=(id:string,from:string,to:string,kind:string,amount:string,trigger?:string)=>({
     id,from,to,kind,facts:[{key:"amount",printed:"",state:"known",value:amount},
       ...(trigger?[{key:"trigger",printed:"",state:"known",value:trigger}]:[])]
@@ -380,11 +380,11 @@ it("follows a shared pool from either spender and keeps split evidence and recov
     evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
       spans:texts.map((text,i)=>({id:String(i),page:i===4?2:1,text,locator:{field:"Column "+i}}))},
     interpretation:{version:"v",review:"accepted",entries:names.map((label,i)=>({
-      id:String(i),label,roles:["capability"],facts:[],refs:i===2?[["2",0,12],["6",0,11]]:[[String(i),0,texts[i].length]]
-    })),links:[link("d","1","0","spends","1"),link("b","2","0","spends","1"),
+      id:String(i),label,roles:["capability"],facts:[],refs:i===2?[["2",0,12],["6",0,11]]:i===6?[["7",0,8]]:[[String(i),0,texts[i].length]]
+    })),links:[link("alt","2","6","alternate-description",""),link("d","1","0","spends","1"),link("b","2","0","spends","1"),
       link("m","3","4","alternate-description",""),link("r","3","3","restores","1","dusk"),
       link("f","4","3","restores","all","dawn")],
-      unresolved:[{reason:"Incomplete text",refs:[["4",0,texts[4].length]],candidates:["4"]}]},
+      unresolved:[{reason:"Missing condition",refs:[["7",0,8]],candidates:["6"]},{reason:"Incomplete text",refs:[["4",0,texts[4].length]],candidates:["4"]}]},
     view:{groups:[{id:"g",layout:"rows",label:"Techniques",entries:["0","1","2","3"]},
       {id:"h",layout:"rows",label:"Gifts",entries:["4"]},{id:"i",layout:"rows",label:"Equipment",entries:["5"]}]}
   }}/>);
@@ -394,6 +394,8 @@ it("follows a shared pool from either spender and keeps split evidence and recov
   fireEvent.click(await drift.findByText("Brace spends Spark pool"));
   expect(await drift.findByText("Brace spends")).toBeVisible();
   expect(drift.getByText("one spark.")).toBeVisible();
+  expect(drift.getByText("Only if…")).toBeVisible();
+  expect(drift.getByText("Missing condition")).toBeVisible();
   expect(drift.queryByText(/iron fitting/)).toBeNull();
   fireEvent.click(screen.getByText("Mend (see Techniques)"));
   expect(screen.getAllByText("Incomplete text").some(el=>el.closest("details")?.open)).toBe(true);
