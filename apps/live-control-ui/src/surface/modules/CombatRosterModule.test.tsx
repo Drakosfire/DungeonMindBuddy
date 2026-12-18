@@ -195,6 +195,17 @@ describe("CombatRosterModule", () => {
         await header.findByText("Saved");
         fireEvent.change(screen.getByLabelText("Encounter title"), {target:{value:"Revised"}});
         await header.findByText("Unsaved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
+        const pending = deferred<void>();
+        vi.mocked(combatApi.saveManualCombatEncounter).mockImplementationOnce(async (world_id, encounter_id, revision, draft) => {
+          await pending.promise;
+          return {...manual, world_id, encounter_id, revision: revision + 1, draft};
+        });
+        expect(await header.findByText("Saving…", {}, {timeout:2500})).toHaveClass('sr-only');
+        expect(save).toHaveTextContent('Save');
+        pending.resolve();
+        await header.findByText("Saved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
       }
     } finally { view.unmount(); toolbar.remove(); }
   });
