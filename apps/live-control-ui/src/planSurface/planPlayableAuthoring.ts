@@ -1,7 +1,7 @@
 import { admitMarkdownInsertion } from '../documentEditing/markdownInsertion';
 import { explicitWorldContextEntry, planContextEntries, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -10,7 +10,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
+import { withPlanStructureEditing, cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -368,10 +368,14 @@ export function prepareUnstructuredPlanForPlay(
 }
 
 /** Only the editor assigns identities and connects the two mutually exclusive outcomes. */
-export function createAdventureBranch(editor: Editor, text: string): boolean {
-  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) return false;
+export function createAdventureBranch(editor: Editor, text: string, starter?: JSONContent): boolean {
+  if (editor.isDestroyed || !editor.isEditable) return false;
   const {doc} = editor.state;
-  if (doc.childCount !== 1 || doc.firstChild?.type.name !== "paragraph" || doc.firstChild.content.size) return false;
+  if (starter && !doc.eq(editor.schema.nodeFromJSON(starter))) return false;
+  if (planCardScopeKey.getState(editor.state)?.active) {
+    return !!starter && withPlanStructureEditing(editor, () => createAdventureBranch(editor, text, starter));
+  }
+  if (!starter && (doc.childCount !== 1 || doc.firstChild?.type.name !== "paragraph" || doc.firstChild.content.size)) return false;
   const {content} = admitMarkdownInsertion(text);
   if (content.length !== 6 || content.some((node, index) =>
     (index % 2 ? node.type !== "paragraph" : node.type !== "heading" || node.attrs?.level !== 2)

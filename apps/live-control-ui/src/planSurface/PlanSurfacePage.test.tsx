@@ -340,6 +340,37 @@ it.each(["blank", "saved"])("resumes a pending first save before leaving a rejec
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it("opens an editable starter card without allocating a document and autosaves its first text", async () => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockImplementation(async request => ({
+    ...worldPlanRecord("first-card", worldId), title: request.title, content_status: "draft",
+  }));
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  expect(screen.getByRole("button", { name: "Show scene: Untitled scene" })).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByRole("button", { name: "Prepare for Play" })).toBeNull();
+  expect(create).not.toHaveBeenCalled();
+  const { editor } = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  act(() => { editor.commands.insertContent("The ferryman waits."); });
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout: 2500});
+  expect(create).toHaveBeenCalledOnce();
+  const body = prepare.mock.calls[0]![0].markdown;
+  expect(body).toMatch(/kind=beat .*## Untitled beat.*kind=scene .*### Untitled scene.*The ferryman waits\./s);
+});
+
+it("can switch an untouched starter card to outline import and back", async () => {
+  mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Import outline" }));
+  expect(screen.queryByRole("region", { name: "Focused Plan scene" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Start with a card" }));
+  expect(await screen.findByRole("region", { name: "Focused Plan scene" })).toBeVisible();
+});
+
 it.each(["timer", "switch", "failure", "newer edit", "body"])("autosaves a first Adventure before leaving (%s)", async mode => {
   const target = mockSavedPlanForAgent();
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
@@ -3850,7 +3881,7 @@ it("offers preparation when a marker appears only inside a fenced example", asyn
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const prepare = await screen.findByRole("button", {name:"Prepare for Play"});
+  const prepare = await screen.findByRole("button", {name:"Build from outline"});
   expect(prepare).toBeDisabled();
   expect(await screen.findByRole("alert", {name:"Markdown preservation warning"})).toBeInTheDocument();
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("dmb-playable-element: example");
@@ -3881,16 +3912,17 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   });
   const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const prepare = await screen.findByRole("button", {name:"Prepare for Play"});
+  const prepare = await screen.findByRole("button", {name:"Build from outline"});
   await waitFor(() => expect(prepare).toBeEnabled());
   expect(screen.getByTestId("surface-context-host")).toContainElement(prepare);
-  expect(screen.queryByRole("button", {name:"Start Play"})).not.toBeInTheDocument();
+  expect(screen.getByRole("button", {name:"Start Play"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button", {name:"Edit Markdown source"}));
   expect(prepare).toBeDisabled();
   expect(prepare).toHaveAccessibleDescription("Return to the editor to prepare the whole Plan.");
   fireEvent.click(screen.getByRole("button", {name:"Return to editor"}));
   await waitFor(() => expect(prepare).toBeEnabled());
   fireEvent.click(prepare);
+  fireEvent.click(screen.getByRole("button", { name: "Build cards from outline" }));
   expect(screen.getByRole("button", {name:"Start Play"})).toBeDisabled();
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening"));
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("The lantern keeps the spirits asleep.");
