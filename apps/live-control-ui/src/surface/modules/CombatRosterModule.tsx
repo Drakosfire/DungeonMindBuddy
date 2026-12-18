@@ -71,7 +71,6 @@ function RosterRow({
   entity,
   active,
   next,
-  hidden,
   disabled,
   onChange,
   onSetActive,
@@ -84,7 +83,6 @@ function RosterRow({
   entity: CombatEntity;
   active: boolean;
   next: boolean;
-  hidden: boolean;
   disabled: boolean;
   onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
@@ -138,7 +136,7 @@ function RosterRow({
   const meterValue = hp !== null && maximum !== null && Number.isSafeInteger(maximum) && maximum > 0 && hp >= 0
     ? Math.min(hp, maximum) : null;
   return (
-    <tr role="row" hidden={hidden} className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
+    <tr role="row" className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
       <td role="cell" className="combat-order">
         <button type="button" aria-label={`Move ${entity.name} earlier`} disabled={disabled || !canMoveEarlier} onClick={() => onMove("earlier")}>↑</button>
         <button type="button" aria-label={`Move ${entity.name} later`} disabled={disabled || !canMoveLater} onClick={() => onMove("later")}>↓</button>
@@ -705,10 +703,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const assembly = running && worldId && (
     <CombatEncounterAssembly key={`${worldId}:${worldRequestGeneration.current}:${visibleRecord.encounter_id}`}
       worldId={worldId} variant={variant} disclosureGroup={disclosureGroup} disabled={operationsBlocked || availableRecovery !== null} remainingSlots={100 - visibleDraft.entities.length}
-      onAdd={(entities, group) => {
+      onAdd={entities => {
         const proposed = {...visibleDraft,
           entities: [...visibleDraft.entities, ...entities].map((entity, index) => ({...entity, order: index + 1})),
-          groups: group ? [...visibleDraft.groups, group] : visibleDraft.groups,
         };
         // Mirror the owning APP draft limit over the complete UTF-8 payload.
         if (new TextEncoder().encode(JSON.stringify(proposed)).byteLength > 700 * 1024) {
@@ -864,18 +861,14 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                 <p className="module-muted">Add combatants to assemble this encounter.</p>
               ) : (
                 <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  draft={visibleDraft} disabled={replacingDraft}
+                  draft={visibleDraft}
                   corpusScope={scope?.runScope ? undefined : {worldId, encounterId: visibleRecord.encounter_id}}
-                  onToggleGroup={key => updateDraft(current => ({...current,
-                    groups: current.groups.map(group => group.group_key === key ? {...group, collapsed: !group.collapsed} : group),
-                  }))}
-                  renderRow={(entity, hidden, projection) => (
+                  renderRow={(entity, projection) => (
                         <RosterRow
                           key={entity.id}
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
                           next={entity.id === next?.id}
-                          hidden={hidden}
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}

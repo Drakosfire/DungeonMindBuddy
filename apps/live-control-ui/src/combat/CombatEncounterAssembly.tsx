@@ -6,14 +6,14 @@ import { listWorldMechanicsAssociations, listWorldCreatures } from '../api/liveA
 import { listAcceptedCombatMechanics, previewAcceptedCombatMechanics, previewConversationVariantMechanics, previewWorldCombatMechanics } from './combatApi';
 import { CombatMechanicsInspection } from './CombatMechanicsInspection';
 import type { WorldMechanicsAssociation, WorldCreatureCatalog } from '../api/worldMechanicsTypes';
-import type { AcceptedCombatMechanicsChoice, CombatMechanicsSnapshot, CombatEntity, CombatGroup, CombatWorldIdentity } from './combatTypes';
+import type { AcceptedCombatMechanicsChoice, CombatMechanicsSnapshot, CombatEntity, CombatWorldIdentity } from './combatTypes';
 import './combatAssembly.css';
 
 /** A Surface-owned draft editor. Loading identity never invents or loads mechanics. */
 type AssemblyProps = {
   worldId: string; disabled: boolean; remainingSlots: number; variant?: SavedConversationVariantTarget;
   disclosureGroup?: string;
-  onAdd: (entities: CombatEntity[], group: CombatGroup | null) => string | void;
+  onAdd: (entities: CombatEntity[]) => string | void;
 };
 export function CombatEncounterAssembly(props:AssemblyProps) {
   const targetKey = props.variant ? [props.variant.conversationId, props.variant.turnId, props.variant.reviewId] : [];
@@ -178,8 +178,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
       statblock_path: null, statblock_artifact_id: null, statblock_title: null, corpus_fingerprint: null,
       world_identity: selected, mechanics_snapshot: snapshot,
     }));
-    const refusal = onAdd(entities, copies > 1 ? {group_key: crypto.randomUUID(), label: name.trim(),
-      statblock_path: null, member_ids: entities.map(entity => entity.id), collapsed: false} : null);
+    const refusal = onAdd(entities);
     if (refusal) {setError(refusal); return;}
     setAc(undefined); setHp(undefined);
     setError(null); setName(''); setSelected(null); discardPreview();
@@ -188,7 +187,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     if (event.currentTarget.open) void loadAccepted();
   }}><summary>Add combatants</summary>
     <div className="combat-assembly-content">
-    <CombatPlayers world={worldId} disabled={disabled||remainingSlots<1} add={actor=>onAdd([actor],null)}/>
+    <CombatPlayers world={worldId} disabled={disabled||remainingSlots<1} add={actor=>onAdd([actor])}/>
     {variant && <button type="button" disabled={disabled || previewing} onClick={() => void loadVariant()}>
       Load saved statblock variant
     </button>}

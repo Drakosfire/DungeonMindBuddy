@@ -20,16 +20,16 @@ function mount(disabled = false, remainingSlots = 100) {
   fireEvent.click(screen.getByText('Add combatants'));
   return {...view,onAdd};
 }
-it('adds independent grouped manual actors to the draft without fetching or inventing mechanics', async () => {
+it('adds independent ungrouped manual actors to the draft without fetching or inventing mechanics', async () => {
   const read=vi.spyOn(api,'listWorldCreatures');const {onAdd}=mount();
   await userEvent.type(screen.getByLabelText('Combatant name'),'Scout');
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
   await userEvent.selectOptions(screen.getByLabelText('Combatant team'),'ally');
   await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
-  const [actors,group]=onAdd.mock.calls[0];
+  const [actors]=onAdd.mock.calls[0];
   expect(actors).toHaveLength(2);expect(actors[0].id).not.toBe(actors[1].id);
   expect(actors[0]).toMatchObject({name:'Scout 1',team:'ally',source:'manual',world_identity:null,ac:null,hp:null,max_hp:null,init:null});
-  expect(group.member_ids).toEqual(actors.map((actor: {id:string})=>actor.id));expect(read).not.toHaveBeenCalled();
+  expect(onAdd).toHaveBeenCalledWith(actors);expect(read).not.toHaveBeenCalled();
 });
 it('requires explicit World selection, searches locally and stores exact identity without inferred mechanics', async () => {
   const read=vi.spyOn(api,'listWorldCreatures').mockResolvedValue(world);const {onAdd}=mount();
@@ -363,7 +363,7 @@ it.each([[null,30],[0,0],[17,17]])("adds an independent PC with printed current 
   expect(onAdd).not.toHaveBeenCalled();
   await userEvent.click(screen.getByText("Add player to draft"));
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({team:"pc",name:"Scout",ac:16,hp,max_hp:30,init:null,
-    player_sheet:expect.objectContaining({pc_id:"pc1",revision:2,initiative_bonus:3,operation_id:op})})],null);
+    player_sheet:expect.objectContaining({pc_id:"pc1",revision:2,initiative_bonus:3,operation_id:op})})]);
 });
 
 it("requires a fresh choice when the Players handoff is no longer current",async()=>{

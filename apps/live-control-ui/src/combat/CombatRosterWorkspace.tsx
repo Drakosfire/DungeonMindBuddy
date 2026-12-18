@@ -13,11 +13,9 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({draft, disabled, onToggleGroup, renderRow, corpusScope}: {
+export function CombatRosterWorkspace({draft, renderRow, corpusScope}: {
   draft: CombatEncounterDraft;
-  disabled: boolean;
-  onToggleGroup: (key: string) => void;
-  renderRow: (entity: CombatEntity, hidden: boolean, projection: CombatProjectionControl) => ReactNode;
+  renderRow: (entity: CombatEntity, projection: CombatProjectionControl) => ReactNode;
   corpusScope?: {worldId: string; encounterId: string};
 }) {
   const [selection, setSelection] = useState<{id: string; trigger: HTMLButtonElement} | null>(null);
@@ -101,8 +99,8 @@ export function CombatRosterWorkspace({draft, disabled, onToggleGroup, renderRow
             aria-label={`Projected statblock for ${selected?.name}`}>
             {sheet}
           </aside>)}
-      <CombatRosterTable draft={draft} disabled={disabled} onToggleGroup={onToggleGroup}
-        renderRow={(entity, hidden) => renderRow(entity, hidden, {
+      <CombatRosterTable draft={draft}
+        renderRow={entity => renderRow(entity, {
           available: Boolean(entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
