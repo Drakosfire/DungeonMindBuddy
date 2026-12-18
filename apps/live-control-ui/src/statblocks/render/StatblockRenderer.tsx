@@ -1,3 +1,4 @@
+import {CreatureReference} from "./CreatureReference";
 import { useState, type ReactNode } from "react";
 
 import type {
@@ -429,6 +430,7 @@ function CampaignStatblockBody({ view, portrait, draft }: {
             </CampaignSectionCard>
           ) : null}
 
+          <CreatureReference key={view.candidateId} view={view}/>
           {sections.map(({ section, elements }) => (
             <CampaignSectionCard key={section} heading={section.replace(/_/g, " ")}>
               {elements.map((element) => (
@@ -640,6 +642,7 @@ export function StatblockRenderer({
           <DefensesExtras view={view} />
           <ResourcesSection view={view} />
 
+          <CreatureReference key={view.candidateId} view={view}/>
           {sections.map(({ section, elements }) => (
             <section key={section} className="statblock-renderer-section" aria-label={`${section} rule elements`}>
               <h4>{section.replace(/_/g, " ")}</h4>

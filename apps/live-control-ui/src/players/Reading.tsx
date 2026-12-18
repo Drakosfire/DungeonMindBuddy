@@ -16,7 +16,13 @@ export type Reading={
 export type Decision={changes:{change:{kind:string;target:string};assertion?:string|null}[]};
 export type Preview={decisions?:Decision[];reading:Reading;exceptions:{page:number|null;reason:string;text:string}[]};
 
-function indexReading({evidence,interpretation,view}:Reading){
+// Display projections may cite a typed record instead of a PDF location.
+export type ReferenceView={
+  evidence:{spans:(Span|{id:string;text:string;citation:string})[]};
+  interpretation:Pick<Reading["interpretation"],"entries"|"links"|"unresolved">;
+  view:Reading["view"];
+};
+function indexReading({evidence,interpretation,view}:ReferenceView){
   const spans=new Map(evidence.spans.map(s=>[s.id,s]));
   const entries=new Map(interpretation.entries.map(e=>[e.id,e]));
   // PDF offsets count Unicode code points. JS substring counts UTF-16 units.
@@ -61,14 +67,18 @@ function LazyDetails({title,children}:{title:string;children:()=>React.ReactNode
   </details>;
 }
 
-export function ReadingView({reading,exceptions,decisions}:Preview){
+export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading">&{reading:ReferenceView|Reading}){
   const {entries,source,related,occurrences,primary,secondary}=useMemo(()=>indexReading(reading),[reading]);
   const {unresolved}=reading.interpretation;
+  function citation(ref:Ref){
+    const {span}=source(ref);
+    return "citation" in span?span.citation:"page "+span.page;
+  }
   function sources(refs:Ref[]){
     return refs.map((ref,i)=>{
       const {span,text}=source(ref);
-      return <div key={i}><small>Page {span.page}{span.locator.field&&" · "+span.locator.field}
-        {!!span.locator.occurrence&&" · #"+(span.locator.occurrence+1)}</small>
+      return <div key={i}><small>{"citation" in span?span.citation:<>Page {span.page}{span.locator.field&&" · "+span.locator.field}
+        {!!span.locator.occurrence&&" · #"+(span.locator.occurrence+1)}</>}</small>
         <div className="reading-quote">{text||"Blank"}</div></div>;
     });
   }
@@ -135,7 +145,7 @@ export function ReadingView({reading,exceptions,decisions}:Preview){
           text.startsWith(e.label+" - ")?text.slice(e.label.length+3):text;
         return <div key={e.id}>
           {body&&<p>{body}</p>}
-          <LazyDetails title={"Source · page "+source(e.refs[0]).span.page}>{()=>sources(e.refs)}</LazyDetails>
+          <LazyDetails title={"Source · "+citation(e.refs[0])}>{()=>sources(e.refs)}</LazyDetails>
         </div>;
       })}
       {[...links].filter(l=>!["alternate-description","contains"].includes(l.kind)).map(l=>{
