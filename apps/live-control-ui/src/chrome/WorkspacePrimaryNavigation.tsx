@@ -80,7 +80,9 @@ export function useChromeOffset(headerRef: RefObject<HTMLElement | null>, enable
     const previousPriority = rootStyle.getPropertyPriority("--app-chrome-top");
     const update = () => {
       const bottom = header.getBoundingClientRect().bottom;
-      if (Number.isFinite(bottom)) rootStyle.setProperty("--app-chrome-top", `${Math.max(0, Math.ceil(bottom))}px`);
+      if (!Number.isFinite(bottom)) return;
+      const top = `${Math.max(0, Math.ceil(bottom))}px`;
+      if (rootStyle.getPropertyValue("--app-chrome-top") !== top) rootStyle.setProperty("--app-chrome-top", top);
     };
     update();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
@@ -183,7 +185,10 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         navigatePrimaryAppHref(adventureHref("plan"));
       },
     }}>
-      <div className="workspace-frame" data-build-compact={route === "build" && compactBuild() || undefined}>
+      <div className="workspace-frame"
+        data-action-row={((route === "build" || isAdventureRoute(route) || route === "graph") &&
+          (!localOnly || world.kind !== "legacy")) || undefined}
+        data-build-compact={route === "build" && compactBuild() || undefined}>
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}

@@ -317,7 +317,12 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         onClick={event => {
           rememberOrigin(event.currentTarget);
           setHistory([{ kind: "search", worldId, identity: searchIdentity, scroll: null }]);
-        }}><span aria-hidden="true">📖</span></button>, toolbar)}
+        }}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+          <path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20" />
+        </svg>
+      </button>, toolbar)}
     {active && createPortal(
       <dialog ref={dialog} className="document-reference-window" aria-label={inspected?.image.alt || (active.kind === 'search' ? 'Open document' : data?.title ?? 'Document reference')}
         onCancel={event => {
