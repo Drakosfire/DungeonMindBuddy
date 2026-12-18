@@ -1,3 +1,4 @@
+import {CombatReference} from "../../players/CombatReference";
 import { createPortal } from "react-dom";
 import {useCombatAutosave} from '../../combat/useCombatAutosave';
 import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
@@ -68,6 +69,7 @@ function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
 }
 
 function RosterRow({
+  worldId,
   entity,
   active,
   disabled,
@@ -80,6 +82,7 @@ function RosterRow({
   canMoveLater,
 }: {
   entity: CombatEntity;
+  worldId: string | null;
   active: boolean;
   disabled: boolean;
   onChange: (entity: CombatEntity) => boolean;
@@ -95,6 +98,7 @@ function RosterRow({
   const [error, setError] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState<string | null>(null);
   const [conditionsInput, setConditionsInput] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const editor = useRef<HTMLDialogElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
 
@@ -170,7 +174,7 @@ function RosterRow({
             onChange={event => update({hp: manualStatValue(event.target.value)})}/>
           <button ref={editTrigger} type="button" className="combat-hp-divider"
             aria-label={`Turn and HP for ${entity.name}`} aria-haspopup="dialog" disabled={disabled}
-            title="Turn, damage and healing" onClick={() => editor.current?.showModal()}>/</button>
+            title="Turn, damage and healing" onClick={() => { setEditing(true); editor.current?.showModal(); }}>/</button>
           <input aria-label={`Maximum HP for ${entity.name}`} value={asInput(entity.max_hp)} disabled={disabled} placeholder="Max" maxLength={64}
             onChange={event => update({max_hp: manualStatValue(event.target.value)})}/>
         </div>
@@ -210,6 +214,7 @@ function RosterRow({
         </button>}
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
+            setEditing(false);
             setConditionsInput(null);
             requestAnimationFrame(() => editTrigger.current?.focus({preventScroll: true}));
           }}
@@ -219,6 +224,7 @@ function RosterRow({
             <button type="button" onClick={() => editor.current?.close()}>Done</button>
           </header>
           {entity.player_sheet && <p className="module-muted">Player sheet v{entity.player_sheet.revision} · Initiative bonus {entity.player_sheet.initiative_bonus??"—"}</p>}
+          {editing && worldId && entity.player_sheet && <CombatReference world={worldId} pin={entity.player_sheet}/>}
           {(entity.world_identity || entity.statblock_title || entity.statblock_artifact_id) &&
             <p className="module-muted">{entity.world_identity ? `World: ${entity.world_identity.label} · Manual stats` : entity.statblock_title ?? entity.statblock_artifact_id}</p>}
           <fieldset disabled={disabled} className="combat-roster-edit-fields">
@@ -865,6 +871,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                   corpusScope={scope?.runScope ? undefined : {worldId, encounterId: visibleRecord.encounter_id}}
                   renderRow={(entity, projection) => (
                         <RosterRow
+                          worldId={worldId}
                           key={entity.id}
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
