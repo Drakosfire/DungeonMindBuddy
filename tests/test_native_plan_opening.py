@@ -400,3 +400,42 @@ def test_named_source_guidance_is_versioned_without_changing_the_offers():
     assert state == old.state
     restored = NativePlanOpeningInputV1.model_validate_json(current.model_dump_json(by_alias=True))
     assert prepare_opening_decision(restored) == new
+
+
+def test_scene_source_scope_binds_to_focus_without_exposing_target_identity():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanIntentInputV1, decode_author_scope_decision, plan_intent_input,
+    )
+
+    focus = SimpleNamespace(kind="scene", id="private-scene-key")
+    action = SimpleNamespace(authoring_capture=None, intent=SimpleNamespace(
+        message="What is visible here?", playable_target=focus))
+    original = plan_intent_input(action, (), source_use_version="v5").prepare()
+    submitted = plan_intent_input(action, (), source_use_version="v7")
+    replay = NativePlanIntentInputV1.model_validate_json(submitted.model_dump_json(by_alias=True))
+    assert replay == plan_intent_input(action, replay.dialogue, source_use_version=replay.source_use_version,
+                                       capabilities=replay.capabilities)
+    current = replay.prepare()
+    parent = SimpleNamespace(revision_objective=None, intent_opening=replay)
+    for scope_name in current.questions[-1].options:
+        reply = result(answers={"requested_work": ChoiceDecisionAnswer(selected="discuss"),
+                                "source_use": ChoiceDecisionAnswer(selected=scope_name)})
+        assert decode_author_scope_decision(parent, reply).source_use == scope_name
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_author_scope_decision(parent, result(answers={
+            "requested_work": ChoiceDecisionAnswer(selected="write_current_page"),
+            "source_use": ChoiceDecisionAnswer(selected="selection_only"),
+        }))
+    assert current.state == original.state
+    assert current.questions[:-1] == original.questions[:-1]
+    scope = current.questions[-1]
+    assert scope.options == original.questions[-1].options
+    assert "current Adventure scene" in scope.question
+    assert "factual details" in scope.option_descriptions["conversation_only"]
+    assert "published adventure" in scope.option_descriptions["source_needed"]
+    assert "private-scene-key" not in str(current)
+    for kind in ("beat", "choice", "option", None):
+        focus.kind = kind
+        with pytest.raises(ValueError, match="submitted scene"):
+            plan_intent_input(action, (), source_use_version="v7")

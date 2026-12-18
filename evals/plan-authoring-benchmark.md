@@ -7,6 +7,12 @@ assessment local.
 
 ## Action catalog
 
+For a submitted Adventure scene, distinguish a question about what appears
+on the card from one asking about World continuity, game rules or a published
+version. The former should use the current work without discovery. Test the
+latter with a conflicting local adaptation and require attributed evidence.
+Check exact selection and linked-page requests separately.
+
 **[Act, show and undo](#act-show-and-undo).** A clear instruction authorizes the specified change. Execute it from ordinary conversation, show the owner-verified difference and provide durable Undo. Test ambiguity, contextual corrections, preview and discussion separately.
 
 **Retained offer regression.** Ask to cite and offer a correction while protecting an unrelated open page. After “Do it”, require the smallest correct edit without repeating the offer. Contrast already-correct text, an absent subject and two equally plausible subjects.
