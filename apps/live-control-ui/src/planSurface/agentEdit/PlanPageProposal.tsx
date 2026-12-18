@@ -213,7 +213,8 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
     </SurfacePageProposal>:null}
     <div className="plan-proposal-status" aria-label="Plan suggestion">
       <span>{review?.state==='applied'?'Suggestion saved on the Plan.':review?.state==='discarded'?'Suggestion discarded.':placement?'Review the suggestion on your Plan.':'Your Plan suggestion is retained.'}</span>
-      <button type="button" disabled={busy} onClick={()=>{const epoch=generation.current;setError(null);void check(epoch).catch(reason=>{if(alive(epoch))setError(String(reason));});}}>Check saved review</button>
+      {(!review || !['applied','discarded'].includes(review.state) || error || pending || conflict) &&
+      <button type="button" disabled={busy} onClick={()=>{const epoch=generation.current;setError(null);void check(epoch).catch(reason=>{if(alive(epoch))setError(String(reason));});}}>Check saved review</button>}
       {conflict?<><p>The saved review and your local edit differ.</p>
         <button type="button" disabled={locked||Boolean(pending)} onClick={()=>{if(review){cache(text,review.revision);setConflict(false);void show(review,generation.current).catch(reason=>setError(String(reason)));}}}>Keep my local edit</button>
         <button type="button" disabled={locked||Boolean(pending)} onClick={()=>{if(review){cache(review.markdown,review.revision);setText(review.markdown);textRef.current=review.markdown;setConflict(false);void show(review,generation.current).catch(reason=>setError(String(reason)));}}}>Use saved review</button></>:null}

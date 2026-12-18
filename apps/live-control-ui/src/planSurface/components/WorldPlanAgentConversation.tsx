@@ -7871,6 +7871,19 @@ export function WorldPlanAgentConversation({
       ?context.receipt.work_context.source_basis:context?.schema==='dmb_build_graph_context_response_v1'?context.receipt.source_basis:null;
     const pageWorkPlan=turn.provenance.surface_id==='build'&&collaboration?.kind==='plan';
     // The immutable receipt records generation; proposal controls own current review state.
+    const planReview = turn.plan_proposal&&editBridge&&namespace&&history?.conversation_id&&visible&&!isReadOnly
+      &&turn.plan_proposal.capture.world_id===worldId&&turn.plan_proposal.capture.document_id===documentId?<PlanPageProposal
+      key={`plan-page:${turn.plan_proposal.origin.action_id}`} proposal={turn.plan_proposal} bridge={editBridge}
+      identity={{idempotencyKey:turn.plan_proposal.origin.idempotency_key,conversationId:history.conversation_id,pointerRevision:history.pointer_revision}}
+      expectedBinding={{worldId,documentId:turn.plan_proposal.capture.document_id,threadId:history.conversation_id,namespace}}
+      getBinding={()=>{const pointer=historySnapshotRef.current;return {
+        mounted:latestRef.current.mounted&&latestRef.current.scopeMatches
+          &&pointer?.conversation_id===history.conversation_id&&pointer?.active_conversation_id===history.conversation_id
+          &&pointer?.pointer_revision===history.pointer_revision,
+        verifiedWorldId:latestRef.current.verifiedWorldId,activeThreadId:pointer?.active_conversation_id??null,
+        scope:latestRef.current.scope};}}
+      disabled={!scopeMatches||history.active_conversation_id!==history.conversation_id}
+      onVisible={()=>agent.setPaneOpen(false)}/>:null;
     const pageProposalAcknowledgment = Boolean(turn.plan_proposal) || graphContextForTurn(turn)?.completion?.schema === "dmb_build_authoring_completion_v1"
       && !rulesContextForTurn(turn);
     const citedContext=graphContextForTurn(turn);
@@ -7937,7 +7950,7 @@ export function WorldPlanAgentConversation({
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
             {savedReply ?? (
-            hideChoiceIntro ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
+            hideChoiceIntro || planReview ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
               : citedAnswer ?? <WorldPlanAgentAnswer
@@ -7969,19 +7982,7 @@ export function WorldPlanAgentConversation({
               worldId={verifiedWorldId} documentId={isBuild?buildSource!.document_id:documentId!} turnId={turn.turn_id} proposal={collaboration} originalRequest={turn.user_text}
               disabled={composerBusy||!scopeMatches||!pageReady||!visible||isReadOnly||history?.active_conversation_id!==history?.conversation_id
                 ||(isBuild?buildSource?.document_id:documentId)!==turn.provenance.primary_work.object_id}/>}
-            {turn.plan_proposal&&editBridge&&namespace&&history?.conversation_id&&visible&&!isReadOnly
-              &&turn.plan_proposal.capture.world_id===worldId&&turn.plan_proposal.capture.document_id===documentId?<PlanPageProposal
-              key={`plan-page:${turn.plan_proposal.origin.action_id}`} proposal={turn.plan_proposal} bridge={editBridge}
-              identity={{idempotencyKey:turn.plan_proposal.origin.idempotency_key,conversationId:history.conversation_id,pointerRevision:history.pointer_revision}}
-              expectedBinding={{worldId,documentId:turn.plan_proposal.capture.document_id,threadId:history.conversation_id,namespace}}
-              getBinding={()=>{const pointer=historySnapshotRef.current;return {
-                mounted:latestRef.current.mounted&&latestRef.current.scopeMatches
-                  &&pointer?.conversation_id===history.conversation_id&&pointer?.active_conversation_id===history.conversation_id
-                  &&pointer?.pointer_revision===history.pointer_revision,
-                verifiedWorldId:latestRef.current.verifiedWorldId,activeThreadId:pointer?.active_conversation_id??null,
-                scope:latestRef.current.scope};}}
-              disabled={!scopeMatches||history.active_conversation_id!==history.conversation_id}
-              onVisible={()=>agent.setPaneOpen(false)}/>:null}
+            {planReview}
             {verifiedWorldId&&history?.conversation_id&&pageWorkPlan&&collaboration?.kind==='plan'?<StagedWorkPlan
               key={`page-plan:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
               worldId={verifiedWorldId} documentId={turn.provenance.primary_work.object_id!} conversationId={history.conversation_id}

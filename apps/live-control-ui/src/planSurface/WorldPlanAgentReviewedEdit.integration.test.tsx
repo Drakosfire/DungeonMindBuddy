@@ -531,6 +531,7 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
     await screen.findByRole("region", {name: "World conversation"});
     fireEvent.click(await screen.findByText("Trace", {selector: "summary"}));
     await screen.findByText("Suggestion saved on the Plan.");
+    expect(screen.queryByText("Open the suggestion’s original page to review it.")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", {name: "Suggestion text"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: "Save", exact: true})).not.toBeInTheDocument();
     expect(current.readReview()?.state).toBe("applied");

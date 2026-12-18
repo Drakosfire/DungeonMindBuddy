@@ -49,6 +49,11 @@ it('shows a retained native suggestion and calls the Save owner only after expli
   expect(h.bridge.prepareAuthoring).toHaveBeenCalledTimes(1);expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['move','prepare','confirm']);
   expect(h.bridge.apply).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).toBeNull();
+  h.read.mockRejectedValueOnce(new Error('Review unavailable'));
+  fireEvent.click(screen.getByRole('button',{name:'Acknowledge saved result'}));
+  expect(await screen.findByRole('button',{name:'Check saved review'})).toBeEnabled();
+  expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
 });
 
 it('saves the edited suggestion when its trailing paragraph is removed immediately before Save',async()=>{
@@ -104,6 +109,7 @@ it('keeps a discarded suggestion terminal after reload without recreating placem
   await screen.findByRole('textbox',{name:'Suggestion text'});fireEvent.click(screen.getByRole('button',{name:'Dismiss suggestion'}));
   await screen.findByText('Suggestion discarded.');view.unmount();view=render(<PlanPageProposal {...h.props}/>);
   await screen.findByText('Suggestion discarded.');expect(screen.queryByRole('button',{name:'Save'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).not.toBeInTheDocument();
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['discard']);expect(h.bridge.saveAuthoring).not.toHaveBeenCalled();
 });
 
