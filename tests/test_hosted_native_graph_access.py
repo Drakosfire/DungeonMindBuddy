@@ -427,7 +427,8 @@ def hosted(monkeypatch, request):
         app,
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
-               if "/variant-reviews/{review_id}" in key[1]
+               if resolver is access.resolve_hosted_workbench
+               or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
@@ -8663,3 +8664,58 @@ def test_document_findings_require_owner_before_and_after_history(hosted, monkey
     result = hosted.client.request("GET", path + "&finding_key=" + "a"*64)
     assert reads == [("managed", doc, OWNER)]*2
     assert result.status_code == 403 and "private-passage" not in result.text
+
+
+def test_hosted_workbench_uses_stored_world(hosted, tmp_path, monkeypatch):
+    from apps.live_control_server.routes import threat_drafts, statblock_storage
+
+    for module in (threat_drafts, statblock_storage):
+        monkeypatch.setattr(module, "statblock_data_root", lambda _: tmp_path)
+    monkeypatch.setattr(threat_drafts, "_admit_world_scope", lambda *_: None)
+    body = dict(scope_mode="world", world_id="managed", campaign_id=None,
+                name="Scout", description="Forest scout", threat_kind="creature", created_by="gm",
+                generation_intent={"ruleset": {"system": "dnd5e", "edition": "2024"}},
+                graph_context_snapshot={"graph_revision_id": None})
+    call = hosted.client.request
+    base = "/api/live/threat-drafts"
+    assert call("POST", base, json=body, session="other-session").status_code == 403
+    result = call("POST", base, json=body)
+    assert result.status_code == 200, result.text
+    path = base + "/" + result.json()["draft_id"]
+    assert call("GET", path).headers["cache-control"] == "no-store"
+    assert call("GET", path, session="other-session").status_code == 403
+    assert call("GET", path + "?world_id=foreign").status_code == 403
+    for suffix in ("candidates:generate", "candidates:revise", "mechanics:accept"):
+        url = path + "/" + suffix
+        assert call("POST", url, json={}, session="other-session").status_code == 403
+        assert call("POST", url, json={}).status_code == 422
+    assert call("GET", "/api/live/statblock-candidates/cand_missing").status_code == 403
+    validate = "/api/live/statblock-definitions:validate"
+    assert call("POST", validate, json={}).status_code == 403
+    assert call("POST", validate + "?world_id=managed", json={}).status_code == 422
+    assert call("POST", validate + "?world_id=managed", json={}, session="other-session").status_code == 403
+
+    from apps.live_control_server.models.threat_draft import ThreatDraftCandidateRefV1
+    from apps.live_control_server.services.threat_draft_store import append_candidate_ref
+    from apps.live_control_server.routes import statblock_candidates
+    from apps.live_control_server.models.statblock_candidate_workflow import ReadStatblockCandidateResponseV1
+
+    append_candidate_ref(tmp_path, draft_id=result.json()["draft_id"], expected_version=1,
+                         candidate_ref=ThreatDraftCandidateRefV1(
+                             candidate_id="cand_owned", generated_from_draft_version=1,
+                             request_id="request-1", created_at="2026-01-01T00:00:00Z"))
+    reads = []
+
+    def read(root, *, candidate_id):
+        reads.append(candidate_id)
+        return ReadStatblockCandidateResponseV1(candidate_id=candidate_id, status="expired")
+
+    monkeypatch.setattr(statblock_candidates, "read_candidate", read)
+    candidate = "/api/live/statblock-candidates/cand_owned"
+    assert call("GET", candidate, session="other-session").status_code == 403
+    assert reads == []
+    assert call("GET", candidate).status_code == 200
+    assert reads == ["cand_owned"]
+    operation = path + "/acceptance-operations/operation-1"
+    assert call("GET", operation, session="other-session").status_code == 403
+    assert call("POST", operation + ":reconcile", session="other-session").status_code == 403

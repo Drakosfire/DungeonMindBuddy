@@ -888,9 +888,10 @@ export async function getStatblockCandidate(
 
 export async function validateStatblockDefinition(
   request: ValidateDefinitionBuddyRequestV1,
+  worldId?: string,
 ): Promise<ValidateDefinitionBuddyResponseV1> {
   return apiFetch<ValidateDefinitionBuddyResponseV1>(
-    "/api/live/statblock-definitions:validate",
+    "/api/live/statblock-definitions:validate" + (worldId ? "?world_id=" + encodeURIComponent(worldId) : ""),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

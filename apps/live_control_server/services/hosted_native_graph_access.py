@@ -884,6 +884,52 @@ async def resolve_hosted_statblock_revision_save(request: Request) -> str:
     return world.world_id
 
 
+def _workbench_world(draft_id: str | None, candidate_id: str | None) -> str:
+    from apps.live_control_server.config import repo_root
+    from apps.live_control_server.routes.statblock_storage import statblock_data_root
+    from apps.live_control_server.services.threat_draft_store import (
+        ThreatDraftStoreError, find_threat_draft_for_candidate, get_threat_draft,
+    )
+
+    root = statblock_data_root(repo_root())
+    try:
+        if candidate_id and candidate_id == candidate_id.strip():
+            source = find_threat_draft_for_candidate(root, candidate_id)
+            if source is None:
+                raise _denied()
+            draft, _ = source
+        elif draft_id:
+            draft = get_threat_draft(root, draft_id)
+        else:
+            raise _denied()
+    except ThreatDraftStoreError:
+        raise _denied() from None
+    if draft.schema_name != "dmb_threat_draft_v2":
+        raise _denied()
+    return draft.world_id
+
+
+async def resolve_hosted_workbench(request: Request) -> str:
+    from apps.live_control_server.models.threat_draft import CreateWorldThreatDraftRequest
+
+    if request.url.path == "/api/live/statblock-definitions:validate":
+        # Unsaved definitions have no persisted owner. Require one explicit World.
+        if list(request.query_params.keys()) != ["world_id"] or len(request.query_params.multi_items()) != 1:
+            raise _denied()
+        world_id = request.query_params["world_id"]
+    elif request.query_params:
+        raise _denied()
+    elif request.url.path == "/api/live/threat-drafts":
+        world_id = CreateWorldThreatDraftRequest.model_validate(await request.json()).world_id
+    else:
+        world_id = await run_in_threadpool(
+            _workbench_world, request.state.hosted_route_draft_id, request.state.hosted_route_candidate_id,
+        )
+    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
+    request.state.hosted_plan_context_world = world.world_id
+    return world.world_id
+
+
 async def resolve_hosted_saved_statblock(request: Request) -> str:
     selectors = request.query_params.multi_items()
     world_id = request.query_params.get("world_id")
