@@ -624,3 +624,18 @@ it("answers only from the reauthorized revision and never reports capacity as re
   fireEvent.click(screen.getByText("Can I use this now?"));
   expect(await screen.findByText("No reviewed usage terms found.")).toBeVisible();
 });
+
+it("answers from the linked Actions passage when asked via Features",async()=>{
+  const api=await import("./api");
+  const reading=comparison(2,"Gear");
+  reading.interpretation.entries[3].label="Beacon (see Actions)";
+  reading.interpretation.links.push({id:"alt",kind:"alternate-description",from:"0",to:"3",facts:[]});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"v",reading,exceptions:[]});
+  render(<Availability world="test" record={records[2]} catalog={data} reading={reading}/>);
+  fireEvent.click(screen.getByText("Ask Buddy about availability"));
+  fireEvent.change(await screen.findByLabelText("Sheet entry"),{target:{value:"3"}});
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText(/amount 2/)).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 0")).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 3")).toBeVisible();
+});

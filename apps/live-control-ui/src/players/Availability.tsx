@@ -53,13 +53,19 @@ function Answer({reading,id}:{reading:Reading;id:string}){
   const items=new Map(entries.map(e=>[e.id,e]));
   const selected=items.get(id);
   if(!selected)return <p>Entry unavailable.</p>;
-  const related=links.filter(l=>l.from===id&&["requires","spends","restores","alternate-description"].includes(l.kind));
-  const evidence=new Set([selected,...related.map(l=>items.get(l.to)!)]);
+  const ids=new Set([id]);
+  for(const current of ids)for(const link of links){
+    if(link.kind!=="alternate-description")continue;
+    if(link.from===current)ids.add(link.to);
+    if(link.to===current)ids.add(link.from);
+  }
+  const related=links.filter(l=>ids.has(l.from)&&["requires","spends","restores"].includes(l.kind));
+  const evidence=new Set([...Array.from(ids,key=>items.get(key)!),...related.map(l=>items.get(l.to)!)]);
   return <div role="status">
     <p><b>{selected.label} · Revision {reading.evidence.source.revision}</b><br/>
       I can’t confirm availability. Remaining uses and current conditions are unknown.</p>
-    {!related.length&&!selected.facts.length&&<p>No reviewed usage terms found.</p>}
-    {related.map(link=><p key={link.id}>Reviewed link · {selected.label} {link.kind} {items.get(link.to)!.label}
+    {!related.length&&!Array.from(ids).some(key=>items.get(key)!.facts.length)&&<p>No reviewed usage terms found.</p>}
+    {related.map(link=><p key={link.id}>Reviewed link · {items.get(link.from)!.label} {link.kind} {items.get(link.to)!.label}
       {link.facts.map((f,i)=><span key={i}> · {f.key} {f.state==="known"?
         (typeof f.value==="object"?f.value?.expression:f.value)??f.printed:f.state}</span>)}</p>)}
     {[...evidence].map(e=><div key={e.id}>
