@@ -1,12 +1,12 @@
 import {StrictMode} from "react";
 import * as live from "../api/liveApi";
-import {fireEvent,render,screen} from "@testing-library/react";
+import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Players} from "./PlayersPage";
 import {fromFields} from "./importSheet";
 import {roster,type Catalog} from "./api";
 vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
-vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),readCharacter:vi.fn().mockResolvedValue(null),original:vi.fn(),save:vi.fn()}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockResolvedValue(null),original:vi.fn(),save:vi.fn()}));
 
 const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"test",
   created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
@@ -233,4 +233,78 @@ it("opens reviewed links on collections and options and separates assertions fro
   expect(await screen.findByText("trigger · sunset")).toBeVisible();
   expect(screen.queryByText(/Old rule/)).toBeNull();
   expect(screen.getAllByText("Restore 1 at sunset.")).toHaveLength(1);
+});
+
+it("retries an unconfirmed correction with the same base, version and operation",async()=>{
+  const {ReadingReview}=await import("./ReadingReview");
+  const api=await import("./api");
+  const reload=vi.fn();
+  const accept=vi.mocked(api.acceptReading).mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce();
+  render(<ReadingReview world="test" catalog={data} record={records[1]} reload={reload}
+    data={{base:"same",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+        spans:[{id:"a",page:2,text:"Glow",locator:{field:"Lamps"}}]},
+      interpretation:{version:"v",review:"accepted",links:[],unresolved:[],entries:[
+        {id:"x",label:"Glow",roles:["passage"],facts:[],refs:[["a",0,4]]}]},
+      view:{groups:[]}
+    }}}/>);
+  fireEvent.click(screen.getByText("Correct reading"));
+  fireEvent.change(screen.getByLabelText("Entry"),{target:{value:"x"}});
+  fireEvent.change(screen.getByLabelText("New label"),{target:{value:"Glimmer"}});
+  fireEvent.change(screen.getByLabelText("Owner note"),{target:{value:"Preferred name"}});
+  fireEvent.click(screen.getByText("Save correction"));
+  fireEvent.click(await screen.findByText("Retry same save"));
+  await waitFor(()=>expect(reload).toHaveBeenCalledWith(false));
+  expect(accept.mock.calls[1][1]).toBe(accept.mock.calls[0][1]);
+  expect(accept.mock.calls[0][1]).toMatchObject({expected:"v",base:"same",revision:2,pc_id:"one",
+    changes:[{change:{kind:"label",target:"x",replacement:"Glimmer"},assertion:"Preferred name"}]});
+  expect(reload).toHaveBeenCalledWith(false);
+});
+
+it("can add a shared resource link with an owner-scoped ID when accepting a draft",async()=>{
+  const {ReadingReview}=await import("./ReadingReview");
+  const api=await import("./api");
+  const reload=vi.fn();
+  const accept=vi.mocked(api.acceptReading).mockClear().mockResolvedValueOnce();
+  const ids=["Flare","Light"];
+  render(<ReadingReview world="test" catalog={data} record={records[1]} reload={reload}
+    data={{base:"same",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+        spans:ids.map(id=>({id,page:2,text:id,locator:{field:"Lamps"}}))},
+      interpretation:{version:"v",review:"draft",links:[],unresolved:[],entries:ids.map(id=>({
+        id,label:id,roles:["passage"],facts:[],refs:[[id,0,5]]}))},
+      view:{groups:[]}
+    }}}/>);
+  fireEvent.click(screen.getByText("Correct and accept reading"));
+  for(const [label,value] of [["Correction","add"],["Entry","Flare"],["Related entry","Light"],["Amount","1"],["Owner note","Shared pool"]])
+    fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  fireEvent.click(screen.getByText("Accept with correction"));
+  await waitFor(()=>expect(reload).toHaveBeenCalledWith(false));
+  expect(accept.mock.calls[0][1]).toMatchObject({expected:null,changes:[{change:{
+    kind:"relation",target:expect.stringMatching(/^owner-/),origin:"Flare",destination:"Light",relationship:"spends",amount:"1",
+  }}]});
+});
+
+it("drops an edit on version change and distinguishes two recoveries with the same citation",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const ids=["Torch","Spark"];
+  const reading=(version:string):import("./api").SavedReading=>({base:"base",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:ids.map(id=>({id,page:2,text:id,locator:{field:"Lamps"}}))},
+    interpretation:{version,review:"accepted",unresolved:[],entries:ids.map(id=>({
+      id,label:id,roles:["passage"],facts:[],refs:[[id,0,5]]})),
+      links:[1,2].map(value=>({id:"owner-"+value,from:"Torch",to:"Spark",kind:"restores",
+        facts:[{key:"amount",value,state:"known",printed:"Recovery table"}]}))},
+    view:{groups:[]}
+  }});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce(reading("first")).mockResolvedValueOnce(reading("next"));
+  const page=render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  fireEvent.click(await screen.findByText("Correct reading"));
+  fireEvent.change(screen.getByLabelText("Correction"),{target:{value:"remove"}});
+  for(const i of [1,2])expect(screen.getByRole("option",{name:new RegExp("amount "+i+" · owner-"+i)})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Owner note"),{target:{value:"old note"}});
+  page.rerender(<CharacterReader world="test" catalog={{...data}} record={records[1]}/>);
+  await waitFor(()=>expect(screen.getByLabelText("Owner note")).toHaveValue(""));
+  expect(screen.getByLabelText("Correction")).toHaveValue("label");
 });

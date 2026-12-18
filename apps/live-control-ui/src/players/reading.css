@@ -18,3 +18,7 @@
 .pc .pc-paper button+button{margin-top:.45em}
 .pc .character-reading summary:hover{text-decoration:underline;text-underline-offset:3px}
 .pc .character-reading details[open]>small{display:block;margin:.3em 0 .6em}
+.reading-review{margin-top:1em}
+.pc .reading-review fieldset{border:0;padding:0;min-width:0}
+.pc .reading-review :is(input,select){color:var(--ui-text-primary);display:block;width:100%;margin:.2em 0 .8em}
+.pc .reading-review details{margin-bottom:1em}
