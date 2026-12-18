@@ -353,6 +353,14 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         """ + _VARIANT_APPROVAL_PREVIEW_SELECT + """,
         (t.status='completed' AND t.surface_id='build' AND
         """ + CANONICAL_REVIEWED_DRAFT + """) AS variant_draft_reviewed,
+        CASE WHEN t.status='completed' AND t.surface_id='plan' THEN (
+            SELECT a.authoring_review->>'state' FROM plan_action.action a
+            WHERE a.world_id=t.world_id AND a.authoring_origin IS NOT NULL
+              AND a.authoring_origin->>'turn_id'=t.turn_id::text
+              AND a.authoring_origin->>'product_attempt'=t.attempt::text
+              AND a.authoring_origin->>'conversation_id'=t.conversation_id::text
+              AND a.authoring_review->>'state' IN ('applied','discarded')
+        ) END AS plan_review_state,
         t.answer_composition_kind, """ + reference_select + ", " + repo._rules_summary_select("t")) if metadata else ""
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
@@ -411,6 +419,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             provenance=repo.turn_provenance(row,references[row["turn_id"]])
             if row["draft_available"]:
                 message["conversation_draft_available"] = True
+            if row["plan_review_state"]:
+                message["plan_review_state"] = row["plan_review_state"]
             if row["variant_draft_reviewed"]:
                 message["variant_draft_reviewed"] = True
             if row["variant_approval_requested"]:

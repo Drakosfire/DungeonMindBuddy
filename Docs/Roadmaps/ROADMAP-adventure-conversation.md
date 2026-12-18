@@ -95,6 +95,14 @@ match. Only show the navigation hint when review is unavailable here. A clean
 terminal review needs no manual recheck. Retain recovery for errors, conflicts
 and pending commands.
 
+[Review status #7619](https://github.com/Drakosfire/DungeonMindBuddy/pull/7619)
+removed the conflicting navigation prompt on the open Adventure. Production
+dismissal preserved the scene. Reload showed the rejected prose until Trace
+loaded the review. Include only terminal status for the exact World, thread,
+turn and attempt in the lightweight page. Keep the original transcript and
+require the full review for actions. Check that reload needs no disclosure
+and that inspecting Trace preserves the same result.
+
 For each stage record focused checks, independent executable review, merge,
 release and signed-in browser outcomes in its PR. Link results here as stages
 land. Use disposable test chats and verify cleanup. Record missing coverage

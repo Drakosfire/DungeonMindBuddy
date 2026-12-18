@@ -89,6 +89,22 @@ def test_review_edit_replay_conflicts_and_world_owner(completed_proposal):
     assert owner.read_review(saved.world_id, saved.action_id).review == saved
 
 
+def review_message(proposal):
+    from application_state.agent_conversation.library import read_active_messages
+
+    page = read_active_messages(proposal.capture.world_id, retry_lineage=True)
+    return next(row for row in page["messages"] if row["turn_id"] == str(proposal.origin.turn_id))
+
+
+def test_discard_status_in_lightweight_history(completed_proposal):
+    proposal = completed_proposal
+    review = opened(proposal)
+    before = review_message(proposal)
+    assert "plan_review_state" not in before
+    execute(proposal, command(proposal, review, "discard"))
+    assert review_message(proposal) == {**before, "plan_review_state": "discarded"}
+
+
 def test_application_save_and_receipt_replay_exactly_once(completed_proposal, application_state_dsn):
     proposal = completed_proposal
     pending = prepare(proposal, opened(proposal))
@@ -98,6 +114,7 @@ def test_application_save_and_receipt_replay_exactly_once(completed_proposal, ap
     confirm = command(proposal, pending, "confirm", application_id=application.application_id)
     saved = execute(proposal, confirm)
     assert saved.state == "applied"
+    assert review_message(proposal)["plan_review_state"] == "applied"
     assert execute(proposal, confirm) == saved
     reloaded = owner.read_review(saved.world_id, saved.action_id).review
     actual = current_committed_revision(proposal.capture.document_id, kind="plan")
