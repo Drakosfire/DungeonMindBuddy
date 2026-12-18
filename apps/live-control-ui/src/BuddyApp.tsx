@@ -1,7 +1,6 @@
 import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
 import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
-import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
@@ -216,7 +215,6 @@ function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldP
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const retrySelectedWorld = useRetrySelectedWorld();
-  const toolbar = useWorkspacePrimaryNavigation()?.documentHost;
   const admission = useSelectedWorldAdmission();
   const projectionAccount = auth.status === "authenticated" && !guestBuild ? auth.subject : null;
   const projectionWorld = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
@@ -241,7 +239,7 @@ function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldP
   }, [route, canOpenWorkspace, preloadRecap, selectedWorld.kind, auth.status, hostedLiveControl]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
-      sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
+      sourceIdentity={auth.subject ?? ""} editorAccount={auth.subject}>
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} requestedWorldId={new URL(locationSnapshot, "http://localhost").searchParams.get("world")?.trim() ?? null} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (hostedLiveControl) return <IsolatedEntry>
@@ -276,7 +274,7 @@ function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldP
   }
   if (worldPicker) {
     return <IsolatedEntry>
-      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar} editorAccount={auth.subject}>
+      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} editorAccount={auth.subject}>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
         <WorldWelcome key={route} route={route} />
       </AppChrome>

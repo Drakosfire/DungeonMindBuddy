@@ -51,7 +51,10 @@ Allow larger text and recovery messages to expand the rows when necessary.
   For sessions, check the selected version before enabling confirmation.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.
-- In Build, open New page for Blank page or Import a document. The Open Build document icon uses the Build picker. The shared Open document control still opens a reference. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
+- In Build, open New page for Blank page or Import a document. The folder beside Toolbox in the main navbar opens the Build picker (Alt+Shift+O).
+  Use this same folder on narrow screens. Choose a World first if needed.
+  Outside Build, load the catalog on demand and navigate only on selection.
+  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
 - In compact Build, use a continuous chrome surface with a fine divider.
   Underline the active route and selected document type. Let the title
   share the document's serif character. Reserve the filled accent for
@@ -195,15 +198,9 @@ identify a draft as disposable by comparing its content to an example.
   the scene mounted underneath and return focus and scroll on close. Use the
   full viewport at narrow widths. Scroll to a linked heading once its body has
   rendered, and report a missing heading in the dialog.
-- Put Open document in the shared toolbar, with Alt+Shift+O as its keyboard
-  shortcut. Open title search in the document dialog scoped to the current
-  World. Keep the search field and its focus while the underlying workspace
-  finishes loading. Clear search on account, World or surface changes. An
-  open document inspection still closes when its source changes. If the
-  workspace has no selected World, choose one inside the dialog.
-  Keep the underlying workspace mounted when opening results and
-  restore the query and result focus with Back.
-  Use Open Build document for the picker that replaces the active Build page.
+- Open document uses the Build picker across surfaces. Clear the picker on
+  account, World or surface changes. Inline document inspection still closes
+  when its source changes.
   Recent loads only the source catalogs needed for this World's recent links
   and active source. Pages uses the existing page list. Search and All documents
   omit extraction drafts. Load those only under Statblock drafts and verify

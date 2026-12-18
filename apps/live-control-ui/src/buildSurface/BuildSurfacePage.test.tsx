@@ -17,6 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
+import { WorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { AppChrome } from "../chrome/AppChrome";
 import type { MarkdownCanvasSessionValue } from "../markdownCanvas/markdownCanvasTypes";
 import * as markdownCanvasSessionModule from "../markdownCanvas/MarkdownCanvasSession";
@@ -46,7 +47,7 @@ function renderBuildPage({ withConversationDock = false, managedWorld = false, w
   const page = <>
     <SurfaceContextProvider>
       <PeekRegionProvider>
-        <BuildSurfacePage />
+        <WorkspacePrimaryNavigation route="build"><BuildSurfacePage /></WorkspacePrimaryNavigation>
         {withProjectionLauncher && <TestBuildLinkNode />}
         <LegacyProjectionHostAdapter />
       </PeekRegionProvider>
@@ -275,7 +276,7 @@ describe("BuildSurfacePage", () => {
     try {
       renderBuildPage({ managedWorld: true });
       expect(await within(await screen.findByRole("region", { name: "PDF workspace" })).findByText("MeatMindNode.pdf")).toBeVisible();
-      expect(within(screen.getByTestId("surface-context-host"))
+      expect(within(screen.getByRole("navigation", {name:"Command board navigation"}))
         .getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(key);
@@ -321,9 +322,9 @@ describe("BuildSurfacePage", () => {
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
     expect(toolbar.queryByRole("button", { name: "Import a document" })).toBeNull();
-    expect(toolbar.getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
+    expect(toolbar.queryByRole("button", { name: "Open Build document" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
-    expect(navigation.queryByRole("button", { name: "Open Build document" })).not.toBeInTheDocument();
+    expect(navigation.getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(screen.queryByTestId("build-markdown-editor")).not.toBeInTheDocument();
   });
@@ -337,12 +338,12 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
-  it("opens the centered document and import dialogs from the Build toolbar", async () => {
+  it("opens documents from primary navigation and imports from New page", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     renderBuildPage();
     const toolbar = within(await screen.findByTestId("surface-context-host"));
-    const open = await toolbar.findByRole("button", { name: "Open Build document" });
+    const open = await within(screen.getByRole("navigation", {name:"Command board navigation"})).findByRole("button", { name: "Open Build document" });
     await user.click(open);
     const picker = await screen.findByRole("dialog", { name: "Switch Build document" });
     expect(picker).toHaveClass("build-document-picker");
@@ -981,8 +982,8 @@ describe("BuildSurfacePage", () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", "/build");
     renderBuildPage();
-    const toolbar = within(await screen.findByTestId("surface-context-host"));
-    await user.click(await screen.findByRole("button", { name: "Toolbox" }));
+    const toolbar = within(await screen.findByRole("navigation", { name: "Command board navigation" }));
+    await user.click(await toolbar.findByRole("button", { name: "Toolbox" }));
     await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
     await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
     await user.keyboard("{Escape}");
