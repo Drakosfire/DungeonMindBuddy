@@ -33,6 +33,10 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
 
         async def report(message):
             if message["type"] == "lifespan.startup.complete":
+                if os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") == "production":
+                    from .services.pi_world_loop import prestart_worker
+
+                    prestart_worker()
                 # The worker has no in-flight requests. Collect existing cycles
                 # before moving startup objects out of subsequent GC scans.
                 gc.collect()

@@ -120,3 +120,26 @@ def test_worker_loss_before_reassessment_cannot_resume(workers):
         run(None, first)
     resume.assert_not_called()
     assert pi._IDLE.empty()
+
+
+def test_prestart_reuses_idle_process_without_sending_frames(workers):
+    pi.prestart_worker()
+    pi.prestart_worker()
+    assert len(workers) == 1 and workers[0].sequence == 0
+    assert run(None, AsyncMock(return_value="committed")) == "committed"
+    assert len(workers) == 1 and workers[0].sequence > 0
+
+
+def test_prestart_replaces_dead_child_before_first_turn(workers):
+    pi.prestart_worker()
+    workers[0].close()
+    assert run(None, AsyncMock(return_value="committed")) == "committed"
+    assert len(workers) == 2 and workers[1].sequence > 0
+
+
+def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, tmp_path):
+    with monkeypatch.context() as missing:
+        missing.setattr(pi, "_BUNDLE", tmp_path / "missing.mjs")
+        pi.prestart_worker()
+    assert pi._IDLE.empty()
+    assert run(None, AsyncMock(return_value="committed")) == "committed"

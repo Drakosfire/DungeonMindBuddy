@@ -118,3 +118,28 @@ def test_import_restores_worker_collection(monkeypatch, enabled, fails):
     else:
         assert callable(hosted_worker._load_application())
     assert state[-1] is enabled
+
+
+@pytest.mark.parametrize("environment, message_type, count", [
+    ("production", "lifespan.startup.complete", 1),
+    ("production", "lifespan.startup.failed", 0),
+    ("local", "lifespan.startup.complete", 0),
+])
+def test_prestart_only_after_successful_hosted_startup(monkeypatch, environment, message_type, count):
+    from unittest.mock import Mock
+    from apps.live_control_server.services import pi_world_loop
+
+    prestart = Mock()
+    monkeypatch.setattr(pi_world_loop, "prestart_worker", prestart)
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", environment)
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    monkeypatch.setattr(hosted_worker.gc, "collect", lambda: None)
+    monkeypatch.setattr(hosted_worker.gc, "freeze", lambda: None)
+
+    async def app(scope, receive, send):
+        await send({"type": message_type})
+
+    async def forward(message):
+        assert prestart.call_count == count
+
+    asyncio.run(hosted_worker.with_startup_gc(app)({"type": "lifespan"}, None, forward))
