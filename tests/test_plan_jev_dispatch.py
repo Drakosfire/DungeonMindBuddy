@@ -549,3 +549,30 @@ def test_opening_source_version(target, focus, saved_reply, expected):
         authoring_capture=SimpleNamespace(saved_reply=saved_reply),
     )
     assert _opening_source_version(action, focus) == expected
+
+
+@pytest.mark.parametrize("pending, expected", [(True, "v7"), (False, None)])
+def test_scene_source_version_in_serialized_author_scope(monkeypatch, pending, expected):
+    from application_state.agent_conversation.native_context import (
+        NativePlanRequestAdmissionV1, NativePlanSourcePendingV1, NativePlanGraphQueryPendingV1,
+    )
+    from application_state.agent_conversation.native_execution import NativePlanActionV2
+    from apps.live_control_server.services import conversation_opening, plan_jev_dispatch
+
+    question = "What guards the gate?"
+    action = NativePlanActionV2.model_construct(authoring_capture=None,
+        intent=SimpleNamespace(message=question, playable_target=SimpleNamespace(kind="scene")))
+    authority = (NativePlanSourcePendingV1(managed_world_id="test") if pending
+                 else NativePlanGraphQueryPendingV1(question=question))
+    receipt = SimpleNamespace(source_authority=authority,
+        assembled_input=NativePlanRequestAdmissionV1.model_construct(manifest_sha256="a" * 64))
+    turn = SimpleNamespace(user_text=question, graph_context_receipt=receipt,
+        graph_context_execution=SimpleNamespace(policy=SimpleNamespace(action=action)))
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn),
+        request=SimpleNamespace(plan_requested_operation=None))
+    monkeypatch.setattr(PlanJevDispatch, "__init__", lambda *args, **kwargs: None)
+    monkeypatch.setattr(plan_jev_dispatch, "scope_digest", lambda turn: "b" * 64)
+    monkeypatch.setattr(conversation_opening, "available", lambda adapter: ())
+    parent = PlanJevDispatch.author_scope(adapter, intent_opening=True).parent
+    restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+    assert restored.intent_opening.source_use_version == expected
