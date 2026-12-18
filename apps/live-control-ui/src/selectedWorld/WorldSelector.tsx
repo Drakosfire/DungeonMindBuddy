@@ -12,12 +12,13 @@ import { canChangeWorld } from "./worldChangeGuard";
 const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
 
 export function WorldSelector({
+  switchRef,
   compact = false,
   homeActions = false,
   selectionPath,
   creationPath = "/adventure",
   openForCreation = false,
-}: { compact?: boolean; homeActions?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
+}: { switchRef?: React.RefObject<HTMLButtonElement | null>; compact?: boolean; homeActions?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
   const auth = useHostedAuthStatus();
   const canList = auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null;
   const selected = useSelectedWorld();
@@ -27,7 +28,8 @@ export function WorldSelector({
   const [createIntent, setCreateIntent] = useState(false);
   const createInput = useRef<HTMLInputElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
-  const selectTrigger = useRef<HTMLButtonElement>(null);
+  const fallbackTrigger = useRef<HTMLButtonElement>(null);
+  const selectTrigger = switchRef ?? fallbackTrigger;
   const opener = useRef<"create" | "select">("select");
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error" | "sign_in">("idle");
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>([]);
