@@ -37,7 +37,8 @@ export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactN
   return <section className="pc-paper">
     <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
-    {p.level!=null&&<>
+    <div className={p.level!=null?"pc-columns":undefined}>
+    {p.level!=null&&<div>
     <div className="pc-stats">{[["Armor class",p.ac],["Max HP",p.max_hp],["Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
       <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>
     <h3>Ability scores</h3>
@@ -50,6 +51,9 @@ export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactN
     {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
+    </div>}
+    <div>
+    {p.level!=null&&<>
     <h3>Attacks</h3><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
     </>}
     {children}
@@ -57,5 +61,6 @@ export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactN
     {p.level!=null&&p.spellcasting&&<details><summary>Spellcasting</summary><div className="pc-lines">{p.spellcasting}</div></details>}
     {p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
       <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>}
+    </div></div>
   </section>;
 }

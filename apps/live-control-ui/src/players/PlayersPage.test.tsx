@@ -33,7 +33,12 @@ it("keeps same-level revisions distinct, compares history and restores current",
   render(<Players world="test" name="Demo"/>);
   await screen.findByRole("heading",{name:"Scout"});
   expect(screen.getByText("Inventory").parentElement).not.toHaveAttribute("open");
+  const history=screen.getByText("Level history");
+  expect(history).toHaveAttribute("aria-expanded","false");
+  fireEvent.click(history);
   fireEvent.click(screen.getByRole("button",{name:/Level 5.*v2/}));
+  expect(history).toHaveFocus();
+  fireEvent.click(history);
   expect(screen.queryByText("Edit sheet")).toBeNull();
   expect(screen.getByText(/Upload new sheet/)).toBeDisabled();
   fireEvent.click(screen.getByText("Compare with current"));
@@ -41,6 +46,7 @@ it("keeps same-level revisions distinct, compares history and restores current",
   await screen.findByText(/Accept readings for both revisions/);
   fireEvent.click(screen.getByText("Back to current"));
   expect(screen.getByText("Edit sheet")).toBeTruthy();
+  fireEvent.click(screen.getByText("Party roster"));
   fireEvent.change(screen.getByLabelText("Search party"),{target:{value:"Morgan"}});
   expect(screen.getByRole("button",{name:/Scout/})).toBeTruthy();
   await screen.findByText("Preview actions & features");
@@ -143,6 +149,7 @@ it("keeps the current revision selected during edit discovery",async()=>{
     .mockReturnValueOnce(new Promise<Catalog>(()=>{}));
   render(<Players world="test" name="Demo"/>);
   fireEvent.click(await screen.findByText("Edit sheet"));
+  fireEvent.click(screen.getByText("Level history"));
   expect(screen.getByText("Compare previous level")).toBeDisabled();
   expect(screen.getByRole("button",{name:/Level 5.*v2/})).toBeDisabled();
 });
@@ -203,7 +210,14 @@ it("shows roster values during a switch but waits for history before allowing co
   vi.mocked(roster).mockResolvedValueOnce(list).mockResolvedValueOnce({...data,sheets:records})
     .mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
   render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  const party=screen.getByText("Party roster");
+  fireEvent.click(party);
+  fireEvent.keyDown(screen.getByLabelText("Search party"),{key:"Escape"});
+  expect(party).toHaveFocus();
+  fireEvent.click(party);
   fireEvent.click(await screen.findByRole("button",{name:/Vale/}));
+  expect(party).toHaveAttribute("aria-expanded","false");
   expect(screen.getByRole("heading",{name:"Vale"})).toBeVisible();
   expect(screen.queryByText("Add to combat")).toBeNull();
   reject(Error("History unavailable"));
