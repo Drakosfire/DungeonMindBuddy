@@ -8786,3 +8786,68 @@ def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expec
     )
     assert result.status_code == expected, result.text
     assert calls == ([["page"]] if expected == 200 else [])
+
+
+def test_character_reading_owner_round_trip(hosted, monkeypatch, application_state_dsn):
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet, widget, NameObject
+
+    path = "/api/live/worlds/managed/players/reading"
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    pdf, _ = sheet([widget("Actions", "Jump - Move.", FT=NameObject("/Tx"))])
+    saved = players.store.append(
+        players.store.Scope(world_id="managed", native_world_id="test"), pc_id="pc",
+        operation_id=uuid4(), expected=0, pdf=pdf,
+        sheet=players.store.Sheet(name="Pilot", level=4, extraction="widgets"),
+    )
+    pin = dict(**binding, pc_id="pc", revision=1)
+    preview = dict(pin, digest=saved.digest)
+    call = hosted.client.request
+    for method, suffix, kwargs in [
+        ("GET", "", dict(params=pin)),
+        ("POST", "/preview", dict(json=preview)),
+        ("POST", "/accept", dict(json={})),
+    ]:
+        assert call(method, path + suffix, session="other-session", **kwargs).status_code == 403
+    assert call("POST", path + "/preview", json=preview, origin="https://else.invalid").status_code == 403
+    assert call("POST", path + "/preview", json=dict(preview, binding_version=2)).status_code == 409
+    assert call("POST", path + "/preview", json=dict(preview, digest="a"*64)).status_code == 409
+    response = call("POST", path + "/preview", json=preview)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["reading"]["interpretation"]["review"] == "draft"
+    assert call("GET", path, params=pin).json() is None
+    assert call("GET", path, params=dict(pin, base=data["base"])).json() == data
+    body = dict(pin, expected=None, base=data["base"], changes=[], operation_id=str(uuid4()))
+    assert call("POST", path + "/accept", json=dict(body, author="forged")).status_code == 422
+    monkeypatch.setattr(players.store, "source", lambda *_: pytest.fail("unexpected PDF read"))
+    with monkeypatch.context() as patch:
+        publish = players.readings.publish
+        def revoke(pin, *, recheck, **kwargs):
+            def before_commit():
+                patch.delitem(hosted.records, "managed")
+                recheck()
+            return publish(pin, recheck=before_commit, **kwargs)
+        patch.setattr(players.readings, "publish", revoke)
+        assert call("POST", path + "/accept", json=body).status_code == 403
+    assert call("GET", path, params=pin).json() is None
+    accepted = call("POST", path + "/accept", json=body)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["interpretation"]["review"] == "accepted"
+    assert call("POST", path + "/accept", json=body).json() == accepted.json()
+    first = accepted.json()["interpretation"]["version"]
+    edit = dict(body, expected=first, operation_id=str(uuid4()), changes=[
+        dict(change=dict(kind="label", target="e0", replacement="Sprint"), assertion="My title")
+    ])
+    changed = call("POST", path + "/accept", json=edit)
+    assert changed.status_code == 200, changed.text
+    result = call("GET", path, params=pin)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json()["reading"]["interpretation"]["entries"][0]["label"] == "Sprint"
+    assert call("GET", path, params=dict(pin, version=first)).json()["reading"] == accepted.json()
+    assert call("POST", path + "/accept", json=dict(edit, operation_id=str(uuid4()))).status_code == 409
+    binding["binding_version"] = 2
+    assert call("GET", path, params=pin).status_code == 409

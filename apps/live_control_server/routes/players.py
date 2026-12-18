@@ -13,6 +13,11 @@ from starlette.concurrency import run_in_threadpool
 
 from application_state import player_sheets as store
 from application_state.errors import ApplicationStateError
+from apps.live_control_server.services import character_storage as readings
+from apps.live_control_server.services.character_review import Correction, Original
+from apps.live_control_server.services.character_evidence import extract_evidence, ReviewedRegion, VisualReview
+from apps.live_control_server.services.character_structure import interpret
+from src.contracts.character_interpretation import Digest, Record, Source
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerCreateRequest,
     NativeGraphExplorerGraphRequest,
@@ -286,3 +291,108 @@ async def extract_sheet(request: Request, response: Response, world_id: str):
     await recheck()
     response.headers["Cache-Control"] = "no-store"
     return draft
+
+
+class ReadingRequest(Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0)
+    pc_id: NativeWorldId
+    revision: int = Field(gt=0, le=2147483647)
+
+
+class PreviewRequest(ReadingRequest):
+    digest: Digest
+    regions: tuple[ReviewedRegion, ...] | None = Field(default=None, max_length=2048)
+
+
+class AcceptRequest(ReadingRequest):
+    base: Digest
+    expected: Digest | None
+    operation_id: UUID
+    changes: tuple[Correction, ...] = Field(max_length=256)
+
+
+def _pin(scope, principal, version, body):
+    if (body.native_world_id, body.binding_version) != (scope.native_world_id, version):
+        raise HTTPException(409, "World changed. Reopen Players.")
+    if "\0" in body.pc_id:
+        raise HTTPException(422, "Invalid character identity.")
+    return readings.Pin(**scope.model_dump(), owner_id=principal.subject,
+                        pc_id=body.pc_id, revision=body.revision)
+
+
+def _result(pair):
+    if pair is None:
+        return None
+    history, reading = pair
+    return dict(base=history.original.base, reading=reading,
+                exceptions=history.original.exceptions, decisions=history.decisions)
+
+
+@router.get("/reading")
+def reading(request: Request, response: Response, world_id: str, pc_id: str,
+            revision: int, native_world_id: str, binding_version: int,
+            version: Digest | None = None, base: Digest | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, current):
+        try:
+            body = ReadingRequest(native_world_id=native_world_id, binding_version=binding_version,
+                                  pc_id=pc_id, revision=revision)
+        except ValidationError:
+            raise HTTPException(422, "Invalid reading identity.") from None
+        pin = _pin(scope, principal, current, body)
+        return _result(readings.load(pin, version=version, base=base))
+
+
+def _write_reading(request, world_id, body):
+    with authorized(request, world_id) as (principal, scope, version):
+        pin = _pin(scope, principal, version, body)
+
+        def recheck():
+            check(request, scope, version)
+
+        if isinstance(body, AcceptRequest):
+            return readings.publish(pin, base=body.base, expected=body.expected,
+                                    operation_id=body.operation_id, changes=body.changes,
+                                    recheck=recheck)
+        pdf = store.source(scope, pin.pc_id, pin.revision)
+        if pdf is None:
+            raise HTTPException(404, "Player revision unavailable.")
+        if sha256(pdf).hexdigest() != body.digest:
+            raise HTTPException(409, "Source changed. Reopen the sheet.")
+        source = Source(managed_world=scope.world_id, native_world=scope.native_world_id,
+                        pc=pin.pc_id, revision=pin.revision, sha256=body.digest)
+        review = None
+        if body.regions is not None:
+            if not body.regions:
+                raise HTTPException(422, "Provide reviewed source regions.")
+            review = VisualReview(source=source, regions=body.regions)
+        extraction = extract_evidence(pdf, source, review=review)
+        if review and extraction.unresolved:
+            raise HTTPException(422, "Check reviewed pages and region order.")
+        original = Original.from_draft(interpret(extraction))
+        base = readings.stage(pin, original, recheck=recheck)
+        return _result(readings.load(pin, base=base))
+
+
+async def _review_request(request, response, world_id, schema):
+    response.headers["Cache-Control"] = "no-store"
+    await run_in_threadpool(require_build_pdf_access, request, world_id)
+    if request.headers.getlist("content-type") != ["application/json"]:
+        raise HTTPException(415, "Expected a JSON review.")
+    raw = await hosted_auth._read_bounded_request_body(request)
+    try:
+        body = schema.model_validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "Check the character review.") from None
+    return await run_in_threadpool(_write_reading, request, world_id, body)
+
+
+@router.post("/reading/preview")
+async def preview_reading(request: Request, response: Response, world_id: str):
+    return await _review_request(request, response, world_id, PreviewRequest)
+
+
+@router.post("/reading/accept")
+async def accept_reading(request: Request, response: Response, world_id: str):
+    return await _review_request(request, response, world_id, AcceptRequest)
