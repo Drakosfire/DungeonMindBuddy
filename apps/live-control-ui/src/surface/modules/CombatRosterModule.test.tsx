@@ -1134,6 +1134,11 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    expect(await screen.findByRole('button',{name:'Now · Turn and HP for Watch guard'})).toHaveTextContent('Now');
+    expect(screen.getByLabelText('Notes for Watch guard')).toHaveAttribute('rows','1');
+    expect(screen.getByLabelText('Conditions for Watch guard')).toHaveAttribute('rows','1');
+    expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
+    expect(screen.queryByText('⋯')).not.toBeInTheDocument();
     const damage=await screen.findByLabelText('Damage for Geomantic Drake');fireEvent.change(damage,{target:{value:'7'}});
     await userEvent.click(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}));
     expect(await screen.findByRole('heading',{name:'Ironhide Brute'})).toBeInTheDocument();
