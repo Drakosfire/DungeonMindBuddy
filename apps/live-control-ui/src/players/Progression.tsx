@@ -30,7 +30,7 @@ function rows({evidence,interpretation,view}:Reading){
     const detail=context.get(l.from)??[];
     if(l.kind!=="contains")detail.push([l.kind,target.label,locate(l.to),passage(target),...facts(target.facts)].join(" · "));
     context.set(l.from,detail);
-    items.push([l.kind,target.label,locate(l.to),...facts(l.facts)].join(" · "));
+    items.push([l.kind,target.label,locate(l.to),l.facts.length?passage(target):"", ...facts(l.facts)].filter(Boolean).join(" · "));
     links.set(l.from,items);
   }
   return interpretation.entries.flatMap(e=>{

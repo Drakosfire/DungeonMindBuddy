@@ -543,7 +543,7 @@ it("shows unchanged recovery beside changed costs and disambiguates linked passa
   c.interpretation.entries[3].label="Signal Flint";
   a.interpretation.entries[3].label="Signal Flint";
   c.interpretation.links[0].to="3";
-  expect(compareReadings(a,c)[0].kind).toBe("Linked evidence changed");
+  expect(compareReadings(a,c)[0].kind).toBe("Interpretation changed");
 });
 
 it("retains zero when a previously blank metric gains a value",()=>{
@@ -551,4 +551,16 @@ it("retains zero when a previously blank metric gains a value",()=>{
   a.evidence.spans[3].text="";
   b.evidence.spans[3].text="0";
   expect(compareReadings(a,b)).toMatchObject([{kind:"Source changed",before:{text:""},after:{text:"0"}}]);
+});
+
+it("keeps swapped costs paired with same-name pool passages",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  for(const item of [a,b]){
+    item.interpretation.entries[3].label="Signal Flint";
+    const link=item.interpretation.links[0];
+    item.interpretation.links.push({...link,id:"second",to:"3",facts:[{...link.facts[0],value:1}]});
+  }
+  b.interpretation.links[0].facts[0].value=1;
+  b.interpretation.links[1].facts[0].value=2;
+  expect(compareReadings(a,b)[0]).toMatchObject({kind:"Interpretation changed",before:{name:"Beacon"}});
 });
