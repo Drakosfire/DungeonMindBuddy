@@ -22,18 +22,20 @@ const structuralHistory = new WeakMap<Editor, { before: PMNode; after: PMNode }[
 const paperTypingLines = new WeakSet<PMNode>();
 
 // Markdown omits a card's empty typing line. Keep all text, marks and other blocks exact.
-export function withoutEmptySceneLines(doc: PMNode) {
+export function withoutEmptySceneLines(doc: PMNode, includeOpeningLines = true) {
   const blocks = doc.content.content;
   return doc.type.create(doc.attrs, blocks.filter((node, i) =>
-    !paperTypingLines.has(node) && !(node.eq(doc.type.schema.nodes.paragraph.create())
-      && blocks[i - 1]?.attrs.playableElementKind === "scene")));
+    !(node.eq(doc.type.schema.nodes.paragraph.create())
+      && (paperTypingLines.has(node) || (includeOpeningLines && blocks[i - 1]?.attrs.playableElementKind === "scene")))));
 }
 
 function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode, fromMarkdown = false): boolean {
-  // Only the imported source can lack typing lines. History transactions must still match exactly.
-  const matches = (doc: PMNode) => doc.eq(from) || (fromMarkdown && withoutEmptySceneLines(doc).eq(from));
+  // Caret-only clicks are outside undo history. Ignore their untouched lines
+  // on either side, but only imported Markdown can also lack opening lines.
+  const matches = (doc: PMNode, actual: PMNode) => doc.eq(actual)
+    || withoutEmptySceneLines(doc, fromMarkdown && actual === from).eq(withoutEmptySceneLines(actual, false));
   return structuralHistory.get(editor)?.some(({ before, after }) =>
-    (after.eq(to) && matches(before)) || (before.eq(to) && matches(after))) ?? false;
+    (matches(after, to) && matches(before, from)) || (matches(before, to) && matches(after, from))) ?? false;
 }
 
 /** Resolve on every transaction. Ordinary headings and Choices stay in the scene. */
@@ -80,7 +82,7 @@ export function focusCardTail(editor: Editor, sceneId: string, target: EventTarg
     // Positioning the caret alone must not autosave a reformatted document.
     const line = schema.nodes.paragraph.create();
     paperTypingLines.add(line);
-    tr.insert(range.to, line).setMeta("preventUpdate", true);
+    tr.insert(range.to, line).setMeta("preventUpdate", true).setMeta("addToHistory", false);
   }
   tr.setSelection(TextSelection.create(tr.doc, reuse ? range.to - 1 : range.to + 1));
   view.dispatch(tr);
@@ -215,7 +217,16 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
     let cached: { doc: PMNode; sceneId: string | null; editable: boolean; set: DecorationSet } | undefined;
     return [new Plugin<CardScope>({
       key: planCardScopeKey,
-      state: { init: () => unscoped, apply: (tr, state) => tr.getMeta(planCardScopeKey) ?? state },
+      state: { init: () => unscoped, apply: (tr, state) => {
+        // Carry the typing line through text edits, including typing then erasing.
+        if (tr.docChanged) tr.before.forEach((node, pos) => {
+          if (!paperTypingLines.has(node)) return;
+          const mapped = tr.mapping.mapResult(pos);
+          const next = !mapped.deleted && tr.doc.nodeAt(mapped.pos);
+          if (next && next.type === node.type) paperTypingLines.add(next);
+        });
+        return tr.getMeta(planCardScopeKey) ?? state;
+      } },
       filterTransaction: (tr, state) => {
         const scope = planCardScopeKey.getState(state);
         if (!tr.docChanged || !scope?.active) return true;

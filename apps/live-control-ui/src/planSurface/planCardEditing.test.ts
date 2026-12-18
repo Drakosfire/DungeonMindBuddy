@@ -1,3 +1,4 @@
+import { insertSceneBeforeOutlineCard } from "./planPlayableAuthoring";
 import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { Node as PMNode } from "@tiptap/pm/model";
@@ -33,6 +34,29 @@ it("ignores untyped card tails during Markdown comparison, including the last ca
   }
   ed.commands.insertContent("Ending");
   expect(withoutEmptySceneLines(ed.state.doc).textContent).toBe(original.textContent + "Ending");
+});
+
+it("can add another card after typing and erasing on blank paper", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  focusCardTail(ed, "scene:a", ed.view.dom, 500);
+  ed.commands.insertContent("x");
+  const to = ed.state.selection.from;
+  ed.commands.deleteRange({ from: to - 1, to });
+  setPlanCardScope(ed, { active: false, sceneId: null });
+  insertSceneBeforeOutlineCard(ed, "scene:b", "Another card");
+  expect(ed.getText()).toContain("Another card");
+});
+
+it("keeps redo available after clicking blank paper", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  ed.commands.insertContentAt(planCardRange(ed.state.doc, "scene:a")!.from + 1, "Remember");
+  ed.commands.undo();
+  expect(ed.getText()).not.toContain("Remember");
+  focusCardTail(ed, "scene:a", ed.view.dom, 500);
+  ed.commands.redo();
+  expect(ed.getText()).toContain("Remember");
 });
 
 it("reuses scene decorations across cursor moves and refreshes on scope, editability and content changes", () => {
