@@ -95,6 +95,9 @@ function isLorePageDraft(value: unknown): boolean {
     && !/[\r\n]/.test(value.destination.title);
 }
 
+// opening_dialogue_sha256([]) in native_plan_opening.py.
+const emptyDialogueDigest = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
+
 export function isSurfaceNativeCompletion(
   v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,authorMessage?:unknown,
 ):v is SurfaceNativeCompletionV1 {
@@ -152,9 +155,15 @@ export function isSurfaceNativeCompletion(
   const runDiscussion=work.surface_id==='play' && q?.schema==='dmb_native_play_world_pending_v1'
     && v.collaboration===null && membership===undefined
     && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
+  // Follow-up dialogue may explain an authored passage. Each passage must still
+  // bind to the submitted work below. This grants no Graph or editing authority.
+  const sceneDialogue=q?.schema==='dmb_native_plan_graph_query_pending_v1'
+    && membership===undefined && 'dialogue_sha256' in r.assembled_input
+    && hash(r.assembled_input.dialogue_sha256) && r.assembled_input.dialogue_sha256!==emptyDialogueDigest
+    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer'].includes(row?.kind));
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
-    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
+    && (sceneDialogue || v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer'));
   for(const [i,s] of v.answer_segments.entries()) {
     if(!s||typeof s!=='object'||!text(s.text))return false;
     if(s.kind==='source_passage_claim') {if(!exact(s,['kind','text']))return false;sources.add(i);}
