@@ -48,9 +48,9 @@ class Model:
     def probe(self, record):
         self.client = openai.OpenAI(
             api_key=os.environ["OPENAI_API_KEY"],
-            base_url=URL,
-            timeout=TIMEOUT,
-            max_retries=0,
+            base_url=CONFIG["url"],
+            timeout=CONFIG["timeout"],
+            max_retries=CONFIG["retries"],
         )
         path = self.folder / "probes"
         path.mkdir(mode=0o700, exist_ok=True)
@@ -78,7 +78,7 @@ class Model:
         if self.client is None:
             raise ValueError("Missing construction")
         request = dict(
-            **SETTINGS,
+            **CONFIG["body"],
             model=self.name,
             input=json.dumps(fields(record), ensure_ascii=False),
         )
@@ -107,12 +107,19 @@ class Model:
         )
         usage = response.usage
         if usage is not None:
-            cached = usage.input_tokens_details.cached_tokens
-            result["usage"] = dict(
-                uncached=usage.input_tokens - cached,
-                cached=cached,
-                output=usage.output_tokens,
+            cached = getattr(
+                getattr(usage, "input_tokens_details", None), "cached_tokens", None
             )
+            total = getattr(usage, "input_tokens", None)
+            result["usage"] = dict(
+                uncached=total - cached
+                if total is not None and cached is not None
+                else None,
+                cached=cached,
+                output=getattr(usage, "output_tokens", None),
+            )
+            if cached is None:
+                result["usage"]["input"] = total
         if response.model != self.name:
             result.update(status="route-mismatch")
         elif response.status != "completed":

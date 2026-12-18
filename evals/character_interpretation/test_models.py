@@ -153,3 +153,25 @@ def test_bad_probe_retains_usage_but_blocks(study):
         json.loads(next(root.glob("probes/*.json")).read_text())["usage"]["output"]
         == 30
     )
+
+
+def test_endpoint_drift_fails_before_construction(study, monkeypatch):
+    root, run, calls, _ = study
+    monkeypatch.setitem(models.CONFIG, "url", "https://example.invalid")
+    with pytest.raises(ValueError, match="Frozen benchmark"):
+        run(models.MODELS[0])
+    assert not calls and not (root / "probes").exists()
+
+
+def test_partial_usage_retained(study):
+    root, run, calls, answers = study
+    answers.extend(
+        [
+            {},
+            dict(usage=NS(input_tokens=80, input_tokens_details=None, output_tokens=9)),
+        ]
+    )
+    run(models.MODELS[0])
+    result = json.loads(next(root.glob("runs/*/0.json")).read_text())
+    assert result["usage"] == dict(input=80, cached=None, uncached=None, output=9)
+    assert result["status"] == "ok" and len(calls) == 7
