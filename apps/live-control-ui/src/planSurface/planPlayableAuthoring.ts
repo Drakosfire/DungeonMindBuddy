@@ -217,6 +217,17 @@ function newParentCard(editor: Editor, title: string) {
     }, editor.schema.text(title));
 }
 
+function cardTitleAllocator(doc: PMNode, removed = new Set<string>()) {
+  const titles = new Set(doc.content.content.filter(node => node.attrs.playableElementKind
+    && !removed.has(node.attrs.playableElementId))
+    .map(node => cardDisplayName(node.attrs.playableElementKind, node.textContent)));
+  return (label: string) => {
+    let title = label;
+    for (let i = 2; titles.has(title); i++) title = label + " " + i;
+    return title;
+  };
+}
+
 export function deleteOutlineCard(editor: Editor, id: string, selected: string | null) {
   if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
     throw new Error("The adventure is not editable.");
@@ -270,9 +281,10 @@ export function deleteOutlineCard(editor: Editor, id: string, selected: string |
     return next.sceneId;
   }
   // Keep the final card writable without retaining any of the deleted content.
-  const blank = newOpeningScene(editor, "Untitled card");
+  const untitled = cardTitleAllocator(doc, removed);
+  const blank = newOpeningScene(editor, untitled("Untitled card"));
   tr.replaceWith(from, to, [
-    ...(parent ? [newParentCard(editor, "Untitled parent card")] : []),
+    ...(parent ? [newParentCard(editor, untitled("Untitled parent card"))] : []),
     blank, editor.schema.nodes.paragraph.create(),
   ]);
   commitCardStructure(editor, tr, removed);
@@ -284,13 +296,7 @@ export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineA
   const {doc, tr} = editor.state;
   const range = planCardRange(doc, sceneId);
   if (!range) throw new Error("Select a scene in this adventure.");
-  const titles = new Set(doc.content.content.filter(node => node.attrs.playableElementKind)
-    .map(node => cardDisplayName(node.attrs.playableElementKind, node.textContent)));
-  const untitled = (label: string) => {
-    let title = label;
-    for (let i = 2; titles.has(title); i++) title = label + " " + i;
-    return title;
-  };
+  const untitled = cardTitleAllocator(doc);
   const scene = newOpeningScene(editor, untitled("Untitled card"));
   const blocks = [scene, editor.schema.nodes.paragraph.create()];
   let position = action === "before" ? range.heading : range.to;
