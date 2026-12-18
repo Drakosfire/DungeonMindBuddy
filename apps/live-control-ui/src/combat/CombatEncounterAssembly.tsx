@@ -28,10 +28,22 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   const [team, setTeam] = useState<CombatEntity['team']>('enemy');
   const [count, setCount] = useState('1');
   const [initiative, setInitiative] = useState('');
-  const [ac, setAc] = useState('');
-  const [hp, setHp] = useState('');
+  const [acOverride, setAc] = useState<string>();
+  const [hpOverride, setHp] = useState<string>();
   const [associations, setAssociations] = useState<WorldMechanicsAssociation[]>([]);
   const [snapshot, setSnapshot] = useState<CombatMechanicsSnapshot | null>(null);
+  // Undefined follows the preview. Clearing a field is an explicit override.
+  const definition = snapshot?.resource.definition;
+  const profiles = definition?.defenses?.armor_classes ?? [];
+  const armor = (profiles.find(profile => profile.default) ?? profiles[0])?.value;
+  const points = definition?.vitality?.hit_points;
+  const formula = points?.formula;
+  const maximum = points?.method === 'fixed' ? points.fixed_value
+    : points?.method === 'formula' && formula
+      ? Math.floor(formula.count * (formula.die + 1) / 2) + (formula.modifier ?? 0)
+      : undefined;
+  const ac = acOverride ?? String(armor ?? '');
+  const hp = hpOverride ?? String(maximum ?? '');
   const [previewing, setPreviewing] = useState(false);
   const [acceptedChoices, setAcceptedChoices] = useState<AcceptedCombatMechanicsChoice[]>([]);
   const [acceptedLoaded, setAcceptedLoaded] = useState(false);
@@ -180,7 +192,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     {selected && association && <button type="button" disabled={disabled || previewing || loading}
       onClick={() => void loadMechanics()}>{previewing ? 'Loading exact mechanics…' : 'Load associated mechanics'}</button>}
     {snapshot && <>
-      <p>Exact saved mechanics loaded. Tracker AC and HP stay manual.</p>
+      <p>Exact saved mechanics loaded. You can edit AC and HP before adding.</p>
       <CombatMechanicsInspection snapshot={snapshot} />
       <button type="button" disabled={disabled} onClick={discardPreview}>Remove loaded mechanics</button>
     </>}

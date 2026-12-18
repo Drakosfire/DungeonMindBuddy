@@ -701,7 +701,7 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByRole('button',{name:'Find World creatures'}));
     await userEvent.click(await screen.findByRole('button',{name:'Keeper npc · World · keeper'}));
     await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
-    await screen.findByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.');
+    await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
     await userEvent.clear(screen.getByLabelText('Combatant copies'));await userEvent.type(screen.getByLabelText('Combatant copies'),'20');
     await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('700 KiB');
