@@ -6292,12 +6292,14 @@ export function WorldPlanAgentConversation({
       references?.schema === 'dmb_authored_references_v2' ? references : null, full.plan_requested_operation);
   }
 
-  async function inspectSavedMessage(row: WorldAgentConversationHistoryTurn, signal: AbortSignal) {
+  const inspectedReplies = useRef(new WeakSet<WorldAgentConversationHistoryTurn>());
+  async function inspectSavedMessage(row: WorldAgentConversationHistoryTurn, signal: AbortSignal, disclose = false) {
     const snapshot = messagesRef.current?.history, generation = historyGenerationRef.current;
     if (!snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row))) throw new Error('This message is no longer selected.');
     const full = await readExactMessageTurn(snapshot, row, signal);
     const current = historySnapshotRef.current;
     if (signal.aborted || generation !== historyGenerationRef.current || !current || !sameHistoryPointer(current, snapshot)) return;
+    if (disclose) inspectedReplies.current.add(full);
     const next: WorldAgentConversationHistoryResponseV4 = { ...current, schema: 'dmb_agent_conversation_history_v4', turns: mergeHistoryTurns(current.turns.filter(item => item.turn_id !== row.turn_id), [full]) };
     historySnapshotRef.current = next; setHistory(next);
   }
@@ -7536,7 +7538,7 @@ export function WorldPlanAgentConversation({
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
       initialTab={deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
-      loaded={loaded} load={signal => inspectSavedMessage(turn, signal)} reviewLabel={savedReview ? 'Review new page' : undefined}
+      loaded={loaded} load={(signal, disclose) => inspectSavedMessage(turn, signal, disclose)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
       {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence
         worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id}/>}
@@ -7881,7 +7883,7 @@ export function WorldPlanAgentConversation({
     const hasSurfaceEvidence = !pageProposalAcknowledgment&&(graphContextForTurn(turn)?.completion?.schema === 'dmb_surface_native_completion_v1' || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v1" || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v2" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v3" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v4" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v5" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v6"||graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v7")))));
     const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer
       // Loading full details from lightweight history is already a disclosure.
-      revealQuoteSource={Boolean(savedMessage && savedMessage.citation_preview?.status !== "ready")}
+      revealQuoteSource={inspectedReplies.current.has(turn)}
       evidenceScope={evidenceScope} warmFirst={warmFirst && !citationsOnly} citationsOnly={citationsOnly} hasClarification={!!questionWorkbook} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
                   const receipt = graphContextForTurn(turn)?.receipt;
                   if (!receipt || !("native_query" in receipt) || !("authority" in receipt.native_query) || !receipt.native_query.authority) return undefined;
