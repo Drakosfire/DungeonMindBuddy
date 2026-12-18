@@ -6,7 +6,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { addOutlineCard, renameOutlineItem, createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -636,4 +636,26 @@ it("turns three scenes into one undoable fork with two distinct destinations", (
   expect(createAdventureBranch(editor, text)).toBe(false);
   editor.commands.undo();
   expect(editor.getJSON()).toEqual(blank);
+});
+
+it("adds empty scenes on either side and a beat without moving the original body", () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Act one', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:dock -->', '### Dock', '', 'The tide rises.',
+  ].join("\n"));
+  const after = addOutlineCard(editor, "scene:dock", "after");
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  const before = addOutlineCard(editor, "scene:dock", "before");
+  const last = addOutlineCard(editor, after, "beat");
+  renameOutlineItem(editor, "beat:one", "Crossing");
+  renameOutlineItem(editor, last, "Road");
+  const body = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(body).toContain("## Crossing");
+  expect(body).toContain("### Road");
+  expect(body).toContain("The tide rises.");
+  const parsed = indexPlayableStructureV2(markdownToTiptapDoc(body).doc);
+  if (parsed.status !== "ready") throw new Error("invalid outline");
+  expect(parsed.index.scenes.map(scene => scene.sceneId)).toEqual([before, "scene:dock", after, last]);
+  expect(parsed.index.beats).toHaveLength(2);
+  expect(parsed.index.scenes[3].beatId).toBe(parsed.index.beats[1].beatId);
 });

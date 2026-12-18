@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Contents, type ContentsEntry } from "../../shared/Contents";
+import { Contents, type OutlineControls, type ContentsEntry } from "../../shared/Contents";
 import type { WorldPlanCardNode } from "./WorldPlanCardProjection";
 import "./PlanCardDeck.css";
 
@@ -10,7 +10,7 @@ export function planSceneEntries(scenes: readonly WorldPlanCardNode[], nodes: re
     const { id, title, parentId, bodyText, bodyContent } = scene;
     const paths: NonNullable<ContentsEntry["paths"]>[number][] = [];
     if (parentId && beats.has(parentId) && !firstSceneByBeat.has(parentId)) firstSceneByBeat.set(parentId, scene);
-    return { id, title, bodyText, bodyContent, paths, groupTitle: beats.get(parentId ?? "") };
+    return { id, title, bodyText, bodyContent, paths, groupId: parentId ?? undefined, groupTitle: beats.get(parentId ?? "") };
   });
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   for (const choice of nodes) {
@@ -31,7 +31,8 @@ export function planSceneEntries(scenes: readonly WorldPlanCardNode[], nodes: re
   return entries;
 }
 
-export function PlanCardDeck({ entries, sceneId, onSelect, visible, onInsertOnPath, flowMemoryKey, onOpenFlowScene }: {
+export function PlanCardDeck({ outline, entries, sceneId, onSelect, visible, onInsertOnPath, flowMemoryKey, onOpenFlowScene }: {
+  outline?: OutlineControls;
   visible: boolean;
   flowMemoryKey?: string;
   onOpenFlowScene?: (id: string) => void;
@@ -60,7 +61,7 @@ export function PlanCardDeck({ entries, sceneId, onSelect, visible, onInsertOnPa
       <button type="button" onClick={() => setPending(null)}>Cancel</button>
       {error && <p role="alert">{error}</p>}
     </form>}
-    <Contents flowMemoryKey={flowMemoryKey} onOpenFlowScene={onOpenFlowScene} visible={visible} selectedId={sceneId} onSelect={onSelect}
+    <Contents outline={outline} flowMemoryKey={flowMemoryKey} onOpenFlowScene={onOpenFlowScene} visible={visible} selectedId={sceneId} onSelect={onSelect}
     onInsertOnPath={onInsertOnPath ? path => { setError(""); setPending(path); } : undefined}
     entries={entries} />
   </>;

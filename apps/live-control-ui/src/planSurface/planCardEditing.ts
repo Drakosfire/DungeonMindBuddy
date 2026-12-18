@@ -17,9 +17,18 @@ export const planCardScopeKey = new PluginKey<CardScope>("planCardScope");
 const unscoped: CardScope = { active: false, sceneId: null };
 const structuralHistory = new WeakMap<Editor, { before: PMNode; after: PMNode }[]>();
 
-function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode): boolean {
+// Markdown omits a card's empty typing line. Keep all text, marks and other blocks exact.
+export function withoutEmptySceneLines(doc: PMNode) {
+  const blocks = doc.content.content;
+  return doc.type.create(doc.attrs, blocks.filter((node, i) =>
+    !(node.eq(doc.type.schema.nodes.paragraph.create()) && blocks[i - 1]?.attrs.playableElementKind === "scene")));
+}
+
+function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode, fromMarkdown = false): boolean {
+  // Only the imported source can lack typing lines. History transactions must still match exactly.
+  const matches = (doc: PMNode) => doc.eq(from) || (fromMarkdown && withoutEmptySceneLines(doc).eq(from));
   return structuralHistory.get(editor)?.some(({ before, after }) =>
-    (before.eq(from) && after.eq(to)) || (after.eq(from) && before.eq(to))) ?? false;
+    (after.eq(to) && matches(before)) || (before.eq(to) && matches(after))) ?? false;
 }
 
 /** Resolve on every transaction. Ordinary headings and Choices stay in the scene. */
@@ -330,7 +339,7 @@ export function exportPlanCardMarkdown(
   // A second transaction can arrive before React renders the previous edit.
   const original = rendered?.markdown === source ? rendered.imported : markdownToTiptapDoc(source);
   const sourceDoc = editor.schema.nodeFromJSON(original.doc);
-  if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc)) {
+  if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc, true)) {
     return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
   }
   const { rows: originalContext, end: oldEnd } = planContextPrefix(sourceDoc);

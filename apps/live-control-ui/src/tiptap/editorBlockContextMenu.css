@@ -1,5 +1,8 @@
 .editor-block-context-menu {
   position: fixed;
+  overflow-y: auto;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
   z-index: 1000;
   padding: 0.25rem;
   border: 1px solid #526178;
