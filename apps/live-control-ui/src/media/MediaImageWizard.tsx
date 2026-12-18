@@ -251,8 +251,9 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       const image = await port.upload(worldId, file, asMap, controller.signal);
       if (!active()) return;
       setUploads(items => [image, ...items.filter(item => item.asset_id !== image.asset_id)]);
-      const page = await port.list('', worldId).catch(() => null);
-      if (active() && page) setLibrary(page.items);
+      void port.list('', worldId).then(page => {
+        if (active()) setLibrary(page.items);
+      }).catch(() => { /* The acknowledged upload remains available for placement. */ });
     } catch (reason) {
       if (active()) setError(reason instanceof Error ? reason.message : 'Upload failed. Try again.');
     } finally {

@@ -431,6 +431,8 @@ it.each(["image", "map"])("uploads a private %s and offers placement without gen
   selectedWorld.worldId = "test-world";
   const record = { asset_id: "uploaded", state: "staged", mime_type: "image/png", provenance: { origin: "import" } };
   api.upload = vi.fn().mockResolvedValue(record);
+  // A delayed index refresh must not block the newly acknowledged asset.
+  vi.mocked(api.list).mockResolvedValueOnce({items: []}).mockImplementation(() => new Promise(() => {}));
   vi.mocked(api.get).mockResolvedValue({ ...record, created_at: "", data_url: "data:image/png;base64,AAAA" });
   vi.mocked(api.capabilities).mockResolvedValue({ configured: false, library_ready: true, storage_configured: false, models: [] });
   const choose = vi.fn();
