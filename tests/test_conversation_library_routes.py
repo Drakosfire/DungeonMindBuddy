@@ -353,3 +353,23 @@ def test_turn_page_digest_matches_full_view_and_changes_with_retry_lineage(clien
     changed = client.client.get(path, params={"view": "digest"}).json()
     assert changed["page_sha256"] != compact["page_sha256"]
     assert client.client.get(path + "?view=digest&view=full").status_code == 422
+
+
+def test_writer_resource_only_after_authorized_newest_page(client, monkeypatch):
+    url = "/api/live/agent/worlds/world-one/conversations/active/messages"
+    name = routes._WRITER_RESOURCE
+    modules = {}
+    monkeypatch.setattr(routes, "sys", SimpleNamespace(modules=modules))
+    load = Mock(side_effect=[ImportError("unavailable"), object()])
+    monkeypatch.setattr(routes, "import_module", load)
+    assert TestClient(client.app).get(url).status_code == 403
+    assert client.client.get(url, params={"before_sequence": 3}).status_code == 200
+    assert client.client.get(url, params={"limit": 1}).status_code == 200
+    load.assert_not_called()
+    # Import errors after delivery must not break empty or subsequent chats.
+    assert client.client.get(url).json() == {"messages": []}
+    load.assert_called_once_with(name)
+    assert client.client.get(url).status_code == 200
+    modules[name] = object()
+    assert client.client.get(url).status_code == 200
+    assert load.call_count == 2
