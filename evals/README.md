@@ -3,6 +3,8 @@
 This directory holds experiments, regression fixtures, and evaluation evidence.
 Start with the suite that owns the question you are testing.
 
+[Character interpretation](character_interpretation/README.md) covers Players evidence, semantic fidelity and interpreter selection.
+
 [Pre-Pi register](pre-pi-inventory.md) · [Pinned cases](pre-pi-cases.tsv)
 
 ## Actions and workflow coverage
