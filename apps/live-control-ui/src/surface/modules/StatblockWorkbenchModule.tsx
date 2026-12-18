@@ -3029,7 +3029,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
 
     let response: ValidateDefinitionBuddyResponseV1;
     try {
-      response = await validateStatblockDefinition({ definition: workingCopy });
+      response = await validateStatblockDefinition({ definition: workingCopy }, scope.worldId);
     } catch (error) {
       if (!isCurrentValidateOwnership(requestId, epoch, requestedRevision)) {
         return;
