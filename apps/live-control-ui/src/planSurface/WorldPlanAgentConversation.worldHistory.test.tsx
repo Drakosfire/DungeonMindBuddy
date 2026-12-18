@@ -6740,6 +6740,21 @@ it.each(['conversation','turn'])('does not open another %s reply when inspecting
   expect(document.querySelector('details.buddy-activity')).toBeNull();
 });
 
+it.each(['applied', 'discarded'] as const)('shows terminal Adventure review %s without fetching full history', async state => {
+  const turn = makeTurn(1, 'review-turn', 'Suggest a change', 'Proposed text');
+  const page = history('conversation-a', 4, [turn]);
+  const api = setupApi(page, false);
+  api.getMessages.mockImplementation(async () => {
+    const light = api.messages(page);
+    return {...light, messages: light.messages.map(row => ({...row, plan_review_state: state}))};
+  });
+  render(conversationElement());
+  await waitForConversationReady(false);
+  expect(screen.getByText(state === 'applied' ? 'Suggestion saved on the Plan.' : 'Suggestion discarded.')).toBeVisible();
+  expect(screen.queryByText('Proposed text')).toBeNull();
+  expect(api.getHistory).not.toHaveBeenCalled();
+});
+
 it('shows native citations on initial lightweight history without opening Details',async()=>{
   const {savedCitationPreviewFixture}=await import('../test/savedCitationPreviewFixture');
   const {preview,answer,body,citation}=await savedCitationPreviewFixture('plan');
