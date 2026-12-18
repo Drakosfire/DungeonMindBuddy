@@ -196,6 +196,7 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
 }
 function PlanPublisher({ documentId, editBridge = null }: { documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
   const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
+    sceneCitationTarget={{identity: "scene", label: "Opening", attach: () => true}}
     surfaceInstanceId={documentId ? "plan-instance" : "local-plan:" + "a".repeat(154)} revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
     savedDirty={false} pageReady saveInFlight={false} />;
   return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
@@ -6276,17 +6277,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     fireEvent.change(input, { target: { value: question } });
-    const ruling = screen.getByRole("button", { name: "Ask for a ruling" });
-    await waitFor(() => expect(ruling).toBeEnabled());
     const standard = screen.getByRole("button", { name: "Send message" });
-    const evidence = screen.getByRole("group", { name: "Evidence requests" });
-    expect(evidence).toContainElement(ruling);
-    expect(evidence).not.toContainElement(standard);
-    if (surface === "plan") expect(evidence).toContainElement(screen.getByRole("button", { name: "Find source passages" }));
-    expect(standard.compareDocumentPosition(ruling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    if (surface === "play") expect(screen.queryByRole("button", { name: "Find source passages" })).not.toBeInTheDocument();
-    if (route === "passage") fireEvent.click(screen.getByRole("button", { name: "Find source passages" }));
-    else if (route === "ruling") fireEvent.click(ruling);
+    await waitFor(() => expect(standard).toBeEnabled());
+    const form = input.closest("form")!;
+    const search = document.createElement("input");
+    search.type = "search";
+    form.append(search);
+    expect(fireEvent.keyDown(search, {key: "Enter"})).toBe(false);
+    search.remove();
+    expect(form.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+    expect(screen.queryByText(/Ask a question with Find source passages/)).toBeNull();
+    if (route === "passage" || route === "ruling") {
+      if (screen.queryByTitle("Conversation options")) openConversationOptions();
+      const evidence = screen.getByRole("group", {name: "Evidence requests"});
+      expect(form).not.toContainElement(evidence);
+      if (surface === "play") expect(within(evidence).queryByText("Find source passages")).toBeNull();
+      fireEvent.click(within(evidence).getByRole("button", {name: route === "passage" ? "Find source passages" : "Ask for a ruling"}));
+    }
     else if (route === "click") fireEvent.click(standard);
     else fireEvent.keyDown(input, { key: "Enter" });
     const owner = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
