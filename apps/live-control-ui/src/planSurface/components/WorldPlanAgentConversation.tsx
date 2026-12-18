@@ -3419,18 +3419,6 @@ export function WorldPlanAgentConversation({
       },
     } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId,latestMessage?.turn_id,latestMessage?.sequence,messagePage?.next_before_sequence]);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
-  useEffect(() => {
-    if (!submittedMessage || submittedMessage.kind !== "discuss"
-      || submittedMessage.idempotencyKey !== undefined) return;
-    const stored = pendingAsks.find((item) => item.envelope?.request.turn_id === submittedMessage.id);
-    if (!stored) return;
-    let active = true;
-    void pendingPlanAskIdempotencyKey(stored).then((key) => {
-      if (active) setSubmittedMessage((current) => current?.id === submittedMessage.id
-        ? { ...current, idempotencyKey: key } : current);
-    });
-    return () => { active = false; };
-  }, [pendingAsks, submittedMessage]);
   const [confirmedTerminalFailureAsks, setConfirmedTerminalFailureAsks] = useState<ConfirmedTerminalFailureAsk[]>([]);
   const [pendingAskLoadError, setPendingAskLoadError] = useState<string | null>(null);
   const [pendingCommands, setPendingCommands] = useState<StoredPendingNewConversation[]>([]);
@@ -4006,6 +3994,12 @@ export function WorldPlanAgentConversation({
     || pendingAsks.some(item => item.envelope && !isPendingAskFailureConfirmed(item))
     || pendingCommands.some(item => item.envelope) || Boolean(confirmedAskNoticeRef.current);
 
+  // A streamed Ask has no durable row at dispatch. Read it at context
+  // readiness instead. Keep recovery and other surfaces demand-driven.
+  const pendingSurface = sharedConversation?.pendingTurn?.surface;
+  const historySurface = pendingSurface === "plan" && presentationHosts && sending
+    && replyTiming.current?.turnId === sharedConversation?.pendingTurn?.turnId
+    ? undefined : pendingSurface;
   useEffect(() => {
     let active = true;
     const generation = ++historyGenerationRef.current;
@@ -4340,7 +4334,7 @@ export function WorldPlanAgentConversation({
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
   }, [historyRequested, waitingForBuildRecovery, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
-    sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
+    historySurface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   const checkingHistory = messagePage?.world_id === verifiedWorldId
     && latestMessage && ["checking", "accepted", "running"].includes(latestMessage.status) && latestMessage;
@@ -4783,6 +4777,8 @@ export function WorldPlanAgentConversation({
       void correlation.then(key => {
         idempotencyKey = key;
         if (timing) timing.idempotencyKey = key;
+        if (isCurrent()) setSubmittedMessage(current => current?.id === envelope.request.turn_id
+          ? {...current, idempotencyKey: key} : current);
       });
       const response: unknown = await postWorldPlanAgentTurn(envelope.request, frames => {
         if (!isCurrent() || !surfaceVisibleRef.current
@@ -4795,6 +4791,7 @@ export function WorldPlanAgentConversation({
         if (!canPresentProse()) return;
         if (event.kind === "context_ready") {
           timing?.mark("context-ready");
+          if (sharedConversation) refreshWorldHistory();
           return;
         }
         if (event.text.trim()) streamedPlanTurn.current = envelope.request.turn_id;
@@ -4913,6 +4910,7 @@ export function WorldPlanAgentConversation({
           ?? `The outcome of this Ask is uncertain. Buddy is checking saved history automatically; this message will not be resent. ${reason instanceof Error ? reason.message : ""}`;
         if (timing) timing.failure = graphNotice;
         uncertainPlanNoticeRef.current = { turnId: envelope.request.turn_id, message: graphNotice };
+        if (observeProse && sharedConversation) refreshWorldHistory();
         setError(graphNotice);
       }
     } finally {
