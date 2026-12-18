@@ -336,6 +336,7 @@ def _content_snapshot(conn, obj: WorkObject) -> ContentSnapshot:
             "composed Plan has a divergent Markdown-only working copy"
         )
     return ContentSnapshot(work_object=obj, markdown=markdown, content_sha256=digest,
+                           committed_revision_n=committed.revision_n if committed and not from_working else None,
                            loaded_revision=obj.object_revision, from_working_copy=from_working,
                            page_presentation=layout)
 

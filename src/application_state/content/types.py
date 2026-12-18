@@ -98,6 +98,7 @@ class WorkingCopy(BaseModel):
 
 
 class ContentSnapshot(BaseModel):
+    committed_revision_n: int | None = Field(default=None, exclude=True)
     work_object: WorkObject
     markdown: str
     content_sha256: str

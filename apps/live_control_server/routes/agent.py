@@ -148,6 +148,7 @@ def _managed_world_root():
 
 _PLAN_PREDISPATCH_FAILURES = {
     "plan_revision_changed": ("plan_revision_changed", 409),
+    "plan_missing": ("plan_missing", 404),
     "managed_world_unresolved": ("managed_world_unresolved", 404),
     "world_owner_unavailable": ("managed_world_unresolved", 404),
     "native_binding_invalid": ("native_binding_invalid", 409),
@@ -291,16 +292,12 @@ def _work_resolver(
                 expected_content_sha256=locator.expected_content_sha256,
             )
         except WorkspaceDocumentRegistryError as exc:
-            code = (
-                "plan_revision_changed"
-                if exc.status_code == 409
-                else "work_unavailable"
-            )
+            code = {404: "plan_missing", 409: "plan_revision_changed"}.get(exc.status_code, "work_unavailable")
             raise AgentTurnServiceError(
                 str(exc),
                 code=code,
                 status_code=exc.status_code,
-                provider_dispatched=False if exc.status_code == 409 else None,
+                provider_dispatched=False if exc.status_code in (404, 409) else None,
             ) from exc
 
         content_basis = AgentTurnContentBasis(
@@ -2726,7 +2723,7 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         return payload
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
-        if exc.provider_dispatched is False and (body.plan_context_policy is not None or exc.code == "plan_revision_changed"):
+        if exc.provider_dispatched is False and (body.plan_context_policy is not None or exc.code in ("plan_revision_changed", "plan_missing")):
             mapping = _PLAN_PREDISPATCH_FAILURES.get(exc.code)
             if mapping is not None:
                 failure_code, status_code = mapping

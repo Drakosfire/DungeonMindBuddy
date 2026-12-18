@@ -2768,6 +2768,8 @@ export interface WorldOwnedPlansResponseV2 {
 }
 
 export interface WorldOwnedPlanSnapshotV2 {
+  work_revision_id?: string;
+  revision_n?: number;
   schema_version: "dmb_workspace_document_snapshot_v2";
   record: WorldOwnedPlanRecordV2;
   markdown: string;
