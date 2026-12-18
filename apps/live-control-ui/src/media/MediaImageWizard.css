@@ -92,3 +92,15 @@
   .media-image-wizard__phase { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .media-image-wizard__purpose select { max-width: 6.5rem; }
 }
+
+.media-library-item { position: relative; min-width: 0; }
+.media-library-item .media-image-wizard__card { width: 100%; }
+.media-image-wizard .media-library-remove {
+  position: absolute; right: .35rem; top: .35rem; padding: 0; width: 2rem; height: 2rem;
+  background: #121722e6; color: #fff; border-radius: 50%; font-size: 1.25rem;
+}
+.media-library-confirm { width: min(22rem, 80vw); background: #191f2c; color: #f5f1e9; border: 1px solid #65728b; border-radius: .75rem; }
+.media-library-confirm::backdrop { background: #0009; }
+.media-library-confirm .media-image-wizard__thumbnail { width: 10rem; margin: auto; }
+.media-library-confirm .media-image-wizard__thumbnail img { object-fit: contain; }
+.media-library-confirm button:last-child, .media-image-wizard .media-library-remove:hover { color: #ffb8b8; border-color: #d66; }

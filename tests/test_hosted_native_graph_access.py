@@ -578,6 +578,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/media/images/preparations/{action_id}/asset"): access.resolve_hosted_image_world,
             ("GET", "/api/live/media/images/preparations/{action_id}"): access.resolve_hosted_image_preparation,
             ("GET", "/api/live/media/images/{asset_id}/metadata"): access.resolve_hosted_saved_artwork,
+            ("DELETE", "/api/live/media/images/{asset_id}"): access.resolve_hosted_saved_artwork,
             ("POST", "/api/live/media/images/{asset_id}/save"): access.resolve_hosted_saved_artwork,
             ("POST", "/api/live/media/images/{asset_id}/regenerate"): access.resolve_hosted_saved_artwork,
             ("GET", "/api/live/media/images/{asset_id}/original"): access.resolve_hosted_saved_artwork,
@@ -3311,6 +3312,18 @@ def test_hosted_image_import_is_private_and_idempotent(hosted, application_state
     original = f"/api/live/media/images/{record['asset_id']}/original"
     assert hosted.client.request("GET", original).content == payload
     assert hosted.client.request("GET", original, session="other-session").status_code == 403
+
+    asset_path = original.removesuffix("/original")
+    headers = {"If-Match": f'"{record["created_at"]}/staged"'}
+    assert hosted.client.request("DELETE", asset_path, headers=headers, session="other-session").status_code == 403
+    assert hosted.client.request("DELETE", asset_path, headers=headers, origin=None).status_code == 403
+    assert hosted.client.request("DELETE", asset_path).status_code == 412
+    deleted = hosted.client.request("DELETE", asset_path, headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    assert hosted.client.request("GET", original).status_code == 403
+    assert hosted.client.request("POST", path, content=payload).status_code == 200
+    assert hosted.client.request("DELETE", asset_path, headers=headers).status_code == 409
+    assert hosted.client.request("GET", original).content == payload
 
     with unit_of_work() as conn:
         conn.execute("UPDATE workspace.managed_world SET owner_subject = %s WHERE world_id = %s", (OTHER_OWNER, world_id))

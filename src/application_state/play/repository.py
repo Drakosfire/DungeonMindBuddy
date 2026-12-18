@@ -40,7 +40,18 @@ def _manifest_from_row(row: dict) -> PlayRunManifest:
     return PlayRunManifest.model_validate(row)
 
 
+def _guard_revision(conn, revision_id):
+    from application_state.media_deletion import guard_links
+
+    source = conn.execute(
+        "SELECT markdown FROM content.work_revision WHERE work_revision_id=%s", (revision_id,)
+    ).fetchone()
+    if source:
+        guard_links(conn, source[0])
+
+
 def insert_run(conn: psycopg.Connection, run: PlayRun) -> PlayRun:
+    _guard_revision(conn, run.playable_work_revision_id)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -356,6 +367,7 @@ def update_run_binding(
     rebased_from_run_revision: int,
     updated_at: datetime,
 ) -> PlayRun | None:
+    _guard_revision(conn, playable_work_revision_id)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

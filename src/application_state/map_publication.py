@@ -76,6 +76,9 @@ def read_map_publication(work: MapRegionWork):
 
 def save_map_publication(work: MapRegionWork, state: str, parent: str, packet=None) -> None:
     with unit_of_work() as conn:
+        from application_state.media_deletion import guard_asset
+
+        guard_asset(conn, work.asset_id)
         conn.execute(
             """
             INSERT INTO media.map_publication(world_id, native_world_id, binding_version, entity_id, asset_id,

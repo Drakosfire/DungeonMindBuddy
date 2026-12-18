@@ -266,3 +266,57 @@ def test_truncated_jpeg_cannot_enter_catalog(database):
     with pytest.raises(ApplicationStateValidationError):
         media.stage_image(truncated, "truncated-owner", {}, dsn=database)
     assert not media.list_assets("truncated-owner", dsn=database)
+
+
+def test_media_removal_blocks_current_card_and_concurrent_link(database):
+    from application_state.media_deletion import guard_links, removal
+    from application_state.unit_of_work import unit_of_work
+
+    image = media.stage_image(png(), "hosted_world:managed", {})
+    asset = image["asset_id"]
+    args = asset, image["owner_id"], image["created_at"], "staged"
+    markdown = f"![Map](dmb-media:{str(asset).replace(chr(45), '&#45;')})"
+    doc = uuid4()
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id, name, source_root_relpath, created_at, owner_subject, revision)
+            VALUES ('managed', 'Managed', 'corpus/managed', 'fixture', 'owner', 1)""")
+        conn.execute("""INSERT INTO content.work_object
+            (work_object_id,kind,campaign_id,world_id,title,status,object_revision,created_at,updated_at)
+            VALUES (%s,'plan',NULL,'managed','North door','active',1,now(),now())""", (doc,))
+        conn.execute("""INSERT INTO content.working_copy
+            (work_object_id,markdown,content_sha256,working_copy_revision,updated_at)
+            VALUES (%s,%s,%s,1,now())""", (doc, markdown, "a"*64))
+    with pytest.raises(ApplicationStateConflictError, match="North door"):
+        with removal(*args):
+            pytest.fail("Linked card allowed deletion")
+    with unit_of_work() as conn:
+        conn.execute("DELETE FROM content.working_copy WHERE work_object_id=%s", (doc,))
+    from application_state.play.repository import update_run_binding
+    from datetime import datetime, timezone
+    revision = uuid4()
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO content.work_revision
+            (work_revision_id,work_object_id,world_id,revision_n,markdown,content_sha256,created_at)
+            VALUES (%s,%s,'managed',1,%s,%s,now())""", (revision, doc, markdown, "a"*64))
+    def rebase():
+        with unit_of_work() as conn:
+            update_run_binding(conn, run_id=uuid4(), expected_run_revision=1, playable_revision_n=1,
+                               playable_work_revision_id=revision, playable_content_sha256="a"*64,
+                               rebased_from_run_revision=1, updated_at=datetime.now(timezone.utc))
+
+    from application_state.map_publication import MapRegionWork, save_map_publication
+    from application_state.graph_depictions import GraphDepictionTarget
+    work = MapRegionWork(GraphDepictionTarget("managed", "native", 1, "door"), asset, "a"*64, "b"*64, "door")
+    with removal(*args):
+        with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+            save_map_publication(work, "held", "parent")
+        with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+            rebase()
+        with unit_of_work() as conn:
+            with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+                guard_links(conn, markdown)
+    with pytest.raises(ApplicationStateConflictError, match="removed"):
+        rebase()
+    with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="removed"):
+        guard_links(conn, markdown)

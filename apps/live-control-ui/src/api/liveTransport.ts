@@ -223,6 +223,8 @@ function isNativeManualTransport(path: string, body: Record<string, unknown> | n
   return false;
 }
 
+const mediaAssetPath = /^\/api\/live\/media\/images\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const mediaVersion = /^"[0-9T:.+Z-]{19,40}\/(staged|ready)"$/;
 const mediaImportPath = /^\/api\/live\/media\/images\/worlds\/[a-z][a-z0-9_-]{0,62}\/import(?:-map)?$/;
 const graphDepictionsPath = /^\/api\/live\/graph-authoring\/worlds\/[a-z][a-z0-9_-]{0,62}\/graph-depictions$/;
 
@@ -422,8 +424,9 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       && keys.every(key => query.getAll(key).length === 1)
       && query.has("before_time") === query.has("before_id");
   }
-  if (/^\/api\/live\/media\/images\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(path)) {
-    return method === "GET" && init?.body == null;
+  if (mediaAssetPath.test(path)) {
+    return init?.body == null && (method === "GET" || (method === "DELETE"
+      && mediaVersion.test(new Headers(init?.headers).get("If-Match") ?? "")));
   }
   if (/^\/api\/live\/extract-promote\/runs\/[^/?#%]+\/semantic-disposition\?managed_world_id=[a-z][a-z0-9_-]{0,62}$/.test(path)) {
     return method === "POST" && requestBodyRecord(init?.body) !== null;
@@ -1341,6 +1344,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
   // this cookie-authenticated request. Ownership comes only from the server.
   return Object.fromEntries(Object.entries(headers).filter(([key, value]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
+      || (key.toLowerCase() === "if-match" && mediaAssetPath.test(path) && mediaVersion.test(value))
       || (key.toLowerCase() === "x-buddy-graph-projection" && /^(?:1|[a-f0-9]{64})$/.test(value)
         && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")

@@ -62,6 +62,9 @@ def insert_edition(conn, row):
 
 
 def insert_revision(conn, row):
+    from application_state.media_deletion import guard_links
+
+    guard_links(conn, row["markdown"])
     columns = _REVISION_COLUMNS
     conn.execute(
         f"INSERT INTO play.run_edition_revision ({', '.join(columns)}) VALUES ({', '.join('%(' + c + ')s' for c in columns)})",

@@ -6,6 +6,14 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Image Library deletion permissions
+
+Verify the production host, App database, table owner and current recovery backup.
+As the App table owner apply [the media deletion grant](../../deploy/production/grant-media-deletion.sql)
+with psql error stopping enabled. Verify the runtime has DELETE on those four tables only
+within the scope of the new grant. Preserve Graph and map publication foreign keys.
+Check a linked disposable image is refused before confirming removal of an unused test upload.
+
 ### First-save allocation permissions
 
 After APP 0244 and role provisioning, verify the intended host, App database,

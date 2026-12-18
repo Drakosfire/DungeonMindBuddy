@@ -518,3 +518,29 @@ it("pins an older duplicate once without changing the next library cursor", asyn
   fireEvent.click(screen.getByText("More images"));
   expect(api.list).toHaveBeenLastCalledWith("?before_time=older&before_id=older", "test-world");
 });
+
+it("requires confirmation, keeps failed images, and removes the thumbnail only after success", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const item = {asset_id: "asset", state: "ready", created_at: "now", delivery_url: "/saved", mime_type: "image/png", provenance: {prompt: "Bridge"}};
+  vi.mocked(api.list).mockResolvedValue({items: [item]});
+  const remove = vi.fn().mockRejectedValueOnce(new Error("Still in use")).mockResolvedValueOnce(undefined);
+  api.remove = remove;
+  const original = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  try {
+    render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+    const cross = await screen.findByRole("button", {name: "Delete image permanently"});
+    fireEvent.click(cross);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(cross);
+    fireEvent.click(screen.getByText("Delete permanently"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Still in use");
+    expect(screen.getByText("Bridge · Saved")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Delete permanently"));
+    await screen.findByText("No images yet.");
+    expect(remove).toHaveBeenCalledWith(item);
+    expect(screen.queryByText("Bridge · Saved")).toBeNull();
+  } finally { HTMLDialogElement.prototype.showModal = original; }
+});

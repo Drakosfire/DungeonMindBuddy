@@ -20,6 +20,7 @@ type CatalogModel = { endpoint_id: string; metadata: Record<string, unknown>; ex
 type CatalogPage = { models: CatalogModel[]; next_cursor: string | null; has_more: boolean; fetched_at: string };
 export type ImageGenerationPort = {
   upload?: typeof importWorldImage;
+  remove?: (record: MediaRecord) => Promise<void>;
   capabilities: (worldId?: string) => Promise<{ configured: boolean; library_ready: boolean; storage_configured: boolean; models: Model[]; default_model_id?: string; map_framing?: string }>;
   catalog?: (cursor?: string, worldId?: string) => Promise<CatalogPage>;
   list: (cursor?: string, worldId?: string) => Promise<{ items: MediaRecord[] }>;
@@ -35,6 +36,15 @@ async function request(path: string, input?: ImageGenerationInput | Record<strin
 }
 const livePort: ImageGenerationPort = {
   upload: importWorldImage,
+  async remove(record) {
+    const { response } = await authenticatedApiFetch("/api/live/media/images/" + encodeURIComponent(record.asset_id), {
+      method: "DELETE", headers: { "If-Match": JSON.stringify(record.created_at + "/" + record.state) },
+    });
+    if (response.status !== 204) {
+      const message = (await response.json().catch(() => null))?.detail;
+      throw new Error(typeof message === "string" ? message : "Could not confirm deletion. Refresh the library and try again.");
+    }
+  },
   capabilities: worldId => request('capabilities' + (worldId ? '?' + new URLSearchParams({world_id: worldId}) : '')), catalog: (cursor, worldId) => {
     const query = new URLSearchParams();
     if (cursor) query.set('cursor', cursor);
@@ -284,6 +294,38 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     catch (reason) { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : selectionOnly ? 'The image could not be selected.' : 'The image could not be placed.'); setCollapsed(false); } }
     finally { if (placementAbort.current === controller) placementAbort.current = null; setPlacing(false); }
   };
+  const [target, setTarget] = useState<MediaRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const confirmation = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (target && confirmation.current && !confirmation.current.open) confirmation.current.showModal();
+  }, [target]);
+  const removeImage = async () => {
+    if (!target || !port.remove || deleting || guest || !worldId) return;
+    const id = target.asset_id;
+    ++browseSequence.current;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await port.remove(target);
+      if (!mounted.current) return;
+      setLibrary(items => items.filter(item => item.asset_id !== id));
+      setUploads(items => items.filter(item => item.asset_id !== id));
+      setCompletion(item => item?.asset_id === id ? null : item);
+      setResult(previous => {
+        if (!previous) return null;
+        const images = previous.images.filter(item => item.asset_id !== id);
+        return images.length ? {...previous, images} : null;
+      });
+      setTarget(null);
+      setError("");
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : "Image deletion failed.");
+    } finally {
+      setDeleting(false);
+    }
+  };
   const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); setView('create'); };
   const cancelPlacement = () => { placementAbort.current?.abort(); placementAbort.current = null; setPlacing(false); setCollapsed(false); };
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
@@ -348,9 +390,23 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       {uploading ? <p role="status">Uploading…</p> : libraryBusy && <p role="status">Loading images…</p>}
       {visibleImages.length === 0 && !libraryBusy && !uploading && <p>No images yet.</p>}
       {uploads.length > 0 && !uploading && <p role="status">Latest upload shown first. Select it to preview and place.</p>}
-      <div className="media-image-wizard__grid">{visibleImages.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
+      <div className="media-image-wizard__grid">{visibleImages.map(record => <div className="media-library-item" key={record.asset_id}>
+        <button className="media-image-wizard__card" type="button" disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
         <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : record.provenance.origin === 'import' ? 'Private' : 'Not yet on CDN'}</span>
-      </button>)}</div>
+        </button>
+        {worldId && !guest && port.remove && <button type="button" className="media-library-remove"
+          disabled={libraryBusy || uploading || pending || deleting} aria-label="Delete image permanently"
+          title="Delete image permanently" onClick={() => { setDeleteError(""); setTarget(record); }}>×</button>}
+      </div>)}</div>
+      {target && <dialog className="media-library-confirm" aria-label="Delete image permanently" ref={confirmation}
+        onCancel={event => { event.preventDefault(); if (!deleting) setTarget(null); }}>
+        <h3>Delete this image permanently?</h3>
+        <LibraryThumbnail record={target} port={port} />
+        <p>This removes the original and any public copy from storage. You can’t undo this.</p>
+        {deleteError && <p role="alert">{deleteError}</p>}
+        <button type="button" autoFocus disabled={deleting} onClick={() => setTarget(null)}>Cancel</button>{" "}
+        <button type="button" disabled={deleting} onClick={() => void removeImage()}>{deleting ? "Deleting…" : "Delete permanently"}</button>
+      </dialog>}
       {library.length > 0 && <button type="button" disabled={libraryBusy || uploading} onClick={() => openLibrary(true)}>More images</button>}
       </section>}
     {!libraryReady && models.length > 0 && <p role="status">The media library needs database setup before generation.</p>}

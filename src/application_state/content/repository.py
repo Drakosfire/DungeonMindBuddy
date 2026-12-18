@@ -8,6 +8,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row, tuple_row
 
+from application_state.media_deletion import guard_links
 from application_state.content.types import (
     AuthoredPageObject, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
 )
@@ -228,6 +229,7 @@ def update_work_object(
 def insert_work_revision(
     conn: psycopg.Connection, revision: WorkRevision
 ) -> WorkRevision:
+    guard_links(conn, revision.markdown)
     owner = get_work_object(conn, revision.work_object_id)
     if owner is None:
         raise ApplicationStateIntegrityError(
@@ -311,6 +313,7 @@ _WORKING_COPY_COLUMNS = """
 
 
 def insert_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingCopy:
+    guard_links(conn, copy.markdown)
     conn.execute(
         f"""
         INSERT INTO content.working_copy ({_WORKING_COPY_COLUMNS})
@@ -333,6 +336,7 @@ def update_working_copy(
     *,
     expected_working_copy_revision: int,
 ) -> WorkingCopy | None:
+    guard_links(conn, copy.markdown)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -357,6 +361,7 @@ def update_working_copy(
 
 
 def replace_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingCopy:
+    guard_links(conn, copy.markdown)
     """Commit-owned WorkingCopy replace. Callers must already hold object CAS."""
     conn.execute(
         f"""
