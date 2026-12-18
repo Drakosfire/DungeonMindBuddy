@@ -101,6 +101,9 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [storageConfigured, setStorageConfigured] = useState(false);
   const [libraryReady, setLibraryReady] = useState(false);
   const [library, setLibrary] = useState<MediaRecord[]>([]);
+  // Keep upload order separate from the server's creation-time pagination cursor.
+  const [uploads, setUploads] = useState<MediaRecord[]>([]);
+  const visibleImages = [...new Map([...uploads, ...library].map(item => [item.asset_id, item])).values()];
   const [libraryOpen, setLibraryOpen] = useState(initialView === "library");
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
@@ -247,8 +250,9 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     try {
       const image = await port.upload(worldId, file, asMap, controller.signal);
       if (!active()) return;
-      setLibrary(items => [image, ...items.filter(item => item.asset_id !== image.asset_id)]);
-      await reopen(image.asset_id);
+      setUploads(items => [image, ...items.filter(item => item.asset_id !== image.asset_id)]);
+      const page = await port.list('', worldId).catch(() => null);
+      if (active() && page) setLibrary(page.items);
     } catch (reason) {
       if (active()) setError(reason instanceof Error ? reason.message : 'Upload failed. Try again.');
     } finally {
@@ -341,9 +345,10 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         <p>PNG, JPEG or WebP up to 10 MB. Uploaded to your private World library.</p>
       </>}
       {uploading ? <p role="status">Uploading…</p> : libraryBusy && <p role="status">Loading images…</p>}
-      {library.length === 0 && !libraryBusy && !uploading && <p>No images yet.</p>}
-      <div className="media-image-wizard__grid">{library.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
-        <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : 'Not yet on CDN'}</span>
+      {visibleImages.length === 0 && !libraryBusy && !uploading && <p>No images yet.</p>}
+      {uploads.length > 0 && !uploading && <p role="status">Latest upload shown first. Select it to preview and place.</p>}
+      <div className="media-image-wizard__grid">{visibleImages.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
+        <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : record.provenance.origin === 'import' ? 'Private' : 'Not yet on CDN'}</span>
       </button>)}</div>
       {library.length > 0 && <button type="button" disabled={libraryBusy || uploading} onClick={() => openLibrary(true)}>More images</button>}
       </section>}
