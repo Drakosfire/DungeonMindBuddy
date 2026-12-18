@@ -1392,7 +1392,7 @@ describe("World session-copy projection", () => {
     render(<PlaySurfacePage />);
     await screen.findByTestId("play-workspace-current");
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    for (const name of ["Scene encounter", "Rules Lookup", "Statblocks", "Prepared tables", "Images"]) {
+    for (const name of ["Scene encounter", "Rules Lookup", "Statblocks", "Prepared tables", "Image Library"]) {
       expect(toolbar.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
     }
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
@@ -1408,7 +1408,7 @@ describe("World session-copy projection", () => {
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
     await user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
-    await user.click(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Images" }));
+    await user.click(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Image Library" }));
     expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Scene text" })).toHaveTextContent("Hall prose.");
     expect(toolbar.getByRole("button", { name: "Toolbox", exact: true })).toHaveAttribute("aria-expanded", "false");

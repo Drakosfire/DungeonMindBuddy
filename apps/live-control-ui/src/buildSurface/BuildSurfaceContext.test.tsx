@@ -406,7 +406,7 @@ it("sends image intent from the surface navbar",async()=>{
   sessionMock.current=makeSession();renderBuildContext();
   const dispatch=vi.spyOn(window,"dispatchEvent");
   fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
-  await userEvent.click(screen.getByRole("button",{name:"Images"}));
+  await userEvent.click(screen.getByRole("button",{name:"Image Library"}));
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({type:"dmb:build-studio-action",detail:"image"}));dispatch.mockRestore();
 });
 
@@ -417,7 +417,7 @@ it.each([false, true])("enables guest Images only when released (enabled=%s)", e
   sessionMock.current = makeSession();
   renderBuildContext();
   fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
-  expect(screen.getByRole("button", { name: "Images" }).hasAttribute("disabled")).toBe(!enabled);
+  expect(screen.getByRole("button", { name: "Image Library" }).hasAttribute("disabled")).toBe(!enabled);
   guest.mockRestore();
   vi.unstubAllEnvs();
 });
@@ -425,7 +425,7 @@ it.each([false, true])("enables guest Images only when released (enabled=%s)", e
 it("disables node linking when no reference tool is published even for an editable page",()=>{
  sessionMock.current=makeSession();renderBuildContext();
   fireEvent.click(screen.getByRole("button", {name:"Toolbox"}));
- expect(screen.getByRole("button",{name:"Images"})).toBeEnabled();
+ expect(screen.getByRole("button",{name:"Image Library"})).toBeEnabled();
  expect(screen.getByRole("button",{name:"Link existing node"})).toBeDisabled();
 });
 
@@ -434,7 +434,7 @@ it("returns keyboard focus to the toolbox on Escape", async () => {
   renderBuildContext();
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", {name:"Toolbox"});
-  expect(screen.queryByRole("button", {name:"Images"})).toBeNull();
+  expect(screen.queryByRole("button", {name:"Image Library"})).toBeNull();
   trigger.focus();
   await user.keyboard("{Enter}");
   await user.tab();

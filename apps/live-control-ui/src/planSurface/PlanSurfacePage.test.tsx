@@ -5503,9 +5503,9 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: clickedPosition, inside: 0 });
   if (cards) act(() => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
   if (entry === "navbar") {
-    await openPlanToolboxTab("Images");
+    await openPlanToolboxTab("Image Library");
     const studio = await screen.findByLabelText("Synthetic Image Studio");
-    await openPlanToolboxTab("Images");
+    await openPlanToolboxTab("Image Library");
     expect(screen.getByLabelText("Synthetic Image Studio")).toBe(studio);
   } else {
     fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
@@ -5572,7 +5572,7 @@ Second body.
   expect(editor.getJSON()).toEqual(before);expect(prepare).not.toHaveBeenCalled();
   expect(screen.queryByText("Plan and Agent details")).not.toBeInTheDocument();
   const {planCardRange}=await import("./planCardEditing");
-  await openPlanToolboxTab("Images");
+  await openPlanToolboxTab("Image Library");
   await screen.findByLabelText("Synthetic Image Studio");
   vi.spyOn(editor.view,"posAtCoords").mockReturnValue({pos:planCardRange(editor.state.doc,"scene:a")!.from+1,inside:0});
   const placing=mediaWizardCapture.props.onChoose({asset_id:assetId,state:"ready"},{prompt:"Saved map"},{mode:"click",signal:new AbortController().signal});
@@ -5685,7 +5685,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   expect(document.querySelectorAll('[data-guided-control~="image"]')).toHaveLength(1);
   expect(document.querySelector('[data-guided-control~="image"]')).toBe(toolbox);
   const tools = within(screen.getByRole("navigation", { name: "Toolbox tools" }));
-  for (const name of ["Rules Lookup", "Statblocks", "Scene encounter", "Sources", "Images"]) {
+  for (const name of ["Rules Lookup", "Statblocks", "Scene encounter", "Sources", "Image Library"]) {
     expect(tools.getByRole("button", { name, exact: true })).toBeEnabled();
   }
   await screen.findByRole("region", { name: "Rules lookup", exact: true });

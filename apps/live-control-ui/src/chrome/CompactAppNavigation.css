@@ -85,7 +85,7 @@
 .app-nav-document:empty,
 .app-nav-primary-actions:empty { display: none; }
 .app-nav-primary-actions { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
-.app-site-nav--compact :is(.app-nav-tour, .app-nav-primary-actions [aria-haspopup="dialog"], .app-nav-world-context > button, .app-world-selector > button, .app-world-graph-status__trigger) {
+.app-site-nav--compact :is(.app-nav-tour, .app-nav-images, .app-nav-primary-actions [aria-haspopup="dialog"], .app-nav-world-context > button, .app-world-selector > button, .app-world-graph-status__trigger) {
   box-sizing: border-box;
   min-height: 32px;
   padding: .35rem .55rem;
@@ -234,6 +234,7 @@
   .app-nav-world-context .app-world-selector > button { max-width: 16vw; }
 }
 
+.app-site-nav--compact .app-nav-images,
 .app-site-nav--compact .app-nav-world-context > button {
   display: inline-grid;
   place-items: center;
@@ -247,7 +248,7 @@
 .app-nav-utilities .app-nav-appearance { cursor: pointer; }
 .app-nav-account > summary { border-radius: 50%; }
 .app-nav-guest-world { max-width: 18vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.app-nav-utilities :is(.app-nav-appearance, .app-world-graph-status__trigger, .surface-navbar-icon--toolbox, .document-window-open, .app-nav-world-context > button):not(:hover, :focus-visible, [aria-expanded=true]) {
+.app-nav-utilities :is(.app-nav-images, .app-nav-appearance, .app-world-graph-status__trigger, .surface-navbar-icon--toolbox, .document-window-open, .app-nav-world-context > button):not(:hover, :focus-visible, [aria-expanded=true]) {
   background: transparent;
   border-color: transparent;
 }
