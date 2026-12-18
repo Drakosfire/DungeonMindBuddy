@@ -340,7 +340,15 @@ def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES) -> bytes:
+async def _read_bounded_request_body(
+    request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES,
+    report_size_limit: bool = False,
+) -> bytes:
+    def too_large():
+        if report_size_limit:
+            return HTTPException(413, "Upload exceeds the size limit.")
+        return _invalid_world_request_body()
+
     content_lengths = request.headers.getlist("content-length")
     if len(content_lengths) > 1:
         raise _invalid_world_request_body()
@@ -351,7 +359,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
             raise _invalid_world_request_body()
         declared_length = int(raw_length)
         if declared_length > max_bytes:
-            raise _invalid_world_request_body()
+            raise too_large()
 
     transfer_encodings = request.headers.getlist("transfer-encoding")
     if len(transfer_encodings) > 1 or (declared_length is not None and transfer_encodings):
@@ -363,7 +371,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
     try:
         async for chunk in request.stream():
             if len(body) + len(chunk) > max_bytes:
-                raise _invalid_world_request_body()
+                raise too_large()
             body.extend(chunk)
     except HTTPException:
         raise
@@ -380,6 +388,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
 
 PLAYERS_PATH = "/api/live/worlds/{world_id}/players"
 PLAYER_IMPORT_PATH = PLAYERS_PATH + "/extract"
+PLAYER_PREVIEW_PATH = PLAYERS_PATH + "/reading/upload"
 BUILD_PDF_SOURCES_PATH = "/api/live/agent/worlds/{world_id}/build-pdf-sources"
 IMAGE_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import"
 MAP_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import-map"
@@ -721,7 +730,7 @@ def install_hosted_request_boundary(
         try:
             # These upload handlers stream and bound opaque bytes after World
             # and Origin authorization.
-            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH, MAP_IMPORT_PATH, PLAYERS_PATH, PLAYER_IMPORT_PATH}:
+            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH, MAP_IMPORT_PATH, PLAYERS_PATH, PLAYER_IMPORT_PATH, PLAYER_PREVIEW_PATH}:
                 requested_world_ids = _query_world_ids(request)
             else:
                 # Sealed Worldbuilding plans include both managed and native IDs.

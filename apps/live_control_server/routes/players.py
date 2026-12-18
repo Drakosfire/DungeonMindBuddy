@@ -5,7 +5,7 @@ import json
 from hashlib import sha256
 from contextlib import contextmanager
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, ValidationError
@@ -258,6 +258,36 @@ async def save_sheet(request: Request, response: Response, world_id: str):
     return await run_in_threadpool(save, request, world_id, raw, binary)
 
 
+async def _uploaded_pdf(request):
+    if request.headers.getlist("content-type") != [
+        "application/pdf"
+    ] or request.headers.get("content-encoding"):
+        raise HTTPException(415, "Expected an uncompressed PDF")
+    return await hosted_auth._read_bounded_request_body(
+        request, max_bytes=20 * 1024 * 1024, report_size_limit=True
+    )
+
+
+@router.post("/reading/upload")
+async def preview_upload(request: Request, response: Response, world_id: str):
+    """Preview only. Saved revisions are interpreted again from stored bytes."""
+    await run_in_threadpool(require_build_pdf_access, request, world_id)
+    pdf = await _uploaded_pdf(request)
+
+    def preview():
+        with authorized(request, world_id) as (_, scope, version):
+            validate_pdf(pdf)
+            draft = str(uuid4())
+            source = Source(managed_world=scope.world_id, native_world=scope.native_world_id,
+                            pc="draft:" + draft, draft=draft, sha256=sha256(pdf).hexdigest())
+            original = interpret(extract_evidence(pdf, source))
+            return dict(binding_version=version, reading=original.reading,
+                        exceptions=original.exceptions)
+
+    response.headers["Cache-Control"] = "no-store"
+    return await run_in_threadpool(preview)
+
+
 @router.post("/extract")
 async def extract_sheet(request: Request, response: Response, world_id: str):
     from apps.live_control_server.services import player_import
@@ -267,13 +297,7 @@ async def extract_sheet(request: Request, response: Response, world_id: str):
             return scope, version
 
     scope, version = await run_in_threadpool(access)
-    if request.headers.getlist("content-type") != [
-        "application/pdf"
-    ] or request.headers.get("content-encoding"):
-        raise HTTPException(415, "Expected an uncompressed PDF")
-    pdf = await hosted_auth._read_bounded_request_body(
-        request, max_bytes=20 * 1024 * 1024
-    )
+    pdf = await _uploaded_pdf(request)
     count = await run_in_threadpool(validate_pdf, pdf)
 
     async def recheck():
