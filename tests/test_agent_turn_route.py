@@ -3904,6 +3904,7 @@ def test_plan_resolver_fails_stale_pin_before_agent_dispatch(monkeypatch: Any) -
 
     assert exc_info.value.code == "plan_revision_changed"
     assert exc_info.value.status_code == 409
+    assert exc_info.value.provider_dispatched is False
 
 
 def test_plan_agent_route_dispatches_only_atomic_committed_content(
@@ -4039,6 +4040,13 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail["code"] == "plan_revision_changed"
+    assert exc_info.value.detail["plan_context_failure"] == {
+        "schema": "dmb_plan_world_graph_context_failure_v1",
+        "status": "pre_dispatch_failed",
+        "failure_code": "plan_revision_changed",
+        "provider_dispatched": False,
+        "automatic_downgrade": False,
+    }
     assert runtime.invocations == []
     assert not (tmp_path / "sessions" / "hermes_thread_pointers.json").exists()
 

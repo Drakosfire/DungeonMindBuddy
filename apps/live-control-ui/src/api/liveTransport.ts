@@ -1480,6 +1480,7 @@ function parseWorldGraphErrorFields(body: {
 }
 
 const PLAN_GRAPH_PREDISPATCH_FAILURE_HTTP_STATUS: Readonly<Record<string, number>> = Object.freeze({
+  plan_revision_changed: 409,
   managed_world_unresolved: 404,
   native_binding_invalid: 409,
   graph_revision_unavailable: 409,

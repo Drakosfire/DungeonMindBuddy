@@ -59,6 +59,8 @@ import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { continueWorldTurn, postWorldQuestion, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn } from "../api/worldTurnApi";
+import { worldTurnStreamError } from "../api/liveTransport";
+import { ConstructionStreamError } from "../api/buildConstructionStream";
 import { getWorldTurnOutcome, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldGraphSourceAnchorRead } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
@@ -3183,8 +3185,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
       if (validReply) {
         if (deferKey) fireEvent.click(screen.getByRole("button", {name:"Switch Plan document"}));
         const post = vi.mocked(postWorldPlanAgentTurn);
-        // Stop at dispatch so the first saved fixture cannot be reused as a second receipt.
-        if (!deferKey) post.mockImplementationOnce(() => new Promise<never>(() => {}));
+        if (!deferKey) post.mockRejectedValueOnce(worldTurnStreamError(new ConstructionStreamError(409, {
+          code: "plan_revision_changed", plan_context_failure: {
+            schema: "dmb_plan_world_graph_context_failure_v1", status: "pre_dispatch_failed",
+            failure_code: "plan_revision_changed", provider_dispatched: false, automatic_downgrade: false,
+          },
+        })));
         fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target:{value:"Follow-up"}});
         const send = screen.getByRole("button", {name:"Send message"});
         await waitFor(() => expect(send).toBeEnabled());
@@ -3198,6 +3204,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
         await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
         expect(post.mock.calls[1]![0].primary_work).toEqual(post.mock.calls[0]![0].primary_work);
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(1);
+        await screen.findByText(/The saved Plan changed. Refresh the Plan/);
+        expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Follow-up");
+        expect(Object.keys(localStorage).filter(k => k.startsWith("dmb:world-plan-pending-ask:v1:"))).toEqual([]);
       }
     } else {
       expect(work).not.toHaveTextContent("committed Plan revision");
