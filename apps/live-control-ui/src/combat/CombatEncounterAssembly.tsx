@@ -97,7 +97,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   }
   async function selectAccepted(choice: AcceptedCombatMechanicsChoice) {
     const generation = ++selectionGeneration.current;
-    setSelected(null); setPreviewing(true); setSnapshot(null); setError(null);
+    setPreviewing(true); setError(null);
     try {
       const result = await previewAcceptedCombatMechanics(worldId, {draft_id:choice.draft_id, draft_version:choice.draft_version});
       if (!alive.current || selectionGeneration.current !== generation) return;
@@ -105,7 +105,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
         || result.draft_id !== choice.draft_id || result.draft_version !== choice.draft_version) {
         throw new Error('Mechanics preview did not match the selected saved draft.');
       }
-      setSnapshot(result); setName(choice.name);
+      setSelected(null); setSnapshot(result); setName(choice.name);
     } catch (caught) { if (alive.current && selectionGeneration.current === generation) setError(String(caught)); }
     finally { if (alive.current && selectionGeneration.current === generation) setPreviewing(false); }
   }

@@ -218,6 +218,23 @@ it('selects accepted mechanics without World discovery and adds independent copi
   expect(screen.getByLabelText('Combatant AC')).toHaveValue(12);
   expect(screen.getByLabelText('Combatant HP')).toHaveValue(28);
 });
+it('replaces a selected World creature only after verifying a saved statblock', async () => {
+  vi.mocked(mechanicsApi.listAcceptedCombatMechanics).mockResolvedValue({choices:[acceptedChoice],nextOffset:null});
+  vi.spyOn(mechanicsApi,'previewAcceptedCombatMechanics')
+    .mockResolvedValueOnce({...directMechanics,draft_version:3}).mockResolvedValueOnce(directMechanics);
+  const {onAdd} = await selectAssociated();
+  const wolf = await screen.findByRole('button',{name:'Saved Wolf Statblock'});
+  await userEvent.click(wolf);
+  expect(await screen.findByRole('alert')).toHaveTextContent('did not match');
+  expect(screen.getByRole('button',{name:'Load associated mechanics'})).toBeEnabled();
+  expect(screen.getByLabelText('Combatant name')).toHaveValue('World Scout');
+  await userEvent.click(wolf);
+  await screen.findByDisplayValue('Saved Wolf');
+  expect(screen.queryByRole('button',{name:'Load associated mechanics'})).toBeNull();
+  await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+  expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics});
+});
+
 it('rejects foreign or stale direct previews without changing entered name',async()=>{
   vi.spyOn(mechanicsApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[acceptedChoice],nextOffset:null});
   vi.spyOn(mechanicsApi,'previewAcceptedCombatMechanics').mockResolvedValue({...directMechanics,draft_version:3});
