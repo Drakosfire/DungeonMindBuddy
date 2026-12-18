@@ -2,7 +2,8 @@ import {isCombatantInAction} from "./combatTurn";
 import type {ReactNode} from 'react';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 
-export function CombatRosterTable({draft, renderRow}: {
+export function CombatRosterTable({draft, renderRow, footer}: {
+  footer?: ReactNode;
   draft: CombatEncounterDraft;
   renderRow: (entity: CombatEntity) => ReactNode;
 }) {
@@ -17,5 +18,6 @@ export function CombatRosterTable({draft, renderRow}: {
       {[...participating, ...waiting, ...defeated].map(entity => renderRow(entity))}
       </tbody>
     </table>
+    {footer}
   </div>;
 }

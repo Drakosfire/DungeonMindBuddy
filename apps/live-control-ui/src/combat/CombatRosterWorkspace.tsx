@@ -13,7 +13,8 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({draft, renderRow, corpusScope}: {
+export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
+  footer?: ReactNode;
   draft: CombatEncounterDraft;
   renderRow: (entity: CombatEntity, projection: CombatProjectionControl) => ReactNode;
   corpusScope?: {worldId: string; encounterId: string};
@@ -99,7 +100,7 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope}: {
             aria-label={`Projected statblock for ${selected?.name}`}>
             {sheet}
           </aside>)}
-      <CombatRosterTable draft={draft}
+      <CombatRosterTable footer={footer} draft={draft}
         renderRow={entity => renderRow(entity, {
           available: Boolean(entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
