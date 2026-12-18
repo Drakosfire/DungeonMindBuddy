@@ -114,7 +114,7 @@ describe("CombatRosterModule", () => {
     return screen.getByRole("dialog", {name: `Edit ${name}`});
   }
 
-  function mount(toolbar?: HTMLDivElement) {
+  function mount(toolbar?: HTMLDivElement, resumeLast = false) {
     let worldId = "elderwyld";
     vi.spyOn(selectedWorld, "useSelectedWorld").mockImplementation(() => ({
       kind: "managed",
@@ -122,15 +122,47 @@ describe("CombatRosterModule", () => {
       name: worldId === "elderwyld" ? "Elderwyld" : "Conks and Cons",
       documentId: null,
     }));
-    const view = render(<CombatRosterModule toolbar={toolbar} />);
+    const view = render(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
     return {
       ...view,
       setWorld(nextWorldId: string) {
         worldId = nextWorldId;
-        view.rerender(<CombatRosterModule toolbar={toolbar} />);
+        view.rerender(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
       },
     };
   }
+
+  it('resumes the remembered encounter only in its World and skips stale selections', async () => {
+    const saved = record();
+    localStorage.setItem(combatSelectionKey(saved.world_id), saved.encounter_id);
+    localStorage.setItem(combatSelectionKey('another'), 'missing');
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([saved]);
+    const read = vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(saved);
+    const view = mount(undefined, true);
+    expect(await screen.findByLabelText('Encounter title')).toHaveValue(saved.draft.title);
+    view.setWorld('another');
+    await screen.findByLabelText('New encounter title');
+    expect(screen.queryByLabelText('Encounter title')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps other encounters accessible when a remembered manual encounter is locked', async () => {
+    const manual = {...manualCombatRecord(), world_id: 'elderwyld', encounter_id: 'locked'};
+    const other = record();
+    localStorage.setItem(combatSelectionKey('elderwyld'), manual.encounter_id);
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([manual, other]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValueOnce(manual).mockResolvedValue(other);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const lock = navigator.locks.request(combatRecoveryKey('elderwyld', manual.encounter_id), {ifAvailable:true}, () => held);
+    try {
+      mount(undefined, true);
+      expect(await screen.findByRole('alert')).toHaveTextContent('another view');
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'), other.encounter_id);
+      await userEvent.click(screen.getByRole('button', {name:'Open'}));
+      expect(await screen.findByLabelText('Encounter title')).toHaveValue(other.draft.title);
+    } finally { release(); await lock; }
+  });
 
   it.each([false, true])("uses the standalone header without duplicating editor controls (custom=%s)", async custom => {
     const initial = custom ? {...manualCombatRecord(), world_id: "elderwyld"} : record();

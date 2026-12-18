@@ -17,10 +17,10 @@ import {ManualCombatRosterTable} from './ManualCombatRosterTable';
 
 const copy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T;
 
-type Props={toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
+type Props={onOpenError?:(message:string)=>void;toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
 
 /** One recovery/Save owner; parent hosts retain committed records only. */
-export function ManualCombatEditor({toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
+export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
   const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
   const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
   const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
@@ -43,7 +43,10 @@ export function ManualCombatEditor({toolbar,record,scope,onSaved,onBlocked,exter
       if(!alive.current||lifetime.current!==epoch)return;
       setRecovery(result.recovery);setReady(true);
       if(result.committedMatch)setMessage('The submitted Save is committed. Later edits remain available to recover.');
-    }).catch(caught=>{if(alive.current&&lifetime.current===epoch)setError(String(caught));});
+    }).catch(caught=>{if(alive.current&&lifetime.current===epoch) {
+        if (onOpenError) onOpenError(String(caught));
+        else setError(String(caught));
+      }});
     return ()=>{alive.current=false;lifetime.current++;session.close();};
   },[]);
   useLayoutEffect(()=>{
