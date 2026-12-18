@@ -146,6 +146,6 @@ it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
     reader.onerror=()=>reject(reader.error);
     reader.readAsArrayBuffer(body);
   });
-  expect(sent.slice(0,line.length)).toEqual(line);
-  expect(sent.slice(line.length,line.length+8)).toEqual(bytes.slice(0,8));
+  expect(line.every((value,i)=>sent[i]===value)).toBe(true);
+  expect(bytes.every((value,i)=>sent[line.length+i]===value)).toBe(true);
 });
