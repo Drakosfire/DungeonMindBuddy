@@ -266,3 +266,36 @@ def test_truncated_jpeg_cannot_enter_catalog(database):
     with pytest.raises(ApplicationStateValidationError):
         media.stage_image(truncated, "truncated-owner", {}, dsn=database)
     assert not media.list_assets("truncated-owner", dsn=database)
+
+
+def test_media_removal_blocks_current_card_and_concurrent_link(database):
+    from application_state.media_deletion import guard_links, removal
+    from application_state.unit_of_work import unit_of_work
+
+    image = media.stage_image(png(), "hosted_world:managed", {})
+    asset = image["asset_id"]
+    args = asset, image["owner_id"], image["created_at"], "staged"
+    markdown = f"![Map](dmb-media:{asset})"
+    doc = uuid4()
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id, name, source_root_relpath, created_at, owner_subject, revision)
+            VALUES ('managed', 'Managed', 'corpus/managed', 'fixture', 'owner', 1)""")
+        conn.execute("""INSERT INTO content.work_object
+            (work_object_id,kind,campaign_id,world_id,title,status,object_revision,created_at,updated_at)
+            VALUES (%s,'plan',NULL,'managed','North door','active',1,now(),now())""", (doc,))
+        conn.execute("""INSERT INTO content.working_copy
+            (work_object_id,markdown,content_sha256,working_copy_revision,updated_at)
+            VALUES (%s,%s,%s,1,now())""", (doc, markdown, "a"*64))
+    with pytest.raises(ApplicationStateConflictError, match="North door"):
+        with removal(*args):
+            pytest.fail("Linked card allowed deletion")
+    with unit_of_work() as conn:
+        conn.execute("DELETE FROM content.working_copy WHERE work_object_id=%s", (doc,))
+    with removal(*args):
+        with unit_of_work() as conn:
+            conn.execute("SET LOCAL lock_timeout = '100ms'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                guard_links(conn, markdown)
+    with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="removed"):
+        guard_links(conn, markdown)

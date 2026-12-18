@@ -116,6 +116,9 @@ def save_graph_depiction(
         )
         authorize(conn)
         if asset_id is not None:
+            from application_state.media_deletion import guard_asset
+
+            guard_asset(conn, asset_id)
             retained = conn.execute(
                 """SELECT 1 FROM media.asset AS asset JOIN media.storage AS storage USING (asset_id)
                    WHERE asset.asset_id = %s AND asset.owner_id = %s AND storage.state IN ('staged', 'ready')""",

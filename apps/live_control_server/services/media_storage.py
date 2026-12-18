@@ -141,3 +141,30 @@ async def _save_pending(
     if authorize_write is not None:
         authorize_write()
     return saved
+
+
+async def remove_public_copy(row: dict, *, client: httpx.AsyncClient | None = None) -> None:
+    """Only remove the provider object proven by this asset's original receipt."""
+    account, token = _configuration()
+    receipt = row["receipt"]
+    if receipt["account_id"] != account or receipt["object_id"] != _object_id(row):
+        raise ApplicationStateIntegrityError("The public image account or identifier changed.")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/images/v1/{_object_id(row)}"
+    headers = {"Authorization": "Bearer " + token}
+    transport = nullcontext(client) if client else httpx.AsyncClient(timeout=15, follow_redirects=False)
+    try:
+        async with transport as active:
+            found = await active.get(url, headers=headers)
+            if found.status_code == 404 and any(
+                error.get("code") == 5404 for error in found.json().get("errors", [])
+            ):
+                return  # A prior attempt removed this exact object before local cleanup.
+            if _verified_receipt(found, row, account) != receipt:
+                raise ApplicationStateIntegrityError("The public image no longer matches its receipt.")
+            removed = await active.delete(url, headers=headers)
+            removed.raise_for_status()
+            if removed.json().get("success") is True:
+                return
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        pass
+    raise MediaStorageUnavailable("Could not confirm public deletion. The private original is still available.")

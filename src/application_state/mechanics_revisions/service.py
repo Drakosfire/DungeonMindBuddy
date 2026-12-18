@@ -99,6 +99,11 @@ def claim(record: RevisionOperation, *, authorize=None, pdf_artwork=None):
         if conn.execute("SELECT 1 FROM mechanics_revision.operation WHERE statblock_id=%s AND state IN ('prepared','outcome_unknown') LIMIT 1",(record.base.statblock_id,)).fetchone():
             raise ApplicationStateConflictError('An unresolved Save must be recovered before a new revision')
         if authorize is not None:authorize()
+        portrait = record.request_body["accepted_through"].get("buddy_portrait_asset_id")
+        if portrait:
+            from application_state.media_deletion import guard_asset
+
+            guard_asset(conn, UUID(str(portrait)))
         review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
         if review is not None:
             require_writable_reviews(conn, record.world_id, review["regions"])
