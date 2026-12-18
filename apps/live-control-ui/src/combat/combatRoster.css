@@ -294,11 +294,10 @@
 .combat-roster-workspace .combat-roster-table thead th:nth-child(2) { width:3rem; }
 .combat-roster-workspace .combat-roster-table thead th:nth-child(3) { width:30%; }
 .combat-roster-workspace .combat-roster-table thead th:nth-child(4) { width:3rem; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:10rem; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:4rem; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:13%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:auto; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(9) { width:6rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:11rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:13%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:auto; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:6rem; }
 .combat-roster-workspace .combat-roster-table tbody tr { background:var(--ui-background-chrome); }
 .combat-roster-workspace .combat-roster-table tbody .combat-roster-active-row {
   background:color-mix(in srgb, var(--ui-accent-action) 16%, var(--ui-background-app));
@@ -327,7 +326,7 @@
 .combat-roster-hp-meter::-webkit-meter-bar { background:var(--ui-background-app); border:0; height:.4rem; }
 .combat-roster-hp-meter::-webkit-meter-optimum-value { background:#60b972; border-radius:999px; }
 .combat-roster-hp-meter::-moz-meter-bar { background:#60b972; border-radius:999px; }
-.combat-roster-workspace :is(.combat-roster-quick-adjust,.combat-roster-row-actions) > button {
+.combat-roster-workspace .combat-roster-row-actions > button {
   padding:.15rem .38rem;
   margin:.1rem;
 }
@@ -374,7 +373,7 @@
     grid-template-columns:minmax(0,.65fr) minmax(0,.65fr) minmax(0,1.3fr) minmax(0,1.4fr);
     grid-template-areas:
       "order participant participant actions"
-      "initiative defense health adjust"
+      "initiative defense health health"
       "conditions conditions conditions conditions"
       "notes notes notes notes";
     border-radius:var(--ui-radius-md);
@@ -386,7 +385,6 @@
   .combat-roster-participant { grid-area:participant; }
   .combat-roster-defense { grid-area:defense; }
   .combat-roster-health { grid-area:health; }
-  .combat-roster-quick-adjust { grid-area:adjust; }
   .combat-roster-condition-list { grid-area:conditions; }
   .combat-roster-note-preview { grid-area:notes; }
   .combat-roster-row-actions { grid-area:actions; }
@@ -452,20 +450,19 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 
 .combat-inline-actor { display:flex; align-items:center; gap:.15rem; flex-wrap:wrap; }
 .combat-inline-actor input { flex:1 1 7rem; text-overflow:ellipsis; }
-.combat-roster-workspace .combat-inline-actor .combat-turn-control {
-  padding:0 .25rem; min-height:1.65rem; font-size:.75rem; color:inherit;
-  background:transparent; border:1px solid var(--ui-border-subtle); border-radius:.4rem;
+.combat-roster-table .combat-inline-hp .combat-hp-divider {
+  background:transparent; color:inherit; border:0; padding:0; width:1.5rem; min-height:1.6rem;
 }
+.combat-roster-table .combat-hp-divider:is(:hover,:focus-visible) { background:var(--ui-border-subtle); }
 .combat-roster-table .combat-sheet svg { vertical-align:middle; }
 .combat-roster-workspace .combat-roster-table button.combat-sheet:is([aria-pressed=true],:hover) { color:var(--ui-accent-action); }
 @container (width > 48rem) {
   .combat-roster-workspace .combat-roster-table { min-width:61rem; }
   .combat-roster-workspace .combat-roster-table :is(th,td) { padding:.2rem; }
   .combat-inline-actor { flex-wrap:nowrap; }
-  .combat-roster-workspace .combat-inline-actor > :is(select,button) { flex:none; }
+  .combat-roster-workspace .combat-inline-actor > select { flex:none; }
   .combat-roster-workspace .combat-roster-table .combat-order button { display:inline-block; width:2rem; }
-  .combat-roster-workspace .combat-roster-table :is(.combat-order,.combat-roster-quick-adjust,.combat-roster-row-actions) { white-space:nowrap; }
-  .combat-roster-workspace .combat-roster-quick-adjust > button { width:1.6rem; min-height:1.75rem; padding:0; }
+  .combat-roster-workspace .combat-roster-table :is(.combat-order,.combat-roster-row-actions) { white-space:nowrap; }
   .combat-roster-workspace .combat-roster-table textarea { resize:none; height:1.95rem; }
   .combat-roster-health .combat-inline-hp { display:inline-flex; width:55%; vertical-align:middle; }
   .combat-roster-health label.combat-inline-hp { width:45%; box-sizing:border-box; padding:0; }
