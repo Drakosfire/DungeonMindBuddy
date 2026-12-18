@@ -104,3 +104,26 @@ def test_two_writers_cannot_fork_history(application_state_dsn):
         results = list(pool.map(save, [10, 11]))
     assert results.count(None) == 1
     assert history(scope, "pc1") == [result for result in results if result]
+
+
+def test_reservation_precedes_graph_dispatch(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from application_state.player_sheets import reserve
+
+    scope = Scope(world_id="test", native_world_id="one")
+    key = uuid4()
+    ready = Barrier(2, timeout=10)
+
+    def attempt(digest):
+        ready.wait()
+        try:
+            reserve(scope, key, digest)
+            return digest
+        except ApplicationStateConflictError:
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(attempt, ["create", "link"]))
+    assert results.count(None) == 1
+    reserve(scope, key, next(result for result in results if result))

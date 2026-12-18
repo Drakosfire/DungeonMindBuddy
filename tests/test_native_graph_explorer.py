@@ -2007,7 +2007,18 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
             raise players.ApplicationStateError("Interrupted")
         return {"pc_id": calls[-1]}
 
+    from application_state.errors import ApplicationStateConflictError
+    reservations = {}
+
+    def reserve(scope, key, digest):
+        if reservations.setdefault(key, digest) != digest:
+            raise ApplicationStateConflictError("Conflict")
+
+    monkeypatch.setattr(players.store, "reserve", reserve)
     monkeypatch.setattr(players.store, "append", append)
+    bad = payload | {"sheet": payload["sheet"] | {"skills": {"bad\0key": 3}}}
+    assert x.client.post(path, json=bad).status_code == 422
+    assert not reservations
     invalid = x.client.post(path, json=payload | {"pdf": "JVBERi0="})
     assert invalid.status_code == 422 and not calls
     interrupted = x.client.post(path, json=payload)
@@ -2021,3 +2032,22 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
     linked = payload | {"pc_id": calls[0], "operation_id": str(uuid4())}
     assert x.client.post(path, json=linked).status_code == 200
     assert x.client.post(path, json=linked | {"pc_id": "foreign"}).status_code == 409
+    assert x.client.post(path, json=linked | {"pc_id": None}).status_code == 409
+    assert len(_read(x).json()["graph"]["nodes"]) == 1
+
+
+def test_players_default_world_requires_explicit_adoption(explorer):
+    from apps.live_control_server.routes import players
+
+    x = explorer
+    graph = _read(x).json()["graph"]
+    assert graph["capabilities"]["create_pc"] is False
+    before = _snapshot(x.lane.repo)
+    draft = players.CreatePC(
+        managed_world_id="managed", native_world_id=x.bound["native_world_id"],
+        binding_version=x.bound["binding_version"], expected_revision_id=graph["revision_id"],
+        operation_id=str(uuid4()), kind="create_object", name="Mira",
+    )
+    with pytest.raises(service.NativeGraphExplorerError, match="cannot create player"):
+        service.prepare(draft, x.principal)
+    assert _snapshot(x.lane.repo) == before

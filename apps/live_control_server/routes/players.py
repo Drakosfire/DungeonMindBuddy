@@ -1,6 +1,8 @@
 """Owner-only Players. Only a reviewed character name enters the graph."""
 
 import base64
+import json
+from hashlib import sha256
 from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
@@ -59,7 +61,10 @@ def authorized(request, world_id):
     except graph.NativeGraphExplorerError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     except ApplicationStateError as exc:
-        raise HTTPException(exc.status_code, str(exc)) from None
+        raise HTTPException(
+            exc.status_code,
+            str(exc) if exc.status_code < 500 else "Player storage unavailable",
+        ) from None
 
 
 def check(request, scope, version):
@@ -143,8 +148,13 @@ def create(scope, principal, body):
     # The reviewed request pins the original graph parent even after a lost response.
     result = graph.prepare(draft, principal)
     if result["status"] == "unknown":
-        result = graph.operation(identity, principal, resume=True, expected_request=draft)
-    if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
+        result = graph.operation(
+            identity, principal, resume=True, expected_request=draft
+        )
+    if (
+        result["status"] == "prepared"
+        or result.get("recovery_action") == "retry_confirm"
+    ):
         result = graph.confirm(identity, principal)
     if result["status"] != "committed" or not result.get("created_node_id"):
         raise HTTPException(
@@ -182,6 +192,17 @@ def save(request, world_id, raw):
         ):
             raise HTTPException(409, "World changed. Reopen Players.")
         validate_pdf(pdf)
+        canonical = json.dumps(
+            [
+                principal.subject,
+                body.model_dump(mode="json", exclude={"pdf"}),
+                sha256(pdf).hexdigest(),
+            ],
+            sort_keys=True,
+        )
+        if r"\u0000" in canonical:
+            raise HTTPException(422, "Remove null characters from the sheet.")
+        store.reserve(scope, body.operation_id, sha256(canonical.encode()).hexdigest())
         pc_id = body.pc_id or create(scope, principal, body)
         if not any(
             pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]

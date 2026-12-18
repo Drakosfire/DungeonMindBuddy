@@ -172,3 +172,22 @@ def append(
             (*values, Jsonb(sheet.model_dump(mode="json"))),
         ).fetchone()
         return _snapshot(row)
+
+
+def reserve(scope: Scope, operation_id: UUID, request_hash: str) -> None:
+    """Commit before graph I/O so even an interrupted save pins its inputs."""
+    key = (*scope.params(), operation_id)
+    with checked_unit_of_work() as conn:
+        conn.execute(
+            "INSERT INTO public.player_sheet_save (world_id, native_world_id, operation_id, request_hash) "
+            "VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+            (*key, request_hash),
+        )
+        row = conn.execute(
+            f"SELECT request_hash FROM public.player_sheet_save WHERE {_SCOPE} AND operation_id = %s",
+            key,
+        ).fetchone()
+        if row != (request_hash,):
+            raise ApplicationStateConflictError(
+                "This save ID already belongs to another request."
+            )

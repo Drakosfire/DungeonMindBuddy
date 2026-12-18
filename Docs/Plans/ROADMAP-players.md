@@ -100,3 +100,13 @@ first save), typed sheet and base64 PDF. Omitting the PC ID deliberately
 creates a graph identity. Only its name and classification enter the graph.
 Link by explicit ID when a PC already exists. Retry interrupted saves with
 the exact original payload, including operation ID and parent revision.
+
+Migration `20261218_0254` adds a private operation ledger before the first
+API rollout. It binds the World, actor and exact save inputs before graph
+publication. Retain it during forward recovery to prevent conflicting replays.
+
+A default World may lack PC classification. When `can_create` is false the
+Players UI must offer the existing explicit profile review and confirmation
+(`prepareProfile` then `confirmProfile`), refresh the roster and recheck the
+capability. Never upgrade a World automatically. The existing Build manual
+knowledge panel also supports this review.
