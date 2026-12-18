@@ -27,3 +27,4 @@
 .pc .upload-reading label{display:block;margin-top:.8em;color:var(--ui-text-on-paper)}
 .pc .pc-review-item{padding-block:.6em;border-block-end:1px solid var(--line)}
 .pc-review-item small{display:block}
+.pc-combat-reference{max-height:44vh;overflow:auto;white-space:normal;text-align:left;padding:.75em;background:#faecd6;color:#39281c;border-radius:.4em}

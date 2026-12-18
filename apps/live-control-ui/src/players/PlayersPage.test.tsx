@@ -564,3 +564,33 @@ it("keeps swapped costs paired with same-name pool passages",()=>{
   b.interpretation.links[1].facts[0].value=2;
   expect(compareReadings(a,b)[0]).toMatchObject({kind:"Interpretation changed",before:{name:"Beacon"}});
 });
+
+import {CombatReference} from "./CombatReference";
+
+it("opens the pinned combat revision on demand and refuses mismatched sources",async()=>{
+  const api=await import("./api");
+  const read=vi.mocked(api.readCharacter);
+  const pin={native_world_id:"space",pc_id:"one",operation_id:"op1",revision:2,initiative_bonus:0};
+  vi.mocked(roster).mockResolvedValue({...data,sheets:records});
+  const reading=comparison(2,"Signals");
+  reading.view.groups[0].entries=["0","2"];
+  reading.interpretation.links.push({id:"r",from:"0",to:"2",kind:"requires",facts:[]});
+  read.mockClear().mockResolvedValueOnce({reading,base:"v",exceptions:[]});
+  const view=render(<CombatReference world="test" pin={pin}/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(/Show sheet reference/));
+  expect(await screen.findByText(/Remaining uses are unknown/)).toBeVisible();
+  expect(read).toHaveBeenCalledWith("test",expect.anything(),records[1],false,expect.anything());
+  fireEvent.click(screen.getByText("Beacon"));
+  const ability=within(screen.getByText("Beacon").closest("details")!);
+  fireEvent.click(await ability.findByText("Beacon spends Signal Flint"));
+  expect(await ability.findByText("amount · 2")).toBeVisible();
+  expect(ability.getByText("Beacon requires Signal Flint")).toBeVisible();
+  expect(ability.getByText("Restore one at sunset")).toBeVisible();
+  for(const wrong of [{native_world_id:"another"},{operation_id:"op2"},{revision:1},{pc_id:"other"}]){
+    view.rerender(<CombatReference world="test" pin={{...pin,...wrong}}/>);
+    await screen.findByText(/Pinned sheet unavailable/);
+    expect(screen.queryByText(/Remaining uses are unknown/)).toBeNull();
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+});
