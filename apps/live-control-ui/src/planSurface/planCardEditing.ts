@@ -393,6 +393,7 @@ export function exportPlanCardMarkdown(
   editor: Editor, source: string, canonical: string,
   scope: CardScope | undefined = planCardScopeKey.getState(editor.state),
   rendered?: { markdown: string; imported: MarkdownImportResult },
+  pendingCards: readonly string[] = [],
 ): { markdown: string; imported?: MarkdownImportResult } {
   if (!scope?.active) return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
   // A second transaction can arrive before React renders the previous edit.
@@ -415,12 +416,22 @@ export function exportPlanCardMarkdown(
     return verifyCardExport(result, canonical, "Could not preserve the Plan context edit.");
   }
 
-  const range = planCardRange(editor.state.doc, scope.sceneId);
+  // While one card has an unfinished edit the writer may also receive edits
+  // to other cards. Patch every touched range, then verify the whole result.
+  let result = source;
+  for (const id of new Set([...pendingCards, scope.sceneId])) {
+    result = replaceCardBody(editor, result, sourceDoc, id);
+  }
+  return verifyCardExport(result, canonical, "The scene edit cannot preserve this document. Open Document.");
+}
+
+function replaceCardBody(editor: Editor, source: string, sourceDoc: PMNode, sceneId: string | null) {
+  const range = planCardRange(editor.state.doc, sceneId);
   if (!range) throw new Error("The selected scene cannot be resolved. Open Document.");
   const nodes = parseMarkdownAst(source).children;
   const markers = nodes.map((node, index) => ({ node, index, parsed: node.type === "html" ? parsePlayableHtmlComment(node.value) : null }))
     .filter(item => item.parsed?.status === "canonical");
-  const matches = markers.filter(item => item.parsed?.status === "canonical" && item.parsed.identity.kind === "scene" && item.parsed.identity.id === scope.sceneId);
+  const matches = markers.filter(item => item.parsed?.status === "canonical" && item.parsed.identity.kind === "scene" && item.parsed.identity.id === sceneId);
   if (matches.length !== 1) throw new Error("The source scene is ambiguous. Open Document.");
   const match = matches[0]!;
   const heading = nodes[match.index + 1];
@@ -429,7 +440,7 @@ export function exportPlanCardMarkdown(
   const end = next?.node.position?.start.offset ?? source.length;
   const body = tiptapJsonToSemanticMarkdown({type:"doc",content:editor.state.doc.slice(range.from,range.to).content.toJSON()}).trimEnd();
   const updatedHeading = editor.state.doc.nodeAt(range.heading)!;
-  const sourceRange = planCardRange(sourceDoc, scope.sceneId);
+  const sourceRange = planCardRange(sourceDoc, sceneId);
   const headingChanged = sourceRange && !updatedHeading.eq(sourceDoc.nodeAt(sourceRange.heading)!);
   const start = heading.position.start.offset;
   const headingMarkdown = headingChanged
@@ -440,6 +451,5 @@ export function exportPlanCardMarkdown(
     : source.slice(0, heading.position.end.offset);
   const scene = prefix + (body ? "\n\n" + body : "");
   // Separate adjacent markers, but match the authoring writer's single final LF.
-  const result = scene + (next ? "\n\n" + source.slice(end) : "\n");
-  return verifyCardExport(result, canonical, "The scene edit cannot preserve this document. Open Document.");
+  return scene + (next ? "\n\n" + source.slice(end) : "\n");
 }
