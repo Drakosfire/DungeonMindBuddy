@@ -19,5 +19,5 @@ export function PlaySessionImageStudio({
   const current = useRef<DocumentMediaState | null>(null);
   current.current = { editor, identity, version, canEdit };
   const bridge = useMemo(() => createDocumentMediaBridge(() => current.current), [identity]);
-  return <DocumentImageStudio bridge={bridge} targetLabel="session copy" onClose={onClose} />;
+  return <DocumentImageStudio initialView="library" bridge={bridge} targetLabel="session copy" onClose={onClose} />;
 }

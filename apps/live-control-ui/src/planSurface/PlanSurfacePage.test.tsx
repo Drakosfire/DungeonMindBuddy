@@ -5504,7 +5504,6 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   if (cards) act(() => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
   if (entry === "navbar") {
     await openPlanToolboxTab("Images");
-    fireEvent.click(await screen.findByRole("button", { name: "View image library", exact: true }));
   } else {
     fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Add image/ }));

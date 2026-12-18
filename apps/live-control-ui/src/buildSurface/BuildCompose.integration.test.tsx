@@ -266,6 +266,8 @@ it('generates and places artwork through the guest Build studio, then saves and 
  const view=render(<ImagePlacementHarness/>);
  await waitFor(()=>expect(session.phase).toBe('ready_clean'));
  act(()=>{window.dispatchEvent(new CustomEvent('dmb:build-studio-action',{detail:'image'}));});
+ expect(await screen.findByRole('tab',{name:'Image library',selected:true})).toBeVisible();
+ fireEvent.click(screen.getByRole('tab',{name:'Generation'}));
  const prompt=await screen.findByLabelText('What would you like to see?');
  fireEvent.change(prompt,{target:{value:'Blue lantern'}});
  await waitFor(()=>expect(screen.getByRole('button',{name:'Generate image'})).toBeEnabled());

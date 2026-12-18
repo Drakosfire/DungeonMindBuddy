@@ -94,6 +94,9 @@ Allow larger text and recovery messages to expand the rows when necessary.
 - Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
   scene encounters, and World statblocks in that drawer. Use the current
   scene and workspace to scope actions from a tool.
+- Toolbox → Images opens Image Studio on Image library. Generation shares
+  the same window and draft. Keep contextual prompts on Generation and
+  require an explicit Generate action before submitting.
 - On entry at 600 px or narrower, show the current surface label and keep the
   route list closed behind the compass. Keep World and account controls visible.
   On wider entry, show the route list. Preserve the user's open or closed choice

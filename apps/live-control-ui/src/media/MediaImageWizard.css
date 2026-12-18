@@ -104,3 +104,23 @@
 .media-library-confirm .media-image-wizard__thumbnail { width: 10rem; margin: auto; }
 .media-library-confirm .media-image-wizard__thumbnail img { object-fit: contain; }
 .media-library-confirm button:last-child, .media-image-wizard .media-library-remove:hover { color: #ffb8b8; border-color: #d66; }
+
+.media-image-wizard__tabs {
+  display: flex;
+  gap: 1rem;
+  padding-inline: 1rem;
+  border-bottom: 1px solid #546078;
+}
+.media-image-wizard__tabs button[role=tab] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: .6rem .25rem;
+  color: #c3ccda;
+}
+.media-image-wizard__tabs button[aria-selected=true] {
+  color: #ffda95;
+  border-bottom-color: currentColor;
+}
+.media-image-wizard__tabs button:focus-visible { outline: 2px solid #ffda95; outline-offset: -2px; }
