@@ -144,7 +144,7 @@ def test_player_runtime_grants(application_state_dsn, application_state_database
         upgrade_to_head(dsn=dsn)
         with psycopg.connect(dsn) as conn:
             conn.execute("SET LOCAL ROLE dmb_app_runtime")
-            for table in ("player_sheet_source", "player_sheet_save", "player_sheet_revision"):
+            for table in ("player_sheet_source", "player_sheet_save", "player_sheet_revision", "character_draft", "character_decision"):
                 name = sql.Identifier("public", table)
                 conn.execute(sql.SQL("INSERT INTO {} SELECT * FROM {} WHERE false").format(name, name))
                 for denied in ("DELETE FROM {} WHERE false", "UPDATE {} SET world_id=world_id WHERE false"):

@@ -124,3 +124,20 @@ the held-out system mix, critical fact denominators, adjudication rules for
 partial claims, correction timing protocol and coverage thresholds. Keep
 gold and private source material outside model inputs. Only the authorized
 source evidence selected for a task may enter an inference request.
+
+## Private storage and replay
+
+Migration 20261218_0256 adds append-only draft and decision tables. A draft
+pins the complete original reading and extraction exceptions. The host
+checks the source digest against the existing revision before staging.
+Accepted readings replay immutable decisions under the same managed World,
+native World, owner, PC and sheet revision. Each decision pins the exact
+draft, previous version, author, server timestamp and operation ID. A retry
+of the same request returns its original result even after a newer decision.
+An explicit version can recover an earlier reading. A new draft with
+different evidence cannot silently replace the accepted chain.
+
+Only authorized services may call the store. Recheck the owner and binding
+inside the transaction before commit. Caller-supplied assertions remain
+distinguishable from printed evidence. Keep the original PDF and roster
+unchanged. No migration backfill, graph write or inferred acceptance.

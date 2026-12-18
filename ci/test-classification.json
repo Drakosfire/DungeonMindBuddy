@@ -865,6 +865,7 @@
       "tests/application_state/test_native_source_sections_postgres.py",
       "tests/application_state/test_native_statement_answers.py",
       "tests/application_state/test_pdf_statblock_review.py",
+      "tests/application_state/test_character_readings.py",
       "tests/application_state/test_player_sheets.py",
       "tests/application_state/test_plan_action_consultation.py",
       "tests/application_state/test_plan_action_dialogue_postgres.py",
