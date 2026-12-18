@@ -80,7 +80,7 @@ it('leaves the saved roster untouched while typing a name and checks it on Add',
   vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,_revision,draft)=>
     ({...record,revision:2,draft:structuredClone(draft)}));
   fireEvent.click(save);
-  await screen.findByText('Saved · Encounter saved.');
+  await screen.findByText('Saved');
   expect(save).toBeDisabled();
   expect(screen.getByRole('button',{name:'Revert'})).toBeDisabled();
 });
@@ -234,5 +234,7 @@ it('autosaves manual combat changes and clears acknowledged recovery',async()=>{
     ({...record,revision:revision+1,draft}));
   fireEvent.change(screen.getByLabelText('Stress current for Crew'),{target:{value:'0'}});
   await waitFor(()=>expect(saved).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+  expect(screen.queryByText(/Encounter saved/)).toBeNull();
   expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
 });
