@@ -7,7 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md) | Registered. C1 defines evidence, shared character concepts and counterexamples. Players is the first consumer. |
+| [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md) | C1 contract recorded. C2 owns ordered evidence and round-trip checks. Players is the first consumer. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |
 | [Jev-first Pi](ROADMAP-jev-first-pi.md) | J01 closed. [J01.5](ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) must prove direct action, visible changes and Undo for Graph Connect and saved-passage edits before a decision on J02. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |

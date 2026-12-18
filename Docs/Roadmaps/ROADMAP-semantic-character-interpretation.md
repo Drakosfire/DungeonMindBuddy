@@ -1,6 +1,6 @@
 # Semantic character interpretation
 
-**Registered · 2026-12-18 · Discovery complete · C1 next**
+**Registered · 2026-12-18 · Discovery complete · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · C2 next**
 [Roadmap index](README.md) · [Players foundation](../Plans/ROADMAP-players.md) · [Buddy design patterns](../Guides/GUIDE-buddy-design-patterns.md)
 
 A GM should be able to find an ability, see what it costs, check when it
@@ -196,10 +196,10 @@ the six discovery sheets as unseen generalization evidence.
   eligible baseline. Freeze denominators and thresholds in C3. If no arm
   qualifies, keep the deterministic view and review path.
 
-## First handoff
+## C1 decision and C2 handoff
 
-The Buddy Players owner starts with C1. Produce a small contract proposal,
-a worked source-to-view example, a counterexample from another system and
-a decision table for ambiguity. Review against the existing sheet, manual
-profile and statblock types. Record the next gate here. No live roster writes,
-provider runs, inventory engine or rules automation belong in that slice.
+[C1](../Design/DESIGN-character-interpretation-v1.md) records the interchange,
+synthetic fixtures, ambiguity table and adapter limits. C2 owns the ordered
+evidence implementation and executable round-trip checks. Preserve source
+offsets and joins before qualification. No provider runs or live roster
+writes belong in C2.
