@@ -264,7 +264,7 @@ async def _uploaded_pdf(request):
     ] or request.headers.get("content-encoding"):
         raise HTTPException(415, "Expected an uncompressed PDF")
     return await hosted_auth._read_bounded_request_body(
-        request, max_bytes=20 * 1024 * 1024
+        request, max_bytes=20 * 1024 * 1024, report_size_limit=True
     )
 
 

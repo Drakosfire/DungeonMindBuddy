@@ -340,7 +340,15 @@ def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES) -> bytes:
+async def _read_bounded_request_body(
+    request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES,
+    report_size_limit: bool = False,
+) -> bytes:
+    def too_large():
+        if report_size_limit:
+            return HTTPException(413, "Upload exceeds the size limit.")
+        return _invalid_world_request_body()
+
     content_lengths = request.headers.getlist("content-length")
     if len(content_lengths) > 1:
         raise _invalid_world_request_body()
@@ -351,7 +359,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
             raise _invalid_world_request_body()
         declared_length = int(raw_length)
         if declared_length > max_bytes:
-            raise _invalid_world_request_body()
+            raise too_large()
 
     transfer_encodings = request.headers.getlist("transfer-encoding")
     if len(transfer_encodings) > 1 or (declared_length is not None and transfer_encodings):
@@ -363,7 +371,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
     try:
         async for chunk in request.stream():
             if len(body) + len(chunk) > max_bytes:
-                raise _invalid_world_request_body()
+                raise too_large()
             body.extend(chunk)
     except HTTPException:
         raise

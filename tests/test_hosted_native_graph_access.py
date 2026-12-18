@@ -8907,6 +8907,7 @@ def test_character_reading_unsaved_upload(hosted, monkeypatch):
     assert upload(params={"world_id": "elsewhere"}).status_code == 403
     assert upload(mime="text/plain").status_code == 415
     assert upload(content=b"%PDF-broken").status_code == 422
+    assert upload(content=b"x" * (20 * 1024 * 1024 + 1)).status_code == 413
     result = upload()
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
