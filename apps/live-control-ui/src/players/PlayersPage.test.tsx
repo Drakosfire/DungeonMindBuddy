@@ -1,0 +1,60 @@
+import {fireEvent,render,screen} from "@testing-library/react";
+import {it,expect,vi} from "vitest";
+import {Players} from "./PlayersPage";
+import {fromFields} from "./importSheet";
+import {roster,type Catalog} from "./api";
+vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),original:vi.fn(),encodePdf:vi.fn(),save:vi.fn()}));
+
+const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"test",
+  created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
+const data:Catalog={native_world_id:"space",graph_revision:"r",binding_version:1,can_create:true,
+  sheets:records.slice(0,1),characters:[{id:"one",name:"Scout"}]};
+
+it("keeps same-level revisions distinct, compares history and restores current",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,sheets:records});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  expect(screen.getByText("Inventory").parentElement).not.toHaveAttribute("open");
+  fireEvent.click(screen.getByRole("button",{name:/Level 5.*v2/}));
+  expect(screen.queryByText("Edit sheet")).toBeNull();
+  expect(screen.getByText(/Upload new sheet/)).toBeDisabled();
+  fireEvent.click(screen.getByText("Compare with current"));
+  expect(screen.getByText(/29 → 30/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Back to current"));
+  expect(screen.getByText("Edit sheet")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search party"),{target:{value:"Morgan"}});
+  expect(screen.getByRole("button",{name:/Scout/})).toBeTruthy();
+});
+
+it("requires explicit catalog review in older Worlds",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce({...data,can_create:false,sheets:[]});
+  render(<Players world="test" name="Demo"/>);
+  expect(await screen.findByText("Review World update")).toBeTruthy();
+  expect(screen.getByText(/Add player/)).toBeDisabled();
+});
+
+it("allows correction of invalid input but freezes an uncertain save for exact retry",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  vi.spyOn(api,"encodePdf").mockResolvedValue("test");
+  const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
+    .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
+  const done=vi.fn();
+  const {unmount}=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
+  fireEvent.click(await screen.findByText("Save new version"));
+  await screen.findByText("Fix values");
+  const name=screen.getByLabelText("Character *");
+  expect(name).toBeEnabled();
+  fireEvent.change(name,{target:{value:"Scout edited"}});
+  fireEvent.click(screen.getByText("Save new version"));
+  await screen.findByText("Uncertain");
+  expect(name).toBeDisabled();
+  fireEvent.click(screen.getByText("Retry save"));
+  expect(write.mock.calls[2]).toEqual(write.mock.calls[1]);
+  unmount();
+  Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+});

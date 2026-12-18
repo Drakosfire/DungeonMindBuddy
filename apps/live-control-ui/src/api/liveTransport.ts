@@ -235,8 +235,11 @@ function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
     && (typeof body.asset_id === "string" || typeof body.previous_asset_id === "string");
 }
 
+const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/source|\/extract)?$/;
+
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
+  if (playersPath.test(pathname)) return true;
   if (mediaImportPath.test(path)) return body instanceof Blob;
   if (graphDepictionsPath.test(path)) return isGraphDepictionBody(requestBodyRecord(body));
   if (/^\/api\/live\/graph-authoring\/(?:native-manual|native-profile-transition)\/(?:context|prepare|confirm)$/.test(path)) {
@@ -396,6 +399,26 @@ function isHostedRecapAdmission(body: Record<string, unknown> | null): boolean {
 
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
+  const [base] = path.split("?", 1);
+  const players = playersPath.exec(base);
+  if (players) {
+    if (method === "POST" && path === base) {
+      return players[1] === "/extract" ? init?.body instanceof Blob
+        : !players[1] && typeof init?.body === "string" && !!requestBodyRecord(init.body);
+    }
+    if (method !== "GET" || init?.body != null || players[1] === "/extract") return false;
+    if (path === base) return !players[1];
+    const params = new URLSearchParams(path.slice(base.length + 1));
+    const pc = params.get("pc_id");
+    const rev = params.get("revision");
+    if (!pc || pc.length > 256 || /\s/.test(pc)) return false;
+    const exact = new URLSearchParams({pc_id:pc});
+    if (players[1]) {
+      if (!rev || !/^[1-9][0-9]*$/.test(rev)) return false;
+      exact.set("revision", rev);
+    }
+    return path === base + "?" + exact.toString();
+  }
   if (path === "/api/live/recap-ingest") {
     return method === "POST" && isHostedRecapAdmission(requestBodyRecord(init?.body));
   }

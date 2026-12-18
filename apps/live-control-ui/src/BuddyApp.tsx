@@ -60,12 +60,14 @@ const BrowserWorldEntry = deferredComponent(
 );
 const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true, loadingFallback: () => <BuildOpening /> });
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock", { reloadAfterLoadFailure: true });
+const PlayersPage = deferredComponent(() => import("./players/PlayersPage").then(module => ({ default: module.PlayersPage })), "Players", { reloadAfterLoadFailure: true });
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat", { reloadAfterLoadFailure: true });
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest", { reloadAfterLoadFailure: true });
 const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home", { reloadAfterLoadFailure: true });
 
 const workspaceSurfaceModules = {
   build: BuildSurfacePage,
+  players: PlayersPage,
   combat: CombatSurfacePage,
   graph: NativeGraphDemo,
   ingest: MemoryIngestPage,
@@ -297,6 +299,8 @@ function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldP
   } else if (route === "ingest") {
     // Replace the review controller when back/forward changes its exact-run identity.
     content = <MemoryIngestPage key={IDENTITY_PARAMS.map(name => routeParams.get(name) ?? "").join("::")} />;
+  } else if (route === "players") {
+    content = <PlayersPage />;
   } else if (route === "combat") {
     content = <CombatSurfacePage />;
   } else if (route === "statblock") {

@@ -17,10 +17,11 @@ export type AppLocationRoute =
   | "play"
   | "ingest"
   | "build"
+  | "players"
   | "combat"
   | "statblock";
 
-const PRIMARY_APP_PATHNAMES = new Set(["/", "/graph", "/adventure", "/plan", "/play", "/ingest", "/build", "/combat", "/statblock"]);
+const PRIMARY_APP_PATHNAMES = new Set(["/", "/graph", "/adventure", "/plan", "/play", "/ingest", "/build", "/players", "/combat", "/statblock"]);
 
 export function adventureHref(mode: "prep" | "run", query = new URLSearchParams()): string {
   const params = new URLSearchParams(query);
@@ -70,6 +71,7 @@ export function appRouteFromPathname(pathname: string): AppLocationRoute {
   if (path === "/play") return "play";
   if (path === "/ingest") return "ingest";
   if (path === "/build") return "build";
+  if (path === "/players") return "players";
   if (path === "/combat") return "combat";
   if (path === "/statblock") return "statblock";
   return "index";
