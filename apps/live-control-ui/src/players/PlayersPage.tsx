@@ -44,6 +44,8 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       const current=list.sheets.find(s=>s.pc_id===pc)??list.sheets[0];
       const history=current?.revision===1?{...list,sheets:[current]}:current?await roster(world,current.pc_id):null;
       if(id!==seq.current)return;
+      if(history&&(history.native_world_id!==list.native_world_id||history.binding_version!==list.binding_version))
+        throw Error("The World changed. Retry to refresh the roster.");
       const latest=history?.sheets[0];
       setData(latest&&history?{...history,sheets:list.sheets.map(s=>s.pc_id===latest.pc_id?latest:s)}:list);
       setVersions(history?.sheets??[]);pick(0);setPlan(undefined);
@@ -105,17 +107,17 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
         {compare&&<Changes before={selected.sheet} after={active.sheet}/>}
         <SheetView key={selected.operation_id} sheet={selected.sheet}><SheetActions world={world} record={selected}/></SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
-          {index?<button className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
+          {index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
           <><button className="pc-push" disabled={loading} onClick={()=>void edit("correct")}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>Level history</h3>
         <button disabled={loading||index!==0} className="pc-wide" onClick={()=>void edit("update")}>↑ Upload new sheet</button>
-        {versions.map(({revision,sheet,created_at},i)=><button key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
+        {versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
           <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
             <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>
             <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
-        {versions.length>1&&<button className="pc-wide" onClick={()=>{if(!index)view(1);diff(!compare);}}>
+        {versions.length>1&&<button disabled={loading} className="pc-wide" onClick={()=>{if(!index)view(1);diff(!compare);}}>
           {compare?"Hide changes":index?"Compare with current":"Compare previous level"}</button>}
         <small>Each save keeps the previous version, even at the same level.</small>
       </aside></>:<section className="pc-panel">

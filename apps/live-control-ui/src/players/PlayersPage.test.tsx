@@ -113,3 +113,20 @@ it("opens first revisions without history or graph discovery and checks binding 
   expect(await screen.findByRole("alert")).toHaveTextContent("World or sheet changed");
   expect(calls).toHaveBeenLastCalledWith("test",undefined,true);
 });
+
+it("rejects a rebound World between roster and history",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,native_world_id:"other",sheets:records});
+  render(<Players world="test" name="Demo"/>);
+  expect(await screen.findByRole("alert")).toHaveTextContent("World changed");
+  expect(screen.queryByText("Edit sheet")).toBeNull();
+});
+
+it("keeps the current revision selected during edit discovery",async()=>{
+  const fast={...data,graph_revision:null,can_create:null};
+  vi.mocked(roster).mockResolvedValueOnce(fast).mockResolvedValueOnce({...fast,sheets:records})
+    .mockReturnValueOnce(new Promise<Catalog>(()=>{}));
+  render(<Players world="test" name="Demo"/>);
+  fireEvent.click(await screen.findByText("Edit sheet"));
+  expect(screen.getByText("Compare previous level")).toBeDisabled();
+  expect(screen.getByRole("button",{name:/Level 5.*v2/})).toBeDisabled();
+});
