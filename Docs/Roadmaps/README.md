@@ -8,7 +8,6 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | Roadmap | Status and remaining gate |
 | --- | --- |
 | [Adventure conversation parity](ROADMAP-adventure-conversation.md) | Start with composer and answer parity. Verify live before retrieval, authoring and session continuity. |
-| [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md) | C1 contract recorded. C2 owns ordered evidence and round-trip checks. Players is the first consumer. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |
 | [Jev-first Pi](ROADMAP-jev-first-pi.md) | J01 closed. [J01.5](ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) must prove direct action, visible changes and Undo for Graph Connect and saved-passage edits before a decision on J02. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
@@ -19,6 +18,8 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | [Right Action benchmark harness](ROADMAP-right-action-benchmark-harness.md) | The local Build and Plan baseline is complete. Broader signed-in qualification and evidence coverage remain. |
 
 ## Completed delivery
+
+- [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md#delivery-evidence) shipped 2026-12-18. Players, pinned combat references, saved creature details, cited availability and level-free sheets. Keep explicit review and the compatible rollback reader.
 
 - [World-first retrieval and execution](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
 - [World-first conversation and authoring](ROADMAP-world-first-authoring.md#a8-final-reconciliation) closed 2026-12-12. Build and Adventure share World chat from blank drafts through first save and Play. The independent [performance audit](ROADMAP-world-first-authoring.md#workspace-lifecycle-and-performance-lane) continues.

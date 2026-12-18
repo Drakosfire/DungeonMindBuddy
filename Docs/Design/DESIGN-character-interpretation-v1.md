@@ -103,8 +103,11 @@ row using the same components. An empty Heat box would instead be blank.
 ## Compatibility and proof
 
 [Sheet and Snapshot](../../src/application_state/player_sheets.py) supply
-scope and revision via the authorized store. The legacy required level stays
-in that adapter. A level-free fixture cannot yet be saved through that API.
+scope and revision via the authorized store. Keep the legacy level
+constraint at that boundary. #7625 supports a null level on read. #7626
+requires explicit level-free intent on write. If supplied, a level must still
+be an integer from 1 through 20. Check the [release evidence](../Roadmaps/ROADMAP-semantic-character-interpretation.md#delivery-evidence)
+before choosing a rollback image.
 [Manual profiles](../../src/application_state/combat_encounters/manual_profiles.py)
 supply named statistics and bounds without treating labels as mechanics.
 [Statblock rule elements](../../apps/live_control_server/integrations/dungeonmind_statblocks/generated/models.py)
