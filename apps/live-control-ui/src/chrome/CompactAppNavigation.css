@@ -57,7 +57,7 @@
 .app-nav-world-context .app-world-selector { min-width: 0; flex: 0 1 auto; }
 .app-nav-world-context .app-world-selector > button { max-width: min(220px, 18vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-nav-world-context .app-world-selector > .app-world-selector__switch { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; }
-.app-nav-world-context .app-world-selector__prefix { display: none; }
+.app-nav-world-context .app-world-selector__switch svg { flex: none; color: var(--ui-accent-action); }
 .app-nav-world-context .app-world-selector__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-nav-world-context .app-world-selector__menu { left: auto; right: 0; max-width: calc(100vw - 32px); min-width: min(14rem, calc(100vw - 32px)); }
 .app-nav-world-context .app-world-graph-status { flex: 0 0 auto; }
@@ -268,4 +268,32 @@
   }
   .app-nav-world-context .app-world-selector__switch { width: 12rem; }
   .app-world-selector__switch .app-world-selector__name { flex: 1; text-align: start; }
+}
+
+.app-nav-world-context .app-world-selector__menu {
+  scroll-padding-top: 3rem;
+  width: min(19rem, calc(100vw - 32px));
+  background: var(--ui-background-chrome);
+  border-color: var(--ui-border-strong);
+}
+.app-nav-world-context .app-world-selector__menu > input[type=search] {
+  position: sticky;
+  top: 0;
+  padding: .45rem .6rem;
+  background: var(--ui-background-app);
+  color: var(--ui-text-primary);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+}
+.app-nav-world-context .app-world-selector__menu > button {
+  background: transparent;
+  border-color: transparent;
+  min-height: 32px;
+}
+.app-nav-world-context .app-world-selector__menu > button:is(:hover, [aria-current=true]) {
+  background: var(--ui-border-subtle);
+  color: var(--ui-text-primary);
+}
+.app-nav-world-context .app-world-selector__menu > button[aria-current=true] {
+  box-shadow: inset 2px 0 var(--ui-accent-action);
 }

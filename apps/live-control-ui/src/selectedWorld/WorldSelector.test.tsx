@@ -63,7 +63,7 @@ describe("World selector", () => {
       schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
       source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
     }] }));
-    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent(/World:\s*World B/);
+    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent("World B");
   });
 
   it("retains the unavailable state and retry option when selection fails", async () => {
@@ -71,7 +71,7 @@ describe("World selector", () => {
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/plan?world=missing"><WorldSelector compact /></SelectedWorldProvider>);
     const trigger = await screen.findByRole("button", { name: "Switch World: Unavailable" });
-    expect(trigger).toHaveTextContent(/World:\s*Unavailable/);
+    expect(trigger).toHaveTextContent("Unavailable");
     await user.click(trigger);
     expect(await screen.findByRole("button", { name: "Retry selection" })).toBeInTheDocument();
   });
@@ -382,8 +382,36 @@ it("keeps visual and keyboard order aligned for creation and selection", async (
   await user.click(select);
   const name = await screen.findByLabelText("New World name");
   await user.tab();
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  await user.tab();
   expect(name).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "World A" })).toHaveFocus();
   expect(listWorldContainers).toHaveBeenCalledTimes(1);
+});
+
+it("filters the open navbar catalog locally and resets on reopen", async () => {
+  const list = vi.mocked(listWorldContainers).mockClear().mockResolvedValue({
+    schema_version: "dmb_world_container_registry_v1",
+    records: ["North Bank", "South Ferry"].map((name, index) => ({
+      schema_version: "dmb_world_container_record_v1" as const, world_id: "world-" + index,
+      name, source_root_relpath: "corpus/world-" + index, created_at: "2026-01-01T00:00:00Z",
+    })),
+  });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
+  const entry = screen.getByRole("button", { name: "Choose World" });
+  await user.click(entry);
+  const search = await screen.findByRole("searchbox", { name: "Find a World" });
+  await user.type(search, " nORTH");
+  expect(screen.getByRole("button", { name: "North Bank" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "South Ferry" })).toBeNull();
+  await user.type(search, "x");
+  expect(screen.getByText("No matching Worlds.")).toBeVisible();
+  expect(list).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Escape}");
+  expect(entry).toHaveFocus();
+  await user.click(entry);
+  expect(await screen.findByRole("searchbox")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "South Ferry" })).toBeVisible();
 });
