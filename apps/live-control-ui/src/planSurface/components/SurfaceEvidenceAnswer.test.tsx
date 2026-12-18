@@ -199,3 +199,26 @@ it('does not expose a source name from an invalid saved citation read',async()=>
  expect(await screen.findByRole('button',{name:'1. Source name unavailable'})).toBeVisible();
  expect(screen.queryByText('1. Unverified name')).not.toBeInTheDocument();
 });
+
+it('puts the literal quote before its collapsed attribution', () => {
+  render(<SurfaceEvidenceAnswer completion={evidence()}/>);
+  const disclosure = screen.getByText('Show citation').closest('details')!;
+  expect(disclosure.open).toBe(false);
+  expect(screen.getByText('A proposed outing.').compareDocumentPosition(disclosure)
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByText('Show citation'));
+  expect(disclosure.open).toBe(true);
+  expect(disclosure.textContent).toContain('Committed Plan');
+});
+
+it('keeps separate ideas readable and still labels ideas mixed with facts', () => {
+  const completion = evidence();
+  const quote = completion.answer_segments[0]!;
+  completion.answer_segments = ['Hide the lantern.', 'Break the chain.'].map(text =>
+    ({kind: 'proposal' as const, text, label: 'invented_idea' as const}));
+  const view = render(<SurfaceEvidenceAnswer completion={completion}/>);
+  expect(screen.getByLabelText('Proposed ideas').querySelectorAll('p')).toHaveLength(2);
+  expect(screen.queryByText('Proposed idea')).toBeNull();
+  view.rerender(<SurfaceEvidenceAnswer completion={{...completion, answer_segments: [quote, completion.answer_segments[0]!]}}/>);
+  expect(screen.getByText('Proposed idea')).toBeTruthy();
+});

@@ -342,3 +342,11 @@ it('keeps newer hydrated answer text when a summary preview is stale',async()=>{
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByText(preview.answer_segments[0]!.text)).toBeNull();
 });
+
+it.each(['plan', 'play'] as const)('retains separate ideas when reopening %s', async surface_id => {
+  const {preview} = await savedCitationPreviewFixture();
+  const answer_segments = ['Hide the lantern.', 'Break the chain.'].map(text => ({kind:'proposal',text}));
+  render(<SavedCitationAnswer preview={{...preview, surface_id, answer_segments, native_body_citations:[]}}
+    answer={answer_segments.map(s=>s.text).join('\n')} worldId="world" turnId="turn"/>);
+  expect(screen.getByLabelText('Proposed ideas').querySelectorAll('p')).toHaveLength(2);
+});

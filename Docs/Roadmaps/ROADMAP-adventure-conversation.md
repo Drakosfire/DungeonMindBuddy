@@ -54,6 +54,11 @@ turn identity and saved evidence across changes to the current workspace.
 
 ## Evidence
 
+[Composer #7591](https://github.com/Drakosfire/DungeonMindBuddy/pull/7591)
+merged after eight focused cases, both TypeScript checks and independent
+review. Production acceptance is paired with answer parity.
+
+
 For each stage record focused checks, independent executable review, merge,
 release and signed-in browser outcomes in its PR. Link results here as stages
 land. Use disposable test chats and verify cleanup. Record missing coverage

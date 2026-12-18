@@ -249,9 +249,12 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
   scoped to an eligible target. After a requested local insertion, identify
   Undo in the editor. If the target changed, keep the answer in chat.
 
-- In Adventure, keep Send beside the message field. Put evidence requests on
-  a separate wrapping row so each action has its own click target. Enter activates
-  the primary action. Only explicit evidence requests add ruling or passage instructions.
+- In Adventure, keep Send beside the message as in Build. Enter sends the
+  ordinary message. Put optional rulings and passage searches in Conversation
+  options. A scene accepting citations never implies a search request.
+- Lead with the reply. Keep literal quotes marked and put the source below
+  the quote. Show creative alternatives as separate paragraphs without
+  repeating labels. Label suggestions mixed with factual evidence.
 - Use the shared conversation dock and a text-first composer. Let ordinary
   requests refer to the current page, selection, or saved artwork by description.
   Ask the user to choose a target when context leaves a meaningful ambiguity.
@@ -273,10 +276,6 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
 - Put citations and execution details behind disclosure. Organize the trace by
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.
-
-In Adventure, keep Send beside the message just as in Build. Put explicit
-rulings and preparation passage searches in Conversation options. A citation
-destination alone never prompts the GM to search.
 
 Follow the [shared conversation dock](../../apps/live-control-ui/src/ui/ConversationDock.tsx)
 and [conversation experience contract](../Design/DESIGN-conversation-experience.md).
