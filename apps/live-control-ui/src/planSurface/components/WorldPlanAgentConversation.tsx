@@ -177,6 +177,7 @@ const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "l
 const AgentTraceInspector = deferredComponent(() => import("../../agentInteraction/trace/AgentTraceInspector").then(module => ({ default: module.AgentTraceInspector })), "execution details");
 
 export interface WorldPlanAgentConversationProps {
+  snapshotPin?: PlanRevisionPin;
   localPlanDraftKey?: string;
   readWorkingTarget?: import("../../agentInteraction/workingTarget").ReadWorkingTarget;
   /** The persistent App host stays mounted while Plan and Play routes change. */
@@ -636,7 +637,7 @@ interface WorldPlanPendingAskEnvelope {
   replySend?: ReplySendCheckpoint;
 }
 
-type PendingAskClearedOrigin = Pick<
+export type PlanRevisionPin = Pick<
   WorldPlanPendingAskOrigin,
   "worldId" | "documentId" | "objectRevision" | "workRevisionId" | "revisionN" | "contentSha256"
 >;
@@ -644,7 +645,7 @@ type PendingAskClearedOrigin = Pick<
 interface PendingAskClearedEventDetail {
   version: 1;
   key: string;
-  origin: PendingAskClearedOrigin;
+  origin: PlanRevisionPin;
 }
 
 interface StoredPendingAsk {
@@ -2894,6 +2895,7 @@ export function WorldPlanAgentConversation({
   saveInFlight,
   sectionScopeKey,
   playableTarget = null,
+  snapshotPin,
   playableTargetBasis = null,
   playableTargetStale = false,
   onClearPlayableTarget = () => undefined,
@@ -5042,12 +5044,16 @@ export function WorldPlanAgentConversation({
       }
       const previous = followupPin.current;
       followupPin.current = null;
-      const pin = !guestDiscussion && !isRetry && !replyId && !planReferenceInput && !planOperation && previous?.fence === startingFenceKey
+      const canReuse = !guestDiscussion && !isRetry && !replyId && !planReferenceInput && !planOperation;
+      const followup = previous?.fence === startingFenceKey
         && previous.origin.worldId === worldId && previous.origin.documentId === documentId
         && previous.origin.objectRevision === revision && previous.origin.conversationId
         && previous.origin.conversationId === pointerSnapshot.active_conversation_id
         && previous.origin.pointerRevision === pointerSnapshot.pointer_revision
         ? previous.origin : null;
+      const loaded = snapshotPin?.worldId === worldId && snapshotPin.documentId === documentId
+        && snapshotPin.objectRevision === revision && !savedDirty ? snapshotPin : null;
+      const pin = canReuse ? followup ?? loaded : null;
       const committedRevision = pin ? null : await readRevision();
       if (!stillPreparing()) return;
       const finishVerification = timing?.startSendWork("committed-revision-verification");

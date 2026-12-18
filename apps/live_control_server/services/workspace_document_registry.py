@@ -284,6 +284,8 @@ class WorkspaceDocumentSnapshot(BaseModel):
 
 
 class WorldOwnedPlanSnapshotV2(BaseModel):
+    work_revision_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_n: int | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal["dmb_workspace_document_snapshot_v2"] = (
         "dmb_workspace_document_snapshot_v2"
     )
@@ -987,7 +989,12 @@ def _playable_snapshot(snap: ContentSnapshot) -> WorkspaceDocumentSnapshotAny:
         if layout is not None and isinstance(record, WorldOwnedPlanRecordV2)
         else {}
     )
+    pin = {}
+    if (isinstance(record, WorldOwnedPlanRecordV2) and record.content_status == "committed"
+            and record.status == "active" and snap.committed_revision_n is not None):
+        pin = dict(work_revision_id=snap.work_object.current_revision_id, revision_n=snap.committed_revision_n)
     return snapshot_model(
+        **pin,
         record=record,
         markdown=snap.markdown,
         content_sha256=snap.content_sha256,

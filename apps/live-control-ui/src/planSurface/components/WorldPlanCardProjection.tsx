@@ -21,7 +21,7 @@ type ProjectionVersion = "v2";
 type ProjectionDiagnostic = { code: string; message: string };
 
 export type WorldPlanCardBasis =
-  | { status: "verified"; revision: number; contentSha256: string }
+  | { status: "verified"; revision: number; contentSha256: string; pin?: import("./WorldPlanAgentConversation").PlanRevisionPin }
   | { status: "server-draft" }
   | { status: "unavailable" };
 

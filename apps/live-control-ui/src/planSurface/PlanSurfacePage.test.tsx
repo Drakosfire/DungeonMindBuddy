@@ -1774,6 +1774,24 @@ it("clears the Cards route when opening a different saved Plan identity", async 
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${documentB}`);
 });
 
+it.each([4, 0])("prepares the first Ask from a checked snapshot revision number %i", async revisionN => {
+  mockSavedPlanForAgent();
+  const snapshot = await liveApi.getWorldOwnedPlanSnapshot(savedAgentPlanId);
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue({...snapshot,
+    work_revision_id: "00000000-0000-4000-8000-000000000004", revision_n: revisionN});
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+  await screen.findByTestId("world-owned-plan");
+  await openPlanConversation();
+  fireEvent.change(messageDungeonBuddyField(), {target: {value: "What Plan metadata can you see?"}});
+  sendDiscussMessage();
+  await screen.findByText(/The keeper is below the black arch/);
+  expect(post.mock.calls[0]![0].primary_work).toMatchObject({
+    expected_revision: 7, expected_revision_n: 4, expected_content_sha256: "b".repeat(64),
+  });
+  expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(revisionN ? 0 : 1);
+});
+
 it("binds Ask to the exact committed revision and complete current working draft", async () => {
   mockSavedPlanForAgent();
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => worldPlanAgentResponse(request));
@@ -1805,6 +1823,7 @@ it("binds Ask to the exact committed revision and complete current working draft
   expect(Object.keys(request).sort()).toEqual([
     "client_thread_id",
     "client_work_state",
+    "conversation_baseline",
     "graph_request",
     "graph_selection",
     "message",
@@ -1841,6 +1860,7 @@ it("binds Ask to the exact committed revision and complete current working draft
 
   expect(serverHistoryTurns).toHaveLength(2);
   const conversation = screen.getByRole("region", { name: "World conversation" });
+  await waitFor(() => expect(conversation.querySelectorAll("article[data-sequence]")).toHaveLength(2));
   const renderedTurns = [...conversation.querySelectorAll("article[data-sequence]")];
   expect(renderedTurns.map((turn) => turn.getAttribute("data-sequence"))).toEqual(["1", "2"]);
   expect(renderedTurns[0]).toHaveTextContent("What Plan metadata can you see?");
@@ -1849,7 +1869,7 @@ it("binds Ask to the exact committed revision and complete current working draft
   await waitFor(() => expect(renderedTurns.every((turn) => turn.textContent?.includes(`plan ${savedAgentPlanId} · revision 4`))).toBe(true));
   expect(conversationLibraryApi.readActiveConversationMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal), undefined);
   expect(vi.mocked(liveApi.getWorldAgentConversationHistory).mock.calls.every(([, options]) => options?.limit === 1)).toBe(true);
-  expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(2);
+  expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(1);
   expect(serverHistoryTurns.map((turn) => turn.user_text)).toEqual([
     "What Plan metadata can you see?", "And what is its saved revision?",
   ]);

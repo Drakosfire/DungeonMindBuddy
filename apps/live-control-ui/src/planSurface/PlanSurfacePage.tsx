@@ -632,6 +632,14 @@ function worldPlanCardBasisFromSnapshot(
       status: "verified",
       revision: snapshot.loaded_revision,
       contentSha256: snapshot.content_sha256,
+      ...(snapshot.work_revision_id && isCanonicalUuid(snapshot.work_revision_id)
+        && typeof snapshot.revision_n === "number" && Number.isSafeInteger(snapshot.revision_n)
+        && snapshot.revision_n > 0 && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
+        ? { pin: {
+            worldId: snapshot.record.world_id, documentId: snapshot.record.document_id,
+            objectRevision: snapshot.loaded_revision, workRevisionId: snapshot.work_revision_id,
+            revisionN: snapshot.revision_n, contentSha256: snapshot.content_sha256,
+          } } : {}),
     };
   }
   if (snapshot.record.content_status === "draft") return { status: "server-draft" };
@@ -3880,6 +3888,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         editBridge={documentId ? worldPlanEditBridge : null}
         draftGeneration={editGenerationRef.current}
         selectionGeneration={selectionGeneration}
+        snapshotPin={savedBasis.status === "verified" ? savedBasis.pin : undefined}
         savedDirty={savedPlanDirty}
         pageReady={status === "ready"}
         saveInFlight={saving || pendingWriteRef.current !== null}

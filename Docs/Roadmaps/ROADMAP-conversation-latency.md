@@ -212,3 +212,21 @@ Use the existing owner-only check at admission and recheck at use. Dynamic
 grants already verify current ownership. Static grants still require the
 separate owner lookup. Keep guest access, exact World routing and the
 authorization failure boundary. Verify reads, sends, trace access and transfers.
+
+## First send after opening Adventure
+
+After #7640 the three warm sends had median dispatch 14 ms, context 1940 ms,
+visible wait 3264 ms, usable reply 3216 ms and saved reply 3612 ms. Ingress
+to trace start was 162–212 ms. The first request after reload still spent
+493 ms before dispatch, reaching context at 2960 ms and ending visible
+preparation at 4823 ms. All 27 turns in the retained diagnostic export
+had complete trace capture and both expected scene facts.
+
+The editor already reads the committed revision while choosing its body.
+Return its identifier and revision number with active committed Plan
+snapshots. Use only a clean matching World, document and object revision
+for ordinary questions. Leave selection verification, recovery, draft
+capture and server-side ownership and current-revision checks in place.
+Keep fresh reads for missing or malformed pins, references, continuations,
+explicit operations, retries and guest discussion. Compare the first send
+after reload separately from warm follow-ups.

@@ -172,7 +172,7 @@ def test_divergent_working_copy_is_not_presented_as_committed(
 
 
 def test_current_world_plan_read_returns_immutable_basis_and_divergence(
-    application_state_dsn: str,
+    application_state_dsn: str, tmp_path: Path,
 ) -> None:
     from application_state.content.service import (
         autosave_plan,
@@ -187,12 +187,19 @@ def test_current_world_plan_read_returns_immutable_basis_and_divergence(
     committed_obj, committed = commit_plan(
         str(created.work_object_id), body, expected_world_id=world_id
     )
+    clean = get_workspace_document_snapshot(tmp_path, str(created.work_object_id))
+    assert clean.work_revision_id == committed.work_revision_id
+    assert clean.revision_n == committed.revision_n
+    assert clean.content_sha256 == committed.content_sha256
     draft_obj = autosave_plan(
         str(created.work_object_id),
         "# Uncommitted draft\n\nThis is not sent.\n",
         expected_world_id=world_id,
     )
 
+    draft = get_workspace_document_snapshot(tmp_path, str(created.work_object_id))
+    assert "work_revision_id" not in draft.model_dump(mode="json")
+    assert "revision_n" not in draft.model_dump(mode="json")
     result = read_current_world_plan_revision(
         str(created.work_object_id),
         expected_world_id=world_id,
