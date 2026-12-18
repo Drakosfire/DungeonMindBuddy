@@ -3206,6 +3206,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(1);
         await screen.findByText(/The saved Plan changed. Refresh the Plan/);
         expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Follow-up");
+        expect(screen.queryByRole("article", {name:"Submitted message"})).not.toBeInTheDocument();
         expect(Object.keys(localStorage).filter(k => k.startsWith("dmb:world-plan-pending-ask:v1:"))).toEqual([]);
       }
     } else {

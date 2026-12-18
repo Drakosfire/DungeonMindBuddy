@@ -4889,6 +4889,7 @@ export function WorldPlanAgentConversation({
       // A lost reply can already be committed. Only restore a proven unsent Ask.
       const definitivePreDispatchFailure = graphContextPreDispatchFailure(reason);
       if (definitivePreDispatchFailure) {
+        if (isCurrent()) setSubmittedMessage(current => current?.id === envelope.request.turn_id ? null : current);
         if (isCurrent() && composerSnapshotAtSubmit !== undefined && composerGenerationAtSubmit !== undefined
           && latestRef.current.presentationFenceKey === submittedPresentationFenceKey
           && historySnapshotRef.current?.pointer_revision === envelope.origin.pointerRevision
@@ -5041,7 +5042,7 @@ export function WorldPlanAgentConversation({
       }
       const previous = followupPin.current;
       followupPin.current = null;
-      const pin = !guestDiscussion && !isRetry && previous?.fence === startingFenceKey
+      const pin = !guestDiscussion && !isRetry && !replyId && !planReferenceInput && !planOperation && previous?.fence === startingFenceKey
         && previous.origin.worldId === worldId && previous.origin.documentId === documentId
         && previous.origin.objectRevision === revision && previous.origin.conversationId
         && previous.origin.conversationId === pointerSnapshot.active_conversation_id
