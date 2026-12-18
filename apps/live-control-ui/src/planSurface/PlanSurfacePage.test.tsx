@@ -4706,7 +4706,7 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
   expect(postTurn).not.toHaveBeenCalled();
 });
 
-it("keeps edits made during an in-flight autosave dirty and saves them afterward", async () => {
+it.each([false,true])("keeps edits made during an in-flight autosave dirty and saves them afterward (unfinished %s)", async unfinished => {
   const record = mockSavedPlanForAgent();
   let releaseFirstCommit!: (value: Awaited<ReturnType<typeof liveApi.commitWorldOwnedPlanMarkdownWrite>>) => void;
   const firstCommit = new Promise<Awaited<ReturnType<typeof liveApi.commitWorldOwnedPlanMarkdownWrite>>>((resolve) => {
@@ -4766,6 +4766,13 @@ it("keeps edits made during an in-flight autosave dirty and saves them afterward
   fireEvent.input(editorSurface.querySelector("[contenteditable]")!, {
     target: { textContent: "Newer edit while the first save is pending." },
   });
+  const live = (editor as HTMLElement & {editor:Editor}).editor;
+  if (unfinished) {
+    await act(async () => {});
+    expect(live.getText()).toContain("Newer edit");
+    act(() => { live.commands.insertContentAt(live.state.doc.content.size - 1, {type:"hardBreak"}); });
+    expect(live.state.doc.lastChild?.lastChild?.type.name).toBe("hardBreak");
+  }
   await act(async () => releaseFirstCommit({
     schema_version: "dmb_tiptap_markdown_write_commit_v2",
     scope_mode: "world",
@@ -4783,6 +4790,14 @@ it("keeps edits made during an in-flight autosave dirty and saves them afterward
     diagnostics: [],
   }));
   expect(editorSurface).toHaveTextContent("Newer edit while the first save is pending.");
+  if (unfinished) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const draft = JSON.parse(readSelectedPlanDraft(worldPlanLocalDraftKey(worldId))!);
+    expect(draft.visual_draft.doc).toEqual(live.getJSON());
+    expect(draft.clean).toBe(false);
+    act(() => { live.commands.insertContentAt(live.state.doc.content.size - 1, "Next line."); });
+  }
   expect(screen.getByTestId("world-plan-surface-context").querySelector('[data-save-state="unsaved"]')).toBeInTheDocument();
 
   await act(async () => { await vi.advanceTimersByTimeAsync(700); });
@@ -5221,30 +5236,124 @@ it.each([983, 4903, 14703])("reuses the validated parse for 20 consecutive accep
 });
 
 
-it("drops a validated Plan parse on fidelity rejection and ignores the retired editor callback", async () => {
+it.each(["warning", "throw"])("keeps visual edits across a conversion %s and reload, and resumes autosave", async mode => {
   const record = mockSavedPlanForAgent();
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
-  render(<StrictMode><SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider></StrictMode>);
-  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
-  await waitFor(() => expect(surface).toHaveTextContent("The keeper waits beneath the black arch."));
-  const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Accepted safe addition."); });
-  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const safeBytes = readSelectedPlanDraft(key);
-  const exportMarkdown = vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown").mockReturnValueOnce("# Plan\n\n<div>Cannot preserve this HTML</div>\n");
-  await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Rejected addition."); });
-  expect(screen.getByRole("alert")).toHaveTextContent(/edit was reverted to protect the saved Plan/i);
-  expect(readSelectedPlanDraft(key)).toBe(safeBytes);
-  expect(surface).toHaveTextContent("Accepted safe addition.");
-  expect(surface).not.toHaveTextContent("Rejected addition.");
-  const restored = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
-  expect(restored).not.toBe(editor);
-  exportMarkdown.mockClear();
-  await act(async () => { (editor.options.onUpdate as unknown as (event: { editor: typeof editor }) => void)({ editor }); });
-  expect(exportMarkdown).not.toHaveBeenCalled();
-  expect(readSelectedPlanDraft(key)).toBe(safeBytes);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Offline"));
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  window.history.replaceState({}, "", location);
+  const open = () => render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider></StrictMode>);
+  const first = open();
+  const active = async () => {
+    const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+    await waitFor(() => expect(surface).toHaveTextContent("The keeper waits beneath the black arch."));
+    return (surface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+  };
+  const editor = await active();
+  const key = worldPlanLocalDraftKey(worldId);
+  const draft = () => JSON.parse(readSelectedPlanDraft(key)!);
+  const before = draft().markdown;
+  vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown").mockImplementationOnce(() => {
+    if (mode === "throw") throw new Error("Conversion failed.");
+    return "# Plan\n\n<div>Cannot preserve this HTML</div>\n";
+  });
+  act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Still here."); });
+  expect(await active()).toBe(editor);
+  expect(draft().markdown).toBe(before);
+  expect(draft().visual_draft.doc).toEqual(editor.getJSON());
+  expect(screen.queryByText(/reverted/)).toBeNull();
+  first.unmount();
+  open();
+  const restored = await active();
+  expect(restored.getText()).toContain("Still here.");
   expect(prepare).not.toHaveBeenCalled();
+  act(() => { restored.commands.insertContentAt(restored.state.doc.content.size - 1, " And now saved."); });
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
+  expect(prepare.mock.calls[0]![0].markdown).toContain("Still here. And now saved.");
+  expect(draft().visual_draft).toBeFalsy();
+  expect(draft().markdown).toContain("Still here. And now saved.");
+});
+
+it.each(["reload", "new", "rejected"])("reopens an unfinished visual edit on the first blank card after %s", async mode => {
+  mockSavedPlanForAgent();
+  const location = `/plan?world=${worldId}`;
+  window.history.replaceState({}, "", location);
+  const open = () => render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const first = open();
+  const current = async () => {
+    const paper = await screen.findByRole("region", {name:"Focused card"});
+    return (paper.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  };
+  const editor = await current();
+  act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, [{type:"text", text:"First line."}, {type:"hardBreak"}]); });
+  const expected = editor.getJSON();
+  if (mode === "new") {
+    fireEvent.click(screen.getByRole("button", {name:"New Adventure"}));
+    await waitFor(() => expect(screen.queryByText("First line.")).toBeNull());
+    act(() => window.history.back());
+    await screen.findByText("First line.");
+  } else if (mode === "rejected") {
+    first.unmount();
+    const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+    const snapshot = await read(savedAgentPlanId);
+    read.mockResolvedValueOnce({...snapshot, record:{...snapshot.record,world_id:"other"}});
+    window.history.replaceState({}, "", location + "&documentId=rejected");
+    render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+    await screen.findByText("Couldn’t load Adventure");
+    fireEvent.click(screen.getByRole("button",{name:"New Adventure"}));
+    await screen.findByText("First line.");
+  } else {
+    first.unmount();
+    open();
+  }
+  const restored = await current();
+  expect(restored.getJSON()).toEqual(expected);
+  act(() => { restored.commands.insertContentAt(restored.state.doc.content.size - 1, "Second line."); });
+  const stored = JSON.parse(readSelectedPlanDraft(worldPlanLocalDraftKey(worldId))!);
+  expect(stored.visual_draft).toBeFalsy();
+  expect(stored.markdown).toMatch(/First line.*Second line/s);
+});
+
+it("keeps unfinished visual edits when first creation is rejected and another draft is already active", async () => {
+  const record = mockSavedPlanForAgent();
+  window.history.replaceState({}, "", `/plan?world=${worldId}`);
+  let reject!: (reason: Error) => void;
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockImplementation(() =>
+    new Promise((_, fail) => { reject = fail; }));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", {name:"Focused card"});
+  const editor = (card.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  act(() => { editor.commands.insertContent("First card."); });
+  await waitFor(() => expect(create).toHaveBeenCalledOnce(), {timeout:2000});
+  act(() => { editor.commands.insertContent([{type:"text", text:" Latest text."}, {type:"hardBreak"}]); });
+  await act(async () => reject(new liveApi.LiveApiError("Already changed",409)));
+  const draft = () => JSON.parse(readSelectedPlanDraft(worldPlanLocalDraftKey(worldId))!);
+  expect(draft().uncertain_create_draft.visual_draft.doc).toEqual(editor.getJSON());
+  chooseAdventure(record.document_id);
+  const restore = await screen.findByRole("button",{name:"Restore recovered draft into this Plan"});
+  const surface = screen.getByTestId("world-owned-plan-markdown-editor");
+  const active = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  act(() => { active.commands.insertContentAt(active.state.doc.content.size - 1, {type:"hardBreak"}); });
+  expect(restore).toBeDisabled();
+  act(() => { active.commands.insertContentAt(active.state.doc.content.size - 1, "Continue"); });
+  expect(restore).toBeEnabled();
+  fireEvent.click(restore);
+  await waitFor(() => expect(surface).toHaveTextContent("Latest text."));
+  expect(draft().visual_draft.doc).toEqual(editor.getJSON());
+});
+
+it("keeps visual edits visible when browser draft storage fails", async () => {
+  const record = mockSavedPlanForAgent();
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+  await waitFor(() => expect(surface).toHaveTextContent("The keeper waits"));
+  const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, [{type:"text",text:" Recover me."},{type:"hardBreak"}]); });
+  const storage = vi.spyOn(Storage.prototype,"setItem").mockImplementation(() => {throw new Error("Full");});
+  try {
+    fireEvent.change(screen.getByLabelText("Adventure title"), {target:{value:"Updated title"}});
+    expect(screen.getByRole("alert")).toHaveTextContent("Keep this tab open");
+    expect(surface).toHaveTextContent("Recover me.");
+  } finally { storage.mockRestore(); }
 });
 
 it.each(["direct", "picker"])("does not resurrect discarded recovery when returning to the first Plan via %s", async route => {
@@ -5267,6 +5376,49 @@ it.each(["direct", "picker"])("does not resurrect discarded recovery when return
   chooseAdventure(a.document_id);
   await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(a.title));
   expect(screen.queryByRole("button", { name: "Discard recovered draft" })).not.toBeInTheDocument();
+});
+
+it("restores unfinished visual edits only in their own adventure after switching", async () => {
+  const bodyA = savedAgentPlanText.replace("\n", "\n\n");
+  const a = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, bodyA); const b = { ...worldPlanRecord("parse-reuse-plan-b", worldId, 3), title: "Second Plan" };
+  vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: worldId, records: [a, b] });
+  const bodyB = "# Second Plan\n\n> [!READ-ALOUD]\n> A bell sounds above the water.\n";
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockImplementation(async id => ({ schema_version: "dmb_workspace_document_snapshot_v2", record: id === b.document_id ? b : a,
+    markdown: id === b.document_id ? bodyB : bodyA, content_sha256: "b".repeat(64), file_fingerprint: "postgres", file_exists: true, loaded_revision: id === b.document_id ? 3 : 7 }));
+  render(<StrictMode><SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${a.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider></StrictMode>);
+  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+  await waitFor(() => expect(surface).toHaveTextContent("The keeper waits beneath the black arch."));
+  const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+  act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, [{type:"text",text:" Draft A."},{type:"hardBreak"}]); });
+  chooseAdventure(b.document_id);
+  await waitFor(() => expect(surface).toHaveTextContent("A bell sounds above the water."));
+  expect(surface).not.toHaveTextContent("Draft A.");
+  chooseAdventure(a.document_id);
+  await waitFor(() => expect(surface).toHaveTextContent("Draft A."));
+  const restored = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  expect(restored.state.doc.lastChild?.lastChild?.type.name).toBe("hardBreak");
+});
+
+it("keeps unfinished visual edits on multiple cards until all can autosave", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Offline"));
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const paper = await screen.findByRole("region", {name:"Focused card"});
+  const editor = (paper.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  const end = (text:string) => {
+    let pos = 0;
+    editor.state.doc.forEach((node, start) => { if (node.textContent.includes(text)) pos = start + node.nodeSize - 1; });
+    expect(pos).toBeGreaterThan(0);
+    return pos;
+  };
+  act(() => { editor.commands.insertContentAt(end("keeper waits"), {type:"hardBreak"}); });
+  fireEvent.click(screen.getByRole("button", {name:"Show card: Warehouse"}));
+  act(() => { editor.commands.insertContentAt(end("lantern moves"), " New text in B."); });
+  expect(prepare).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name:"Show card: Arrival"}));
+  act(() => { editor.commands.insertContentAt(end("keeper waits"), "New text in A."); });
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
+  expect(prepare.mock.calls[0]![0].markdown).toMatch(/New text in A.*### Warehouse.*New text in B/s);
 });
 
 it("imports the new Plan after switching identity and refuses the previous validated editor", async () => {
@@ -5431,7 +5583,7 @@ Second body.
   expect((surface.querySelector(".ProseMirror") as typeof dom).editor, screen.queryAllByRole("alert").map(e=>e.textContent).join(" | ")).toBe(editor);
   const a=planCardRange(editor.state.doc,"scene:a")!;
   let bodyPosition=a.from+1;editor.state.doc.descendants((node,pos)=>{if(node.type.name==="paragraph" && node.textContent==="First body.") bodyPosition=pos+1;});
-  const scans = vi.spyOn(markdownSafety, "semanticMarkdownSerializationDiagnostics");
+  const scans = vi.spyOn(markdownSafety, "markdownDraftIssues");
   const serialize = vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown");
   const previous = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
   const imports = vi.spyOn(markdownImporter, "markdownToTiptapDoc");

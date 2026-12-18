@@ -163,7 +163,7 @@ it("routes World Adventure title and Save through the visible toolbar at 390×84
   const editor = (screen.getByTestId("world-owned-plan-markdown-editor")
     .querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
   const serialize = vi.spyOn(editor, "getJSON");
-  const scans = vi.spyOn(markdownSafety, "semanticMarkdownSerializationDiagnostics");
+  const scans = vi.spyOn(markdownSafety, "markdownDraftIssues");
   for (const value of ["E", "Ed", "Edi", "Edit", "Edited title"]) {
     fireEvent.change(title, { target: { value } });
     expect(title).toHaveValue(value);
