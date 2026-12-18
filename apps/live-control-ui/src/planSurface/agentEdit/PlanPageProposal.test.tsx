@@ -49,6 +49,11 @@ it('shows a retained native suggestion and calls the Save owner only after expli
   expect(h.bridge.prepareAuthoring).toHaveBeenCalledTimes(1);expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['move','prepare','confirm']);
   expect(h.bridge.apply).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).toBeNull();
+  h.read.mockRejectedValueOnce(new Error('Review unavailable'));
+  fireEvent.click(screen.getByRole('button',{name:'Acknowledge saved result'}));
+  expect(await screen.findByRole('button',{name:'Check saved review'})).toBeEnabled();
+  expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
 });
 
 it('saves the edited suggestion when its trailing paragraph is removed immediately before Save',async()=>{
