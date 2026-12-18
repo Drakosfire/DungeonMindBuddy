@@ -9,6 +9,7 @@ type Workspace = "build" | "plan";
 type WorkingCopy = {
   editor: Editor | null;
   title: string;
+  emptyScene?: boolean;
   createBranch?: (editor: Editor, text: string) => boolean;
   titleInput?: React.RefObject<HTMLInputElement | null>;
   surface: Workspace;
@@ -131,7 +132,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
     current.current = target;
     return () => { current.current = null; };
   }, [target]);
-  const {titleInput, createBranch} = copy;
+  const {titleInput, createBranch, emptyScene} = copy;
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
@@ -139,13 +140,13 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
         if (!read() || !editor?.isEditable || editor.isDestroyed) return;
         if (documentId && (change === "opening" || change === "title")) return;
         if (change === "section" && surface !== "build") return;
-        if (change === "branch" && (surface !== "plan" || !createBranch || !editor.isEmpty)) return;
+        if (change === "branch" && (surface !== "plan" || !createBranch || !(emptyScene || editor.isEmpty))) return;
         const input = titleInput?.current;
         if (change === "title" && (!input || input.disabled || title.trim())) return;
-        if (change === "opening" && !editor.isEmpty) return;
+        if (change === "opening" && !(emptyScene || editor.isEmpty)) return;
         const {doc, selection} = editor.state;
         const {from, to, $from, $to} = selection;
-        let anchor: number | {from: number; to: number} = change === "append" || change === "section" ? doc.content.size : 1;
+        let anchor: number | {from: number; to: number} = change === "append" || change === "section" ? doc.content.size : emptyScene ? doc.content.size - 1 : 1;
         if (change === "replace_selection") {
           if (selection.empty || to - from > 4000 || !$from.sameParent($to)
               || $from.parent.type.name !== "paragraph") return;
@@ -154,7 +155,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
           // Double-click selection can include adjacent spaces that prose admission trims.
           anchor = {from: to - selected.trimStart().length, to: from + selected.trimEnd().length};
         }
-        if (change === "append" && editor.isEmpty) return;
+        if (change === "append" && (emptyScene || editor.isEmpty)) return;
         let consumed = false;
         return (text: string) => {
           if (consumed || !read() || editor.isDestroyed || !editor.isEditable || editor.state.doc !== doc
@@ -186,5 +187,5 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
       },
       excerpt: () => read() && editor?.isEditable && !editor.isDestroyed ? excerpt(editor, title) : undefined,
     });
-  }, [target, editor, title, titleInput, documentId, surface, createBranch]);
+  }, [target, editor, title, titleInput, documentId, surface, createBranch, emptyScene]);
 }

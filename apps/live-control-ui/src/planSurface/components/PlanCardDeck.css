@@ -120,3 +120,21 @@
 .world-plan-context-rail { display: grid; gap: .5rem; min-width: 0; }
 .world-plan-context-rail:empty,
 .world-plan-context-rail[hidden] { display: none; }
+
+.plan-outline-mode {
+  align-self: flex-end;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: .35rem .6rem;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.plan-card-title + p:has(> br:only-child):last-child::before {
+  content: "Start writing…";
+  opacity: .6;
+  pointer-events: none;
+  float: left;
+  height: 0;
+}
