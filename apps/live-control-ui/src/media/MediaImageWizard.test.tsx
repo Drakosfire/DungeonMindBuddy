@@ -469,3 +469,30 @@ it("hides private uploads from guests", async () => {
     expect(screen.queryByRole("button", {name: /Upload/})).toBeNull();
   } finally { guest.mockRestore(); }
 });
+
+it("protects pending uploads from older previews and cancels them on World switch", async () => {
+  selectedWorld.worldId = "first";
+  const api = createPort();
+  let finish!: () => void;
+  let signal!: AbortSignal;
+  api.upload = (_world, _file, _map, request) => new Promise(resolve => {
+    signal = request;
+    finish = () => resolve({asset_id: "old", state: "staged", mime_type: "image/png", created_at: "", provenance: {}});
+  });
+  const studio = () => <MediaImageWizard onClose={() => {}} port={api} />;
+  const {rerender} = render(studio());
+  fireEvent.change(screen.getByRole("textbox", {name: /What would you like/}), {target: {value: "Edge"}});
+  const generate = screen.getByRole("button", {name: "Generate image"});
+  await waitFor(() => expect(generate).toBeEnabled());
+  fireEvent.click(generate);
+  await screen.findByRole("link", {name: "Download image"});
+  fireEvent.click(screen.getByRole("button", {name: "Image library"}));
+  await screen.findByText("No images yet.");
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  expect(screen.getByRole("button", {name: "Open generated image in library"})).toBeDisabled();
+  selectedWorld.worldId = "second";
+  rerender(studio());
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish());
+  expect(api.get).not.toHaveBeenCalled();
+});
