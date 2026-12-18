@@ -76,3 +76,29 @@ export function acceptance(c:Catalog,s:Snapshot,data:SavedReading,changes:Correc
 export async function acceptReading(world:string,body:ReturnType<typeof acceptance>){
   await api(world,"/reading/accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 }
+
+export async function previewUpload(world:string,c:Catalog,file:File):Promise<Preview>{
+  const response=await api(world,"/reading/upload",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file});
+  const result:Preview & {binding_version:number}=await response.json();
+  const source=result.reading.evidence.source;
+  if(result.binding_version!==c.binding_version||source.native_world!==c.native_world_id||
+     source.managed_world!==world||source.revision!==null)
+    throw Error("The World changed. Reopen Players.");
+  return result;
+}
+
+// The saved version has new source and version pins. Compare everything the
+// owner reviewed, including interpreter settings, before accepting that copy.
+function reviewedContent({reading,exceptions}:Preview){
+  const {evidence,interpretation,view}=reading;
+  return JSON.stringify([evidence.source.sha256,evidence.spans,interpretation.entries,
+    interpretation.links,interpretation.unresolved,view.groups,exceptions,
+    "interpreter" in interpretation?interpretation.interpreter:null]);
+}
+export async function acceptUpload(world:string,c:Catalog,s:Snapshot,preview:Preview){
+  if(s.digest!==preview.reading.evidence.source.sha256)throw Error("Source changed.");
+  const stored=await readCharacter(world,c,s,true);
+  if(!stored||reviewedContent(stored)!==reviewedContent(preview))throw Error("Reading changed.");
+  if(stored.reading.interpretation.review==="draft")
+    await acceptReading(world,acceptance(c,s,stored,[]));
+}

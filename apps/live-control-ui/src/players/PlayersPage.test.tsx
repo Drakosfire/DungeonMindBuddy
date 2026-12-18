@@ -308,3 +308,34 @@ it("drops an edit on version change and distinguishes two recoveries with the sa
   await waitFor(()=>expect(screen.getByLabelText("Owner note")).toHaveValue(""));
   expect(screen.getByLabelText("Correction")).toHaveValue("label");
 });
+
+it("reports the saved revision when reading acceptance times out without repeating the sheet save",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const pdf=Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)});
+  vi.mocked(api.original).mockResolvedValueOnce(pdf);
+  const write=vi.mocked(api.save).mockClear().mockResolvedValueOnce(records[0]);
+  const preview=vi.spyOn(api,"previewUpload").mockResolvedValueOnce({exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"draft",revision:null,sha256:"test"},
+      spans:[{id:"a",page:1,text:"Flare",locator:{field:"Actions"}}]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }});
+  const accept=vi.spyOn(api,"acceptUpload").mockRejectedValueOnce(Error("Timeout"));
+  const done=vi.fn();
+  const page=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[1]} close={vi.fn()} done={done}/>);
+  try{
+    fireEvent.click(await screen.findByText("Preview actions & features"));
+    const box=await screen.findByLabelText("Accept this reading when saving the sheet");
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Save new version"));
+    await waitFor(()=>expect(done).toHaveBeenCalledWith(records[0],expect.stringContaining("Reading unconfirmed")));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(accept).toHaveBeenCalledTimes(1);
+  }finally{
+    page.unmount();preview.mockRestore();accept.mockRestore();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
