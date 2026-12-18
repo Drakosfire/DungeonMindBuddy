@@ -1,3 +1,5 @@
+import {StrictMode} from "react";
+import * as live from "../api/liveApi";
 import {fireEvent,render,screen} from "@testing-library/react";
 import {it,expect,vi} from "vitest";
 import {Players} from "./PlayersPage";
@@ -57,4 +59,23 @@ it("allows correction of invalid input but freezes an uncertain save for exact r
   expect(write.mock.calls[2]).toEqual(write.mock.calls[1]);
   unmount();
   Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+});
+
+
+it("prepares a new World once, retries failures and still requires profile review",async()=>{
+  const init=vi.spyOn(live,"initializeWorldGraph").mockRejectedValueOnce(Error("Preparation failed"))
+    .mockResolvedValue({} as Awaited<ReturnType<typeof live.initializeWorldGraph>>);
+  const before=vi.mocked(roster).mock.calls.length;
+  try{
+    vi.mocked(roster).mockResolvedValueOnce({...data,sheets:[],can_create:false});
+    render(<StrictMode><Players world="new" name="Demo" provisioning/></StrictMode>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preparation failed");
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(init).toHaveBeenCalledWith("new");
+    expect(roster).toHaveBeenCalledTimes(before);
+    fireEvent.click(screen.getByText("Retry"));
+    expect(await screen.findByText("Review World update")).toBeEnabled();
+    expect(init).toHaveBeenCalledTimes(2);
+    expect(roster).toHaveBeenCalledTimes(before+1);
+  }finally{init.mockRestore();}
 });

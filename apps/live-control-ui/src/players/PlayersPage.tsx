@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {initializeWorldGraph} from "../api/liveApi";
 import {AppChrome} from "../chrome/AppChrome";
 import {useSelectedWorld} from "../selectedWorld/SelectedWorldContext";
 import {prepareProfile,confirmProfile} from "../api/nativeManualKnowledgeApi";
@@ -11,15 +12,16 @@ import "./players.css";
 export function PlayersPage(){
   const world=useSelectedWorld();
   return <AppChrome activeRoute="players">{world.kind==="managed"?
-    <Players key={world.worldId} world={world.worldId} name={world.name}/>:
+    <Players key={world.worldId} world={world.worldId} name={world.name} provisioning={world.graphStatus==="provisioning"}/>:
     <main className="app-status"><h1>Players</h1>Select a managed World to view the roster.</main>}</AppChrome>;
 }
 
-export function Players({world,name}:{world:string;name:string}){
+export function Players({world,name,provisioning=false}:{world:string;name:string;provisioning?:boolean}){
   const [data,setData]=useState<Catalog>(),[versions,setVersions]=useState<Snapshot[]>([]);
   const [index,view]=useState(0),[compare,diff]=useState(false),[term,search]=useState("");
   const [mode,review]=useState<Mode>(),[error,fail]=useState(""),[loading,work]=useState(true);
   const [plan,setPlan]=useState<ProfilePlan>(),[notice,inform]=useState("");
+  const initialization=useRef<ReturnType<typeof initializeWorldGraph>|null>(null);
   const seq=useRef(0);
   const active=versions[0],selected=versions[index];
   function pick(i:number){view(i);diff(false);}
@@ -27,6 +29,16 @@ export function Players({world,name}:{world:string;name:string}){
     const id=++seq.current;
     work(true);fail("");
     try{
+      // Players is keyed by World. Share initialization across StrictMode effects.
+      if(provisioning && !data){
+        const pending=initialization.current??=initializeWorldGraph(world);
+        try{await pending;}
+        catch(e){
+          if(initialization.current===pending)initialization.current=null;
+          throw e;
+        }
+        if(id!==seq.current)return;
+      }
       const list=refresh||!data?await roster(world):data;
       const current=list.sheets.find(s=>s.pc_id===pc)??list.sheets[0];
       const history=current?await roster(world,current.pc_id):null;
@@ -37,7 +49,7 @@ export function Players({world,name}:{world:string;name:string}){
     }catch(e){if(id===seq.current)fail(message(e));}
     finally{if(id===seq.current)work(false);}
   }
-  useEffect(()=>{void load();return ()=>{seq.current++;};},[world]);
+  useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
   async function adopt(){
     if(!data)return;
     work(true);fail("");
