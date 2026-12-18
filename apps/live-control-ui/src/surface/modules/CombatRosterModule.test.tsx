@@ -142,6 +142,28 @@ describe("CombatRosterModule", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('opens directly, keeps the loaded selection on failure and protects pending edits', async () => {
+    const first = record();
+    const second = {...first, encounter_id:'second', draft:{...first.draft, title:'Second'}};
+    localStorage.setItem(combatSelectionKey(first.world_id), first.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([first, second]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(second).mockResolvedValue(first);
+    mount(undefined,true);
+    await screen.findByLabelText('Encounter title');
+    const select = screen.getByLabelText('Encounter');
+    await userEvent.selectOptions(select,second.encounter_id);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+    expect(select).toHaveValue(first.encounter_id);
+    await userEvent.selectOptions(select,second.encounter_id);
+    await waitFor(()=>expect(select).toHaveValue(second.encounter_id));
+    expect(screen.getByLabelText('Encounter title')).toHaveValue('Second');
+    await userEvent.selectOptions(select,first.encounter_id);
+    await waitFor(()=>expect(select).toHaveValue(first.encounter_id));
+    fireEvent.change(screen.getByLabelText('Encounter title'), {target:{value:''}});
+    expect(select).toBeDisabled();
+  });
+
   it('keeps other encounters accessible when a remembered manual encounter is locked', async () => {
     const manual = {...manualCombatRecord(), world_id: 'elderwyld', encounter_id: 'locked'};
     const other = record();
@@ -155,7 +177,7 @@ describe("CombatRosterModule", () => {
       mount(undefined, true);
       expect(await screen.findByRole('alert')).toHaveTextContent('another view');
       await userEvent.selectOptions(screen.getByLabelText('Encounter'), other.encounter_id);
-      await userEvent.click(screen.getByRole('button', {name:'Open'}));
+      expect(screen.queryByRole('button', {name:'Open'})).toBeNull();
       expect(await screen.findByLabelText('Encounter title')).toHaveValue(other.draft.title);
     } finally { release(); await lock; }
   });
