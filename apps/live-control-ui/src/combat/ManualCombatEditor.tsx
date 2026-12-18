@@ -1,3 +1,4 @@
+import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
 import type {RunEncounterScope} from './runEncountersApi';
@@ -100,6 +101,8 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
     finally{if(alive.current)setSaving(false);}
   }
+  useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, save);
+
   function recover() {
     if(!recovery)return;
     state.current={base:recovery.base,draft:copy(recovery.draft),pending:recovery.pending};

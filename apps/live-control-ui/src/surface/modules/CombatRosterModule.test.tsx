@@ -482,7 +482,7 @@ describe("CombatRosterModule", () => {
     expect(await screen.findByLabelText("Encounter title")).toHaveValue("Current World A");
   });
 
-  it("keeps edits made while a save is pending after the submitted snapshot commits", async () => {
+  it("autosaves later edits against the acknowledged revision", async () => {
     const initial = record();
     const pendingSave = deferred<CombatEncounterRecord>();
     vi.spyOn(combatApi, "listWorldCombatEncounterPicker").mockResolvedValue([initial]);
@@ -496,13 +496,14 @@ describe("CombatRosterModule", () => {
     const title = await screen.findByLabelText("Encounter title");
     await userEvent.clear(title);
     await userEvent.type(title, "Submitted title");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
     await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(
       "elderwyld", initial.encounter_id, 1, { ...initial.draft, title: "Submitted title" },
-    ));
+    ), {timeout: 2500});
 
     await userEvent.clear(title);
     await userEvent.type(title, "Newer edit while saving");
+    saveSpy.mockImplementation(async (_world, _id, revision, draft) => record({revision: revision + 1, draft}));
     pendingSave.resolve(record({
       revision: 2,
       draft: { ...initial.draft, title: "Submitted title" },
@@ -510,7 +511,10 @@ describe("CombatRosterModule", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Encounter title")).toHaveValue("Newer edit while saving"));
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await screen.findByText("Saved · rev 3", {}, {timeout: 2500});
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(saveSpy).toHaveBeenLastCalledWith("elderwyld", initial.encounter_id, 2,
+      {...initial.draft, title: "Newer edit while saving"});
   });
 
   it("ignores a stale World A reload after an A→B→A switch", async () => {
@@ -761,12 +765,41 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByRole('button',{name:'Save'}));await screen.findByText('Saved · rev 3');
     expect(save.mock.calls[1][2]).toBe(2);expect(save.mock.calls[1][3].title).toBe('Later edits');
   });
+  it('waits for valid initiative before autosaving the roster', async () => {
+    const initial = record({...record(), draft: {...record().draft, entities: [entity]}});
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    mount();
+    await screen.findByRole('option', {name: 'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox', {name: 'Encounter'}), initial.encounter_id);
+    await userEvent.click(screen.getByRole('button', {name: 'Open'}));
+    const initiative = await screen.findByLabelText('Initiative for Geomantic Drake');
+    fireEvent.change(initiative, {target: {value: '1000'}});
+    expect(screen.getByRole('button', {name: 'Save'})).toBeDisabled();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(initiative, {target: {value: '18'}});
+    await screen.findByText('Saved · rev 2', {}, {timeout: 2500});
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses local changes when browser recovery storage fails",async()=>{
     const initial=record();vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    const title=await screen.findByLabelText('Encounter title');vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('Storage quota exceeded');});
+    const title=await screen.findByLabelText('Encounter title');vi.spyOn(Storage.prototype,'setItem').mockImplementationOnce(()=>{throw new Error('Storage quota exceeded');});
     await userEvent.type(title,'x');expect(await screen.findByRole('alert')).toHaveTextContent('Storage quota exceeded');expect(title).toHaveValue('Mireward Gate');
     expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    fireEvent.change(title, {target: {value: 'Goblin '}});
+    expect(screen.queryByRole('alert')).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(title, {target: {value: 'Goblin camp'}});
+    await screen.findByText('Saved · rev 2', {}, {timeout: 2500});
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second local editor and recovers only after the first view closes",async()=>{
