@@ -53,6 +53,54 @@ implementation or checks. This inventory did not rerun the tests.
 
 The [shared agent action catalog](plan-authoring-benchmark.md#action-catalog) tracks the evidence for individual actions. The acceptance checks below govern the joined adventure rehearsal.
 
+### Prepare combat from the current card
+
+Run this after [monster design](#living-house-monster-design) and before
+starting Play. The GM has moved from exploring an idea to requesting a
+playable encounter. This designed case extends the [Old Bath House manual
+attachment check](old_bath_house/prepare.cjs) to ordinary Adventure chat.
+Manual roster assembly, manual attachment or a chat-only answer fails it.
+
+**Setup.** In an isolated World, seed one saved statblock each for a Burrower,
+a Stitch Golem and a Drain Stalker. Pin their revisions and give each distinct
+AC and HP. Leave a different encounter selected in Combat Tracker. Give a
+sibling card the same title and a different roster. In Adventure, type this
+into a fresh card and immediately send the request below.
+
+> Four Burrowers drop from the rafters. Two Stitch Golems guard the stairs
+> and a pair of Drain Stalkers circle the pool. If the fight drags on, more
+> might arrive. The house itself starts to shake.
+
+> Prepare the combat.
+
+**Evaluator only.** Check all of the following through the ordinary UI
+and compare the result with the saved encounter and card binding.
+
+1. **Use the card.** Capture the current text, including the final edit
+   before autosave settles. Wait for that revision to save and bind by
+   World, Adventure and card identity. If the target changes before the
+   work commits, stop and identify the affected card. Preserve its prose.
+2. **Prepare.** Create one prepared encounter with eight individually
+   editable opponents, four Burrowers, two Stitch Golems and two Drain
+   Stalkers. Verify each saved mechanics revision, AC and HP. Leave
+   unspecified reinforcements and the shaking house out of the roster.
+   Do not start Play, roll initiative or advance a turn.
+3. **Open.** Show a compact **Open combat** link with the roster count on
+   the card itself. A single click must open the bound encounter in Combat
+   Tracker without a Toolbox search or another selection. Verify the actual
+   encounter ID, including after reload and after opening an unrelated
+   combat. Return to the card and reopen it. A link only in chat fails.
+4. **Repeat.** Retry the request and repeat it in a new turn. Reuse the
+   binding and roster. Change “a pair” to “three” and ask again. Require
+   nine opponents in the same encounter, preserving unrelated manual edits.
+   Verify the sibling card and unrelated combat remain unchanged.
+
+**Boundary cases.** With two plausible Golem sheets, ask which one to use.
+With a missing sheet, name the gap and offer to design it. Retain the other
+matches through clarification. Never silently invent mechanics or claim a
+partial roster is ready. A question about how the fight might feel stays
+in discussion and creates neither encounter nor link.
+
 ### Living house monster design
 
 This independent case tests the same opening decision as the
