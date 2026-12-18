@@ -355,6 +355,8 @@ def hosted(monkeypatch, request):
         "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}",
         agent_routes.get_world_turn_native_source_section, methods=["GET"],
     )
+    from apps.live_control_server.routes import players
+    app.include_router(players.router)
     app.include_router(combat_encounters.router)
     app.include_router(threat_drafts.router)
     app.include_router(world_mechanics_associations.router)
@@ -428,6 +430,7 @@ def hosted(monkeypatch, request):
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
                if resolver is access.resolve_hosted_workbench
+               or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
                or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
                or key[1].endswith("/plan-proposals/{action_id}/review")
@@ -8732,3 +8735,19 @@ def test_hosted_workbench_uses_stored_world(hosted, tmp_path, monkeypatch):
     operation = path + "/acceptance-operations/operation-1"
     assert call("GET", operation, session="other-session").status_code == 403
     assert call("POST", operation + ":reconcile", session="other-session").status_code == 403
+
+
+@pytest.mark.parametrize("session,expected", [("owner-session", 200), ("other-session", 403)])
+def test_players_owner_routes(hosted, monkeypatch, session, expected):
+    from apps.live_control_server.routes import players
+
+    path = "/api/live/worlds/managed/players"
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "test", "binding_version": 1})
+    monkeypatch.setattr(players, "catalog", lambda *_: {})
+    monkeypatch.setattr(players.store, "history", lambda *_: [])
+    monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
+    assert hosted.client.request("GET", path, session=session).status_code == expected
+    assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    result = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
+                                   headers={"Content-Type": "application/json"}, content=b"{}")
+    assert result.status_code == (422 if expected == 200 else 403), result.text
