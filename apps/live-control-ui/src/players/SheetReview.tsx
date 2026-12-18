@@ -54,7 +54,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
-  const [levelFree,chooseProfile]=useState(prior?.sheet.level===null);
+  const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
   const [controller,cancellable]=useState<AbortController>();
@@ -116,14 +116,14 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   async function scan(){
     if(!file)return;
     work("Reading pages with Luna…");fail("");
-    try{const s=await luna(world,file);setDraft({...s,player:draft?.player??""});}
+    try{const s=await luna(world,file);if(s.level!=null)chooseProfile(false);setDraft({...s,player:draft?.player??""});}
     catch(e){fail(message(e));}finally{work("");}
   }
   async function submit(){
     if(!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:levelFree?{...draft,level:null}:draft,level_free:levelFree,expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...draft,level:null}:draft,...(levelFree?{level_free:true}:{}),expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -142,7 +142,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){chooseProfile(prior?.sheet.level===null);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
+      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
     {draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>

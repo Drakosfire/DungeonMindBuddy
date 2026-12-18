@@ -114,3 +114,28 @@ def test_inconsistent_level_profile_rejected_before_save(monkeypatch, binary, le
     with pytest.raises(HTTPException) as exc:
         players.save(None, "test", raw, binary)
     assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_explicit_level_free_save(monkeypatch, binary):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from apps.live_control_server.routes import players
+
+    scope = players.store.Scope(world_id="test", native_world_id="test")
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((SimpleNamespace(subject="owner"), scope, 1)))
+    monkeypatch.setattr(players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]})
+    monkeypatch.setattr(players, "check", lambda *_: None)
+    monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
+    monkeypatch.setattr(players.store, "reserve", lambda *_: None)
+    monkeypatch.setattr(players.store, "append", lambda _, **kw: kw)
+    data = dict(native_world_id="test", binding_version=1, graph_revision="r",
+                operation_id=str(uuid4()), expected=0, pc_id="pilot", level_free=True,
+                sheet=dict(name="Pilot", extraction="manual", level=None))
+    if not binary:
+        data["pdf"] = "JVBERg=="
+    raw = json.dumps(data).encode() + (b"\n%PDF" if binary else b"")
+    saved = players.save(None, "test", raw, binary)
+    assert saved["sheet"].level is None and saved["pdf"] == b"%PDF"

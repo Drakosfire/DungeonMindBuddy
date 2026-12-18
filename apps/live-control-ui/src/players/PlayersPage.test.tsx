@@ -672,3 +672,25 @@ it("requires a conscious choice to save without a level and keeps the sheet iden
   upload.mockRestore();
   write.mockRestore();
 });
+
+it("does not carry a no-level decision to a new PDF",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  const prior={...records[2],sheet:{...records[2].sheet,level:null}};
+  const pdf=Object.assign(new File(["%PDF-test"],"new.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)});
+  const parser=vi.spyOn(await import("./importSheet"),"readWidgets").mockResolvedValueOnce(records[1].sheet);
+  const upload=vi.spyOn(api,"sheetUpload");
+  const write=vi.spyOn(api,"save").mockResolvedValueOnce(records[1]);
+  const done=vi.fn();
+  render(<SheetReview mode="update" world="test" catalog={data} prior={prior} close={vi.fn()} done={done}/>);
+  fireEvent.change(screen.getByLabelText("Character sheet PDF"),{target:{files:[pdf]}});
+  expect(await screen.findByLabelText("This sheet has no level")).not.toBeChecked();
+  expect(screen.getByLabelText("Level *")).toHaveValue(5);
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(done).toHaveBeenCalled());
+  const metadata=upload.mock.calls[0][0];
+  expect(metadata).toMatchObject({sheet:{level:5},expected:1});
+  expect(metadata).not.toHaveProperty("level_free");
+  parser.mockRestore();upload.mockRestore();write.mockRestore();
+});
