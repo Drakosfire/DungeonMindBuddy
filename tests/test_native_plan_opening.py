@@ -400,3 +400,26 @@ def test_named_source_guidance_is_versioned_without_changing_the_offers():
     assert state == old.state
     restored = NativePlanOpeningInputV1.model_validate_json(current.model_dump_json(by_alias=True))
     assert prepare_opening_decision(restored) == new
+
+
+def test_scene_source_scope_binds_to_focus_without_exposing_target_identity():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_plan_opening import plan_intent_input
+
+    focus = SimpleNamespace(kind="scene", id="private-scene-key")
+    action = SimpleNamespace(authoring_capture=None, intent=SimpleNamespace(
+        message="What is visible here?", playable_target=focus))
+    original = plan_intent_input(action, (), source_use_version="v5").prepare()
+    current = plan_intent_input(action, (), source_use_version="v7").prepare()
+    assert current.state == original.state
+    assert current.questions[:-1] == original.questions[:-1]
+    scope = current.questions[-1]
+    assert scope.options == original.questions[-1].options
+    assert "current Adventure scene" in scope.question
+    assert "factual details" in scope.option_descriptions["conversation_only"]
+    assert "published adventure" in scope.option_descriptions["source_needed"]
+    assert "private-scene-key" not in str(current)
+    for kind in ("beat", "choice", "option", None):
+        focus.kind = kind
+        with pytest.raises(ValueError, match="submitted scene"):
+            plan_intent_input(action, (), source_use_version="v7")

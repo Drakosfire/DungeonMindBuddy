@@ -9,6 +9,8 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests.
+
 - [Graph binding comparison](graph_binding/README.md) isolates command admission, Jev choices and structured extraction. It does not count toward browser coverage.
 
 - [Act, show and undo](plan-authoring-benchmark.md#act-show-and-undo) defines J01.5 direct execution, visible results and reversal. [DO-IT](plan-authoring-benchmark.md#do-it) retains prior-offer continuation as a regression only.
