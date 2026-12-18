@@ -3,7 +3,7 @@ from apps.live_control_server.services.character_evidence import (
     ExceptionText,
 )
 from apps.live_control_server.services.character_structure import interpret
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     CharacterReading,
     Evidence,
     Extractor,
