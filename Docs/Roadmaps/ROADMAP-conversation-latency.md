@@ -164,3 +164,27 @@ redundant markdown download. The server still locks and verifies the
 current Plan and reads working-copy divergence. A changed Plan must fail
 closed. Keep the same recovery envelope and selected-card checks.
 Verify that subsequent sends omit the GET and retain correct scene answers.
+
+## Repeated turn validation
+
+After #7637 the first signed-in Adventure request dispatched in 243 ms.
+Three follow-ups dispatched in 13.7, 13.5 and 13.9 ms with no repeat Plan
+download. Median context, visible preparation, usable and saved reply were
+2290, 4676, 4549 and 4833 ms. All four answers identified both scene facts.
+One repeat took 6736 ms visibly. These samples do not establish p95.
+
+Six phases on the last repeat spent 228, 196, 200, 218, 207 and 226 ms
+in SQL mutations across acceptance, claim, writer authorization, outcome,
+reply capture and completion. Production uses a 1.37 MB turn validation
+function with JIT off. In two isolated PostgreSQL 16 sessions a temporary
+empty-row probe of the migrated trigger took 53 and 55 ms on first use,
+then 6–8 ms across four subsequent transactions. This probes session
+startup cost only. Compare the same production phases before attributing
+savings to the trigger.
+
+Extend the existing source append connection scope to synchronous writes
+during one turn. Keep the connection idle between transactions and close
+on exit. Never share across requests or worker threads. Leave reads,
+nested transactions and different database targets independent. Recheck
+authorization and schema as before. Verify dispatch, context, visible wait,
+usable and saved timings alongside access, rollback and lost-response tests.
