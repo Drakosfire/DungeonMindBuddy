@@ -46,12 +46,12 @@ export type SavedReading=Preview & {base:string};
 export function readingPin(c:Catalog,s:Snapshot){
   return {native_world_id:c.native_world_id,binding_version:c.binding_version,pc_id:s.pc_id,revision:s.revision};
 }
-export async function readCharacter(world:string,c:Catalog,s:Snapshot,preview=false):Promise<SavedReading|null>{
+export async function readCharacter(world:string,c:Catalog,s:Snapshot,preview=false,signal?:AbortSignal):Promise<SavedReading|null>{
   const pin=readingPin(c,s);
   const params=new URLSearchParams(Object.entries(pin).map(([k,v])=>[k,String(v)]));
-  const response=preview?await api(world,"/reading/preview",{
+  const response=preview?await api(world,"/reading/preview",{signal,
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...pin,digest:s.digest}),
-  }):await api(world,"/reading?"+params);
+  }):await api(world,"/reading?"+params,{signal});
   const result:SavedReading|null=await response.json();
   if(result){
     const source=result.reading.evidence.source;
@@ -73,6 +73,33 @@ export function acceptance(c:Catalog,s:Snapshot,data:SavedReading,changes:Correc
   return {...readingPin(c,s),base:data.base,changes,operation_id:crypto.randomUUID(),
     expected:interpretation.review==="accepted"?interpretation.version:null};
 }
-export async function acceptReading(world:string,body:ReturnType<typeof acceptance>){
-  await api(world,"/reading/accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export async function acceptReading(world:string,body:ReturnType<typeof acceptance>,signal?:AbortSignal){
+  await api(world,"/reading/accept",{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+
+export async function previewUpload(world:string,c:Catalog,file:File,signal?:AbortSignal):Promise<Preview>{
+  const response=await api(world,"/reading/upload",{signal,method:"POST",headers:{"Content-Type":"application/pdf"},body:file});
+  const result:Preview & {binding_version:number}=await response.json();
+  const source=result.reading.evidence.source;
+  if(result.binding_version!==c.binding_version||source.native_world!==c.native_world_id||
+     source.managed_world!==world||source.revision!==null)
+    throw Error("The World changed. Reopen Players.");
+  return result;
+}
+
+// The saved version has new source and version pins. Compare everything the
+// owner reviewed, including interpreter settings, before accepting that copy.
+function reviewedContent({reading,exceptions}:Preview){
+  const {evidence,interpretation,view}=reading;
+  return JSON.stringify([evidence.source.sha256,evidence.spans,interpretation.entries,
+    interpretation.links,interpretation.unresolved,view.groups,exceptions,
+    "interpreter" in interpretation?interpretation.interpreter:null]);
+}
+export async function acceptUpload(world:string,c:Catalog,s:Snapshot,preview:Preview,signal?:AbortSignal){
+  if(s.digest!==preview.reading.evidence.source.sha256)throw Error("Source changed.");
+  const stored=await readCharacter(world,c,s,true,signal);
+  signal?.throwIfAborted();
+  if(!stored||reviewedContent(stored)!==reviewedContent(preview))throw Error("Reading changed.");
+  if(stored.reading.interpretation.review==="draft")
+    await acceptReading(world,acceptance(c,s,stored,[]),signal);
 }

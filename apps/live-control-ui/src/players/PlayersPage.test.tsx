@@ -308,3 +308,61 @@ it("drops an edit on version change and distinguishes two recoveries with the sa
   await waitFor(()=>expect(screen.getByLabelText("Owner note")).toHaveValue(""));
   expect(screen.getByLabelText("Correction")).toHaveValue("label");
 });
+
+it("reports the saved revision when reading acceptance is cancelled without repeating the sheet save",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const pdf=Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)});
+  vi.mocked(api.original).mockResolvedValueOnce(pdf);
+  const write=vi.mocked(api.save).mockClear().mockResolvedValueOnce(records[0]);
+  const preview=vi.spyOn(api,"previewUpload").mockResolvedValueOnce({exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"draft",revision:null,sha256:"test"},
+      spans:[{id:"a",page:1,text:"Flare",locator:{field:"Actions"}}]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }});
+  const accept=vi.spyOn(api,"acceptUpload").mockImplementationOnce(()=>new Promise<void>(()=>{}));
+  const done=vi.fn();
+  const page=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[1]} close={vi.fn()} done={done}/>);
+  try{
+    fireEvent.click(await screen.findByText("Preview actions & features"));
+    const box=await screen.findByLabelText("Accept this reading when saving the sheet");
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Save new version"));
+    fireEvent.click(await screen.findByLabelText("Cancel reading"));
+    await waitFor(()=>expect(done).toHaveBeenCalledWith(records[0],expect.stringContaining("Reading unconfirmed")));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(accept).toHaveBeenCalledTimes(1);
+  }finally{
+    page.unmount();preview.mockRestore();accept.mockRestore();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("accepts only reviewed matching content after assignment of a real revision",async()=>{
+  const api=await vi.importActual<typeof import("./api")>("./api");
+  const fetch=vi.spyOn(live,"authenticatedApiFetch");
+  const source={managed_world:"test",native_world:"space",pc:"one",revision:3,sha256:"test"};
+  const preview={binding_version:1,exceptions:[],reading:{
+    evidence:{source:{...source,pc:"draft",revision:null},spans:[{id:"a",page:1,text:"Flare",locator:{field:"Actions"}}]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }};
+  const stored={...preview,base:"pinned",reading:{...preview.reading,evidence:{...preview.reading.evidence,source},
+    interpretation:{...preview.reading.interpretation,version:"new"}}};
+  function reply(body:unknown){
+    fetch.mockResolvedValueOnce({response:Response.json(body),csrf:null,requestEpoch:1});
+  }
+  try{
+    reply(preview);
+    const result=await api.previewUpload("test",data,new File([],"sample.pdf"));
+    reply(stored);reply({});
+    await api.acceptUpload("test",data,records[0],result);
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({base:"pinned",revision:3,expected:null});
+    reply({...stored,exceptions:[{reason:"Changed"}]});
+    await expect(api.acceptUpload("test",data,records[0],result)).rejects.toThrow("Reading changed");
+    await expect(api.acceptUpload("test",data,{...records[0],digest:"different"},result)).rejects.toThrow("Source changed");
+    expect(fetch.mock.calls.filter(([url])=>url.endsWith("/reading/accept"))).toHaveLength(1);
+  }finally{fetch.mockRestore();}
+});

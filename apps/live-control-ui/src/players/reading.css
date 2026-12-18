@@ -22,3 +22,6 @@
 .pc .reading-review fieldset{border:0;padding:0;min-width:0}
 .pc .reading-review :is(input,select){color:var(--ui-text-primary);display:block;width:100%;margin:.2em 0 .8em}
 .pc .reading-review details{margin-bottom:1em}
+.pc .upload-reading{margin-block:1em;min-width:0;padding:1em}
+.pc .upload-reading input[type=checkbox]{width:auto;margin-inline-end:.6em}
+.pc .upload-reading label{display:block;margin-top:.8em;color:var(--ui-text-on-paper)}

@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import {InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
+import {ReadingView,type Preview as UploadPreview} from "./Reading";
+import {acceptUpload,previewUpload,InvalidSheet,sheetUpload,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {Changes,labels} from "./SheetView";
 
@@ -48,12 +49,29 @@ function Fields({sheet:p,set}:{sheet:Sheet;set:(s:Sheet)=>void}) {
 }
 
 export function SheetReview({mode,world,catalog,prior,close,done}:{
-  mode:Mode;world:string;catalog:Catalog;prior?:Snapshot;close:()=>void;done:(s:Snapshot)=>void;
+  mode:Mode;world:string;catalog:Catalog;prior?:Snapshot;close:()=>void;done:(s:Snapshot,notice?:string)=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
+  const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
+  const [controller,cancellable]=useState<AbortController>();
+  async function bounded<T,>(run:(signal:AbortSignal)=>Promise<T>){
+    const operation=new AbortController();
+    cancellable(operation);
+    const timer=setTimeout(()=>operation.abort(Error("Reading timed out. Try again.")),30000);
+    try{
+      const cancelled=new Promise<never>((_,reject)=>operation.signal.addEventListener("abort",
+        ()=>reject(operation.signal.reason),{once:true}));
+      return await Promise.race([run(operation.signal),cancelled]);
+    }finally{clearTimeout(timer);cancellable(undefined);}
+  }
+  function cancel(){
+    if(controller)controller.abort(Error("Reading cancelled."));
+    else if(!busy)close();
+  }
+  useEffect(()=>()=>controller?.abort(),[controller]);
   const readOnly=mode==="source";
   useEffect(()=>{
     const element=dialog.current!;
@@ -88,6 +106,12 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       .finally(()=>{if(active)work("");});
     return ()=>{active=false;void destroy?.().catch(()=>{});};
   },[file,mode,prior,readOnly]);
+  async function previewReading(){
+    if(!file||busy)return;
+    work("Organizing printed fields…");fail("");
+    try{show(await bounded(signal=>previewUpload(world,catalog,file,signal)));}
+    catch(e){fail(message(e));}finally{work("");}
+  }
   async function scan(){
     if(!file)return;
     work("Reading pages with Luna…");fail("");
@@ -102,16 +126,22 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
-      done(saved);
+      let notice="";
+      if(preview&&approve){
+        work("Sheet saved. Checking the reviewed reading…");
+        try{await bounded(signal=>acceptUpload(world,catalog,saved,preview,signal));}
+        catch{notice="Reading unconfirmed. Check Actions & features on this revision. Do not upload again.";}
+      }
+      done(saved,notice);
     }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
-  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+  return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
     <div className="pc-row"><h2>{{add:"Add player",source:"Sheet source",update:"Review new version",correct:"Correct sheet"}[mode]}</h2>
-      <button className="pc-push" disabled={!!busy} aria-label="Close" onClick={close}>×</button></div>
+      <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name} · Level {prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f)setFile(f);}}/></label>}
+      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
     {draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>
@@ -122,6 +152,15 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         <p>{draft.extraction==="manual"?"No recognized fields. Enter values or use Luna.":"Check the values against the PDF. Blank means unknown."}</p>
         <details><summary>Read with Luna</summary><p>Send all visible pages to OpenAI for extraction. This replaces your edits except the player label.</p>
           <button type="button" onClick={scan}>Send pages to Luna</button></details>
+        {!preview?<button type="button" onClick={previewReading}>Preview actions &amp; features</button>:
+          <section className="pc-paper upload-reading">
+            <h3>Printed actions &amp; features</h3>
+            <p>Check the wording against the PDF. Printed amounts don’t track remaining uses.</p>
+            <ReadingView {...preview}/>
+            {preview.reading.evidence.spans.some(s=>s.text.trim())&&
+              <label><input type="checkbox" checked={approve} onChange={e=>confirmReading(e.target.checked)}/>
+                Accept this reading when saving the sheet</label>}
+          </section>}
         <Fields sheet={draft} set={setDraft}/>
         {prior&&<Changes before={prior.sheet} after={draft}/>}
       </fieldset>

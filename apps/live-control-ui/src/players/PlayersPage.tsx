@@ -132,6 +132,6 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       </section>}
     </div>
     {mode&&data&&<SheetReview mode={mode} world={world} catalog={data} prior={mode==="add"?undefined:selected}
-      close={()=>review(undefined)} done={s=>{review(undefined);search("");inform(s.sheet.name+" saved · Revision "+s.revision);void load(s.pc_id,true);}}/>}
+      close={()=>review(undefined)} done={(s,note)=>{review(undefined);search("");inform(s.sheet.name+" saved · Revision "+s.revision+(note?" · "+note:""));void load(s.pc_id,true);}}/>}
   </main>;
 }
