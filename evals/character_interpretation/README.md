@@ -145,3 +145,23 @@ pages deliberately have no synthetic form fields. This slice admits the
 existing reader only. Freeze all additional workers and scoring code before
 the first comparison.
 Reader latency includes a fresh Node subprocess per sheet. Report it separately from browser rendering time.
+
+## Scoring review format
+
+Use scoring.Review for each sheet twice, before and after validation. A blind
+reviewer marks each predicted occurrence and identity, including unsupported
+extras. Map to a zero-based reference occurrence or null. Record exact
+ordered ranges as field index, start and exclusive end. Each predicted claim
+targets a pair of reference occurrence and local claim index, or null for an
+extra. Only mark supported after checking the actual ranges and source pin.
+Use withheld for explicit abstention on an answerable unit. Score omitted
+units via the full reference denominator. Record a failure status with no
+claims for a missing response. Never use a failed status to hide assessable
+unsafe proposals.
+
+Call score with the frozen sheet entries and that review. Preserve the
+resulting counts before aggregating with summarize. Use eligible only on
+the accepted six-sheet set against a control scored on the same reference.
+It checks the coverage path. No human timing evidence is available. Report
+boundary, identity and utilization outcomes separately. The evaluator
+cannot authorize promotion, verify a reviewer's judgment or infer citations.
