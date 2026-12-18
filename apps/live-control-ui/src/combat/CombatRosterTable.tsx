@@ -12,7 +12,7 @@ export function CombatRosterTable({draft, renderRow}: {
   return <div className="combat-roster-table-wrap" tabIndex={0} role="region" aria-label="Encounter roster">
     <table role="table" className="combat-roster-table">
       <caption className="combat-roster-caption">{participating.length} in action · {defeated.length} defeated{waiting.length ? ` · ${waiting.length} waiting` : ""}</caption>
-      <thead><tr><th scope="col"><span className="sr-only">Order</span></th><th scope="col">Init</th><th scope="col">Participant</th><th scope="col">AC</th><th scope="col">HP</th><th scope="col"><span className="sr-only">Adjust HP</span></th><th scope="col">Conditions</th><th scope="col">Notes</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col"><span className="sr-only">Order</span></th><th scope="col">Init</th><th scope="col">Participant</th><th scope="col">AC</th><th scope="col">HP</th><th scope="col">Conditions</th><th scope="col">Notes</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
       <tbody role="rowgroup">
       {[...participating, ...waiting, ...defeated].map(entity => renderRow(entity))}
       </tbody>
