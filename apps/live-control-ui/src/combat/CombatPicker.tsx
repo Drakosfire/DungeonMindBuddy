@@ -114,18 +114,21 @@ function creature(choice: Choice, sheet: CombatMechanicsSnapshot | null, count: 
 
 function CreatureOption({
   item,
+  quantity,
+  setQuantity,
   disabled,
   limit,
   read,
   act,
 }: {
   item: Choice;
+  quantity: string;
+  setQuantity: (value: string) => void;
   disabled: boolean;
   limit: number;
   read: (item: Choice) => Promise<CombatMechanicsSnapshot>;
   act: (item: Choice, count: number, inspect: boolean) => void;
 }) {
-  const [quantity, setQuantity] = useState('1');
   const [sheet, setSheet] = useState<CombatMechanicsSnapshot>();
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -311,6 +314,8 @@ export function CombatPicker(props: Props) {
       current = false;
     };
   }, [worldId]);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const quantity = (item: Choice) => quantities[item.key] ?? '1';
   const locked = disabled || busy || remainingSlots === 0;
   function append(rows: CombatEntity[]) {
     const current = latest.current;
@@ -330,6 +335,10 @@ export function CombatPicker(props: Props) {
   }
   async function act(item: Choice, count: number, inspect: boolean) {
     if (locked) return;
+    if (!inspect && (!Number.isInteger(count) || count < 1 || count > Math.min(20, remainingSlots))) {
+      setError('Choose between 1 and ' + Math.min(20, remainingSlots) + ' copies.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
@@ -341,8 +350,10 @@ export function CombatPicker(props: Props) {
         return;
       }
       if (append(creature(item, sheet, count))) {
-        if (item.key === 'custom') setQuery('');
-        else
+        if (item.key === 'custom') {
+          setQuery('');
+          setQuantities((current) => ({ ...current, custom: '1' }));
+        } else
           try {
             const keys = JSON.parse(sessionStorage.getItem(recentKey) ?? '[]') as string[];
             sessionStorage.setItem(
@@ -387,6 +398,8 @@ export function CombatPicker(props: Props) {
     <CreatureOption
       key={item.key === 'custom' ? item.name : item.key}
       item={item}
+      quantity={quantity(item)}
+      setQuantity={(value) => setQuantities((current) => ({ ...current, [item.key]: value }))}
       disabled={locked}
       limit={Math.min(20, remainingSlots)}
       act={act}
@@ -409,17 +422,17 @@ export function CombatPicker(props: Props) {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing && term && !locked) {
             e.preventDefault();
-            if ((!players || !saved || !world) && !errors.length) {
-              setError('Still searching. Select the custom entry to add by name.');
+            if (!players || !saved || !world || partial) {
+              setError('Search is incomplete. Choose a result or use the custom + to add by name.');
               return;
             }
             const exact = all.filter((c) => c.name.toLowerCase() === term);
             const exactPlayers = party.filter((p) => p.sheet.name.toLowerCase() === term);
-            if (!exact.length && !exactPlayers.length) void act(custom, 1, false);
+            if (!exact.length && !exactPlayers.length) void act(custom, Number(quantity(custom)), false);
             else if (!exact.length && exactPlayers.length === 1 && players && !present(exactPlayers[0].pc_id))
               append([playerActor(exactPlayers[0], players.native_world_id)]);
             else if (exact.length === 1 && !party.some((p) => p.sheet.name.toLowerCase() === term))
-              void act(exact[0], 1, false);
+              void act(exact[0], Number(quantity(exact[0])), false);
             else setError('Choose the matching entry below.');
           }
         }}
@@ -456,7 +469,7 @@ export function CombatPicker(props: Props) {
                 <div>
                   {p.sheet.name}
                   <small>
-                    {p.sheet.level != null && 'Level '+p.sheet.level+' · '}v{p.revision}
+                    {p.sheet.level != null && 'Level ' + p.sheet.level + ' · '}v{p.revision}
                     {p.operation_id === target ? ' · Selected' : ''}
                   </small>
                 </div>

@@ -442,3 +442,36 @@ it('requires the matched linked mechanics and never falls back to an unlinked ac
   expect(preview).toHaveBeenCalledTimes(2);
   expect(add.mock.calls[0][0][0]).toMatchObject({world_identity:world.targets[0],mechanics_snapshot:{association_id:'a'}});
 });
+
+it('keeps quantity through preview and validates keyboard copies',async()=>{
+  const inspection=await import('./CombatMechanicsInspection');
+  vi.spyOn(inspection,'CombatSavedStatblock').mockReturnValue(<span>Wolf sheet</span>);
+  const {add}=await quickPicker();
+  const search=screen.getByLabelText('Search combatants');
+  fireEvent.change(search,{target:{value:'Saved Wolf'}});
+  const count=screen.getAllByLabelText('Copies of Saved Wolf').at(-1)!;
+  fireEvent.change(count,{target:{value:'21'}});
+  fireEvent.keyDown(search,{key:'Enter'});
+  expect(add).not.toHaveBeenCalled();
+  fireEvent.change(count,{target:{value:'3'}});
+  await userEvent.click(screen.getByRole('button',{name:'View sheet for Saved Wolf'}));
+  await userEvent.click(await screen.findByText('← Back to results'));
+  fireEvent.keyDown(screen.getByLabelText('Search combatants'),{key:'Enter'});
+  await waitFor(()=>expect(add).toHaveBeenCalledOnce());
+  expect(add.mock.calls[0][0]).toHaveLength(3);
+});
+
+it('never guesses a custom actor while sources are incomplete', async()=>{
+  const players=await import('../players/api');
+  vi.spyOn(players,'roster').mockRejectedValue(Error('Unavailable'));
+  let finish!:(v:WorldCreatureCatalog)=>void;
+  vi.spyOn(api,'listWorldCreatures').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  const onAdd=vi.fn();
+  render(<CombatPicker entities={[]} worldId="elderwyld" disabled={false} remainingSlots={8} onAdd={onAdd}/>);
+  await screen.findByText(/Could not load players/);
+  await userEvent.type(screen.getByLabelText('Search combatants'),'World Scout{Enter}');
+  expect(onAdd).not.toHaveBeenCalled();
+  await act(async()=>finish(world));
+  await userEvent.click(await screen.findByRole('button',{name:'Add World Scout'}));
+  expect(onAdd.mock.calls[0][0][0].world_identity).toEqual(world.targets[0]);
+});
