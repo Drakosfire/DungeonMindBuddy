@@ -8,10 +8,12 @@ export interface Catalog {
   native_world_id:string; binding_version:number; graph_revision:string; can_create:boolean;
   characters:{id:string; name:string}[]; sheets:Snapshot[];
 }
+export class InvalidSheet extends Error {}
 async function api(world:string, suffix:string, init?:RequestInit) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
     const detail = (await response.json().catch(()=>null))?.detail;
+    if (response.status===422) throw new InvalidSheet(typeof detail==="string"?detail:"Check your PDF and fields.");
     throw Error(typeof detail==="string"?detail:response.status===403?"Only the World owner can access Players.":"Unable to verify this request. Try again.");
   }
   return response;

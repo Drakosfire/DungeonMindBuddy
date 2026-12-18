@@ -78,7 +78,7 @@ export function Players({world,name}:{world:string;name:string}){
           <button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>Level history</h3>
-        <button disabled={loading} className="pc-wide" onClick={()=>review("update")}>↑ Upload new sheet</button>
+        <button disabled={loading||index!==0} className="pc-wide" onClick={()=>review("update")}>↑ Upload new sheet</button>
         {versions.map(({revision,sheet,created_at},i)=><button key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
           <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
             <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>

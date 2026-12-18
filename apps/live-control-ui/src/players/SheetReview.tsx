@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import {encodePdf,luna,message,original,save,type Catalog,type Snapshot} from "./api";
+import {InvalidSheet,encodePdf,luna,message,original,save,type Catalog,type Snapshot} from "./api";
 import {fromFields,numeric,readWidgets,type Sheet} from "./importSheet";
 import {Changes,labels} from "./SheetView";
 
@@ -103,7 +103,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()});
       const saved=await save(world,pending.current);
       done(saved);
-    }catch(e){fail(message(e));setRetry(!!pending.current);}finally{work("");}
+    }catch(e){if(e instanceof InvalidSheet)pending.current=null;fail(message(e));setRetry(!!pending.current);}finally{work("");}
   }
   const choices=catalog.characters.filter(c=>!catalog.sheets.some(s=>s.pc_id===c.id));
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
