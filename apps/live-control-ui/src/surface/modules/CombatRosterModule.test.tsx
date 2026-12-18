@@ -250,6 +250,11 @@ describe("CombatRosterModule", () => {
     expect(drake.getByRole("meter")).toHaveAttribute("value", "0");
     expect(unknown.getByLabelText("HP for Uncharted Guardian")).toHaveValue("");
     expect(unknown.queryByRole("meter")).not.toBeInTheDocument();
+    await userEvent.click(unknown.getByRole('button',{name:'Turn and HP for Uncharted Guardian'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter numeric HP');
+    expect(unknown.getByLabelText('HP for Uncharted Guardian')).toHaveValue('');
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(screen.queryByRole("columnheader", {name: "Adjust HP"})).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));

@@ -132,10 +132,11 @@ async function capturePreparation(page, planUrl, fixture) {
 
 async function verifyRunningWrite(page, session, fixture, encounterId) {
   const path = encounterPath(session.planUrl, session.runId, fixture.sceneId, `/encounters/${encounterId}`);
-  const damage = page.getByRole('button', { name: `Deal 1 damage to ${fixture.boss.name}`, exact: true });
-  await damage.click();
+  await page.getByRole('button', { name: `Turn and HP for ${fixture.boss.name}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `Edit ${fixture.boss.name}`, exact: true });
   const save = responseFor(page, path, fixture.worldId, 'PUT');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Damage', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   const saved = await json(await save);
   assert.equal(saved.encounter_id, encounterId);
   assert.equal(saved.draft.entities.find(actor => actor.name === fixture.boss.name).hp, fixture.boss.hp - 1);
