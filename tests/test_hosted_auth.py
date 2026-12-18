@@ -436,7 +436,7 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
     reader = Mock(side_effect=read)
     binding = Mock(side_effect=owned_world)
     monkeypatch.setattr(access, "_owned_build_page", owner)
-    monkeypatch.setattr(access, "_owned_world", binding)
+    monkeypatch.setattr(access, "_owned_world" if case == "exact" else "_require_world_owner", binding)
     monkeypatch.setattr(routes, "get_committed_playable_revision", reader)
     app = FastAPI()
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
