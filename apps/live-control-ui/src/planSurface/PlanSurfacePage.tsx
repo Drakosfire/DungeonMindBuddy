@@ -27,7 +27,7 @@ import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
+import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
 import { generatePlayableElementId } from "../tiptap/playable/playableElementIdentity";
 import { PlanCardDeck, planSceneEntries } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
@@ -3553,6 +3553,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               : focusedCardEditable && navigationSceneId && rawTitle && cardDisplayName("scene", rawTitle) !== rawTitle
                 ? <button type="button" className="plan-placeholder-title" onClick={() => startRename(navigationSceneId)}>{navigationSceneTitle}</button>
                 : null}
+            onPaperMouseDown={event => {
+              if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+                || !focusedCardEditable || !editor || !navigationSceneId || !isCurrentEditTarget(true)
+                || editor !== editorRef.current || recoveryConflict || fidelityBlocked || authoringHoldRef.current) return;
+              if (focusCardTail(editor, navigationSceneId, event.target, event.clientY)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
             onEditorClick={event => {
               if (navigationSceneId && event.target instanceof Element && event.target.closest(".plan-card-title")) startRename(navigationSceneId);
             }}

@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import * as playable from "../tiptap/playable/playableStructureIndex";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
+import { focusCardTail, withoutEmptySceneLines, PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 const source = `<!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
 ## Road
 Keep watch.
@@ -23,6 +23,18 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("ignores untyped card tails during Markdown comparison, including the last card", () => {
+  const ed = setup();
+  const original = ed.state.doc;
+  for (const sceneId of ["scene:a", "scene:b"]) {
+    setPlanCardScope(ed, { active: true, sceneId });
+    expect(focusCardTail(ed, sceneId, ed.view.dom, 500)).toBe(true);
+    expect(withoutEmptySceneLines(ed.state.doc).eq(original)).toBe(true);
+  }
+  ed.commands.insertContent("Ending");
+  expect(withoutEmptySceneLines(ed.state.doc).textContent).toBe(original.textContent + "Ending");
+});
+
 it("reuses scene decorations across cursor moves and refreshes on scope, editability and content changes", () => {
   const ed = setup();
   ed.commands.insertContentAt(ed.state.doc.content.size, markdownToTiptapDoc(

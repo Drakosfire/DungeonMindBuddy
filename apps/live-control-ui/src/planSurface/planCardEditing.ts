@@ -17,11 +17,16 @@ export const planCardScopeKey = new PluginKey<CardScope>("planCardScope");
 const unscoped: CardScope = { active: false, sceneId: null };
 const structuralHistory = new WeakMap<Editor, { before: PMNode; after: PMNode }[]>();
 
+// ProseMirror nodes are immutable. Only ignore the exact untouched placeholder,
+// never arbitrary empty paragraphs authored elsewhere.
+const paperTypingLines = new WeakSet<PMNode>();
+
 // Markdown omits a card's empty typing line. Keep all text, marks and other blocks exact.
 export function withoutEmptySceneLines(doc: PMNode) {
   const blocks = doc.content.content;
   return doc.type.create(doc.attrs, blocks.filter((node, i) =>
-    !(node.eq(doc.type.schema.nodes.paragraph.create()) && blocks[i - 1]?.attrs.playableElementKind === "scene")));
+    !paperTypingLines.has(node) && !(node.eq(doc.type.schema.nodes.paragraph.create())
+      && blocks[i - 1]?.attrs.playableElementKind === "scene")));
 }
 
 function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode, fromMarkdown = false): boolean {
@@ -48,6 +53,41 @@ export function planCardRange(doc: PMNode, sceneId: string | null) {
   });
   return matches.length === 1 ? matches[0]! : null;
 }
+/** Blank paper belongs to the visible card, even when more cards follow in the document. */
+export function focusCardTail(editor: Editor, sceneId: string, target: EventTarget, clientY: number) {
+  if (editor.isDestroyed || !editor.isEditable || editor.view.composing) return false;
+  const { state, view } = editor;
+  const scope = planCardScopeKey.getState(state);
+  if (!scope?.active || scope.sceneId !== sceneId || !(target instanceof Element)
+    || !target.contains(view.dom)) return false;
+
+  // Only the editor and its surrounding paper can hit this path. Leave clicks
+  // inside text, callouts, media and controls to their normal handlers.
+  for (let child = view.dom.lastElementChild; child; child = child.previousElementSibling) {
+    if (child.classList.contains("plan-card-outside")) continue;
+    const rect = child.getBoundingClientRect();
+    if (!rect.height) continue;
+    if (clientY < rect.bottom) return false;
+    break;
+  }
+
+  const range = planCardRange(state.doc, sceneId);
+  if (!range) return false;
+  const { tr, schema } = state;
+  const last = state.doc.resolve(range.to).nodeBefore;
+  const reuse = last?.eq(schema.nodes.paragraph.create());
+  if (!reuse) {
+    // Positioning the caret alone must not autosave a reformatted document.
+    const line = schema.nodes.paragraph.create();
+    paperTypingLines.add(line);
+    tr.insert(range.to, line).setMeta("preventUpdate", true);
+  }
+  tr.setSelection(TextSelection.create(tr.doc, reuse ? range.to - 1 : range.to + 1));
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
 function anchors(doc: PMNode, from: number, to: number) {
   const result: unknown[] = [];
   doc.nodesBetween(from, to, node => {
