@@ -229,3 +229,12 @@ it('keeps source projection and edited fields on the same participant through re
   expect(retained.draft.turn.active_actor_id).toBe(crew.id);
   expect(retained.draft.entities[1].mechanics_snapshot).toEqual(crew.mechanics_snapshot);
 });
+
+it('autosaves manual combat changes and clears acknowledged recovery',async()=>{
+  const {record,saved}=await open();
+  vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,revision,draft)=>
+    ({...record,revision:revision+1,draft}));
+  fireEvent.change(screen.getByLabelText('Stress current for Crew'),{target:{value:'0'}});
+  await waitFor(()=>expect(saved).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
+});

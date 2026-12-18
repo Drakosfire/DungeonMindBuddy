@@ -172,9 +172,9 @@
   border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm);
   color: var(--ui-text-primary); background: var(--ui-background-ops); box-shadow: 0 12px 30px #0006;
 }
-.app-nav-account__menu button { width: 100%; font: inherit; font-size: .8rem; text-align: left; }
+.app-nav-account__menu > button { width: 100%; min-height: 32px; padding: .35rem .55rem; cursor: pointer; color: inherit; background: transparent; border: 0; font: inherit; font-size: .8rem; text-align: left; }
 .app-nav-account__menu button:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
-.app-nav-account__menu p { margin: .5rem 0 0; font-size: .8rem; overflow-wrap: anywhere; }
+.app-nav-account__menu > p { margin: .5rem 0 0; font-size: .8rem; overflow-wrap: anywhere; }
 .app-nav-account__menu .app-nav-account__identity { margin: 0 .25rem .4rem; color: var(--ui-text-secondary); }
 
 
@@ -234,7 +234,6 @@
   .app-nav-world-context .app-world-selector > button { max-width: 16vw; }
 }
 
-.app-site-nav--compact .app-nav-appearance,
 .app-site-nav--compact .app-nav-world-context > button {
   display: inline-grid;
   place-items: center;
@@ -243,8 +242,8 @@
   height: 32px;
   padding: 0;
 }
-.app-nav-appearance .appearance-glyph { width: 17px; height: 17px; }
-.app-nav-appearance > span { display: none; }
+.app-nav-appearance .appearance-glyph { display: none; }
+.app-nav-account__menu > button:hover { background: var(--ui-background-chrome); }
 .app-nav-utilities .app-nav-appearance { cursor: pointer; }
 .app-nav-account > summary { border-radius: 50%; }
 .app-nav-guest-world { max-width: 18vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -268,7 +267,7 @@
   .workspace-frame[data-action-row] .app-nav-document:empty { display: block; width: 32px; }
   .workspace-frame[data-action-row] .app-nav-world-context:has(.app-world-selector) {
     display: grid;
-    grid-template-columns: minmax(0, auto) 32px 32px;
+    grid-template-columns: minmax(0, auto) 32px;
   }
   .app-nav-world-context .app-world-selector__switch { width: 12rem; }
   .app-world-selector__switch .app-world-selector__name { flex: 1; text-align: start; }

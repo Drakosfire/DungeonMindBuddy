@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import {useCombatAutosave} from '../../combat/useCombatAutosave';
 import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
 import {CombatSamplePreview} from "../../combat/CombatSamplePreview";
 import {combatEncounterHref} from "../../combat/combatEncounterLocation";
@@ -226,7 +227,7 @@ function RosterRow({
                 setConditionsInput(value);
                 update({conditions: value.split(",").map(item => item.trim()).filter(Boolean)});
               }}/></label>
-            <label className="combat-roster-edit-text">Notes<textarea rows={3}
+            <label className="combat-roster-edit-text">Notes<textarea maxLength={4096} rows={3}
               aria-label={`Notes for ${entity.name}`} value={entity.notes} onChange={event => update({notes: event.target.value})}/></label>
             <div className="combat-roster-edit-options">
               <button type="button" aria-label={`Set ${entity.name} as current actor`} onClick={onSetActive} disabled={!isCombatantInAction(entity)}>Set current</button>
@@ -243,7 +244,7 @@ function RosterRow({
                 }
               }}>{entity.waiting_to_enter ? "Enter encounter" : "Wait to enter"}</button>
               <button type="button" aria-label={`Remove ${entity.name} from encounter draft`}
-                title="Remove from the draft. Revert restores the saved roster before Save."
+                title="Remove from the roster. Changes save automatically."
                 onClick={() => {editor.current?.close(); onRemove();}}>Remove</button>
             </div>
           </fieldset>
@@ -379,7 +380,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
       const nextDraft = update(current);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
-      draftRef.current = nextDraft; setDraft(nextDraft); return true;
+      draftRef.current = nextDraft; setDraft(nextDraft); setError(null); return true;
     } catch (caught) {setError(String(caught)); return false;}
   }
 
@@ -484,7 +485,21 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
     }
   }
 
+  const validDraft = useMemo(() => {
+    const validName = (name: string) => name.length > 0 && name === name.trim() && [...name].length <= 160;
+    const validStat = (value: number | string | null) => value === null ||
+      (typeof value === 'string' ? [...value].length <= 64 : Number.isInteger(value) && Math.abs(value) <= 999999);
+    return visibleDraft && visibleDraft.round <= 9999 && validName(visibleDraft.title) && visibleDraft.entities.every(entity =>
+      (entity.init === null || Number.isInteger(entity.init) && Math.abs(entity.init) <= 999)
+      && Number.isInteger(entity.temp_hp) && entity.temp_hp >= 0 && entity.temp_hp <= 999999
+      && [entity.ac, entity.hp, entity.max_hp].every(validStat)
+      && validName(entity.name) && [...entity.notes].length <= 4096 && entity.conditions.length <= 32
+      && new Set(entity.conditions).size === entity.conditions.length
+      && entity.conditions.every(condition => condition.trim() && [...condition].length <= 80));
+  }, [visibleDraft]);
+
   async function saveEncounter() {
+    if (!pendingSave.current && !validDraft) return;
     if (!worldId || !visibleRecord || !visibleDraft || (!dirty && !pendingSave.current)) return;
     const requestedWorldId = worldId;
     const submittedRecord = visibleRecord;
@@ -517,6 +532,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       if (generation === worldRequestGeneration.current) setBusy(null);
     }
   }
+
+  useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
+    && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
 
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;
@@ -651,7 +669,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
         <header className="combat-encounter-heading">
           <label>
             <span className="eyebrow">Encounter title</span>
-            <input aria-label="Encounter title" value={visibleDraft.title} disabled={replacingDraft} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
+            <input aria-label="Encounter title" maxLength={160} value={visibleDraft.title} disabled={replacingDraft} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
           </label>
           <span className="module-muted">
             {visibleRecord.ruleset.config_id === DND5E_RULESET_ID
@@ -692,10 +710,11 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       }} />
   );
 
-  const saveStatus = pendingSave.current
-    ? <span className="module-muted" role="status">{busy === "save" ? "Saving exact request…" : "Save outcome unconfirmed · exact request retained"}</span>
-    : dirty ? <span className="module-muted" role="status">{toolbar ? "Unsaved" : "Unsaved changes"}</span>
-    : visibleRecord ? <span className="sr-only" role="status">Saved · rev {visibleRecord.revision}</span> : null;
+  const saveWarning = pendingSave.current
+    ? busy === "save" ? "Saving exact request…" : "Save outcome unconfirmed · exact request retained"
+    : dirty && !validDraft ? "Autosave paused. Check names, stat limits and duplicate conditions." : null;
+  const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
+    : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
   const controls = (
     <section ref={!toolbar && visibleRecord && visibleDraft ? turnRailRef : undefined}
@@ -753,8 +772,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       </>}
       {toolbar && manualRecord && <div className="combat-manual-actions" ref={setManualActions} />}
       {!manualRecord && (!toolbar || running) && <>
-        <button type="button" disabled={operationsBlocked || (!dirty && !pendingSave.current)} onClick={() => void saveEncounter()}>
-          {busy === "save" ? "Saving…" : "Save"}
+        <button type="button" disabled={operationsBlocked || ((!dirty || !validDraft) && !pendingSave.current)} onClick={() => void saveEncounter()}>
+          {busy === "save" ? "Saving…" : toolbar && pendingSave.current ? "Retry Save" : "Save"}
         </button>
         {running ? <>
           {encounterSetup}
@@ -768,7 +787,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
             </div>
           </details>
         </> : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
-        {(!toolbar || !pendingSave.current) && saveStatus}
+        {visibleRecord && <span className="module-muted" role="status" title={saveWarning ?? undefined}>
+          {toolbar ? saveStatus : saveWarning ?? (dirty ? "Unsaved changes" : "Saved · rev " + visibleRecord.revision)}
+        </span>}
       </>}
     </section>
   );
@@ -782,7 +803,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar}:{to
       {worldId ? (
         <>
           {toolbar ? createPortal(controls, toolbar) : controls}
-          {toolbar && pendingSave.current && saveStatus}
+          {toolbar && saveWarning && <p role="status">{saveWarning}</p>}
           {!scope && (showSetup ? (
             <section className="combat-start-workspace" aria-label="Empty Combat workspace">
               {showSample ? <CombatSamplePreview

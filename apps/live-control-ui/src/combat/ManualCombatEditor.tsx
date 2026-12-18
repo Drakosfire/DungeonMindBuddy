@@ -1,4 +1,5 @@
 import {createPortal} from "react-dom";
+import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
 import type {RunEncounterScope} from './runEncountersApi';
@@ -101,6 +102,8 @@ export function ManualCombatEditor({toolbar,record,scope,onSaved,onBlocked,exter
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
     finally{if(alive.current)setSaving(false);}
   }
+  useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, save);
+
   function recover() {
     if(!recovery)return;
     state.current={base:recovery.base,draft:copy(recovery.draft),pending:recovery.pending};
@@ -149,12 +152,12 @@ export function ManualCombatEditor({toolbar,record,scope,onSaved,onBlocked,exter
       <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving?'Saving…':state.current.pending?'Retry Save':'Save'}</button>
       <button disabled={blocked||saving||!dirty||!!state.current.pending} onClick={revert}>Revert</button>
       <button disabled={saving||externallyDisabled} onClick={()=>void reload()}>Reload committed encounter</button>
-      {(!toolbar || (!message && !state.current.pending)) && status}
+      {toolbar ? <span role="status">{state.current.pending ? saving ? "Saving…" : "Unconfirmed" : dirty ? "Unsaved" : "Saved"}</span> : status}
     </div>
   );
   return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
     {toolbar ? createPortal(actions, toolbar) : actions}
-    {toolbar && (message || state.current.pending) && status}
+    {toolbar && message && <p role="status">{message}</p>}
     {error&&<p role="alert" className="module-error">{error}</p>}
     {recovery&&<aside aria-label="Retained Combat draft"><p>Local edits are available. Recover or discard them before editing.</p><button onClick={recover}>Recover local edits</button><button onClick={discard}>Discard retained draft</button></aside>}
     <label>Encounter title<ManualCombatValueInput label="Encounter title" kind="name" value={draft.title} maxLength={160} disabled={disabled} onValue={value=>update({...draft,title:String(value)})}/></label>

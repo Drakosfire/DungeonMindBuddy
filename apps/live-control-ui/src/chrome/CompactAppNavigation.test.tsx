@@ -17,8 +17,7 @@ const managed: SelectedWorldState = { kind: "managed", worldId: "elderwyld", nam
 let selection: SelectedWorldState = managed;
 vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => selection }));
 afterEach(() => { selection = managed; });
-vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath }: { creationPath: string }) => <button data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
-vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
+vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath, switchRef }: { creationPath: string; switchRef: React.RefObject<HTMLButtonElement | null> }) => <button ref={switchRef} data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
 
 describe("compact command-board navigation", () => {
   it("stops and resumes the linked Adventure, carrying the card without separate mode tabs", () => {
@@ -110,9 +109,7 @@ describe("compact command-board navigation", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const selector = screen.getByRole("button", { name: "Switch World: Elderwyld" });
     const library = screen.getByRole("button", { name: "World library" });
-    const graph = screen.getByRole("button", { name: "World graph: Elderwyld · Ready" });
     expect(selector.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(library.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
@@ -138,8 +135,6 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("link", { name: "Build" })).toBeVisible();
     expect(within(screen.getByRole("navigation",{name:"Command board navigation"})).getByRole("button",{name:"World library",exact:true})).toBeVisible();
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "plan");
   });
   it("starts with only the active route label on a phone and restores focus when dismissed", async () => {
     const matchMedia = vi.fn().mockReturnValue({ matches: true });
@@ -180,9 +175,18 @@ describe("compact command-board navigation", () => {
       geometry.mockRestore();
     }
   });
-  it("passes the graph route so the graph control targets its loaded canvas", () => {
+  it("keeps Graph navigation and groups settings under Profile", () => {
     render(<CompactAppNavigation activeRoute="graph" />);
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "graph");
+    expect(screen.getByRole("link", {name: "Graph"})).toBeVisible();
+    const menu = screen.getByLabelText("Profile");
+    fireEvent.click(menu);
+    expect(screen.getByRole("button", {name: "Appearance"})).toBeVisible();
+    const open = vi.fn();
+    screen.getByRole("button", {name: "Switch World: Elderwyld"}).addEventListener("click", open);
+    fireEvent.click(screen.getByRole("button", {name: "Load World"}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", {name: "Switch World: Elderwyld"})).toHaveFocus();
+    expect(menu.closest("details")).not.toHaveAttribute("open");
   });
   it("keeps the requested World in early navigation without granting managed controls", () => {
     selection = { kind: "loading", requestedWorldId: "oak & ash" };
