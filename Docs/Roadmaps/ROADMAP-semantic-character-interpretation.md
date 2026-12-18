@@ -206,6 +206,8 @@ writes belong in C2.
 
 ## C2 evidence and C3 handoff
 
+[C3 evaluation protocol](../../evals/character_interpretation/README.md) fixes the comparison and promotion rules before scoring.
+
 Use the [offline adapter](../../apps/live_control_server/services/character_evidence.py)
 with an authorized, bounded PDF and exact source pin. It preserves widget
 order, hierarchy and blank values. For visual transcription provide a complete
