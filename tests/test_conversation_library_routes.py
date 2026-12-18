@@ -391,3 +391,49 @@ def test_conversation_warmup_skips_concurrent_import(monkeypatch):
     load.assert_not_called()
     warmup._load()
     assert load.call_count == len(warmup._MODULES)
+
+
+def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, monkeypatch):
+    cid = uuid4()
+    row = {"turn_id": str(uuid4()), "revision": 2, "status": "completed",
+           "provenance": {"surface_id": "plan"}}
+    page = {"active_conversation_id": str(cid), "pointer_revision": 4, "messages": [row]}
+    client.service.read_active_messages.return_value = page
+    pointer = SimpleNamespace(active_conversation_id=cid, revision=3)
+    service = Mock()
+    service.get_world_pointer.return_value = pointer
+    service.list_turns.side_effect = [RuntimeError("unavailable"), [], [], []]
+    monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
+    monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
+    url = "/api/live/agent/worlds/world-one/conversations/active/messages"
+
+    def read(**params):
+        assert client.client.get(url, params=params).json() == page
+
+    read(before_sequence=12)
+    read(limit=5)
+    row["status"] = "running"
+    read()
+    service.get_world_pointer.assert_not_called()
+    row["status"] = "completed"
+    read()
+    service.list_turns.assert_not_called()
+    pointer.revision = 4
+    read()
+    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    read()
+    row["turn_id"] = str(uuid4())
+    read()
+    assert service.list_turns.call_count == 2
+    pointer.revision = page["pointer_revision"] = 5
+    read()
+    assert service.list_turns.call_count == 3
+    service.list_build_dialogue.assert_not_called()
+
+    page["messages"].insert(0, {**row, "turn_id": str(uuid4()), "provenance": {"surface_id": "build"}})
+    pointer.revision = page["pointer_revision"] = 6
+    read()
+    row["turn_id"] = str(uuid4())
+    read()
+    assert service.list_turns.call_count == 4
+    assert service.list_build_dialogue.call_count == 2
