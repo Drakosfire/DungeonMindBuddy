@@ -4,15 +4,18 @@ import { TraceFold, TraceTabContext } from './ConversationReplyDetails'
 import { deferredComponent } from '../../ui/deferredComponent'
 import { useBuddyTurnInspection } from './BuddyTurnInspection'
 
-// Keep the validated timing record independent of the optional rich viewer.
+// Keep the timing record independent of the optional rich viewer.
 function CapturedTimings({ trace }: { trace: BuddyTurnContextTrace | null }) {
   const tab = useContext(TraceTabContext)
-  if (!trace?.observations.length || (tab && tab !== 'diagnostics' && tab !== 'timeline')) return null
+  if (!Array.isArray(trace?.observations) || (tab && tab !== 'diagnostics' && tab !== 'timeline')) return null
+  const events = trace.observations.filter(event => Number.isFinite(event?.elapsed_ms)
+    && typeof event?.kind === 'string' && Number.isInteger(event.sequence))
+  if (!events.length) return null
   return <details>
-    <summary>Captured timings · attempt {trace.attempt}</summary>
-    <ol>{trace.observations.map(event => <li key={event.sequence}>
+    <summary>Captured timings{Number.isInteger(trace.attempt) && <> · attempt {trace.attempt}</>}</summary>
+    <ol>{events.map(event => <li key={event.sequence}>
       {event.elapsed_ms} ms · {event.kind.replaceAll('_', ' ')}
-      {event.kind === 'provider_call' && <> · {event.model} · {event.outcome}</>}
+      {event.kind === 'provider_call' && typeof event.model === 'string' && typeof event.outcome === 'string' && <> · {event.model} · {event.outcome}</>}
     </li>)}</ol>
   </details>
 }

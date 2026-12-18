@@ -14,7 +14,7 @@ it('retains saved timing evidence when the trace module cannot load', async () =
       schema: 'dmb_turn_context_trace_v1', trace_id: 'trace', world_id: 'world', turn_id: 'turn',
       conversation_id: 'chat', attempt: 1, closed_at: '2026-12-18T01:00:01Z',
       capture_status: 'complete', terminal_status: 'completed',
-      observations: [{ sequence: 1, elapsed_ms: 435, kind: 'provider_call', model: 'fixture', outcome: 'authorized' }],
+      observations: [null, { sequence: 0, elapsed_ms: 200, kind: {} }, { sequence: 1, elapsed_ms: 435, kind: 'provider_call', model: 'fixture', outcome: 'authorized' }],
     }],
   })
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
