@@ -266,6 +266,8 @@ def _profile_capabilities(profile: Any) -> dict[str, Any]:
     )
     return {
         "create": bool(object_kinds),
+        "create_pc": name_supported and classification_supported
+        and "dnd5e:player_character" in classifications,
         "connect": bool(allowed_predicates or custom_relationships),
         "rename": False,
         "delete": False,
@@ -697,6 +699,10 @@ def _validate_write_capability(
     payload: dict[str, Any], graph_value: dict[str, Any]
 ) -> None:
     capabilities = graph_value["graph"]["capabilities"]
+    if payload["kind"] == "create_object" and payload["object_kind"] == "player_character":
+        if not capabilities.get("create_pc"):
+            raise NativeGraphExplorerError("unsupported_pc", "This World cannot create player characters.", 409)
+        return
     if payload["kind"] != "connect":
         if (
             not capabilities["create"]
@@ -1942,7 +1948,7 @@ def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
     *, receipt_only: bool = False, resume: bool = False, expected_kind: str | None = None,
-    expected_request: NativeGraphExplorerConnectRequest | None = None,
+    expected_request: NativeGraphExplorerPrepareRequest | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)

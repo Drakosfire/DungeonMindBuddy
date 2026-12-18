@@ -1,0 +1,233 @@
+"""Owner-only Players. Only a reviewed character name enters the graph."""
+
+import base64
+import json
+from hashlib import sha256
+from contextlib import contextmanager
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import Field, ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from application_state import player_sheets as store
+from application_state.errors import ApplicationStateError
+from apps.live_control_server.models.native_graph_explorer import (
+    NativeGraphExplorerCreateRequest,
+    NativeGraphExplorerGraphRequest,
+    NativeGraphExplorerOperationRequest,
+    NativeWorldId,
+    RevisionId,
+)
+from apps.live_control_server.services import (
+    hosted_auth,
+    native_graph_explorer as graph,
+)
+from apps.live_control_server.services.hosted_native_graph_access import (
+    require_build_pdf_access,
+)
+
+router = APIRouter(prefix=hosted_auth.PLAYERS_PATH, tags=["players"])
+
+
+class CreatePC(NativeGraphExplorerCreateRequest):
+    """Internal request. Generic Explorer input keeps its existing vocabulary."""
+
+    object_kind: Literal["player_character"] = "player_character"
+
+
+class Save(store.Record):
+    native_world_id: NativeWorldId
+    binding_version: int = Field(gt=0, strict=True)
+    graph_revision: RevisionId
+    pc_id: NativeWorldId | None = None
+    expected: int = Field(ge=0, lt=2147483647, strict=True)
+    operation_id: UUID
+    sheet: store.Sheet
+    pdf: str
+
+
+@contextmanager
+def authorized(request, world_id):
+    principal = require_build_pdf_access(request, world_id)
+    try:
+        binding = graph._resolve_binding(world_id)
+        scope = store.Scope(
+            world_id=world_id, native_world_id=binding["native_world_id"]
+        )
+        yield principal, scope, binding["binding_version"]
+        check(request, scope, binding["binding_version"])
+    except graph.NativeGraphExplorerError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except ApplicationStateError as exc:
+        raise HTTPException(
+            exc.status_code,
+            str(exc) if exc.status_code < 500 else "Player storage unavailable",
+        ) from None
+
+
+def check(request, scope, version):
+    require_build_pdf_access(request, scope.world_id)
+    current = graph._resolve_binding(scope.world_id)
+    if (current["native_world_id"], current["binding_version"]) != (
+        scope.native_world_id,
+        version,
+    ):
+        raise HTTPException(409, "World changed. Reopen Players.")
+
+
+def catalog(scope, version, principal):
+    envelope = graph.graph(
+        NativeGraphExplorerGraphRequest(managed_world_id=scope.world_id), principal
+    )
+    if (envelope["native_world_id"], envelope["binding_version"]) != (
+        scope.native_world_id,
+        version,
+    ):
+        raise HTTPException(409, "World changed. Reopen Players.")
+    value = envelope["graph"]
+    pcs = [
+        {"id": node["id"], "name": node["name"]}
+        for node in value["nodes"]
+        if node["presentation"]["classification_terms"] == ["dnd5e:player_character"]
+    ]
+    return dict(
+        native_world_id=scope.native_world_id,
+        binding_version=version,
+        graph_revision=value["revision_id"],
+        characters=pcs,
+        can_create=value["capabilities"].get("create_pc", False),
+    )
+
+
+@router.get("")
+def roster(
+    request: Request, response: Response, world_id: str, pc_id: str | None = None
+):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, version):
+        return {
+            **catalog(scope, version, principal),
+            "sheets": store.history(scope, pc_id),
+        }
+
+
+@router.get("/source")
+def source(request: Request, world_id: str, pc_id: str, revision: int):
+    with authorized(request, world_id) as (_, scope, _version):
+        pdf = store.source(scope, pc_id, revision)
+        if pdf is None:
+            raise HTTPException(404, "Sheet source not found")
+        return Response(
+            pdf,
+            media_type="application/pdf",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="sheet.pdf"',
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "sandbox",
+            },
+        )
+
+
+def create(scope, principal, body):
+    if body.expected != 0:
+        raise HTTPException(409, "Select the character to update")
+    identity = NativeGraphExplorerOperationRequest(
+        managed_world_id=scope.world_id, operation_id=str(body.operation_id)
+    )
+    draft = CreatePC(
+        **identity.model_dump(),
+        native_world_id=scope.native_world_id,
+        binding_version=body.binding_version,
+        expected_revision_id=body.graph_revision,
+        kind="create_object",
+        name=body.sheet.name,
+    )
+    # The reviewed request pins the original graph parent even after a lost response.
+    result = graph.prepare(draft, principal)
+    if result["status"] == "unknown":
+        result = graph.operation(
+            identity, principal, resume=True, expected_request=draft
+        )
+    if (
+        result["status"] == "prepared"
+        or result.get("recovery_action") == "retry_confirm"
+    ):
+        result = graph.confirm(identity, principal)
+    if result["status"] != "committed" or not result.get("created_node_id"):
+        raise HTTPException(
+            409,
+            "PC creation could not be verified. Retry the same save or link the existing PC.",
+        )
+    return result["created_node_id"]
+
+
+def validate_pdf(pdf):
+    from dungeonmind.application.vnext.native_source_admission import (
+        validate_native_pdf_body,
+    )
+
+    if len(pdf) > 20 * 1024 * 1024 or not pdf.startswith(b"%PDF-"):
+        raise HTTPException(422, "Choose a PDF up to 20 MiB.")
+    try:
+        validate_native_pdf_body(pdf)
+    except Exception:
+        raise HTTPException(
+            422, "Choose a readable, unencrypted character PDF."
+        ) from None
+
+
+def save(request, world_id, raw):
+    with authorized(request, world_id) as (principal, scope, version):
+        try:
+            body = Save.model_validate_json(raw)
+            pdf = base64.b64decode(body.pdf, validate=True)
+        except (ValidationError, ValueError):
+            raise HTTPException(422, "Check the character fields and PDF.") from None
+        if (body.native_world_id, body.binding_version) != (
+            scope.native_world_id,
+            version,
+        ):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        validate_pdf(pdf)
+        canonical = json.dumps(
+            [
+                principal.subject,
+                body.model_dump(mode="json", exclude={"pdf"}),
+                sha256(pdf).hexdigest(),
+            ],
+            sort_keys=True,
+        )
+        if r"\u0000" in canonical:
+            raise HTTPException(422, "Remove null characters from the sheet.")
+        store.reserve(scope, body.operation_id, sha256(canonical.encode()).hexdigest())
+        pc_id = body.pc_id or create(scope, principal, body)
+        if not any(
+            pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]
+        ):
+            raise HTTPException(409, "Select a current player character in this World.")
+        check(request, scope, version)
+        return store.append(
+            scope,
+            pc_id=pc_id,
+            expected=body.expected,
+            operation_id=body.operation_id,
+            sheet=body.sheet,
+            pdf=pdf,
+        )
+
+
+@router.post("")
+async def save_sheet(request: Request, response: Response, world_id: str):
+    await run_in_threadpool(require_build_pdf_access, request, world_id)
+    if request.headers.getlist("content-type") != [
+        "application/json"
+    ] or request.headers.get("content-encoding"):
+        raise HTTPException(415, "Expected uncompressed JSON")
+    response.headers["Cache-Control"] = "no-store"
+    raw = await hosted_auth._read_bounded_request_body(
+        request, max_bytes=29 * 1024 * 1024
+    )
+    return await run_in_threadpool(save, request, world_id, raw)

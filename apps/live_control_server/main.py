@@ -39,6 +39,7 @@ from apps.live_control_server.routes.graph_authoring import router as graph_auth
 from apps.live_control_server.routes.agent_graph_local_session import (
     router as agent_graph_local_session_router,
 )
+from apps.live_control_server.routes.players import router as players_router
 from apps.live_control_server.routes.combat_encounters import router as combat_encounters_router
 from apps.live_control_server.routes.combat_run_encounters import router as combat_run_encounters_router
 from apps.live_control_server.routes.combat_scene_templates import router as combat_scene_templates_router
@@ -119,6 +120,7 @@ from apps.live_control_server.services.dms_principal import (
     fixed_dms_api_origin,
 )
 from apps.live_control_server.services.hosted_auth import (
+    PLAYERS_PATH,
     AUTH_SESSION_PATH,
     CURRENT_USER_PATH,
     DMS_API_ORIGIN_ENV,
@@ -454,6 +456,9 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/prepare"): resolve_hosted_build_pdf_world,
     ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/confirm"): resolve_hosted_build_pdf_world,
     ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): resolve_hosted_conversation_world,
+    ("GET", PLAYERS_PATH): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEWS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEW_PATH): resolve_hosted_build_pdf_world,
     ("GET", f"{PDF_STATBLOCK_REVIEW_PATH}/publication"): resolve_hosted_build_pdf_world,
@@ -735,6 +740,7 @@ def create_app() -> FastAPI:
     application.include_router(live_router)
     application.include_router(conversation_library_router)
     application.include_router(conversation_work_plans_router)
+    application.include_router(players_router)
     application.include_router(combat_encounters_router)
     application.include_router(combat_scene_templates_router)
     application.include_router(combat_run_encounters_router)
