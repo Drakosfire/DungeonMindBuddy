@@ -3514,7 +3514,7 @@ describe("World Plan conversation consumer", () => {
   });
 
   it("does not repost an uncertain Graph-context Ask from browser recovery", async () => {
-    setupApi(history("conversation-a", 4, []));
+    const api = setupApi(history("00000000-0000-4000-8000-000000000225", 4, []));
     const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("connection reset after dispatch"));
     render(conversationElement());
     await waitForConversationReady();
@@ -3523,6 +3523,9 @@ describe("World Plan conversation consumer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(await screen.findByText(/outcome of this Ask is uncertain/)).toBeInTheDocument();
+    api.getMessages.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh World history" }));
+    await waitFor(() => expect(api.getMessages).toHaveBeenCalled());
     expect(await screen.findByText(/Saved Asks stay in browser storage/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry saved Ask" })).not.toBeInTheDocument();
     expect(postAsk).toHaveBeenCalledTimes(1);
@@ -5718,7 +5721,7 @@ describe("World Plan conversation consumer", () => {
   });
 
   it("keeps an uncertain Graph Ask in recovery when the Plan basis changes", async () => {
-    const api = setupApi(history("conversation-a", 4, []));
+    const api = setupApi(history("00000000-0000-4000-8000-000000000226", 4, []));
     const thread = legacyThread();
     const localKey = threadStorageKey(namespace, legacyThreadId);
     const legacyBytes = JSON.stringify(thread);
@@ -5738,7 +5741,7 @@ describe("World Plan conversation consumer", () => {
       expect(pendingAskKeys()).toHaveLength(1);
       sent.push(request);
       if (sent.length === 1) {
-        api.setCurrent(history("conversation-c", 6, [
+        api.setCurrent(history("00000000-0000-4000-8000-000000000227", 6, [
           makeTurn(1, "turn-c1", "Current C question", "Current C answer"),
         ]));
         throw new Error("connection reset after dispatch");
@@ -5770,7 +5773,7 @@ describe("World Plan conversation consumer", () => {
       revisionN: 1,
       contentSha256,
       pointerRevision: 4,
-      conversationId: "conversation-a",
+      conversationId: "00000000-0000-4000-8000-000000000226",
     });
     expect(storedEnvelope.request).not.toHaveProperty("work_revision_id");
     expect(JSON.stringify(storedEnvelope.request)).not.toContain(workRevisionId);
@@ -5789,9 +5792,10 @@ describe("World Plan conversation consumer", () => {
     harness.host = document.createElement("div");
     document.body.appendChild(harness.host);
     await mountComponent(8);
-    expect(await screen.findByRole("button", { name: "Refresh World history" })).toBeInTheDocument();
+    const recovery = await screen.findByText("Saved request recovery · 1");
+    expect(screen.queryByText(/Needs attention ·/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry saved Ask" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Needs attention · 1 outcome unconfirmed"));
+    fireEvent.click(recovery);
     fireEvent.click(screen.getByText(`Graph Ask · ${sent[0]!.turn_id}`));
     expect(await screen.findByText(/Saved World history has not confirmed this Ask/)).toBeInTheDocument();
     expect(screen.getByText(/Refresh checks its original conversation and Plan basis without reposting it/)).toBeInTheDocument();
@@ -6675,8 +6679,8 @@ it('shows saved text immediately but keeps Send gated until a retained pending r
 });
 
 it('keeps a docked Adventure retry observable through a disconnect without streaming',async()=>{
-  const failed={...makeTurn(1,'light-retry','Original question',null),lifecycle_status:'interrupted' as const};
-  const api=setupApi(history('conversation-a',4,[failed]),false);
+  const failed={...makeTurn(1,'00000000-0000-4000-8000-000000000229','Original question',null),lifecycle_status:'interrupted' as const};
+  const api=setupApi(history('00000000-0000-4000-8000-000000000228',4,[failed]),false);
   const pending=deferred<never>();
   const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
   const messages=document.createElement('div'),composer=document.createElement('div');
@@ -6702,7 +6706,7 @@ it('keeps a docked Adventure retry observable through a disconnect without strea
 });
 
 it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
-  const api=setupApi(history('conversation-a',4,[]),false);
+  const api=setupApi(history('00000000-0000-4000-8000-000000000228',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
   const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
   const messages=document.createElement("div"),composer=document.createElement('div');
@@ -6727,7 +6731,7 @@ it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity wit
     }
     const row={...makeTurn(1,durable,mode === 'foreign' ? 'Other request' : request.message,''),assistant_text:null,lifecycle_status:"running" as const,
       idempotency_key:await expectedHistoryCorrelationKey(worldId,request.turn_id)};
-    api.setCurrent(await historyV3('conversation-a',4,[row]));
+    api.setCurrent(await historyV3('00000000-0000-4000-8000-000000000228',4,[row]));
     api.getHistory.mockClear();
     expect(api.getMessages).not.toHaveBeenCalled();
     await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
