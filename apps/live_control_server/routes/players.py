@@ -50,6 +50,8 @@ class SaveMetadata(store.Record):
     expected: int = Field(ge=0, lt=2147483647, strict=True)
     operation_id: UUID
     sheet: store.Sheet
+    # Exclude the redundant consent flag to preserve existing retry digests.
+    level_free: bool = Field(default=False, strict=True, exclude=True)
 
 
 class Save(SaveMetadata):
@@ -209,9 +211,8 @@ def save(request, world_id, raw, binary=False):
     with authorized(request, world_id) as (principal, scope, version):
         try:
             body, pdf = decode_sheet(raw, binary)
-            # Enable level-free writes only once the rollback reader supports them.
-            if body.sheet.level is None:
-                raise ValueError("Level required")
+            if (body.sheet.level is None) != body.level_free:
+                raise ValueError("Confirm whether this sheet uses a level")
         except (ValidationError, ValueError):
             raise HTTPException(422, "Check the character fields and PDF.") from None
         if (body.native_world_id, body.binding_version) != (
