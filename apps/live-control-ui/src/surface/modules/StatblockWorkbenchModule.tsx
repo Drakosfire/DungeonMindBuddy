@@ -850,6 +850,29 @@ function alignCandidateAverage(copy: StatblockDefinitionV1_Input): StatblockDefi
   };
 }
 
+// A generator can mistake a manual trait key for a phase. Only resolve an
+// unambiguous trait on an unphased creature. Leave real transitions and
+// unknown references to the validator.
+function prepareCandidateCopy(source: StatblockDefinitionV1_Input): StatblockDefinitionV1_Input {
+  const copy = alignCandidateAverage(source);
+  if (copy.phases?.length || !Array.isArray(copy.rule_elements)) return copy;
+  const rule_elements = copy.rule_elements.map(element => {
+    const mechanic = element.mechanic;
+    if (mechanic.kind !== "save_effect" || !mechanic.failure_effects ||
+        element.automation_support !== "partial") return element;
+    const failure_effects = mechanic.failure_effects.map(effect => {
+      if (effect.kind !== "enter_phase") return effect;
+      const matches = copy.rule_elements.filter(rule => rule.key === effect.phase_key);
+      const trait = matches[0];
+      if (matches.length !== 1 || trait === element || trait.section !== "trait" ||
+          trait.automation_support !== "manual" || !trait.rules_text.trim()) return effect;
+      return { kind: "human_adjudicated" as const, adjudication_text: trait.rules_text };
+    });
+    return { ...element, mechanic: { ...mechanic, failure_effects } };
+  });
+  return { ...copy, rule_elements };
+}
+
 function restoreWorkingCopyForCandidate(
   base: StatblockEditorState,
   draftId: string | null,
@@ -861,7 +884,7 @@ function restoreWorkingCopyForCandidate(
       readCandidateWorkingCopy(draftId, candidateId) ??
       readLegacyJoinWorkingCopyForCandidate(draftId, candidateId);
     if (scoped) {
-      return updateWorkingCopy(base, () => alignCandidateAverage(scoped));
+      return updateWorkingCopy(base, () => prepareCandidateCopy(scoped));
     }
   }
   return editorStateWithRestoredWorkingCopy(base, candidateId, stored);
@@ -880,7 +903,7 @@ function editorStateWithRestoredWorkingCopy(
   ) {
     return base;
   }
-  return updateWorkingCopy(base, () => alignCandidateAverage(stored.working_copy as StatblockDefinitionV1_Input));
+  return updateWorkingCopy(base, () => prepareCandidateCopy(stored.working_copy as StatblockDefinitionV1_Input));
 }
 
 function clearWorkbenchJoin(storageKey: string): void {
@@ -2345,7 +2368,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
           const stored = readStoredWorkbenchJoin();
           const admittedStored = stored?.draft_id === identity.draft_id ? stored : null;
           const source = response.candidate.definition;
-          const base = createEditorStateFromOutput(alignCandidateAverage(source));
+          const base = createEditorStateFromOutput(prepareCandidateCopy(source));
           const nextEditor = restoreWorkingCopyForCandidate(
             { ...base, sourceOutput: source },
             identity.draft_id,
