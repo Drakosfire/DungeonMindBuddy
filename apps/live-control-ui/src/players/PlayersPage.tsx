@@ -60,8 +60,16 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     finally{if(id===seq.current){switching(undefined);work(false);}}
   }
   useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
-  async function edit(mode:Mode){
+  const returnTo=useRef<HTMLButtonElement|null>(null);
+  useEffect(()=>{
+    if(loading||queue||mode)return;
+    const button=returnTo.current;
+    returnTo.current=null;
+    if(button?.isConnected&&document.activeElement===document.body)button.focus({preventScroll:true});
+  },[loading,queue,mode]);
+  async function edit(mode:Mode,trigger:HTMLButtonElement){
     if(!data||loading)return;
+    returnTo.current=trigger;
     failedPc.current=undefined;
     if(data.graph_revision){review(mode);return;}
     const id=++seq.current;
@@ -94,7 +102,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     .sort((a,b)=>a.sheet.name.localeCompare(b.sheet.name));
   return <main className="pc" aria-label="Players">
     <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
-      <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={()=>void edit("add")}>＋ Add player</button></header>
+      <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={e=>void edit("add",e.currentTarget)}>＋ Add player</button></header>
     {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(failedPc.current??active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}
     {data&&data.can_create===false&&<section className="pc-panel">
@@ -111,21 +119,21 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
           <button key={pc_id} className="pc-choice" aria-pressed={pc_id===(pending??active)?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
             <Emblem sheet={sheet}/><span>{sheet.name}<small>{title(sheet)}</small>{sheet.player&&<small>{sheet.player}</small>}</span></button>)}
           {filtered?.length===0&&term&&<p>No matches</p>}</div>
-        {!!data?.sheets.length&&<button className="pc-wide" disabled={loading} onClick={()=>showQueue(true)}>Review saved sheets</button>}
+        {!!data?.sheets.length&&<button className="pc-wide" disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;showQueue(true);}}>Review saved sheets</button>}
       </aside>
       {selected&&active?<><article className="pc-panel pc-center">
         <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
-          <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
+          <button className="pc-push" disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;review("source");}}>View source</button></div>
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
         {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
         <SheetView key={selected.operation_id} sheet={selected.sheet}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
-          <><button className="pc-push" disabled={loading} onClick={()=>void edit("correct")}>Edit sheet</button>
+          <><button className="pc-push" disabled={loading} onClick={e=>void edit("correct",e.currentTarget)}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
       </article>
       <aside className="pc-panel pc-history"><h3>{active.sheet.level==null?"Sheet history":"Level history"}</h3>
-        <button disabled={loading||index!==0} className="pc-wide" onClick={()=>void edit("update")}>↑ Upload new sheet</button>
+        <button disabled={loading||index!==0} className="pc-wide" onClick={e=>void edit("update",e.currentTarget)}>↑ Upload new sheet</button>
         {!pending&&versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
           <span className="pc-level">{sheet.level??"·"}</span><span>{sheet.level==null?"Revision "+revision:"Level "+sheet.level} {!i&&<em>Current</em>}
             {sheet.level!=null&&<small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>}

@@ -13,6 +13,21 @@ const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op
 const data:Catalog={native_world_id:"space",graph_revision:"r",binding_version:1,can_create:true,
   sheets:records.slice(0,1),characters:[{id:"one",name:"Scout"}]};
 
+it("returns keyboard focus to Add player after the catalog load and dialog close",async()=>{
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(roster).mockResolvedValueOnce({...data,graph_revision:null,sheets:[]})
+    .mockResolvedValueOnce({...data,sheets:[]});
+  render(<Players world="test" name="Demo"/>);
+  const add=await screen.findByRole("button",{name:/Add player/});
+  await waitFor(()=>expect(add).toBeEnabled());
+  add.focus();
+  fireEvent.click(add);
+  const close=await screen.findByLabelText("Close");
+  close.focus();
+  fireEvent.click(close);
+  await waitFor(()=>expect(add).toHaveFocus());
+});
+
 it("keeps same-level revisions distinct, compares history and restores current",async()=>{
   vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,sheets:records});
   render(<Players world="test" name="Demo"/>);
