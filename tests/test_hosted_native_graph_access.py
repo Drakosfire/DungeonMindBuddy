@@ -427,7 +427,8 @@ def hosted(monkeypatch, request):
         app,
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
-               if "/variant-reviews/{review_id}" in key[1]
+               if resolver is access.resolve_hosted_workbench
+               or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
@@ -592,15 +593,6 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/workspace-documents/{document_id}/recap-campaigns"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
-            ("POST", "/api/live/threat-drafts"): access.resolve_hosted_workbench,
-            ("GET", "/api/live/threat-drafts/{draft_id}"): access.resolve_hosted_workbench,
-            ("POST", "/api/live/threat-drafts/{draft_id}/candidates:generate"): access.resolve_hosted_workbench,
-            ("POST", "/api/live/threat-drafts/{draft_id}/candidates:revise"): access.resolve_hosted_workbench,
-            ("GET", "/api/live/statblock-candidates/{candidate_id}"): access.resolve_hosted_workbench,
-            ("POST", "/api/live/statblock-definitions:validate"): access.resolve_hosted_workbench,
-            ("POST", "/api/live/threat-drafts/{draft_id}/mechanics:accept"): access.resolve_hosted_workbench,
-            ("GET", "/api/live/threat-drafts/{draft_id}/acceptance-operations/{operation_id}"): access.resolve_hosted_workbench,
-            ("POST", "/api/live/threat-drafts/{draft_id}/acceptance-operations/{operation_id}:reconcile"): access.resolve_hosted_workbench,
             ("GET", "/api/live/threat-drafts"): access.resolve_hosted_statblock_inventory,
             ("GET", "/api/live/saved-statblocks/lookup"): access.resolve_hosted_statblock_inventory,
             ("POST", "/api/live/agent/turn"): access.resolve_hosted_chat_turn,

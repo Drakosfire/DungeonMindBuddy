@@ -1825,11 +1825,11 @@ describe("liveApi artifact/capability helpers", () => {
       }),
     );
 
-    await validateStatblockDefinition({ definition: definition as never });
+    await validateStatblockDefinition({ definition: definition as never }, "managed");
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe("/api/live/statblock-definitions:validate");
+    expect(String(url)).toBe("/api/live/statblock-definitions:validate?world_id=managed");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({ definition });
   });
