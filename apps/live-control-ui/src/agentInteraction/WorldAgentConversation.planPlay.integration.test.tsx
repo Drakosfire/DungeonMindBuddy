@@ -677,6 +677,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
 
   it.each(["retained", "edited", "run-copy", "lock"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
+    // Retained Run requests validate the observed reply as a durable turn UUID.
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([{
+      ...turn("plan", 1, "Original Plan answer"), turn_id: "22222222-2222-4222-8222-222222222222",
+    }]));
     const revision = vi.mocked(getWorldOwnedPlanCommittedRevision);
     const readRevision = revision.getMockImplementation()!;
     render(<Harness parentPlanId="plan-one" />);
