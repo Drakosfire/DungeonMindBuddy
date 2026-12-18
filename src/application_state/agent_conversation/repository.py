@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 from hashlib import sha256
 import json
 from threading import Lock
@@ -767,8 +768,19 @@ def turn_provenance(row, references):
     )
 
 
+# One recent 50-turn opening plus some overlap. Only the pure decoder is
+# memoized. Never expose its mutable result or bypass a fresh database read.
+_OPENING_MAX_BYTES = 32_768
+
+
+@lru_cache(maxsize=64)
+def _validated_opening_turn(wire: bytes) -> Turn:
+    return Turn.model_validate_json(wire)
+
+
 def _turn_from_row(
-    conn: psycopg.Connection, row: dict[str, Any], *, references=None, proposal_payloads=None
+    conn: psycopg.Connection, row: dict[str, Any], *, references=None, proposal_payloads=None,
+    opening=False,
 ) -> TurnReadModel:
     from .rules_authority_reads import (
         CompletedTurnEnvelopeV1,
@@ -860,7 +872,13 @@ def _turn_from_row(
     if shared_base:
         try:
             with storage_phase("turn_decode_validation"):
-                shared_turn = Turn.model_validate_json(to_json(fields))
+                wire = to_json(fields)
+                if (opening and row["status"] == "completed" and len(wire) <= _OPENING_MAX_BYTES
+                        and matched_codecs.get("completion") is SurfaceNativeCompletionV1
+                        and matched_codecs.get("graph_context_execution") is SurfaceNativeExecutionV1):
+                    shared_turn = _validated_opening_turn(wire).model_copy(deep=True)
+                else:
+                    shared_turn = Turn.model_validate_json(wire)
         except ValidationError as exc:
             # Preserve component-codec error priority before summary/root checks,
             # without a second decode of either the components or the Turn.
@@ -1534,7 +1552,8 @@ def list_turn_page(
         before_sequence=before_sequence, lookahead=lookahead, opening=opening,
     )
     return [
-        _turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
+        _turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals,
+                       opening=opening)
         for row in rows
     ], more
 

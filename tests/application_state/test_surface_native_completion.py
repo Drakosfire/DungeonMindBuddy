@@ -522,3 +522,44 @@ def test_mixed_cited_answer_keeps_generic_gap_on_reopen(application_state_dsn, p
     assert finish(case) == completed
     assert AgentConversationService().inspect_turn(world_id=case.turn.world_id,
         turn_id=case.turn.turn_id) == completed
+
+
+def test_opening_validation_reuses_only_exact_native_inputs(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import repository as repo
+
+    case = completed_input(application_state_dsn)
+    completed = finish(case)
+    service = AgentConversationService()
+    read = service.list_turns
+    scope = completed.world_id, completed.conversation_id
+    cache = repo._validated_opening_turn
+    cache.cache_clear()
+    try:
+        first, = read(*scope, opening=True)
+        assert first == completed and cache.cache_info().misses == 1
+        first.completion.answer_segments.clear()
+        again, = read(*scope, opening=True)
+        assert again == completed and cache.cache_info().hits == 1
+        again.graph_context_execution.events.clear()
+        assert read(*scope, opening=True) == [completed]
+        before = cache.cache_info()
+        assert read(*scope) == [completed]
+        assert cache.cache_info() == before
+        with monkeypatch.context() as small:
+            small.setattr(repo, "_OPENING_MAX_BYTES", 1)
+            assert read(*scope, opening=True) == [completed]
+            assert cache.cache_info() == before
+
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["assistant_text"] = "Mismatched answer"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        with pytest.raises(ApplicationStateIntegrityError):
+            read(*scope, opening=True)
+        assert cache.cache_info().misses == 2
+    finally:
+        cache.cache_clear()
