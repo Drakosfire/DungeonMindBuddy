@@ -9,7 +9,7 @@ from apps.live_control_server.services.character_evidence import (
     Extraction,
     ExceptionText,
 )
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     CharacterReading,
     Entry,
     Fact,

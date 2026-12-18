@@ -15,7 +15,7 @@ from application_state.errors import (
     ApplicationStateValidationError as Invalid,
 )
 from application_state.unit_of_work import checked_unit_of_work
-from src.contracts.character_interpretation import CharacterReading, Name, Record
+from contracts.character_interpretation import CharacterReading, Name, Record
 from .character_review import Acceptance, Correction, History, Original, accept, replay
 
 

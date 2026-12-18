@@ -109,7 +109,7 @@ def test_structure_requires_comparison_and_measured_worker(checkout):
     assert receipt["status"] == "completed"
     assert receipt["actual"] == {"interpreter": arm}
     assert receipt["measurements"] == dict(memberships=1, usage=1, cited=1)
-    from src.contracts.character_interpretation import CharacterReading
+    from contracts.character_interpretation import CharacterReading
 
     for i in range(6):
         raw = gate.load(next(root.glob(f"runs/*/{i}.json")))["proposal"]

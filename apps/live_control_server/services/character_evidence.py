@@ -14,7 +14,7 @@ import json
 import pypdf
 from pypdf.generic import ArrayObject, DictionaryObject, TextStringObject
 
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     Evidence,
     Extractor,
     Name,
