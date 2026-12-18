@@ -40,6 +40,7 @@ PRIVATE = [
     "review-a/reading.json",
     "review-b/reading.json",
     "reference/gold.json",
+    "reference/baseline.json",
 ]
 
 

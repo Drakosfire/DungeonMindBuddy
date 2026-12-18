@@ -11,10 +11,28 @@ def checkout(tmp_path, monkeypatch):
     gate = app.policy()
     monkeypatch.setattr(gate, "ROOT", tmp_path)
     monkeypatch.setattr(app, "policy", lambda: gate)
-    for name in [*app.PRIVATE, "reference/baseline.json"]:
+    for name in app.PRIVATE:
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True)
         path.write_text("{}")
+    from tests.test_character_evidence import sheet, widget, NameObject
+
+    pdf, _ = sheet([widget("Actions", "Synthetic", FT=NameObject("/Tx"))])
+    visual, _ = sheet([])
+    for i in range(6):
+        (tmp_path / f"inputs/{i}.pdf").write_bytes(visual if i % 2 else pdf)
+        (tmp_path / f"inputs/{i}.json").write_text(
+            json.dumps(
+                [
+                    dict(
+                        page=1,
+                        key="Actions",
+                        text="Visual" if i % 2 else "Synthetic",
+                        rectangle=[0.0, 0.0, 1.0, 1.0],
+                    )
+                ]
+            )
+        )
     pins = app.frozen(gate, tmp_path)
     sha = gate.digest(tmp_path / "reference/baseline.json")
     record = dict(
@@ -81,20 +99,6 @@ def test_missing_construction_blocks_inputs(checkout, monkeypatch):
 
 def test_real_bridge_on_disjoint_probe(checkout, monkeypatch):
     root, plan = checkout
-    from types import SimpleNamespace
-
-    def fake(folder, index):
-        return SimpleNamespace(
-            spans=[
-                SimpleNamespace(
-                    page=1,
-                    locator=app.Widget(field="Actions", occurrence=0),
-                    text="Synthetic",
-                )
-            ]
-        )
-
-    monkeypatch.setattr(app, "evidence", fake)
     app.run(root, plan, check=False)
     receipt = next(root.glob("receipts/*/*.json"))
     data = json.loads(receipt.read_text())
@@ -103,6 +107,30 @@ def test_real_bridge_on_disjoint_probe(checkout, monkeypatch):
     outputs = list(root.glob("runs/*/*.json"))
     assert len(outputs) == 6
     for file in outputs:
-        assert json.loads(file.read_text())["proposal"]["sections"] == [
-            {"title": "Actions", "text": "Synthetic"}
-        ]
+        sections = json.loads(file.read_text())["proposal"]["sections"]
+        assert sections == (
+            [] if int(file.stem) % 2 else [{"title": "Actions", "text": "Synthetic"}]
+        )
+
+
+def test_bad_transcription(checkout):
+    root, _ = checkout
+    (root / "inputs/0.json").write_text((root / "inputs/1.json").read_text())
+    with pytest.raises(ValueError, match="Transcription mismatch"):
+        app.evidence(root, 0)
+
+
+def test_midrun_reference_drift(checkout, monkeypatch):
+    root, plan = checkout
+
+    def mutate(self):
+        (root / "reference/baseline.json").write_text("drift")
+        return {"fields": 1, "sections": 1}
+
+    monkeypatch.setattr(app.Reader, "probe", mutate)
+    with pytest.raises(ValueError, match="changed after admission"):
+        app.run(root, plan, check=False)
+    assert (
+        json.loads(next(root.glob("receipts/*/*.json")).read_text())["status"]
+        == "failed"
+    )

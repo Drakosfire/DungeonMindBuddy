@@ -144,3 +144,4 @@ review files enter preflight. The reader receives widget pages only. Visual
 pages deliberately have no synthetic form fields. This slice admits the
 existing reader only. Freeze all additional workers and scoring code before
 the first comparison.
+Reader latency includes a fresh Node subprocess per sheet. Report it separately from browser rendering time.
