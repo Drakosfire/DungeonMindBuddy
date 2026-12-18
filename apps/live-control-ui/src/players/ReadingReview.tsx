@@ -3,7 +3,7 @@ import {acceptance,acceptReading,InvalidSheet,message,type Catalog,type Correcti
 import type {Entry} from "./Reading";
 
 export function ReadingReview({world,catalog,record,data,reload}:{
-  world:string;catalog:Catalog;record:Snapshot;data:SavedReading;reload:(preview:boolean)=>void;
+  world:string;catalog:Catalog;record:Pick<Snapshot,"pc_id"|"revision"|"digest">;data:SavedReading;reload:(preview:boolean)=>void;
 }){
   const {entries,links,review}=data.reading.interpretation;
   const [busy,work]=useState(false),[error,fail]=useState("");

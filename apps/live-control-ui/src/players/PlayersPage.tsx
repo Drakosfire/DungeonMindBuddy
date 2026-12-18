@@ -1,3 +1,4 @@
+import {ReadingQueue} from "./ReadingQueue";
 import {CharacterReader} from "./CharacterReader";
 import {useEffect,useRef,useState} from "react";
 import {initializeWorldGraph} from "../api/liveApi";
@@ -25,6 +26,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   const initialization=useRef<ReturnType<typeof initializeWorldGraph>|null>(null);
   const seq=useRef(0);
   const failedPc=useRef<string|undefined>(undefined);
+  const [queue,showQueue]=useState(false);
   const [pending,switching]=useState<Snapshot>();
   const active=versions[0],selected=pending??versions[index];
   function pick(i:number){view(i);diff(false);}
@@ -99,6 +101,8 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
       {plan&&<p>Adopt the manual knowledge catalog in {name}. This changes the World’s graph profile for all future contributions, including characters, items and relationships. Existing records stay in place.</p>}
       <div className="pc-row"><button disabled={loading} onClick={adopt}>{plan?"Confirm World update":"Review World update"}</button>
         {plan&&<button disabled={loading} onClick={()=>setPlan(undefined)}>Cancel</button>}</div></section>}
+    {queue&&data&&<ReadingQueue world={world} catalog={data}
+      close={changed=>{showQueue(false);if(changed)void load(active?.pc_id,true);}}/>}
     <div className="pc-layout" aria-busy={loading}>
       <aside className="pc-panel"><div className="pc-row"><h3>Party roster</h3><small className="pc-push">{data?.sheets.length??0} PCs</small></div>
         <input type="search" aria-label="Search party" placeholder="Search party…" value={term} onChange={e=>search(e.target.value)}/>
@@ -106,6 +110,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
           <button key={pc_id} className="pc-choice" aria-pressed={pc_id===(pending??active)?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
             <Emblem sheet={sheet}/><span>{sheet.name}<small>{title(sheet)}</small>{sheet.player&&<small>{sheet.player}</small>}</span></button>)}
           {filtered?.length===0&&term&&<p>No matches</p>}</div>
+        {!!data?.sheets.length&&<button className="pc-wide" disabled={loading} onClick={()=>showQueue(true)}>Review saved sheets</button>}
       </aside>
       {selected&&active?<><article className="pc-panel pc-center">
         <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"} · Level {selected.sheet.level}</span>
