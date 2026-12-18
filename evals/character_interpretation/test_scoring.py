@@ -92,3 +92,28 @@ def test_split_identity_cannot_borrow_a_condition():
     assert tally(occurrence(0), occurrence(1))["missing_critical"] == 0
     with pytest.raises(ValueError, match="nonempty source"):
         tally(occurrence(0).model_copy(update=dict(refs=())))
+
+
+def test_same_counts_different_source_rule():
+    different = [
+        dict(GOLD[0], claims=[["fact", "move"], ["critical", "if wet"]]),
+        *GOLD[1:],
+    ]
+    old = score(different, Review(status="assessed", occurrences=()))
+    with pytest.raises(ValueError, match="Reference changed"):
+        eligible(
+            dict.fromkeys(range(6), tally(*map(occurrence, range(3)))),
+            dict.fromkeys(range(6), old),
+        )
+
+
+def test_uncertainty_must_travel_with_the_claim():
+    linked = [*GOLD[:2], dict(GOLD[2], id="a")]
+    rows = tuple(map(occurrence, range(3)))
+    split = score(linked, Review(status="assessed", occurrences=rows))
+    assert split["correct_abstain"] == 1 and split["missing_critical"] == 1
+    merged = score(
+        linked,
+        Review(status="assessed", occurrences=(*rows[:2], occurrence(2, identity="a"))),
+    )
+    assert merged["missing_critical"] == 0

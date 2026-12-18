@@ -1,6 +1,8 @@
 """Count independently adjudicated claims. No inference, source text matching or promotion."""
 
 from collections import Counter
+from hashlib import sha256
+import json
 from itertools import combinations
 from typing import Annotated, Literal
 
@@ -67,6 +69,10 @@ def score(entries, review: Review):
         predicted_boundary=len(review.occurrences),
     )
     total["status_" + review.status] += 1
+    digest = sha256(
+        json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    total["reference_digest_" + digest] = 1
     seen = set()
     exact = set()
     credited = set()
@@ -128,7 +134,7 @@ def score(entries, review: Review):
     total["missed_identity"] = len(expected - matched)
     total["correct_identity"] = len(matched)
     total["missing_critical"] = sum(
-        kind == "critical"
+        kind in ("critical", "abstain")
         and identities[i] == original
         and (candidate, (i, j)) not in local_credit
         for candidate, original in active
