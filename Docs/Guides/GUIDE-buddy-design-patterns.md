@@ -230,7 +230,9 @@ identify a draft as disposable by comparing its content to an example.
   combatant picker, even for an empty encounter. Search players, saved statblocks
   and World creatures together. Add directly and keep search focused for the
   next entry. Show pre-add overrides only on request. Add party skips players
-  already present by sheet identity. Copies stay independent. Wrap turns onto a separate line on narrow
+  already present by sheet identity. Copies stay independent.
+  Right-click a row or use Shift+F10 to duplicate a fresh combatant. Identify
+  copies that cannot retain a player or managed sheet link as custom. Wrap turns onto a separate line on narrow
   screens. Custom systems keep their turn rules beside the roster. Embedded
   encounters retain their own controls inside the Adventure drawer.
 - Keep Play’s scene arrows, scene picker, active party, and Notes in the

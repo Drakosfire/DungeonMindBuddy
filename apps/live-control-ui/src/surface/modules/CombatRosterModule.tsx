@@ -1,3 +1,4 @@
+import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../combat/CombatDuplicate';
 import {CombatReference} from "../../players/CombatReference";
 import { createPortal } from "react-dom";
 import {useCombatAutosave} from '../../combat/useCombatAutosave';
@@ -77,6 +78,7 @@ function RosterRow({
   onChange,
   onSetActive,
   onRemove,
+  onDuplicate,
   projection,
   onMove,
   canMoveEarlier,
@@ -89,11 +91,13 @@ function RosterRow({
   onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
+  onDuplicate: () => string|void;
   projection: CombatProjectionControl;
   onMove: (direction: 'earlier' | 'later') => void;
   canMoveEarlier: boolean;
   canMoveLater: boolean;
 }) {
+  const [menu,setMenu]=useState<MenuPosition|null>(null);
   const [damage, setDamage] = useState("1");
   const [heal, setHeal] = useState("1");
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +143,19 @@ function RosterRow({
   const meterValue = hp !== null && maximum !== null && Number.isSafeInteger(maximum) && maximum > 0 && hp >= 0
     ? Math.min(hp, maximum) : null;
   return (
-    <tr role="row" className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
+    <tr role="row" onContextMenu={event=>{
+      const trigger=event.target as HTMLElement;
+      if(disabled||trigger.closest('dialog')||event.shiftKey)return;
+      event.preventDefault();
+      const rect=trigger.getBoundingClientRect();
+      setMenu({x:event.clientX||rect.left,y:event.clientY||rect.bottom,trigger});
+    }} onKeyDown={event=>{
+      const trigger=event.target as HTMLElement;
+      if(disabled||trigger.closest('dialog')||!(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')))return;
+      event.preventDefault();
+      const rect=trigger.getBoundingClientRect();
+      setMenu({x:rect.left,y:rect.bottom,trigger});
+    }} className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
       <td role="cell" className="combat-order">
         <button type="button" aria-label={`Move ${entity.name} earlier`} disabled={disabled || !canMoveEarlier} onClick={() => onMove("earlier")}>↑</button>
         <button type="button" aria-label={`Move ${entity.name} later`} disabled={disabled || !canMoveLater} onClick={() => onMove("later")}>↓</button>
@@ -213,6 +229,7 @@ function RosterRow({
             <path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h6"/>
           </svg>
         </button>}
+        {menu&&!disabled&&<CombatDuplicateMenu actor={entity} position={menu} close={()=>setMenu(null)} duplicate={onDuplicate}/>}
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
             setEditing(false);
@@ -895,6 +912,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           disabled={replacingDraft}
                           onChange={(updated) => updateEntity(entity.id, updated)}
                           onSetActive={() => setActive(entity.id)}
+                          onDuplicate={()=>appendEntities([duplicateCombatant(entity,visibleDraft.entities)])}
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
