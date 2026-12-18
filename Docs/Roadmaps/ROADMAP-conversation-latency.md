@@ -92,3 +92,29 @@ client creation, credentials, network call or shared user state. Page reads
 without a conversation also cover the first Send. A direct Send that races
 this import can still wait for it. Verify writer setup in the first live
 turn after deployment and compare warm turns separately.
+
+## Production comparison and committed Plan access
+
+Signed-in desktop, same disposable question and scene in successive turns.
+One observation per release. History accumulated and server load varied.
+
+| Release | Dispatch | Context | Visible status gone¹ | Usable DOM | Saved DOM | Writer client setup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| #7633 | 1448 | 6006 | 11692 | 11587 | 11887 | 415 |
+| #7634 | 224 | 2487 | 5551 | 5508 | 5804 | 20 |
+
+¹ Browser automation click through observed disappearance in milliseconds.
+DOM marks use the Send handler clock. Both answers had the correct scene facts
+and citation. Both rendered before saved history. The formerly rejected
+follow-up reopened with quoted material and its 3.3 second trace. These are
+not median or p95 results. The setup difference alone cannot explain the
+end-to-end change. Browser-only marks were absent after reload.
+
+The slower committed revision GET took 1390 ms on the host. The instrumented
+World access, revision read and binding stages used seven connections and
+17 SELECTs, including 476 ms connecting. The faster GET took 169 ms on the
+host. Reuse the established owner check at both Plan authorization boundaries.
+Dynamic admission verifies the current owner in its grant query. Static grants
+still require the separate current owner lookup. Do not cache admission between
+checks or skip the post-read ownership check. Measure the connection counts
+again on the same World.

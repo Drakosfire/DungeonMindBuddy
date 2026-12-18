@@ -822,7 +822,7 @@ async def _owned_build_page(
         record.kind == "worldbuilding_source" or (allow_plan_snapshot and isinstance(record, WorldOwnedPlanRecordV2))
     ):
         raise _denied()
-    await run_in_threadpool(_owned_world, subject, record.world_id)
+    await run_in_threadpool(_require_world_owner if plan_only else _owned_world, subject, record.world_id)
     return record.world_id
 
 
@@ -1410,7 +1410,9 @@ async def resolve_hosted_plan_world_context(request: Request) -> str:
     return world.world_id
 
 
-def require_hosted_plan_world_context(request: Request | None, world_id: str | None) -> WorldContainerRecord | None:
+def require_hosted_plan_world_context(
+    request: Request | None, world_id: str | None, *, owner_only: bool = False,
+) -> WorldContainerRecord | None:
     """Return the freshly checked owner record when available for this request."""
     if hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT:
         return
@@ -1420,6 +1422,9 @@ def require_hosted_plan_world_context(request: Request | None, world_id: str | N
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(request, world_id)
         return
+    if owner_only:
+        _require_world_owner(_hosted_subject(request), world_id)
+        return None
     return _owned_world(_hosted_subject(request), world_id)
 
 
