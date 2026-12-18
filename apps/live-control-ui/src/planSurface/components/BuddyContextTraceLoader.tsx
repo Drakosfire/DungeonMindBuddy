@@ -1,9 +1,30 @@
 import { useContext } from 'react'
+import type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import { TraceFold, TraceTabContext } from './ConversationReplyDetails'
 import { deferredComponent } from '../../ui/deferredComponent'
 import { useBuddyTurnInspection } from './BuddyTurnInspection'
 
-const BuddyContextTrace = deferredComponent(() => import('./BuddyContextTrace').then(module => ({default: module.BuddyContextTrace})), 'execution trace')
+// Keep the validated timing record independent of the optional rich viewer.
+function CapturedTimings({ trace }: { trace: BuddyTurnContextTrace | null }) {
+  const tab = useContext(TraceTabContext)
+  if (!trace?.observations.length || (tab && tab !== 'diagnostics' && tab !== 'timeline')) return null
+  return <details>
+    <summary>Captured timings · attempt {trace.attempt}</summary>
+    <ol>{trace.observations.map(event => <li key={event.sequence}>
+      {event.elapsed_ms} ms · {event.kind.replaceAll('_', ' ')}
+      {event.kind === 'provider_call' && <> · {event.model} · {event.outcome}</>}
+    </li>)}</ol>
+  </details>
+}
+
+const BuddyContextTrace = deferredComponent(
+  () => import('./BuddyContextTrace').then(module => ({default: module.BuddyContextTrace})),
+  'execution trace',
+  {
+    reloadAfterLoadFailure: true,
+    fallbackActions: ({ trace }) => <CapturedTimings trace={trace} />,
+  },
+)
 
 interface Props {
   replyDetails?: boolean
@@ -40,6 +61,6 @@ export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversation
   return <div>{replyDetails ? content : <TraceFold>{content}</TraceFold>}</div>
 }
 
-function DebugAttempt({ trace, running, replyDetails }: { trace: import('../../api/buddyContextTraceTypes').BuddyTurnContextTrace | null; running: boolean; replyDetails?: boolean }) {
+function DebugAttempt({ trace, running, replyDetails }: { trace: BuddyTurnContextTrace | null; running: boolean; replyDetails?: boolean }) {
   return <BuddyContextTrace trace={trace} ownerActive={running} replyDetails={replyDetails} />
 }
