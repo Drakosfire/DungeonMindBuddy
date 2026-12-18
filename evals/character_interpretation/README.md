@@ -141,8 +141,8 @@ reviewed visual regions to source bytes. Review-a and review-b each supply
 a private reading.json under their lowercase directory names. The reference
 directory contains baseline.json and adjudicated gold.json. Only digests of
 review files enter preflight. The reader receives widget pages only. Visual
-pages deliberately have no synthetic form fields. This slice admits the
-existing reader only. Freeze all additional workers and scoring code before
+pages deliberately have no synthetic form fields. Select --arm structure-v1 for the deterministic comparison. The
+default remains the existing reader. Freeze all workers and scoring code before
 the first comparison.
 Reader latency includes a fresh Node subprocess per sheet. Report it separately from browser rendering time.
 
