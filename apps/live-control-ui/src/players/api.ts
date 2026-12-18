@@ -9,9 +9,11 @@ export interface Catalog {
   characters:{id:string; name:string}[]; sheets:Snapshot[];
 }
 export class InvalidSheet extends Error {}
+export class PreviewUnavailable extends Error {}
 async function api(world:string, suffix:string, init?:RequestInit) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
+    if(suffix==="/reading/preview"&&response.status>=500)throw new PreviewUnavailable("Unable to preview this sheet. Try again.");
     if(response.status===413)throw new InvalidSheet("The upload exceeds the hosted size limit. Choose a smaller PDF.");
     if(response.status===504&&suffix===""&&init?.method==="POST")throw Error("The server timed out. The save may still complete. Check the roster before starting a new save.");
     const detail = (await response.json().catch(()=>null))?.detail;
