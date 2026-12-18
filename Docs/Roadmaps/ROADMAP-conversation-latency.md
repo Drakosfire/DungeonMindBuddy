@@ -52,3 +52,29 @@ preview while waiting for history. Require the original active conversation,
 scope and presentation fence. Replays and mismatches stay on the saved path.
 Only the correlated history row supplies citations and the saved-render mark.
 This changes delivery after preparation. Measure it separately from readiness.
+
+## Follow-up replay and preparation accounting
+
+On the trace recovery release, one signed-in Adventure follow-up reached
+dispatch at 223 ms, context at 2708 ms, usable prose at 4238 ms, terminal
+at 5059 ms and saved DOM at 5302 ms. The committed revision GET spent
+167 ms on the host including 28 ms principal, 67 ms access, 31 ms revision
+read and 35 ms binding. No original receipt matched the current container.
+
+For this repeat only, 2485 ms separated dispatch and context. HTTP ingress
+to trace start took 150 ms. On the trace clock, opening history ran from
+302–346 ms, acceptance from 353–594 and claim from 596–854. Controller
+authorization and capture ran from 994–1100, the provider response arrived
+around 1646 and observation work continued through 1762. Writer packet
+composition ran from 1818–1920, client setup from 1920–2269 and SDK
+preparation from 2269–2309. The readiness signal precedes SDK authorization.
+Do not interpret the later writer-ready log mark as this browser event.
+The 26 ms residual includes transport and scheduling. Investigate work before
+history, durable transaction cost and client setup across warm and cold turns.
+
+The follow-up combined a verified authored excerpt with discussion. Both
+receipt and provenance hashes matched. The client rejected the combination,
+so terminal validation went unobserved and saved details showed a Graph error.
+Replay both turns through the live and saved validators. Keep the nonempty
+dialogue requirement for mixed Plan discussion and verify the exact source
+revision, excerpt shape, status and citation checks independently.

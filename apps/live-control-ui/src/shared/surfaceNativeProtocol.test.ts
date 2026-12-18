@@ -652,3 +652,28 @@ it('restores a source correction in Run without admitting scene edits or unsuppo
   expect(valid({collaboration:{kind:'proposal'}})).toBe(false);
   expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
 });
+
+it('accepts scene dialogue with a bound excerpt only for a Plan follow-up', () => {
+  const c=structuredClone(openingWire.context);
+  const basis=c.receipt.work_context.plan_basis;
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'What marks the landing?'},
+    assembled_input:{...c.receipt.assembled_input,dialogue_sha256:'a'.repeat(64)}};
+  const excerpt={kind:'authored_excerpt',text:'A lantern.',source_handle:'scene',source_kind:'plan',
+    source_name:'Landing',object_id:basis.document_id,revision:basis.work_revision_id,
+    body_sha256:basis.content_sha256,owner_sha256:basis.content_sha256,block_handle:'b'+'1'.repeat(64),
+    partition_version:'markdown_source_blocks_v1',byte_start:0,byte_end:10,block_sha256:'1'.repeat(64),entry_identity:null};
+  const discussion={kind:'discussion',text:'The lantern marks the landing.'};
+  const valid=(segments:object[],history=true)=>isSurfaceNativeContext({...c,receipt,completion:{
+    ...c.completion,answer_context_status:'authored_grounded',answer_segments:segments,
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[],
+  }},work,()=>true,history);
+  expect(valid([excerpt,discussion])).toBe(true);
+  expect(valid([excerpt,discussion],false)).toBe(true);
+  expect(valid([{...excerpt,revision:'foreign'},discussion])).toBe(false);
+  expect(valid([excerpt,{...discussion,kind:'source_passage_claim'}])).toBe(false);
+  expect(valid([excerpt,{...discussion,document_id:'foreign'}])).toBe(false);
+  receipt.assembled_input.dialogue_sha256='4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
+  expect(valid([excerpt,discussion])).toBe(false);
+});
