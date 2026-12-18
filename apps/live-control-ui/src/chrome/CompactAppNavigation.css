@@ -81,6 +81,7 @@
   .app-nav-world-context .app-world-graph-status__prefix { display: none; }
 }
 
+.app-nav-toolbox:empty,
 .app-nav-document:empty,
 .app-nav-primary-actions:empty { display: none; }
 .app-nav-primary-actions { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
@@ -202,6 +203,7 @@
   }
 }
 
+.app-nav-toolbox,
 .app-nav-document { flex: none; display: flex; }
 .app-nav-document .document-window-open {
   display: grid;

@@ -37,10 +37,11 @@ function LibraryButton({ current }: {current?: string}) {
   </>;
 }
 
-export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
+export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, toolboxActionsRef, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
   adventureHref?: string;
   localOnly?: boolean;
+  toolboxActionsRef?: (element: HTMLDivElement | null) => void;
   documentActionsRef?: (element: HTMLDivElement | null) => void;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   signInReturnTo?: string;
@@ -176,6 +177,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
         {!localOnly && <AppChromeWorldGraphStatus activeRoute={activeRoute} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
+      {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef} />}
       {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef} />}
       <AppearanceControl route={activeRoute} />
       {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { WorkspaceToolbox, AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -26,7 +26,7 @@ describe("compact command-board navigation", () => {
       id: "adventure-test",
       order: 10,
       surfaceIdentity: { surfaceId: "plan", instanceKey: "test-adventure" },
-      content: <button>Toolbox</button>,
+      content: <WorkspaceToolbox><button>Toolbox</button></WorkspaceToolbox>,
     };
     let forgetRun: NonNullable<ReturnType<typeof useWorkspacePrimaryNavigation>>["forgetRun"];
     function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
@@ -53,7 +53,7 @@ describe("compact command-board navigation", () => {
     expect(toolbar.getByRole("group", { name: "Adventure playback" })).toContainElement(
       toolbar.getByRole("button", { name: "Stop play" }),
     );
-    expect(toolbar.getByRole("button", { name: "Toolbox" })).toBeVisible();
+    expect(within(header.querySelector("nav")!).getByRole("button", { name: "Toolbox" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Stop play" }));
     expect(window.location.pathname + window.location.search).toBe(
       "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
@@ -118,7 +118,7 @@ describe("compact command-board navigation", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Home", "Build", "Adventure", "Graph", "Ingest", "Players", "Combat Tracker",
+      "Home", "Build", "Adventure", "Graph", "Players", "Combat Tracker",
     ]);
     for (const label of ["Build", "Adventure"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
     expect(within(nav).getByRole("link", { name: "Graph" })).not.toHaveClass("app-site-nav__primary");

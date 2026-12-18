@@ -339,7 +339,7 @@ describe("App inspector integration", () => {
       "/build",
       "/adventure",
       "/graph",
-      "/ingest",
+      "/players",
       "/combat",
     ]);
     expect(within(nav).queryByRole("link", { name: "Live Control" })).not.toBeInTheDocument();
@@ -404,7 +404,7 @@ describe("App inspector integration", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ingest", hidden: true })).toHaveClass("active");
+    expect(screen.queryByRole("link", { name: "Ingest", hidden: true })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Graph Review Workbench" })).not.toBeInTheDocument();
     expect(liveApi.getGraphIngestRuns).not.toHaveBeenCalled();
     expect(liveApi.getGoldReviewSessions).not.toHaveBeenCalled();

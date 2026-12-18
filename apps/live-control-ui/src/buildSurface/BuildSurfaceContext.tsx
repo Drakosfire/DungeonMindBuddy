@@ -1,3 +1,4 @@
+import { WorkspaceToolbox } from "../chrome/WorkspacePrimaryNavigation";
 import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { createPortal } from "react-dom";
@@ -295,7 +296,7 @@ export function BuildSurfaceContext({
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
           {(rulesAvailable || statblocksAvailable || activeDocumentId) &&
-            <SurfaceContextPopover open={toolsOpen} onOpenChange={setToolsOpen}
+            <WorkspaceToolbox><SurfaceContextPopover open={toolsOpen} onOpenChange={setToolsOpen}
               align="end" className="build-command-menu" title="Toolbox"
               trigger={<SurfaceNavbarIconButton ref={toolbox} icon="toolbox" label="Toolbox" aria-haspopup="dialog"
                 aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} />}>
@@ -309,7 +310,7 @@ export function BuildSurfaceContext({
                 <SurfaceNavbarIconButton icon="image" label="Open Image Studio" visibleLabel="Images" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
                   onClick={() => { closeToolbox(); requestBuildStudioAction("image"); }} />
               </> : null}
-            </SurfaceContextPopover>}
+            </SurfaceContextPopover></WorkspaceToolbox>}
           {(!compact || !session) && !guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
             current={liveRecord && activeDocumentId ? {kind:"document", id:activeDocumentId, title:displayTitle ?? "Build document", surface:"build", revision:liveRecord.revision} : null}
             blocked={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}

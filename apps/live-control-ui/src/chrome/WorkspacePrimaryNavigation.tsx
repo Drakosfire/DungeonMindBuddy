@@ -15,6 +15,7 @@ type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: str
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   loadingStatusHost: HTMLDivElement | null;
+  toolboxHost: HTMLDivElement | null;
   documentHost: HTMLDivElement | null;
   toolbarHost: HTMLDivElement | null;
   transportHost: HTMLDivElement | null;
@@ -33,6 +34,12 @@ const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
+}
+
+export function WorkspaceToolbox({ children }: { children: ReactNode }) {
+  const chrome = useWorkspacePrimaryNavigation();
+  if (!chrome) return children;
+  return chrome.toolboxHost && createPortal(children, chrome.toolboxHost);
 }
 
 export function AdventureTransport({ children }: { children: ReactNode }) {
@@ -160,6 +167,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     transportFocus.current = null;
     button.focus();
   }, [route]);
+  const [toolboxHost, setToolboxHost] = useState<HTMLDivElement | null>(null);
   const [documentHost, setDocumentHost] = useState<HTMLDivElement | null>(null);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
@@ -170,7 +178,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, toolboxHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       forgetRun,
       forgetAdventure(worldId, planId) {
         try { sessionStorage.removeItem(stoppedRunStorageKey(worldId, planId)); } catch { /* optional */ }
@@ -191,7 +199,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         data-build-compact={route === "build" && compactBuild() || undefined}>
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
-          <CompactAppNavigation documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
+          <CompactAppNavigation toolboxActionsRef={setToolboxHost} documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
           <div ref={setLoadingStatusHost} className="workspace-loading-status" />
           <div ref={setToolbarHost} style={{ display: "contents" }} />
