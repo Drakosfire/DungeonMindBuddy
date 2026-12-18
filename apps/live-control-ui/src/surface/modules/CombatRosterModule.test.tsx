@@ -195,7 +195,48 @@ describe("CombatRosterModule", () => {
         await header.findByText("Saved");
         fireEvent.change(screen.getByLabelText("Encounter title"), {target:{value:"Revised"}});
         await header.findByText("Unsaved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
+        const pending = deferred<void>();
+        vi.mocked(combatApi.saveManualCombatEncounter).mockImplementationOnce(async (world_id, encounter_id, revision, draft) => {
+          await pending.promise;
+          return {...manual, world_id, encounter_id, revision: revision + 1, draft};
+        });
+        expect(await header.findByText("Saving…", {}, {timeout:2500})).toHaveClass('sr-only');
+        expect(save).toHaveTextContent('Save');
+        pending.resolve();
+        await header.findByText("Saved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
       }
+    } finally { view.unmount(); toolbar.remove(); }
+  });
+
+  it('keeps the roster stationary and editable across a background save', async () => {
+    const toolbar = document.createElement('div');
+    document.body.append(toolbar);
+    const initial = record();
+    const pending = deferred<CombatEncounterRecord>();
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    const read = vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi,'saveWorldCombatEncounter').mockReturnValueOnce(pending.promise);
+    const view = mount(toolbar);
+    try {
+      await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+      await userEvent.click(screen.getByRole('button',{name:'Open'}));
+      const notes = await screen.findByLabelText('Notes for Geomantic Drake') as HTMLTextAreaElement;
+      notes.focus();
+      fireEvent.change(notes,{target:{value:'Behind cover'}});
+      notes.setSelectionRange(3,3);
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(1),{timeout:2500});
+      expect(screen.queryByText('Saving exact request…')).toBeNull();
+      expect(within(toolbar).getByRole('button',{name:'Next turn'})).toBeEnabled();
+      expect(within(toolbar).getByRole('status')).toHaveClass('sr-only');
+      expect(notes).toHaveFocus();
+      pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+      await screen.findByRole('option',{name:'Mireward Gate · rev 2'});
+      expect(notes).toHaveFocus();
+      expect(notes.selectionStart).toBe(3);
+      expect(read).toHaveBeenCalledTimes(1);
     } finally { view.unmount(); toolbar.remove(); }
   });
 
