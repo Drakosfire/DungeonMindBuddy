@@ -8968,3 +8968,42 @@ def test_committed_plan_owner_rechecked_without_materializing_world(monkeypatch,
         assert read(document_id, request) == {"ok": True}
     assert admission.call_count == 2
     assert owner.call_count == (0 if dynamic else 2)
+
+
+@pytest.mark.parametrize("submit", [False, True])
+@pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize("transfer", [False, True])
+def test_conversation_admission_without_world_hydration(monkeypatch, submit, dynamic, transfer):
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock, Mock
+
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(access, "_hosted_subject", lambda request: OWNER)
+    monkeypatch.setattr(access, "get_world_container", lambda *_: pytest.fail("loaded full World"))
+    granted = frozenset({"managed"}) if dynamic else frozenset()
+    admission = Mock(side_effect=[granted, HTTPException(403) if dynamic and transfer else granted])
+    monkeypatch.setattr(auth, "authorize_world_access", admission)
+    owner = Mock(side_effect=[OWNER, "another" if transfer else OWNER])
+    monkeypatch.setattr(catalog, "get_world_owner", owner)
+    request = SimpleNamespace(method="POST" if submit else "GET", query_params={},
+        state=SimpleNamespace(hosted_route_world_id="managed"), body=AsyncMock(return_value=b""),
+        json=AsyncMock(return_value={
+            "schema": "dmb_agent_turn_request_v1", "client_thread_id": "thread", "turn_id": "turn",
+            "surface": {"surface_id": "build", "instance_id": "build"},
+            "owner_scope": {"kind": "world", "world_id": "managed"},
+            "primary_work": None, "client_work_state": "none",
+            "graph_request": {"mode": "none"}, "graph_selection": None, "message": "Question",
+        }))
+    resolve = access.resolve_hosted_chat_turn if submit else access.resolve_hosted_conversation_world
+    assert asyncio.run(resolve(request)) == "managed"
+    def verify():
+        access.require_conversation_access(request, "managed", authorize_local=lambda _: pytest.fail("local"))
+    if transfer:
+        with pytest.raises(HTTPException) as denied:
+            verify()
+        assert denied.value.status_code == 403
+    else:
+        verify()
+    assert admission.call_count == 2
+    assert owner.call_count == (0 if dynamic else 2)

@@ -188,3 +188,27 @@ on exit. Never share across requests or worker threads. Leave reads,
 nested transactions and different database targets independent. Recheck
 authorization and schema as before. Verify dispatch, context, visible wait,
 usable and saved timings alongside access, rollback and lost-response tests.
+
+## Production session reuse and hosted access
+
+After #7639 the first scene send after reload had context at 2650 ms,
+visible wait 4261 ms, usable answer at 4165 ms and saved reply at 4489 ms.
+All four checks returned the two correct facts and loaded their traces.
+
+| Same saved Adventure, warm medians (3 per release) | Context | Visible wait | Usable | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| #7637 | 2290 | 4676 | 4549 | 4833 |
+| #7639 | 2065 | 3453 | 3333 | 3691 |
+
+Visible waits were 3346, 3453 and 3757 ms. In three correlated warm traces
+the four late SQL mutation phases each took 16–24 ms. Acceptance and claim
+still cost 214–252 and 176–194 ms respectively. Reuse did not eliminate
+the first cost of each operation. No p95 or 50% reduction claim follows
+from three repeats. Preserve distinct first and warm samples.
+
+Ingress to trace start still took 188–241 ms. Both hosted conversation
+admission routes used a full World record only for identity and ownership.
+Use the existing owner-only check at admission and recheck at use. Dynamic
+grants already verify current ownership. Static grants still require the
+separate owner lookup. Keep guest access, exact World routing and the
+authorization failure boundary. Verify reads, sends, trace access and transfers.
