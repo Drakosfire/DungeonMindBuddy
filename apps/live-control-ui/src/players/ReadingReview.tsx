@@ -2,8 +2,8 @@ import {useState} from "react";
 import {acceptance,acceptReading,InvalidSheet,message,type Catalog,type Correction,type SavedReading,type Snapshot} from "./api";
 import type {Entry} from "./Reading";
 
-export function ReadingReview({world,catalog,record,data,reload}:{
-  world:string;catalog:Catalog;record:Pick<Snapshot,"pc_id"|"revision"|"digest">;data:SavedReading;reload:(preview:boolean)=>void;
+export function ReadingReview({world,catalog,record,data,reload,saving}:{
+  world:string;catalog:Catalog;record:Pick<Snapshot,"pc_id"|"revision"|"digest">;data:SavedReading;reload:(preview:boolean)=>void;saving?:(active:boolean)=>void;
 }){
   const {entries,links,review}=data.reading.interpretation;
   const [busy,work]=useState(false),[error,fail]=useState("");
@@ -23,15 +23,17 @@ export function ReadingReview({world,catalog,record,data,reload}:{
   async function submit(changes:Correction[]){
     if(busy)return;
     const body=pending??acceptance(catalog,record,data,changes);
-    work(true);fail("");
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),30000);
+    saving?.(true);work(true);fail("");
     try{
-      await acceptReading(world,body);
+      await acceptReading(world,body,controller.signal);
       reload(false);
     }catch(e){
       if(e instanceof InvalidSheet)retain(undefined);
       else retain(body);
       fail(message(e));
-    }finally{work(false);}
+    }finally{clearTimeout(timer);saving?.(false);work(false);}
   }
   if(!choices.length)return <p>Check the PDF before accepting. No text entries were found.</p>;
   const draft=review==="draft";
