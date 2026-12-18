@@ -5,7 +5,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, ty
 import { APP_NAV_ITEMS, matchesAppNavRoute, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
-import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
@@ -52,6 +51,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
+  const switchRef = useRef<HTMLButtonElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const accountSummary = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -172,10 +172,9 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     <div className="app-nav-utilities">
       {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
-        {!localOnly && <WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
+        {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
         {(auth.status === "authenticated" || world.kind === "managed") &&
           <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />}
-        {!localOnly && <AppChromeWorldGraphStatus activeRoute={activeRoute} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef} />}
@@ -185,21 +184,21 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
           <WorkspaceDocumentButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
             worldId={world.kind === "managed" ? world.worldId : null} />}
       </div>}
-      <AppearanceControl route={activeRoute} />
       {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
         if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
       }}>Sign in</a>}
-      {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
+      <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !signOutDialog.current?.open) {
           event.currentTarget.open = false;
         }
       }} onKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("dialog")) return;
         if (event.key !== "Escape" || !accountMenu.current?.open) return;
         event.preventDefault();
         accountMenu.current.open = false;
         accountSummary.current?.focus();
       }}>
-        <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
+        <summary ref={accountSummary} aria-label={auth.status === "authenticated" ? `Account: ${auth.displayName ?? auth.subject}` : "Profile"}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <circle cx="12" cy="7.5" r="3.5" />
@@ -207,13 +206,23 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
           </svg>
         </summary>
         <div className="app-nav-account__menu">
-          <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>
+          {auth.status === "authenticated" && <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>}
+          {!localOnly && (auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null) &&
+            <button type="button" onClick={() => {
+              if (accountMenu.current) accountMenu.current.open = false;
+              const trigger = switchRef.current;
+              trigger?.focus();
+              if (trigger?.getAttribute("aria-expanded") !== "true") trigger?.click();
+            }}>Load World</button>}
+          <AppearanceControl route={activeRoute} />
+          {auth.status === "authenticated" && <>
           <button type="button" disabled={signingOut} onClick={() => void signOut()}>
             {signingOut ? "Signing out…" : "Sign out"}
           </button>
           {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
+          </>}
         </div>
-      </details>}
+      </details>
     </div>
     <dialog ref={signOutDialog} className="app-appearance" aria-label="Signing out" onCancel={(event) => event.preventDefault()}>
       <p role="status">Signing out…</p>
