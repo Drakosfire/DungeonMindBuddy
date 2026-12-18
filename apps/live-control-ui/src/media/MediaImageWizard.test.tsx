@@ -431,6 +431,8 @@ it.each(["image", "map"])("uploads a private %s and offers placement without gen
   selectedWorld.worldId = "test-world";
   const record = { asset_id: "uploaded", state: "staged", mime_type: "image/png", provenance: { origin: "import" } };
   api.upload = vi.fn().mockResolvedValue(record);
+  // A delayed index refresh must not block the newly acknowledged asset.
+  vi.mocked(api.list).mockResolvedValueOnce({items: []}).mockImplementation(() => new Promise(() => {}));
   vi.mocked(api.get).mockResolvedValue({ ...record, created_at: "", data_url: "data:image/png;base64,AAAA" });
   vi.mocked(api.capabilities).mockResolvedValue({ configured: false, library_ready: true, storage_configured: false, models: [] });
   const choose = vi.fn();
@@ -439,6 +441,10 @@ it.each(["image", "map"])("uploads a private %s and offers placement without gen
   await waitFor(() => expect(screen.getByRole("button", {name: label})).toBeEnabled());
   const file = new File(["bytes"], "map.png", {type: "image/png"});
   fireEvent.change(screen.getByLabelText(label), {target: {files: [file]}});
+  const uploaded = await screen.findByRole("button", {name: "Image · Private"});
+  await waitFor(() => expect(uploaded).toBeEnabled());
+  expect(api.list).toHaveBeenCalledTimes(2);
+  fireEvent.click(uploaded);
   fireEvent.click(await screen.findByRole("button", {name: "Place on page"}));
   expect(api.upload).toHaveBeenCalledWith("test-world", file, kind === "map", expect.any(AbortSignal));
   expect(choose.mock.calls[0][0].asset_id).toBe("uploaded");
@@ -495,4 +501,20 @@ it("protects pending uploads from older previews and cancels them on World switc
   expect(signal.aborted).toBe(true);
   await act(async () => finish());
   expect(api.get).not.toHaveBeenCalled();
+});
+
+it("pins an older duplicate once without changing the next library cursor", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const row = (id: string) => ({asset_id: id, created_at: id, state: "ready", mime_type: "image/png",
+    delivery_url: "/image/" + id, provenance: {prompt: id}});
+  vi.mocked(api.list).mockResolvedValue({items: [row("newest"), row("older")]});
+  api.upload = vi.fn().mockResolvedValue(row("older"));
+  render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+  await screen.findByText("newest · Saved");
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  await screen.findByText(/Latest upload/);
+  expect(screen.getAllByText(/· Saved/).map(e => e.textContent)).toEqual(["older · Saved", "newest · Saved"]);
+  fireEvent.click(screen.getByText("More images"));
+  expect(api.list).toHaveBeenLastCalledWith("?before_time=older&before_id=older", "test-world");
 });
