@@ -3180,6 +3180,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const revision = within(work).getByRole("row", {name:/Verify committed Plan revision and target/});
       const revisionEnd = parseFloat(within(revision).getAllByRole("cell")[1].textContent!);
       expect(revisionEnd).toBeLessThanOrEqual(parseFloat(within(recovery).getAllByRole("cell")[0].textContent!));
+      if (validReply) {
+        if (deferKey) fireEvent.click(screen.getByRole("button", {name:"Switch Plan document"}));
+        const post = vi.mocked(postWorldPlanAgentTurn);
+        // Stop at dispatch so the first saved fixture cannot be reused as a second receipt.
+        if (!deferKey) post.mockImplementationOnce(() => new Promise<never>(() => {}));
+        fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target:{value:"Follow-up"}});
+        const send = screen.getByRole("button", {name:"Send message"});
+        await waitFor(() => expect(send).toBeEnabled());
+        await act(async () => { fireEvent.click(send); });
+        if (deferKey) {
+          await waitFor(() => expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(2));
+          expect(await screen.findByText(/committed Plan changed or could not be verified/)).toBeInTheDocument();
+          expect(post).toHaveBeenCalledTimes(1);
+          return;
+        }
+        await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        expect(post.mock.calls[1]![0].primary_work).toEqual(post.mock.calls[0]![0].primary_work);
+        expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(1);
+      }
     } else {
       expect(work).not.toHaveTextContent("committed Plan revision");
     }

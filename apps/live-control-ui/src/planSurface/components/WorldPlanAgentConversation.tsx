@@ -3008,6 +3008,9 @@ export function WorldPlanAgentConversation({
     ? agent.activeThread
     : null;
   const scopeKey = `${worldId}\u001f${documentId ?? ""}`;
+  // Only retain identifiers from a validated reply. The server locks and checks
+  // the current revision, authorization and draft divergence on every submission.
+  const followupPin = useRef<{ fence: string; origin: WorldPlanPendingAskOrigin } | null>(null);
   const requestFenceKey = JSON.stringify({
     worldId: verifiedWorldId,
     documentId,
@@ -4827,6 +4830,9 @@ export function WorldPlanAgentConversation({
       if (timing && isCurrent() && replyTiming.current === timing
         && (!originConversationId || originConversationId === validation.value.conversationId)) {
         timing.conversationId = validation.value.conversationId;
+        if (!validation.value.replayed && origin.conversationId === validation.value.conversationId) {
+          followupPin.current = { fence: requestFenceKey, origin };
+        }
         timing.mark("reply-validated");
       }
 
@@ -5032,12 +5038,23 @@ export function WorldPlanAgentConversation({
         setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:pointerSnapshot.conversation_id,pointerRevision:pointerSnapshot.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
         conversationReady?.();
       }
-      const committedRevision = await readRevision();
+      const previous = followupPin.current;
+      followupPin.current = null;
+      const pin = !guestDiscussion && !isRetry && previous?.fence === startingFenceKey
+        && previous.origin.worldId === worldId && previous.origin.documentId === documentId
+        && previous.origin.objectRevision === revision && previous.origin.conversationId
+        && previous.origin.conversationId === pointerSnapshot.active_conversation_id
+        && previous.origin.pointerRevision === pointerSnapshot.pointer_revision
+        ? previous.origin : null;
+      const committedRevision = pin ? null : await readRevision();
       if (!stillPreparing()) return;
       const finishVerification = timing?.startSendWork("committed-revision-verification");
-      let contentBasis: ReturnType<typeof readCommittedPlanBasis>;
+      let contentBasis: Pick<WorldPlanAgentContentBasisV1, "object_revision" | "revision_n" | "work_revision_id" | "content_sha256"> | null;
       try {
-        contentBasis = readCommittedPlanBasis(committedRevision, worldId, documentId, revision);
+        contentBasis = pin ? {
+          object_revision: pin.objectRevision, revision_n: pin.revisionN,
+          work_revision_id: pin.workRevisionId, content_sha256: pin.contentSha256,
+        } : readCommittedPlanBasis(committedRevision, worldId, documentId, revision);
         if (!contentBasis) {
           throw new Error("The committed Plan changed or could not be verified. Refresh the Plan before asking.");
         }

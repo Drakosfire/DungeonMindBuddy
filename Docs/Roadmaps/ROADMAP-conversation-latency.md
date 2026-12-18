@@ -148,3 +148,19 @@ resolving the committed Plan. Those are whole phases, not potential savings.
 The #7635 revision read used five connections and 13 SELECTs on all four
 observations. Warm median dispatch improved from 507 to 252 ms while median
 visible wait increased from 5572 to 6084 ms (three per release).
+
+## Adventure follow-up revision read
+
+After #7636, opening history used one connection in all three correlated
+server traces. On the same saved scene, three warm sends had median dispatch
+245 ms, context ready 2678 ms, visible wait 5677 ms, first usable reply
+5618 ms and saved reply 5912 ms. The revision GET alone took 682, 239 and
+227 ms. These samples cannot establish a p95 improvement.
+
+Reuse just the identifiers from the preceding validated non-replay answer
+within the same mounted Plan, revision and active conversation pointer.
+Consume once and require a new verified reply to renew them. Skip the
+redundant markdown download. The server still locks and verifies the
+current Plan and reads working-copy divergence. A changed Plan must fail
+closed. Keep the same recovery envelope and selected-card checks.
+Verify that subsequent sends omit the GET and retain correct scene answers.
