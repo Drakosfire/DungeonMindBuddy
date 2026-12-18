@@ -143,7 +143,6 @@ def _supported(correction, entries, resolver):
     if not isinstance(change, Relation):
         raise ValueError("Confirm the change as an owner assertion")
     source = entries[change.origin]
-    quotes = []
     for ref in correction.support:
         if isinstance(ref, str) or not any(
             not isinstance(parent, str)
@@ -152,14 +151,20 @@ def _supported(correction, entries, resolver):
             for parent in source.refs
         ):
             raise ValueError("Cite the affected entry")
-        quotes.append(resolver.resolve(ref))
     terms = [change.amount, change.trigger, change.condition]
     if change.origin != change.destination:
         terms.append(entries[change.destination].label)
     for term in terms:
-        if term and not any(
-            re.search(r"(?<![\w.+-])" + re.escape(term) + r"(?!\w|\.\d)", q, re.I)
-            for q in quotes
+        if not term:
+            continue
+        pattern = re.compile(
+            r"(?<![\w.+-])(?<!\d,)" + re.escape(term) + r"(?!\w|[.,]\d)", re.I
+        )
+        if not any(
+            match.end() <= end
+            for span, start, end in correction.support
+            for match in pattern.finditer(resolver.spans[span], start)
+            if match.start() < end
         ):
             raise ValueError("Cite the printed terms or supply an owner assertion")
 

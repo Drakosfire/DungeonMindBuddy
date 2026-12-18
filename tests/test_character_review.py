@@ -154,3 +154,13 @@ def test_claim_must_be_printed_or_owner_asserted():
 def test_invalid_owner_text():
     with pytest.raises(ValueError):
         Correction(change=spend("e1").change, assertion="bad\0text")
+
+
+def test_citation_cannot_clip_a_larger_number():
+    initial = History(
+        original=Original(
+            reading=draft("Dash - Spend 12 fuel.", "Fuel • 4 / Day"), exceptions=()
+        )
+    )
+    with pytest.raises(ValueError, match="printed terms"):
+        apply(initial, Correction(change=spend("e1").change, support=(("0", 14, 20),)))
