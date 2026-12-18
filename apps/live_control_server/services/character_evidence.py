@@ -63,7 +63,8 @@ class Extraction:
 def _field(widget):
     """Resolve inherited values and fully qualified field names, child first."""
     names = []
-    value = kind = None
+    value = kind = options = None
+    invalid = False
     seen = set()
     node = widget
     while True:
@@ -72,23 +73,39 @@ def _field(widget):
             or id(node) in seen
             or len(seen) >= 64
         ):
-            raise ValueError("Invalid field ancestry")
+            invalid = True
+            break
         seen.add(id(node))
         if "/T" in node:
             name = node["/T"]
             if not isinstance(name, TextStringObject) or not name.strip():
-                raise ValueError("Invalid field name")
+                invalid = True
             names.append(str(name))
         if value is None and "/V" in node:
             value = node["/V"]
         if kind is None and "/FT" in node:
             kind = node["/FT"]
+        if options is None and "/Opt" in node:
+            options = node["/Opt"]
         if "/Parent" not in node:
             break
         node = node["/Parent"]
-    if not names:
-        raise ValueError("Unnamed widget")
-    return tuple(reversed(names)), kind, value
+    return (() if invalid else tuple(reversed(names))), kind, value, options
+
+
+def _readable(value, options):
+    values = value if isinstance(value, ArrayObject) else [value]
+    parts = [str(v) for v in values if isinstance(v, TextStringObject)]
+    if isinstance(options, ArrayObject):
+        for option in options:
+            if (
+                isinstance(option, ArrayObject)
+                and len(option) == 2
+                and option[0] in values
+                and isinstance(option[1], TextStringObject)
+            ):
+                parts.append(str(option[1]))
+    return "\n".join(parts)
 
 
 def _span(page, ordinal, path, locator, text):
@@ -116,21 +133,15 @@ def _widget_spans(page, number, spans, issues):
                 continue
             if "/V" in item and isinstance(item["/V"], TextStringObject):
                 raw = str(item["/V"])
-            names, kind, value = _field(item)
-            if kind not in ("/Tx", "/Ch") or (
+            names, kind, value, options = _field(item)
+            raw = _readable(value, options)
+            if not names:
+                issues.append(ExceptionText(number, "malformed-widget", raw))
+                continue
+            if kind != "/Tx" or (
                 value is not None and not isinstance(value, TextStringObject)
             ):
-                if isinstance(value, ArrayObject):
-                    raw = "\n".join(
-                        str(t) for t in value if isinstance(t, TextStringObject)
-                    )
-                issues.append(
-                    ExceptionText(
-                        number,
-                        "unsupported-widget",
-                        str(value) if isinstance(value, TextStringObject) else raw,
-                    )
-                )
+                issues.append(ExceptionText(number, "unsupported-widget", raw))
                 continue
             field = ".".join(names)
             locator = Widget(field=field, occurrence=counts[field])
@@ -161,7 +172,9 @@ def extract_evidence(
     spans = []
     issues = []
     try:
-        reader = pypdf.PdfReader(BytesIO(pdf))
+        if not pdf.startswith(b"%PDF-"):
+            raise ValueError("Invalid PDF header")
+        reader = pypdf.PdfReader(BytesIO(pdf), strict=True)
         total = len(reader.pages)
     except Exception:
         total = 0

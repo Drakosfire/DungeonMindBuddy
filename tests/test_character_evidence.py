@@ -188,3 +188,25 @@ def test_broken_annotation_list_keeps_page_text():
         "needs-visual-review",
     ]
     assert result.unresolved[-1].text.strip() == "Unplaced text"
+
+
+def test_choice_export_and_unnamed_inheritance_are_review_only():
+    options = ArrayObject(
+        [ArrayObject([TextStringObject("abc"), TextStringObject("Visible")])]
+    )
+    pdf, source = sheet(
+        [
+            widget("Pick", "abc", FT=NameObject("/Ch"), Opt=options),
+            widget(Parent=obj(FT=NameObject("/Tx"), V=TextStringObject("Keep me"))),
+            widget("Next", "Read me", FT=NameObject("/Tx")),
+        ]
+    )
+    result = extract_evidence(pdf, source)
+    assert [s.text for s in result.evidence.spans] == ["Read me"]
+    assert [i.text for i in result.unresolved] == ["abc\nVisible", "Keep me"]
+
+
+def test_invalid_header_is_private(caplog):
+    pdf = b"PRIVATE SAMPLE"
+    assert extract_evidence(pdf, pin(pdf)).unresolved[0].reason == "unreadable-pdf"
+    assert "PRIVA" not in caplog.text
