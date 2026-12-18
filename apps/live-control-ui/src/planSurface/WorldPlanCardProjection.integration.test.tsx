@@ -473,7 +473,8 @@ it.each([
     records: [{ ...record, title: "Listed title", revision: apis.readServer().savedRevision + offset }],
   }));
   const picker = screen.getByRole("button", { name: "Load Adventure" });
-  expect(picker.parentElement).toHaveTextContent(expectedTitle);
+  fireEvent.click(picker);
+  expect(screen.getByRole("button", { name: expectedTitle })).toHaveAttribute("aria-current", "page");
 });
 
 it("uses surface-owned card arrows without switching views", async () => {

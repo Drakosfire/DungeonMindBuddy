@@ -16,7 +16,6 @@ import "./PlanSurfaceContext.css";
 export interface WorldPlanSurfaceContextProps {
   worldId: string;
   documentId: string | null;
-  documentTitle?: string;
   localDraftId: string | null;
   records: WorldPlanOption[];
   inventoryStatus?: "loading" | "ready" | "error";
@@ -31,7 +30,6 @@ export interface WorldPlanSurfaceContextProps {
 export function WorldPlanSurfaceContext({
   worldId,
   documentId,
-  documentTitle,
   localDraftId,
   records,
   inventoryStatus = "ready",
@@ -52,13 +50,13 @@ export function WorldPlanSurfaceContext({
     <SurfaceContextModule className="plan-surface-context">
       <div className="plan-surface-context__row" data-testid="world-plan-surface-context">
         <AdventureLoader key={worldId} records={records} currentId={rejected ? null : documentId}
-          title={rejected ? "Adventure unavailable" : documentTitle} disabled={disabled}
+          disabled={disabled}
           status={inventoryStatus} onRetry={onRetryInventory} onSelect={onSelect} />
-        <SurfaceNavbarIconButton icon="new" label="New Adventure" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
+        <SurfaceNavbarIconButton icon="new" label="New Adventure" onClick={onNewPlan} disabled={disabled} />
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, documentTitle, inventoryStatus, onNewPlan, onRetryInventory, onSelect,
+  ), [disabled, documentId, inventoryStatus, onNewPlan, onRetryInventory, onSelect,
     records, rejected, toolbar, worldId]);
 
   useSurfaceContextContribution({
@@ -71,10 +69,9 @@ export function WorldPlanSurfaceContext({
   return null;
 }
 
-function AdventureLoader({ records, currentId, title, disabled, status, onRetry, onSelect }: {
+function AdventureLoader({ records, currentId, disabled, status, onRetry, onSelect }: {
   records: WorldPlanOption[];
   currentId: string | null;
-  title?: string;
   disabled: boolean;
   status: "loading" | "ready" | "error";
   onRetry?: () => void;
@@ -85,8 +82,6 @@ function AdventureLoader({ records, currentId, title, disabled, status, onRetry,
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const savedTitle = useMemo(() => records.find(row => row.document_id === currentId)?.title, [records, currentId]);
-  const label = savedTitle || title || (currentId ? "Untitled Adventure" : "New Adventure");
   const filter = query.trim().toLowerCase();
   const matches = open ? records.filter(row => (row.title || "Untitled Adventure").toLowerCase().includes(filter)) : [];
 
@@ -98,24 +93,21 @@ function AdventureLoader({ records, currentId, title, disabled, status, onRetry,
   }
 
   return <>
-    <div className="adventure-loader">
-      <button type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled"
-        ref={trigger} aria-label="Load Adventure" title="Load Adventure" aria-haspopup="dialog"
-        value={currentId ?? ""} disabled={disabled} onClick={() => {
-          setQuery("");
-          setOpen(true);
-          if (dialog.current?.showModal) dialog.current.showModal();
-          else dialog.current?.setAttribute("open", "");
-          search.current?.focus();
-        }}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-        </svg>
-        <span>Load</span>
-      </button>
-      <span className="adventure-loader__title" title={label}>{label}</span>
-    </div>
+    <button type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled adventure-loader"
+      ref={trigger} aria-label="Load Adventure" title="Load Adventure" aria-haspopup="dialog"
+      value={currentId ?? ""} disabled={disabled} onClick={() => {
+        setQuery("");
+        setOpen(true);
+        if (dialog.current?.showModal) dialog.current.showModal();
+        else dialog.current?.setAttribute("open", "");
+        search.current?.focus();
+      }}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>
+      <span>Load</span>
+    </button>
     {status === "error" && !open && <SurfaceContextStatus tone="warning">
       <button type="button" disabled={disabled} onClick={() => {
         trigger.current?.focus();

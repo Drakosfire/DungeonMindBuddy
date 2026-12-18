@@ -4372,7 +4372,8 @@ it.each(["ordinary", "lost", "newer", "during prepare", "conflict", "conflict af
       fireEvent.click(screen.getByRole("button", { name: "Use saved Plan version" }));
       expect(screen.getByLabelText("Adventure title")).toHaveValue(serverRecord.title);
       expect(document.querySelector(".durable-save-status time")).toHaveAttribute("dateTime", "2026-10-18T16:45:00.000Z");
-      expect(screen.getByLabelText("Load Adventure").parentElement).toHaveTextContent(serverRecord.title);
+      fireEvent.click(screen.getByLabelText("Load Adventure"));
+      expect(screen.getByRole("button", { name: serverRecord.title })).toHaveAttribute("aria-current", "page");
       expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ revision: 9, title: serverRecord.title, pending_write: null });
       expect(commit).toHaveBeenCalledOnce();
       return;

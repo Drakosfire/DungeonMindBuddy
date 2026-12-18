@@ -38,7 +38,7 @@ describe("WorldPlanSurfaceContext", () => {
     const view = (draft: string, onSelect: (id: string) => void, rows = records) => (
       <SurfaceContextProvider>
         <WorldPlanSurfaceContext worldId="world-a" documentId="99" localDraftId={null}
-          documentTitle={draft} records={rows} onSelect={onSelect} onNewPlan={() => blank(draft)}
+          records={rows} onSelect={onSelect} onNewPlan={() => blank(draft)}
           toolbar={<span>{draft}</span>} />
         <SurfaceContextHost />
       </SurfaceContextProvider>
@@ -56,9 +56,11 @@ describe("WorldPlanSurfaceContext", () => {
     fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
     expect(blank).toHaveBeenCalledWith("Edited");
     rerender(view("Missing", latest, []));
-    expect(selector.parentElement).toHaveTextContent("Missing");
+    expect(selector).toHaveTextContent(/^Load$/);
     rerender(view("Edited again", latest, [{...records[99]!, title:"Renamed"}]));
-    expect(selector.parentElement).toHaveTextContent("Renamed");
+    expect(screen.queryByText("Renamed")).toBeNull();
+    fireEvent.click(selector);
+    expect(screen.getByRole("button", { name: "Renamed" })).toHaveAttribute("aria-current", "page");
   });
 
   it("publishes exact World/document navigation without campaign or session controls", () => {
@@ -70,7 +72,6 @@ describe("WorldPlanSurfaceContext", () => {
           worldId="world-a"
           documentId={DOC_A}
           localDraftId={null}
-          documentTitle="Of Conks Session 28"
           records={[record]}
           onSelect={onSelect}
           onNewPlan={onNewPlan}
@@ -83,8 +84,11 @@ describe("WorldPlanSurfaceContext", () => {
     expect(within(host).getByRole("button", { name: "Load Adventure" })).toHaveValue(DOC_A);
     expect(within(host).queryByRole("combobox")).toBeNull();
     expect(within(host).queryByText(/S\d+/)).not.toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "New Adventure" })).toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "New Adventure" })).toHaveTextContent("New Adventure");
+    const create = within(host).getByRole("button", { name: "New Adventure" });
+    expect(create).toHaveTextContent(/^$/);
+    expect(create.querySelector("svg")).toBeInTheDocument();
+    expect(create).toHaveAttribute("title", "New Adventure");
+    expect(within(host).queryByText(record.title)).toBeNull();
     expect(within(host).queryByText("PLAN", { exact: true })).not.toBeInTheDocument();
     expect(within(host).queryByText("Of Conks", { exact: true })).not.toBeInTheDocument();
     fireEvent.click(within(host).getByRole("button", { name: "New Adventure" }));
@@ -100,7 +104,6 @@ describe("WorldPlanSurfaceContext", () => {
           worldId="world-a"
           documentId={DOC_A}
           localDraftId={null}
-          documentTitle="Saved Plan"
           records={[{ ...record, title: "Saved Plan" }, { ...record, document_id: "other", title: "Other Plan" }]}
           onSelect={onSelect}
           onNewPlan={onNewPlan}

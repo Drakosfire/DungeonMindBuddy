@@ -35,6 +35,4 @@
   }
 }
 
-.adventure-loader { display: flex; align-items: center; gap: .5rem; min-width: 0; }
-.adventure-loader__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8rem; }
 .build-document-picker__body.adventure-loader__body { grid-template-columns: minmax(0, 1fr); }
