@@ -33,6 +33,7 @@ FILES = (
     "evals/character_interpretation/README.md",
     "evals/character_interpretation/reader.mjs",
     "evals/character_interpretation/admission.py",
+    "evals/character_interpretation/scoring.py",
 )
 INPUTS = [f"inputs/{i}.{ext}" for i in range(6) for ext in ("pdf", "json")]
 PRIVATE = [
