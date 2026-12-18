@@ -181,6 +181,14 @@ it('selects accepted mechanics without World discovery and adds independent copi
   expect(actors[0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics,hp:15,max_hp:15,ac:17});
   expect(actors[1].mechanics_snapshot).toEqual(directMechanics);expect(graph).not.toHaveBeenCalled();
   expect(preview).toHaveBeenCalledWith('elderwyld',{draft_id:'draft-accepted',draft_version:2});
+  preview.mockResolvedValueOnce({...directMechanics,resource:{definition:{
+    identity:{name:'Saved Wolf'},defenses:{armor_classes:[{value:12}]},
+    vitality:{hit_points:{method:'fixed',fixed_value:28}},
+  }}} as unknown as typeof directMechanics);
+  await userEvent.click(screen.getByRole('button',{name:'Saved Wolf Saved mechanics · draft 2'}));
+  await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
+  expect(screen.getByLabelText('Combatant AC')).toHaveValue(12);
+  expect(screen.getByLabelText('Combatant HP')).toHaveValue(28);
 });
 it('rejects foreign or stale direct previews without changing entered name',async()=>{
   vi.spyOn(mechanicsApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[acceptedChoice],nextOffset:null});

@@ -152,6 +152,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     const refusal = onAdd(entities, copies > 1 ? {group_key: crypto.randomUUID(), label: name.trim(),
       statblock_path: null, member_ids: entities.map(entity => entity.id), collapsed: false} : null);
     if (refusal) {setError(refusal); return;}
+    setAc(undefined); setHp(undefined);
     setError(null); setName(''); setSelected(null); discardPreview();
   }
   return <details className="combat-assembly" name={disclosureGroup}><summary>Add combatants</summary>
