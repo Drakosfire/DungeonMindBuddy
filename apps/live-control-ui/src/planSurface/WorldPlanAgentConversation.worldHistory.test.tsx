@@ -6674,6 +6674,57 @@ it('shows saved text immediately but keeps Send gated until a retained pending r
   expect(postAsk).toHaveBeenCalledTimes(1);
 });
 
+it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
+  const api=setupApi(history('conversation-a',4,[]),false);
+  const pending=deferred<ReturnType<typeof agentResponse>>();
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
+  const messages=document.createElement("div"),composer=document.createElement('div');
+  document.body.append(messages,composer);
+  const presentationHosts={header:null,context:null,messages,composer};
+  const view=render(<WorldAgentConversationProvider worldId={worldId}>{conversationElement({presentationHosts})}</WorldAgentConversationProvider>);
+  try {
+    await waitForConversationReady(false);
+    api.getMessages.mockClear();
+    fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Look for the guards in this source.'}});
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
+    const request=post.mock.calls[0][0],durable='44444444-4444-4444-8444-444444444444';
+    expect(screen.getByText('Getting things ready…')).toBeInTheDocument();
+    expect(api.getMessages).not.toHaveBeenCalled();
+    if (mode === 'disconnect') {
+      await act(async()=>pending.reject(new Error('connection reset after dispatch')));
+      await waitFor(()=>expect(api.getMessages).toHaveBeenCalled());
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(pendingAskKeys()).toHaveLength(1);
+      return;
+    }
+    const row={...makeTurn(1,durable,mode === 'foreign' ? 'Other request' : request.message,''),assistant_text:null,lifecycle_status:"running" as const,
+      idempotency_key:await expectedHistoryCorrelationKey(worldId,request.turn_id)};
+    api.setCurrent(await historyV3('conversation-a',4,[row]));
+    api.getHistory.mockClear();
+    expect(api.getMessages).not.toHaveBeenCalled();
+    await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
+    const read=vi.mocked(liveApi.getWorldAgentTurnContextTrace);
+    if (mode === 'foreign') {
+      expect(api.getMessages).toHaveBeenCalledTimes(1);
+      expect(read).not.toHaveBeenCalled();
+      expect(screen.getByText('Getting things ready…')).toBeInTheDocument();
+      return;
+    }
+    await waitFor(()=>expect(read).toHaveBeenCalledWith(worldId,durable,expect.any(AbortSignal)));
+    expect(screen.queryByText('Getting things ready…')).toBeNull();
+    expect(screen.getByText('Getting the notes together…')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for this reply…')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-turn-id="'+durable+'"] .world-plan-agent-conversation__message--assistant')).toBeNull();
+    expect(api.getMessages).toHaveBeenCalledTimes(1);
+    expect(api.getHistory).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    messages.remove();
+    composer.remove();
+  }
+});
+
 it.each(['accepted','running'] as const)('keeps live activity bound to admitted metadata without hydrating pending receipts · %s',async lifecycle=>{
   const api=setupApi(history('conversation-a',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();

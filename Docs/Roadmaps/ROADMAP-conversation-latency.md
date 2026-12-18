@@ -362,3 +362,18 @@ is best effort, since validated rows can be evicted independently.
 Send still reloads current history and verifies every changed input.
 Check production for one completed warmup before Send and compare cold
 validation, visible wait and delivery. No inference is requested by warmup.
+
+### Bind activity to the admitted Adventure turn
+
+A dock test reproduced a history read at dispatch before a durable turn
+existed. Even a manual refresh with a matching accepted or running row
+failed to start inspection. The submitted message lacked its correlation
+key while Send had already computed it. Bind that result to the same
+request and retire the separate lookup through the recovery list.
+
+For a streamed Adventure Ask, move the pending read to the context-ready
+event. Preserve terminal reconciliation and refresh on uncertain failure.
+Require matching scope, work, message and request identity before starting
+live inspection. Test a foreign message with the right key and disconnect
+before readiness. Record both time to genuine live activity and actual
+usable and saved answer times. Earlier activity alone is not faster delivery.
