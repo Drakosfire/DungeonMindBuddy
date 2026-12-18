@@ -215,10 +215,6 @@ def _default_notes(*, warning_count: int, retrieval_status: Any) -> str:
     )
 
 
-def _group_key(artifact_id: str) -> str:
-    return f"generated-{_slug(artifact_id)}-{uuid.uuid4().hex[:6]}"
-
-
 def add_generated_statblock_to_combat(
     *,
     base: Path,
@@ -247,7 +243,7 @@ def add_generated_statblock_to_combat(
     notes = request.notes if request.notes is not None else _default_notes(
         warning_count=len(detail.warnings), retrieval_status=detail.retrieval.get("status")
     )
-    group_key = request.group_key or (_group_key(artifact_id) if request.count > 1 else None)
+    group_key = request.group_key
     provenance = {
         "source": "generated_statblock_view",
         "artifact_id": detail.artifact_id,
