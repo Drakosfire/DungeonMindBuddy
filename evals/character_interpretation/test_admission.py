@@ -183,4 +183,27 @@ def test_probe_measures_serialized_output(monkeypatch):
         return proposal
 
     monkeypatch.setattr(app.Structure, "__call__", corrupted)
-    assert app.Structure().probe() == dict(memberships=1, usage=1, cited=0)
+    with pytest.raises(ValueError, match="Membership citation"):
+        app.Structure().probe()
+
+
+@pytest.mark.parametrize("key", ["link", "version", "digest", "text"])
+def test_probe_rejects_wrong_citations_and_provenance(monkeypatch, key):
+    original = app.Structure.__call__
+
+    def corrupt(self, record):
+        value = original(self, record)
+        reading = value["interpretation"]
+        if key == "link":
+            reading["links"][0]["refs"] = [["probe", 0, 1]]
+        elif key == "version":
+            reading["interpreter"]["version"] = "other"
+        elif key == "digest":
+            reading["inputDigest"] = "0" * 64
+        else:
+            value["evidence"]["spans"][0]["text"] += "!"
+        return value
+
+    monkeypatch.setattr(app.Structure, "__call__", corrupt)
+    with pytest.raises(ValueError, match="Worker identity|Membership citation"):
+        app.Structure().probe()

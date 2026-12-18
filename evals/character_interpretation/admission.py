@@ -186,9 +186,31 @@ class Structure:
     def __call__(self, record):
         return self.read(record).model_dump(mode="json", by_alias=True)
 
+    def validate(self, record, output):
+        draft = CharacterReading.model_validate_json(json.dumps(output))
+        reading = draft.interpretation
+        if (
+            draft.evidence != record
+            or reading.input_digest != Extraction(record, ()).input_digest
+            or reading.interpreter.version != self.name
+            or reading.interpreter.method != "structure"
+            or reading.interpreter.settings_digest
+            != sha256(self.name.encode()).hexdigest()
+            or reading.review != "draft"
+        ):
+            raise ValueError("Worker identity or input mismatch")
+        by_id = {e.id: e for e in reading.entries}
+        if any(
+            link.refs != by_id[link.to].refs
+            for link in reading.links
+            if link.kind == "contains"
+        ):
+            raise ValueError("Membership citation mismatch")
+        return draft
+
     def probe(self):
         record = probe_record()
-        draft = CharacterReading.model_validate_json(json.dumps(self(record)))
+        draft = self.validate(record, self(record))
         resolve = Resolver(record).resolve
         entries = {e.id: e for e in draft.interpretation.entries}
         links = draft.interpretation.links
@@ -248,7 +270,16 @@ def run(folder, plan, *, check, arm=CONTROL):
                 raise ValueError("Input changed after admission")
             start = time.monotonic()
             try:
-                result = dict(status="ok", proposal=worker(record))
+                proposal = worker(record)
+                if isinstance(worker, Structure):
+                    try:
+                        worker.validate(record, proposal)
+                    except ValueError:
+                        result = dict(status="invalid", rejected=proposal)
+                    else:
+                        result = dict(status="ok", proposal=proposal)
+                else:
+                    result = dict(status="ok", proposal=proposal)
             except (subprocess.SubprocessError, ValueError) as error:
                 result = dict(status="failed", reason=type(error).__name__)
             result.update(seconds=time.monotonic() - start)
