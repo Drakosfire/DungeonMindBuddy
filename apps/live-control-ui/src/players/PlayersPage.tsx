@@ -59,6 +59,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   useEffect(()=>{void load();return ()=>{seq.current++;};},[world,provisioning]);
   async function edit(mode:Mode){
     if(!data||loading)return;
+    failedPc.current=undefined;
     if(data.graph_revision){review(mode);return;}
     const id=++seq.current;
     work(true);fail("");
@@ -77,9 +78,10 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   }
   async function adopt(){
     if(!data?.graph_revision)return;
+    failedPc.current=undefined;
     work(true);fail("");
     try{
-      if(plan){await confirmProfile(plan);setPlan(undefined);await load(failedPc.current??active?.pc_id,true);}
+      if(plan){await confirmProfile(plan);setPlan(undefined);await load(active?.pc_id,true);}
       else setPlan(await prepareProfile({schema:"dmb_native_profile_transition_prepare_v1",managedWorldId:world,
         expectedNativeWorldId:data.native_world_id,expectedBindingVersion:data.binding_version,
         expectedParentRevisionId:data.graph_revision,publicationId:crypto.randomUUID()}));

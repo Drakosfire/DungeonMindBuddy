@@ -204,14 +204,19 @@ it("shows roster values during a switch but waits for history before allowing co
 it("opens reviewed links on collections and options and separates assertions from quotations",async()=>{
   const {ReadingView}=await import("./Reading");
   const names=["Signals","Beacon","Flint"];
-  render(<ReadingView exceptions={[]} reading={{
+  render(<ReadingView exceptions={[]} decisions={[{changes:[
+    {change:{kind:"relation",target:"a"},assertion:"Adjusted cost"},
+    {change:{kind:"relation",target:"d"},assertion:"My prerequisite"},
+    {change:{kind:"relation",target:"b"},assertion:"Old rule"},
+  ]},{changes:[{change:{kind:"relation",target:"b"},assertion:null}]}]} reading={{
     evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
       spans:names.map(id=>({id,page:1,text:id,locator:{field:id}}))},
     interpretation:{version:"v",review:"accepted",unresolved:[],entries:names.map((id,i)=>({
       id,label:id,roles:[["collection","option","resource"][i]],refs:[[id,0,id.length]],facts:[],
     })),links:[
       {id:"c",from:"Signals",to:"Beacon",kind:"contains",facts:[]},
-      {id:"a",from:"Beacon",to:"Flint",kind:"spends",facts:[{key:"amount",value:2,state:"known",printed:""}]},
+      {id:"a",from:"Beacon",to:"Flint",kind:"spends",facts:[{key:"amount",value:2,state:"known",printed:"Use Flint."}]},
+      {id:"d",from:"Beacon",to:"Flint",kind:"requires",facts:[]},
       {id:"b",from:"Signals",to:"Flint",kind:"restores",facts:["amount","trigger"].map((key,i)=>({
         key,value:i?"sunset":1,state:"known",printed:"Restore 1 at sunset.",
       }))},
@@ -219,9 +224,13 @@ it("opens reviewed links on collections and options and separates assertions fro
   }}/>);
   fireEvent.click(screen.getByText("Beacon"));
   fireEvent.click(screen.getByText("Beacon spends Flint"));
-  expect(await screen.findByText("amount · 2")).toHaveTextContent("Owner supplied");
+  expect(await screen.findByText("amount · 2")).toBeVisible();
+  expect(screen.getByText("Owner supplied · Adjusted cost")).toBeVisible();
+  fireEvent.click(screen.getByText("Beacon requires Flint"));
+  expect(await screen.findByText("Owner supplied · My prerequisite")).toBeVisible();
   fireEvent.click(screen.getByText("Signals"));
   fireEvent.click(screen.getByText("Signals restores Flint"));
   expect(await screen.findByText("trigger · sunset")).toBeVisible();
+  expect(screen.queryByText(/Old rule/)).toBeNull();
   expect(screen.getAllByText("Restore 1 at sunset.")).toHaveLength(1);
 });

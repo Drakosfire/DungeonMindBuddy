@@ -13,7 +13,8 @@ export type Reading={
     unresolved:{reason:string;refs:Ref[];candidates:string[]}[]};
   view:{groups:Group[]};
 };
-export type Preview={reading:Reading;exceptions:{page:number|null;reason:string;text:string}[]};
+export type Decision={changes:{change:{kind:string;target:string};assertion?:string|null}[]};
+export type Preview={decisions?:Decision[];reading:Reading;exceptions:{page:number|null;reason:string;text:string}[]};
 
 function indexReading({evidence,interpretation,view}:Reading){
   const spans=new Map(evidence.spans.map(s=>[s.id,s]));
@@ -60,7 +61,7 @@ function LazyDetails({title,children}:{title:string;children:()=>React.ReactNode
   </details>;
 }
 
-export function ReadingView({reading,exceptions}:Preview){
+export function ReadingView({reading,exceptions,decisions}:Preview){
   const {entries,source,related,occurrences,primary,secondary}=useMemo(()=>indexReading(reading),[reading]);
   const {unresolved}=reading.interpretation;
   function sources(refs:Ref[]){
@@ -71,12 +72,22 @@ export function ReadingView({reading,exceptions}:Preview){
         <div className="reading-quote">{text||"Blank"}</div></div>;
     });
   }
+  const assertions=useMemo(()=>{
+    const latest=new Map<string,string>();
+    for(const decision of decisions??[])for(const {change,assertion} of decision.changes){
+      if(change.kind==="label")continue;
+      latest.delete(change.target);
+      if(change.kind==="relation"&&assertion)latest.set(change.target,assertion);
+    }
+    return latest;
+  },[decisions]);
   function facts(link:Link){
     const quotes=new Set(link.facts.map(f=>f.printed).filter(Boolean));
     return <>
+      {assertions.has(link.id)&&<small>Owner supplied · {assertions.get(link.id)}</small>}
       {link.facts.map((f,i)=><div key={i}>{f.key} · {
         f.value!=null?(typeof f.value==="object"?f.value.expression:f.value):f.printed||f.state
-      }{!f.printed&&f.value!=null&&<small> · Owner supplied</small>}</div>)}
+      }</div>)}
       {[...quotes].map(q=><div className="reading-quote" key={q}>{q}</div>)}
     </>;
   }
@@ -87,6 +98,8 @@ export function ReadingView({reading,exceptions}:Preview){
     const all=occurrences(item.id);
     const links=new Set(all.flatMap(e=>related.get(e.id)??[]));
     return <>
+      {[...links].filter(l=>l.kind==="alternate-description"&&assertions.has(l.id)).map(l=>
+        <small key={l.id}>Owner supplied · {assertions.get(l.id)}</small>)}
       {all.map(e=>{
         const text=e.refs.map(r=>source(r).text).join("\n").trim();
         const first=text.split(/[\r\n]/)[0];
