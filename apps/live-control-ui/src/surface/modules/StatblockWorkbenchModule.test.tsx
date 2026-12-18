@@ -1196,6 +1196,19 @@ describe("StatblockWorkbenchModule", () => {
     expect(screen.getByPlaceholderText("cand_…")).toHaveProperty("value", "cand_fixture2");
   });
 
+  it.each([
+    { method: "fixed" as const, fixed_value: 55, formula: null, displayed_average: 55 },
+    { method: "formula" as const, fixed_value: null, formula: { count: 5, die: 10, modifier: 10 }, displayed_average: null },
+  ])("preserves $method HP without adding a derived average", async (hp) => {
+    const proposal = structuredClone(candidate);
+    proposal.definition.vitality.hit_points = structuredClone(hp);
+    vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+    const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    await user.click(await screen.findByRole("button", { name: "Validate working copy" }));
+    expect(validate.mock.calls[0][0].definition.vitality.hit_points).toEqual(hp);
+  });
+
   it.each(["generated", "restored"])("validates the visible HP average for a %s proposal", async (origin) => {
     const proposal = structuredClone(candidate);
     const formula = { count: 5, die: 10, modifier: 10 };
