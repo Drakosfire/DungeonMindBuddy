@@ -118,7 +118,7 @@ describe("compact command-board navigation", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Home", "Build", "Adventure", "Graph", "Ingest", "Combat Tracker",
+      "Home", "Build", "Adventure", "Graph", "Ingest", "Players", "Combat Tracker",
     ]);
     for (const label of ["Build", "Adventure"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
     expect(within(nav).getByRole("link", { name: "Graph" })).not.toHaveClass("app-site-nav__primary");

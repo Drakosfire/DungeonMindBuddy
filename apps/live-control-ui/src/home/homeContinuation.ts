@@ -5,6 +5,7 @@ const destinationParameters = {
   "/adventure": ["mode", "documentId", "run", "card"],
   "/graph": [],
   "/ingest": ["extractionRunId", "sourceArtifactId", "documentId", "revision"],
+  "/players": [],
   "/combat": ["encounter"],
   "/statblock": ["draft", "revision", "sourceReview", "conversation", "turn", "variantReview", "variantPortrait"],
 } as const;

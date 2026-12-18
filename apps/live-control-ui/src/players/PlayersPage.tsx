@@ -1,0 +1,97 @@
+import {useEffect,useRef,useState} from "react";
+import {AppChrome} from "../chrome/AppChrome";
+import {useSelectedWorld} from "../selectedWorld/SelectedWorldContext";
+import {prepareProfile,confirmProfile} from "../api/nativeManualKnowledgeApi";
+import type {ProfilePlan} from "../api/nativeManualKnowledgeTypes";
+import {message,roster,type Catalog,type Snapshot} from "./api";
+import {SheetReview,type Mode} from "./SheetReview";
+import {Changes,Emblem,SheetView,title} from "./SheetView";
+import "./players.css";
+
+export function PlayersPage(){
+  const world=useSelectedWorld();
+  return <AppChrome activeRoute="players">{world.kind==="managed"?
+    <Players key={world.worldId} world={world.worldId} name={world.name}/>:
+    <main className="app-status"><h1>Players</h1>Select a managed World to view the roster.</main>}</AppChrome>;
+}
+
+export function Players({world,name}:{world:string;name:string}){
+  const [data,setData]=useState<Catalog>(),[versions,setVersions]=useState<Snapshot[]>([]);
+  const [index,view]=useState(0),[compare,diff]=useState(false),[term,search]=useState("");
+  const [mode,review]=useState<Mode>(),[error,fail]=useState(""),[loading,work]=useState(true);
+  const [plan,setPlan]=useState<ProfilePlan>(),[notice,inform]=useState("");
+  const seq=useRef(0);
+  const active=versions[0],selected=versions[index];
+  function pick(i:number){view(i);diff(false);}
+  async function load(pc?:string,refresh=false) {
+    const id=++seq.current;
+    work(true);fail("");
+    try{
+      const list=refresh||!data?await roster(world):data;
+      const current=list.sheets.find(s=>s.pc_id===pc)??list.sheets[0];
+      const history=current?await roster(world,current.pc_id):null;
+      if(id!==seq.current)return;
+      const latest=history?.sheets[0];
+      setData(latest&&history?{...history,sheets:list.sheets.map(s=>s.pc_id===latest.pc_id?latest:s)}:list);
+      setVersions(history?.sheets??[]);pick(0);setPlan(undefined);
+    }catch(e){if(id===seq.current)fail(message(e));}
+    finally{if(id===seq.current)work(false);}
+  }
+  useEffect(()=>{void load();return ()=>{seq.current++;};},[world]);
+  async function adopt(){
+    if(!data)return;
+    work(true);fail("");
+    try{
+      if(plan){await confirmProfile(plan);setPlan(undefined);await load(active?.pc_id,true);}
+      else setPlan(await prepareProfile({schema:"dmb_native_profile_transition_prepare_v1",managedWorldId:world,
+        expectedNativeWorldId:data.native_world_id,expectedBindingVersion:data.binding_version,
+        expectedParentRevisionId:data.graph_revision,publicationId:crypto.randomUUID()}));
+    }catch(e){fail(message(e));}finally{work(false);}
+  }
+  const filtered=data?.sheets.filter(({sheet})=>(sheet.name+" "+sheet.player+" "+sheet.classes).toLowerCase().includes(term.trim().toLowerCase()))
+    .sort((a,b)=>a.sheet.name.localeCompare(b.sheet.name));
+  return <main className="pc" aria-label="Players">
+    <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
+      <button className="pc-push pc-gold" disabled={loading||!data?.can_create} onClick={()=>review("add")}>＋ Add player</button></header>
+    {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(active?.pc_id,true)}>Retry</button></div>}
+    {notice&&<p role="status">{notice}</p>}
+    {data&&!data.can_create&&<section className="pc-panel">
+      <h2>Enable player characters</h2><p>This World needs the expanded graph catalog to create PCs.</p>
+      {plan&&<p>Adopt the manual knowledge catalog in {name}. This changes the World’s graph profile for all future contributions, including characters, items and relationships. Existing records stay in place.</p>}
+      <div className="pc-row"><button disabled={loading} onClick={adopt}>{plan?"Confirm World update":"Review World update"}</button>
+        {plan&&<button disabled={loading} onClick={()=>setPlan(undefined)}>Cancel</button>}</div></section>}
+    <div className="pc-layout" aria-busy={loading}>
+      <aside className="pc-panel"><div className="pc-row"><h3>Party roster</h3><small className="pc-push">{data?.sheets.length??0} PCs</small></div>
+        <input type="search" aria-label="Search party" placeholder="Search party…" value={term} onChange={e=>search(e.target.value)}/>
+        <div className="pc-roster">{filtered?.map(({pc_id,sheet})=>
+          <button key={pc_id} className="pc-choice" aria-pressed={pc_id===active?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
+            <Emblem sheet={sheet}/><span>{sheet.name}<small>{title(sheet)}</small>{sheet.player&&<small>{sheet.player}</small>}</span></button>)}
+          {filtered?.length===0&&term&&<p>No matches</p>}</div>
+      </aside>
+      {selected&&active?<><article className="pc-panel pc-center">
+        <div className="pc-row pc-bar"><span className="pc-tag">{index?"Archived":"Current"} · Level {selected.sheet.level}</span>
+          <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
+        {compare&&<Changes before={selected.sheet} after={active.sheet}/>}
+        <SheetView key={selected.operation_id} sheet={selected.sheet}/>
+        <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
+          {index?<button className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
+          <button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>}</div>
+      </article>
+      <aside className="pc-panel pc-history"><h3>Level history</h3>
+        <button disabled={loading} className="pc-wide" onClick={()=>review("update")}>↑ Upload new sheet</button>
+        {versions.map(({revision,sheet,created_at},i)=><button key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
+          <span className="pc-level">{sheet.level}</span><span>Level {sheet.level} {!i&&<em>Current</em>}
+            <small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>
+            <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
+        {versions.length>1&&<button className="pc-wide" onClick={()=>{if(!index)view(1);diff(!compare);}}>
+          {compare?"Hide changes":index?"Compare with current":"Compare previous level"}</button>}
+        <small>Each save keeps the previous version, even at the same level.</small>
+      </aside></>:<section className="pc-panel">
+        {loading?<p role="status">Opening the roster…</p>:!error&&data?.can_create&&<><h2>Bring your party together</h2>
+          <p>Choose Add player to review a character PDF or link it to an existing World character.</p></>}
+      </section>}
+    </div>
+    {mode&&data&&<SheetReview mode={mode} world={world} catalog={data} prior={mode==="add"?undefined:selected}
+      close={()=>review(undefined)} done={s=>{review(undefined);search("");inform(s.sheet.name+" saved · Revision "+s.revision);void load(s.pc_id,true);}}/>}
+  </main>;
+}

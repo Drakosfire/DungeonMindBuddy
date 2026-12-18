@@ -1,0 +1,40 @@
+import {authenticatedApiFetch} from "../api/liveApi";
+import type {Sheet} from "./importSheet";
+
+export interface Snapshot {
+  pc_id:string; revision:number; operation_id:string; digest:string; created_at:string; sheet:Sheet;
+}
+export interface Catalog {
+  native_world_id:string; binding_version:number; graph_revision:string; can_create:boolean;
+  characters:{id:string; name:string}[]; sheets:Snapshot[];
+}
+async function api(world:string, suffix:string, init?:RequestInit) {
+  const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
+  if (!response.ok) {
+    const detail = (await response.json().catch(()=>null))?.detail;
+    throw Error(typeof detail==="string"?detail:response.status===403?"Only the World owner can access Players.":"Unable to verify this request. Try again.");
+  }
+  return response;
+}
+export async function roster(world:string,pc?:string):Promise<Catalog> {
+  return (await api(world,pc?"?"+new URLSearchParams({pc_id:pc}):"")).json();
+}
+export async function original(world:string,s:Snapshot) {
+  const response=await api(world,"/source?"+new URLSearchParams({pc_id:s.pc_id,revision:String(s.revision)}));
+  return new File([await response.blob()],"sheet.pdf",{type:"application/pdf"});
+}
+export async function luna(world:string,file:File):Promise<Sheet> {
+  return (await api(world,"/extract",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file})).json();
+}
+export function encodePdf(file:File) {
+  return new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+    reader.onerror=()=>reject(Error("Cannot read this PDF."));
+    reader.readAsDataURL(file);
+  });
+}
+export async function save(world:string,body:string):Promise<Snapshot> {
+  return (await api(world,"",{method:"POST",headers:{"Content-Type":"application/json"},body})).json();
+}
+export const message=(e:unknown)=>e instanceof Error?e.message:"Unable to complete request.";

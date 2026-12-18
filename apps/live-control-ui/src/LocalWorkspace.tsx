@@ -28,7 +28,7 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
   const auth = useHostedAuthStatus();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const graphStatus = selectedWorld.kind === "managed" ? selectedWorld.graphStatus : undefined;
-  const warmGraph = route !== "combat" && route !== "statblock"
+  const warmGraph = route !== "players" && route !== "combat" && route !== "statblock"
     && (graphStatus === undefined || graphStatus === "active");
   const graphOwner = auth.status === "authenticated" ? auth.subject : auth.status;
   const graphWorldId = auth.status === "local_operator" || (auth.status === "authenticated" && auth.subject)
