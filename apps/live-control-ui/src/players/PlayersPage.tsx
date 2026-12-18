@@ -1,3 +1,4 @@
+import {SheetActions} from "./SheetActions";
 import {useEffect,useRef,useState} from "react";
 import {initializeWorldGraph} from "../api/liveApi";
 import {AppChrome} from "../chrome/AppChrome";
@@ -84,7 +85,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
         <div className="pc-row pc-bar"><span className="pc-tag">{index?"Archived":"Current"} · Level {selected.sheet.level}</span>
           <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
         {compare&&<Changes before={selected.sheet} after={active.sheet}/>}
-        <SheetView key={selected.operation_id} sheet={selected.sheet}/>
+        <SheetView key={selected.operation_id} sheet={selected.sheet}><SheetActions world={world} record={selected}/></SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {index?<button className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
           <><button className="pc-push" disabled={loading} onClick={()=>review("correct")}>Edit sheet</button>

@@ -13,6 +13,7 @@
       "apps/live-control-ui/src/worldContext/worldContextMedia.test.ts",
       "apps/live-control-ui/src/players/importSheet.test.ts",
       "apps/live-control-ui/src/players/PlayersPage.test.tsx",
+      "apps/live-control-ui/src/players/SheetActions.test.ts",
       "apps/live-control-ui/src/worldContext/worldContextReferences.test.ts",
       "apps/live-control-ui/src/api/nativeManualKnowledgeApi.test.ts",
       "apps/live-control-ui/src/buildSurface/BuildGeneratedImageReview.test.tsx",

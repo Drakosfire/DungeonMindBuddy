@@ -79,3 +79,24 @@ it("prepares a new World once, retries failures and still requires profile revie
     expect(roster).toHaveBeenCalledTimes(before+1);
   }finally{init.mockRestore();}
 });
+
+it("ignores a late source error after switching revisions and retries a failed action read",async()=>{
+  const {SheetActions}=await import("./SheetActions");
+  const api=await import("./api");
+  const pdf=await import("pdfjs-dist");
+  let rejectOld!:(e:Error)=>void;
+  vi.mocked(api.original).mockImplementationOnce(()=>new Promise((_,reject)=>{rejectOld=reject;}))
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Object.assign(new File([],"pc.pdf"),{arrayBuffer:async()=>new ArrayBuffer(0)}));
+  const task={promise:Promise.resolve({numPages:1,getPage:async()=>({getAnnotations:async()=>[{fieldName:"Actions1",fieldValue:"Parry"}]})}),destroy:async()=>{}};
+  const spy=vi.spyOn(pdf,"getDocument").mockReturnValue(task as unknown as ReturnType<typeof pdf.getDocument>);
+  try{
+    const page=render(<SheetActions world="test" record={records[0]}/>);
+    page.rerender(<SheetActions world="test" record={records[1]}/>);
+    fireEvent.click(await screen.findByText("Retry actions"));
+    await screen.findByText("Parry");
+    rejectOld(Error("late"));
+    await Promise.resolve();
+    expect(screen.queryByText("Retry actions")).toBeNull();
+    expect(api.original).toHaveBeenLastCalledWith("test",records[1]);
+  }finally{spy.mockRestore();}
+});
