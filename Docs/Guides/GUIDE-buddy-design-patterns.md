@@ -59,7 +59,8 @@ Allow larger text and recovery messages to expand the rows when necessary.
   Use a vertical timeline for existing receipt history. Preserve authored
   Markdown themes and the chosen paper preset.
 - Keep desktop destinations and utilities in one navigation row. Put creation
-  inside the World switcher above its list. Escape returns to the switcher.
+  inside the World switcher above its list. Filter loaded Worlds locally
+  with Find a World. Clear the query on reopen. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World
   controls, before Appearance and account. Only context actions use the
   separate workspace toolbar. Use the Toolbox icon to keep optional tools
