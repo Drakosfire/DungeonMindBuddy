@@ -192,6 +192,8 @@ def publish(
             _, reading = _history(conn, pin, version=prior[2])
         else:
             history, current = _history(conn, pin, base=base)
+            if not any(span.text.strip() for span in current.evidence.spans):
+                raise Invalid("Review visible source text before accepting this reading.")
             if expected != (
                 current.interpretation.version if history.decisions else None
             ):

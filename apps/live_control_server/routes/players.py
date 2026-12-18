@@ -364,7 +364,7 @@ def _write_reading(request, world_id, body):
                         pc=pin.pc_id, revision=pin.revision, sha256=body.digest)
         review = None
         if body.regions is not None:
-            if not body.regions:
+            if not body.regions or not any(region.text.strip() for region in body.regions):
                 raise HTTPException(422, "Provide reviewed source regions.")
             review = VisualReview(source=source, regions=body.regions)
         extraction = extract_evidence(pdf, source, review=review)

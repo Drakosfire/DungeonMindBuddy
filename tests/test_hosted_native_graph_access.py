@@ -8851,3 +8851,36 @@ def test_character_reading_owner_round_trip(hosted, monkeypatch, application_sta
     assert call("POST", path + "/accept", json=dict(edit, operation_id=str(uuid4()))).status_code == 409
     binding["binding_version"] = 2
     assert call("GET", path, params=pin).status_code == 409
+
+
+def test_character_reading_visual_review_after_empty_preview(hosted, monkeypatch, application_state_dsn):
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet
+
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    pdf, _ = sheet([], [])
+    saved = players.store.append(
+        players.store.Scope(world_id="managed", native_world_id="test"), pc_id="scan",
+        operation_id=uuid4(), expected=0, pdf=pdf,
+        sheet=players.store.Sheet(name="Test", level=3, extraction="manual"),
+    )
+    path = "/api/live/worlds/managed/players/reading"
+    pin = dict(**binding, pc_id="scan", revision=1)
+    preview = dict(pin, digest=saved.digest)
+    call = hosted.client.request
+    first = call("POST", path + "/preview", json=preview).json()
+    assert first["exceptions"][0]["text"].strip() == "Unplaced text"
+    decision = dict(pin, expected=None, base=first["base"], changes=[], operation_id=str(uuid4()))
+    assert call("POST", path + "/accept", json=decision).status_code == 422
+    assert call("GET", path, params=pin).json() is None
+    region = dict(page=1, path=["Notes"], text="Unplaced text", locator=dict(rectangle=[0, 0, 1, 1]))
+    for invalid in [[region], [dict(region, text=" "), dict(region, page=2, text=" ")]]:
+        assert call("POST", path + "/preview", json=dict(preview, regions=invalid)).status_code == 422
+    preview["regions"] = [region, dict(region, page=2)]
+    second = call("POST", path + "/preview", json=preview)
+    assert second.status_code == 200, second.text
+    accepted = call("POST", path + "/accept", json=dict(decision, base=second.json()["base"]))
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["evidence"]["spans"]) == 2
