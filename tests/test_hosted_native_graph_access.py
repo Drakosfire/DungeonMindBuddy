@@ -8806,6 +8806,14 @@ def test_character_reading_owner_round_trip(hosted, monkeypatch, application_sta
     pin = dict(**binding, pc_id="pc", revision=1)
     preview = dict(pin, digest=saved.digest)
     call = hosted.client.request
+    index = path + "/inventory"
+    assert call("GET", index, params=binding, session="other-session").status_code == 403
+    assert call("GET", index, params=dict(binding, binding_version=3)).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr(players.store, "source", lambda *_: pytest.fail("unexpected PDF"))
+        response = call("GET", index, params=binding)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()[0]["base"] is None
     for method, suffix, kwargs in [
         ("GET", "", dict(params=pin)),
         ("POST", "/preview", dict(json=preview)),

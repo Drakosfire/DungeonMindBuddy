@@ -420,3 +420,13 @@ async def preview_reading(request: Request, response: Response, world_id: str):
 @router.post("/reading/accept")
 async def accept_reading(request: Request, response: Response, world_id: str):
     return await _review_request(request, response, world_id, AcceptRequest)
+
+
+@router.get("/reading/inventory")
+def reading_inventory(request: Request, response: Response, world_id: str,
+                      native_world_id: str, binding_version: int):
+    response.headers["Cache-Control"] = "no-store"
+    with authorized(request, world_id) as (principal, scope, current):
+        if (scope.native_world_id, current) != (native_world_id, binding_version):
+            raise HTTPException(409, "World changed. Reopen Players.")
+        return readings.inventory(scope, principal.subject)

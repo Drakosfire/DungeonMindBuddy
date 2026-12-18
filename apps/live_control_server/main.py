@@ -461,6 +461,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", PLAYERS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/reading"): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/reading/inventory"): resolve_hosted_build_pdf_world,
     ("POST", PLAYER_PREVIEW_PATH): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH + "/reading/preview"): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH + "/reading/accept"): resolve_hosted_build_pdf_world,

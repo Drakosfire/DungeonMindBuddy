@@ -229,3 +229,37 @@ def publish(
                 )
         recheck()
         return reading
+
+
+def inventory(scope, owner_id: str):
+    """One read snapshot. Never read PDF bytes or materialize a roster of readings."""
+    with checked_unit_of_work() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.pc_id, s.revision, s.digest, s.sheet->>'name', s.sheet->>'level',
+                   a.version, d.base, jsonb_array_length(d.original->'exceptions'),
+                   jsonb_array_length(d.original->'reading'->'interpretation'->'unresolved')
+            FROM public.player_sheet_revision s
+            LEFT JOIN LATERAL (
+                SELECT base, version FROM public.character_decision
+                WHERE world_id=s.world_id AND native_world_id=s.native_world_id
+                  AND pc_id=s.pc_id AND revision=s.revision AND owner_id=%s
+                ORDER BY sequence DESC LIMIT 1
+            ) a ON true
+            LEFT JOIN LATERAL (
+                SELECT base, original FROM public.character_draft
+                WHERE world_id=s.world_id AND native_world_id=s.native_world_id
+                  AND pc_id=s.pc_id AND revision=s.revision AND owner_id=%s
+                  AND (a.base IS NULL OR base=a.base)
+                ORDER BY created_at DESC, base LIMIT 1
+            ) d ON true
+            WHERE s.world_id=%s AND s.native_world_id=%s
+            ORDER BY s.pc_id, s.revision DESC
+            """,
+            (owner_id, owner_id, *scope.params()),
+        ).fetchall()
+    return [
+        dict(pc_id=pc, revision=rev, digest=digest, name=name, level=level,
+             version=version, base=base, exceptions=exceptions, unresolved=unresolved)
+        for pc, rev, digest, name, level, version, base, exceptions, unresolved in rows
+    ]
