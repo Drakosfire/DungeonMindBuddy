@@ -126,7 +126,7 @@ it('loads mechanics only explicitly and copies exact snapshots without inferring
   const {onAdd}=await selectAssociated();expect(preview).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText('Search World creatures'),'Scout');
   await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
-  await screen.findByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.');
+  await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
   await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
   const actors=onAdd.mock.calls[0][0];expect(actors).toHaveLength(2);
@@ -149,7 +149,7 @@ it('discards a late mechanics preview after removing the selected identity',asyn
   const {onAdd}=await selectAssociated();await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
   expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
   await userEvent.click(screen.getByRole('button',{name:'Use name only'}));
-  await act(async()=>finish(mechanics));expect(screen.queryByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.')).toBeNull();
+  await act(async()=>finish(mechanics));expect(screen.queryByText('Exact saved mechanics loaded. You can edit AC and HP before adding.')).toBeNull();
   await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null,mechanics_snapshot:null});
 });
 it('discards a late preview on World or encounter unmount',async()=>{
@@ -157,12 +157,12 @@ it('discards a late preview on World or encounter unmount',async()=>{
   vi.spyOn(mechanicsApi,'previewWorldCombatMechanics').mockReturnValue(new Promise(resolve=>{finish=resolve;}));
   const mounted=await selectAssociated();await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
   mounted.unmount();mount();await act(async()=>finish(mechanics));
-  expect(screen.queryByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.')).toBeNull();
+  expect(screen.queryByText('Exact saved mechanics loaded. You can edit AC and HP before adding.')).toBeNull();
 });
 
 const acceptedChoice = {draft_id:'draft-accepted',draft_version:2,name:'Saved Wolf'};
 const directMechanics = {origin:'world_accepted_mechanics_v1',managed_world_id:'elderwyld',...acceptedChoice,
-  resource:{definition:{identity:{name:'Saved Wolf'}}},snapshot_digest:'sha256:verified'} as unknown as import('./combatTypes').AcceptedCombatMechanicsSnapshot;
+  resource:{definition:{identity:{name:'Saved Wolf'},defenses:{armor_classes:[{value:10},{default:true,value:14}]},vitality:{hit_points:{method:'formula',formula:{count:3,die:8,modifier:2}}}}},snapshot_digest:'sha256:verified'} as unknown as import('./combatTypes').AcceptedCombatMechanicsSnapshot;
 it('selects accepted mechanics without World discovery and adds independent copies',async()=>{
   const graph=vi.spyOn(api,'listWorldCreatures');
   vi.spyOn(mechanicsApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[acceptedChoice],nextOffset:null});
@@ -170,14 +170,25 @@ it('selects accepted mechanics without World discovery and adds independent copi
   const {onAdd}=mount();expect(preview).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button',{name:'Find saved mechanics'}));
   await userEvent.click(await screen.findByRole('button',{name:'Saved Wolf Saved mechanics · draft 2'}));
-  await screen.findByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.');
+  await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
+  expect(screen.getByLabelText('Combatant AC')).toHaveValue(14);
+  expect(screen.getByLabelText('Combatant HP')).toHaveValue(15);
+  fireEvent.change(screen.getByLabelText('Combatant AC'),{target:{value:'17'}});
   fireEvent.change(screen.getByLabelText('Combatant copies'),{target:{value:'2'}});
   await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
   const actors=onAdd.mock.calls[0][0];expect(actors).toHaveLength(2);
   expect(actors[0].id).not.toBe(actors[1].id);
-  expect(actors[0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics,hp:null,ac:null});
+  expect(actors[0]).toMatchObject({world_identity:null,mechanics_snapshot:directMechanics,hp:15,max_hp:15,ac:17});
   expect(actors[1].mechanics_snapshot).toEqual(directMechanics);expect(graph).not.toHaveBeenCalled();
   expect(preview).toHaveBeenCalledWith('elderwyld',{draft_id:'draft-accepted',draft_version:2});
+  preview.mockResolvedValueOnce({...directMechanics,resource:{definition:{
+    identity:{name:'Saved Wolf'},defenses:{armor_classes:[{value:12}]},
+    vitality:{hit_points:{method:'fixed',fixed_value:28}},
+  }}} as unknown as typeof directMechanics);
+  await userEvent.click(screen.getByRole('button',{name:'Saved Wolf Saved mechanics · draft 2'}));
+  await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
+  expect(screen.getByLabelText('Combatant AC')).toHaveValue(12);
+  expect(screen.getByLabelText('Combatant HP')).toHaveValue(28);
 });
 it('rejects foreign or stale direct previews without changing entered name',async()=>{
   vi.spyOn(mechanicsApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[acceptedChoice],nextOffset:null});
@@ -201,7 +212,7 @@ it('ignores direct preview after unmount and pages saved drafts only on request'
   await userEvent.click(await screen.findByRole('button',{name:'Saved Wolf Saved mechanics · draft 2'}));
   expect(screen.getByRole('button',{name:'Add to encounter draft'})).toBeDisabled();
   mounted.unmount();mount();await act(async()=>finish(directMechanics));
-  expect(screen.queryByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.')).toBeNull();
+  expect(screen.queryByText('Exact saved mechanics loaded. You can edit AC and HP before adding.')).toBeNull();
 });
 
 it('ignores the old World read when a host changes its World without unmounting',async()=>{
