@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from apps.live_control_server.services.character_evidence import Extraction
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     CharacterReading,
     Entry,
     Evidence,

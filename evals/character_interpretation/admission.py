@@ -21,7 +21,7 @@ from apps.live_control_server.services.character_evidence import (
 from apps.live_control_server.services import character_structure
 from evals.srd_research import policy
 from .models import MODELS, Model, fingerprint
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     CharacterReading,
     Evidence,
     Extractor,

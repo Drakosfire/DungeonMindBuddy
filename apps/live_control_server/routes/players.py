@@ -17,7 +17,7 @@ from apps.live_control_server.services import character_storage as readings
 from apps.live_control_server.services.character_review import Correction, Original
 from apps.live_control_server.services.character_evidence import extract_evidence, ReviewedRegion, VisualReview
 from apps.live_control_server.services.character_structure import interpret
-from src.contracts.character_interpretation import Digest, Record, Source
+from contracts.character_interpretation import Digest, Record, Source
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerCreateRequest,
     NativeGraphExplorerGraphRequest,
