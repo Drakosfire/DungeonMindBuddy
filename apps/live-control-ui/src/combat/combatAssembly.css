@@ -7,3 +7,7 @@
 .combat-assembly__candidates button { width: 100%; text-align: left; margin: .15rem 0; }
 .combat-assembly__candidates button[aria-pressed=true] { outline: 2px solid #d4a444; }
 .combat-assembly__candidates small { opacity: .7; margin-left: .6rem; }
+
+.combat-assembly__world input[type=search] { width: 100%; min-width: 0; }
+.combat-assembly__world label.combat-assembly__include { flex-direction: row; align-items: center; gap: .5rem; margin: .6rem 0; cursor: pointer; }
+.combat-assembly__candidates:empty { display: none; }
