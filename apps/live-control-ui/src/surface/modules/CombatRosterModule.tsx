@@ -146,6 +146,7 @@ function RosterRow({
           onChange={event => update({init: numberOrNull(event.target.value)})}/>
       </td>
       <th role="rowheader" scope="row" className="combat-roster-participant">
+        <div className="combat-inline-actor">
         <input aria-label={`Name for ${entity.name}`} maxLength={160} value={nameInput ?? entity.name} disabled={disabled}
           onBlur={() => setNameInput(null)}
           onChange={event => {
@@ -158,9 +159,12 @@ function RosterRow({
               <option value="pc">PC</option><option value="ally">Ally</option>
               <option value="enemy">Enemy</option><option value="neutral">Neutral</option>
             </select>
-        {active ? <span className="combat-roster-now">Now</span> : next && <span className="combat-roster-next">Next</span>}
-        {entity.defeated && <span className="combat-roster-out">Defeated</span>}
-        {entity.waiting_to_enter && <span className="combat-roster-out">Waiting to enter</span>}
+        <button ref={editTrigger} type="button" className="combat-turn-control"
+          aria-label={`${entity.defeated ? "Defeated" : entity.waiting_to_enter ? "Waiting to enter" : active ? "Now" : next ? "Next" : "Turn"} · Turn and HP for ${entity.name}`} aria-haspopup="dialog" disabled={disabled}
+          title="Turn, damage and healing" onClick={() => editor.current?.showModal()}>
+          {entity.defeated ? "Out" : entity.waiting_to_enter ? "Waiting" : active ? "Now" : next ? "Next" : "Turn"}
+        </button>
+        </div>
       </th>
       <td role="cell" className="combat-roster-defense" data-column="AC">
         <input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
@@ -185,7 +189,7 @@ function RosterRow({
         <button type="button" aria-label={`Heal ${entity.name} by 1`} disabled={disabled || hp === null} onClick={() => applyDelta("heal", 1)}>+</button>
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
-        <textarea disabled={disabled} placeholder="Conditions" rows={2} aria-label={`Conditions for ${entity.name}`}
+        <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
               value={conditionsInput ?? entity.conditions.join(", ")}
               onBlur={() => setConditionsInput(null)}
               onChange={event => {
@@ -195,7 +199,7 @@ function RosterRow({
               }}/>
       </td>
       <td role="cell" className="combat-roster-note-preview" data-column="Notes">
-        <textarea rows={2} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
+        <textarea rows={1} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
           value={entity.notes} onChange={event => update({notes: event.target.value})}/>
       </td>
       <td role="cell" className="combat-roster-row-actions">
@@ -204,11 +208,14 @@ function RosterRow({
           onClick={() => update({defeated: !entity.defeated})}>☠︎</button>
         <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
           title="Remove from encounter" disabled={disabled} onClick={onRemove}>×</button>
-        {entity.deleted_mechanics && <span>Statblock deleted</span>}
-        {projection.available && <button type="button" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
+        {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
+        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
           aria-pressed={projection.selected} aria-controls={projection.selected ? projection.regionId : undefined}
-          onClick={event => projection.open(event.currentTarget)}>Sheet</button>}
-        <button ref={editTrigger} type="button" aria-label={`Edit ${entity.name}`} aria-haspopup="dialog" disabled={disabled} onClick={() => editor.current?.showModal()} title="More combatant options">⋯</button>
+          onClick={event => projection.open(event.currentTarget)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+            <path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h6"/>
+          </svg>
+        </button>}
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
             setConditionsInput(null);
