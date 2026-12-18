@@ -268,11 +268,7 @@ def add_generated_statblock_to_world_combat_encounter(
         entities.extend(added)
     entities = [item.model_copy(update={"order": index}) for index, item in enumerate(entities, 1)]
     groups = list(encounter.draft.groups)
-    group_key = request.group_key or (
-        f"generated-{_slug(detail.artifact_id)}-{uuid.uuid4().hex[:6]}"
-        if request.count > 1
-        else None
-    )
+    group_key = request.group_key
     if group_key:
         groups.append(
             CombatGroup(
