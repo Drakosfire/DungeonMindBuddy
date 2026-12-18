@@ -157,12 +157,19 @@ export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading
       {warnings(all)}
     </>;
   }
-  function row(item:Entry){
+  function fieldName(item:Entry){
+    const ref=item.refs[0];
+    if(!ref)return;
+    const {span}=source(ref);
+    if("locator" in span&&span.locator.field===item.label)
+      return item.label.replace(/([a-z0-9])([A-Z])/g,"$1 $2");
+  }
+  function row(item:Entry,label=fieldName(item)??item.label){
     const usage=item.facts.find(f=>f.key==="printed_usage");
     const trait=item.roles.includes("trait");
     const first=trait?source(item.refs[0]).text.split(/[\r\n]/)[0]:"";
     const citation=first.includes("•")?first.slice(first.indexOf("•")+1).trim():"";
-    const heading=<><b>{item.label}</b>{usage&&" · "+usage.printed}{citation&&<small> · {citation}</small>}</>;
+    const heading=<><b>{label}</b>{usage&&" · "+usage.printed}{citation&&<small> · {citation}</small>}</>;
     if(usage)return <div key={item.id} className="reading-pool">{heading}{detail(item)}</div>;
     return <details key={item.id}><summary>{heading}</summary>{detail(item)}</details>;
   }
@@ -177,9 +184,17 @@ export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading
         {parent&&<LazyDetails title="List source">{()=>sources(entries.get(parent.from)!.refs)}</LazyDetails>}
       </section>;
     }
+    // A single PDF widget can supply several independently headed passages.
+    // Prefer each passage heading over repeating the widget identifier.
+    const only=items.length===1?items[0]:undefined;
+    const field=only&&fieldName(only);
+    if(only&&field&&g.label.trim()&&g.label!==only.label&&only.roles.includes("passage")){
+      const heading=/^[A-Z]{5,}$/.test(g.label)?g.label[0]+g.label.slice(1).toLowerCase():g.label;
+      return <section key={g.id}>{row(only,heading)}</section>;
+    }
     return <section key={g.id}>
       {(!items.some(item=>item.label===g.label))&&<h3>{g.label}</h3>}
-      {items.map(row)}
+      {items.map(item=>row(item))}
     </section>;
   }
   const issues=exceptions.length+unresolved.length;

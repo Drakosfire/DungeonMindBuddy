@@ -198,6 +198,7 @@ it("reads a reviewed sheet without PDF downloads and suppresses stale failures",
   fireEvent.click(await screen.findByText("Preview actions & features"));
   fireEvent.click(await screen.findByText("Retry reading"));
   expect((await screen.findByText("Glow")).tagName).toBe("B");
+  expect(screen.queryByText(/Printed limits don’t track|Check against the printed sheet/)).toBeNull();
   expect(screen.getByText("Glow").parentElement).toHaveTextContent("Glow · 0 / Day");
   expect(screen.getByText("Light the path.")).toBeVisible();
   reject(Error("stale"));
@@ -725,4 +726,25 @@ it("does not carry a no-level decision to a new PDF",async()=>{
   expect(metadata).toMatchObject({sheet:{level:5},expected:1});
   expect(metadata).not.toHaveProperty("level_free");
   parser.mockRestore();upload.mockRestore();write.mockRestore();
+});
+
+it("uses passage headings for repeated PDF fields and spaces fallback labels",async()=>{
+  const {ReadingView}=await import("./Reading");
+  const fields=["SaveModifiers","ProficienciesLang","ProficienciesLang","ProficienciesLang","VitalFields"];
+  const headings=["SaveModifiers","WEAPONS","TOOLS","LANGUAGES","HP"];
+  const values=["Save bonus","Bow","Compass","Elvish","30"];
+  render(<ReadingView exceptions={[]} reading={{
+    evidence:{spans:fields.map((field,i)=>({id:String(i),page:1,text:values[i],locator:{field}}))},
+    interpretation:{links:[],unresolved:[],entries:fields.map((label,i)=>({
+      id:String(i),label,roles:["passage"],facts:[],refs:[String(i)]
+    }))},
+    view:{groups:headings.map((label,i)=>({id:String(i),label,layout:"rows",entries:[String(i)]}))}
+  }}/>);
+  fireEvent.click(screen.getByText(/Other fields/));
+  await screen.findByText("Save Modifiers");
+  expect(screen.queryByText("ProficienciesLang")).toBeNull();
+  ["Save Modifiers","Weapons","Tools","Languages","HP"].forEach((label,i)=>{
+    fireEvent.click(screen.getByText(label));
+    expect(screen.getByText(values[i])).toBeVisible();
+  });
 });
