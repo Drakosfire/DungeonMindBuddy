@@ -323,3 +323,25 @@ imports, and never create a provider client or pass document or user
 state to the task. Measure actual imports before Send and compare
 first setup timing. Keep investigating packet composition (860 vs 79 ms)
 and writer dispatch to SDK result (2889 vs 544 ms) separately.
+
+### Editor warmup results and repeated history validation
+
+On #7652, before chat opened, Jev decision, dispatch and Responses imports
+ran once (241, <1 and 948 ms). First Jev setup fell from 202 to 20 ms.
+First packet composition also fell from 860 to 92 ms and writer time
+from 2.7 to 0.9 s. These single samples cannot isolate causality.
+
+| Adventure, ms | Context ready | Visible wait (approx.) | Usable | Saved DOM | Opening history |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First after release | 1596 | 3550 | 3458 | 3638 | 144 |
+| Reload | 1585 | 3140 | 3048 | 3238 | 143 |
+| Same tab | 1986 | 3134 | 3100 | 3367 | 211 |
+
+The 19–21 prior turns were all native completions. Preserve fresh reads
+and access checks for every Send. Reuse only successful validation of
+identical native opening inputs up to 32 KiB, bounded to 64 process-local
+entries. Return independent copies and continue checking current summaries
+and proposals. On a disposable fixture a copy cost 0.19 ms versus 0.89–0.93
+ms for validation (best of three batches of 20). Compare first and repeated
+history reads live, including the extra copy on misses. Visible wait and
+tail latency still need separate measurement.
