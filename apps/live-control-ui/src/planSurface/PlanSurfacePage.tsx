@@ -3191,8 +3191,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const mediaIdentity = `${worldId}:${documentId ?? localDraftId}`;
   const imagesReady = Boolean(documentId) && status === "ready" && !fidelityBlocked && !recoveryConflict;
   const imageStudio = useSurfaceImageStudio(mediaIdentity, imagesReady);
-  useToolboxImages(imagesSlot, imagesReady && !imageStudio.session, () => {
-    if (imageStudio.open("", "library")) {
+  useToolboxImages(imagesSlot, imagesReady, () => {
+    if (imageStudio.session) closeToolbox();
+    else if (imageStudio.open("", "library")) {
       setSourceEditing(false);
       closeToolbox();
     }

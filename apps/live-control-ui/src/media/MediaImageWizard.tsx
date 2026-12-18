@@ -121,7 +121,6 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const saveBusy = useRef(false);
-  const [view, setView] = useState<'create' | 'preview'>('create');
   const [completion, setCompletion] = useState<GeneratedMediaImage | null>(null);
   const libraryOpenRef = useRef(initialView === "library");
   const initialLibraryPending = useRef(initialView === "library");
@@ -197,7 +196,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         }).catch(() => { /* Completion still opens the acknowledged asset. */ });
       }
       // Keep the reader's library selection visible; completion is always reachable in chrome.
-      if (!libraryOpenRef.current) { setResult(generated); setView('preview'); }
+      if (!libraryOpenRef.current) setResult(generated);
     }
     catch (error) { if (scopeIsCurrent()) setError(error instanceof Error ? error.message : 'Image generation did not complete.'); }
     finally { inFlight.current = false; setPending(false); }
@@ -242,7 +241,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         setSeed(typeof options?.seed === 'number' ? String(options.seed) : '');
       }
       setResult({ prompt: record.provenance.prompt ?? prompt, model: savedModel, images: [{ asset_id: record.asset_id, media_type: record.mime_type, data_url: record.data_url ?? '', state: record.state, delivery_url: record.delivery_url }] });
-      setView('preview'); setLibraryOpen(false);
+      setLibraryOpen(false);
     } catch (error) { if (sequence === browseSequence.current) setError(error instanceof Error ? error.message : 'This image could not be opened.'); }
     finally { if (sequence === browseSequence.current) setLibraryBusy(false); }
   };
@@ -329,7 +328,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       setDeleting(false);
     }
   };
-  const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); setView('create'); };
+  const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); };
   const cancelPlacement = () => { placementAbort.current?.abort(); placementAbort.current = null; setPlacing(false); setCollapsed(false); };
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
   const placementLabel = chooseLabel === 'Insert into page' ? 'Place on page' : chooseLabel;
@@ -465,7 +464,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         {selectionOnly && requireSaved && result.images.some(image => image.state !== 'ready') && <p>Save the image before choosing it as a portrait.</p>}
       </>}
       </details></fieldset>}
-    {result && <figure className="media-image-wizard__result" hidden={view !== 'preview' || libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && !directPlacement && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || directPlacement || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
+    {result && <figure className="media-image-wizard__result" hidden={libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && !directPlacement && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || directPlacement || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
     </div>
   </section>;
   return selectionOnly ? studio : createPortal(<div className="media-image-wizard-overlay">{studio}</div>, document.body);

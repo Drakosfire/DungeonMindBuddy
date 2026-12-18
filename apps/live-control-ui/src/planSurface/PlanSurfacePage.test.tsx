@@ -5504,6 +5504,9 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   if (cards) act(() => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
   if (entry === "navbar") {
     await openPlanToolboxTab("Images");
+    const studio = await screen.findByLabelText("Synthetic Image Studio");
+    await openPlanToolboxTab("Images");
+    expect(screen.getByLabelText("Synthetic Image Studio")).toBe(studio);
   } else {
     fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Add image/ }));
@@ -5570,7 +5573,6 @@ Second body.
   expect(screen.queryByText("Plan and Agent details")).not.toBeInTheDocument();
   const {planCardRange}=await import("./planCardEditing");
   await openPlanToolboxTab("Images");
-  fireEvent.click(await screen.findByRole("button",{name:"Generate an image",exact:true}));
   await screen.findByLabelText("Synthetic Image Studio");
   vi.spyOn(editor.view,"posAtCoords").mockReturnValue({pos:planCardRange(editor.state.doc,"scene:a")!.from+1,inside:0});
   const placing=mediaWizardCapture.props.onChoose({asset_id:assetId,state:"ready"},{prompt:"Saved map"},{mode:"click",signal:new AbortController().signal});

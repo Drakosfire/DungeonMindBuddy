@@ -73,6 +73,11 @@ describe('MediaImageWizard', () => {
     fireEvent.change(screen.getByLabelText('Quality'), { target: { value: 'low' } });
     fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
     await screen.findByRole('link', { name: 'Download image' });
+    const preview = screen.getByRole('figure');
+    fireEvent.click(screen.getByRole('tab', {name: 'Image library'}));
+    expect(preview).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', {name: 'Generation'}));
+    expect(preview).toBeVisible();
     expect(api.generate).toHaveBeenCalledTimes(1);expect(tourImage.generated).toHaveBeenCalledExactlyOnceWith(['asset-1'],'flux-2-pro',null);
     expect(api.generate).toHaveBeenCalledWith(expect.objectContaining({ options: { quality: 'low', background: 'auto', output_format: 'png' } }));
   });
