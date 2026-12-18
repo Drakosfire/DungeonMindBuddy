@@ -6,6 +6,7 @@ span/model-call vocabulary, usage/cost aggregation, and the baseline log.
 
 from __future__ import annotations
 
+from apps.live_control_server import private_measurement as measurement
 import json
 import logging
 import math
@@ -175,6 +176,8 @@ def _measure_claim_lock(lock, observe, operation):
             acquired = time.monotonic()
             yield
     finally:
+        if acquired is not None:
+            measurement.note("queue", lambda tag: (tag(operation), int((acquired - started) * 1e9)))
         # Record after releasing this acquisition.
         if acquired is not None and acquired - started >= CLAIM_LOCK_WAIT_RESOLUTION_SECONDS:
             observe(operation, started, acquired)
@@ -1172,6 +1175,8 @@ class AgentTurnTraceBuilder:
         if attributes:
             merged_attributes.update(dict(attributes))
         completed_mono = time.monotonic()
+        measurement.note("phase", lambda tag: (
+            tag(open_span["name"]), int((completed_mono - open_span["started_mono"]) * 1e9)))
         observer = host_work_observer.get()
         if observer is not None:
             observer(self.trace_id, open_span["name"], open_span["started_mono"],
@@ -1302,6 +1307,8 @@ class AgentTurnTraceBuilder:
             observed_model_call_count=observed_model_call_count,
         )
         cost = aggregate_cost(calls, truncated=truncated)
+        measurement.note("billing", lambda tag: (
+            tag(self.trace_id), cost["status"], cost["usd"], cost["priced_call_count"], cost["unpriced_call_count"], truncated))
         provider, model = unambiguous_identity(calls)
         finished = completed_at or utc_now_z()
         measured = self.elapsed_ms() if elapsed_ms is None else max(0, int(elapsed_ms))

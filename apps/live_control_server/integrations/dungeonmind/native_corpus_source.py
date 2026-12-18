@@ -1,6 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
+from apps.live_control_server import private_measurement as measurement
 from collections import defaultdict
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
@@ -370,6 +371,7 @@ def read_authored_source(prepared, reference, *, reserve_transfer=None):
     return catalog, excerpt
 
 
+@measurement.phase("direct")
 def _read_authored_recap_passage(prepared, fresh, source, reference, reserve_transfer):
     def reserve(artifact, revision, proof, body_size):
         pin = _recap_span_pin(artifact, revision, proof)
@@ -805,28 +807,40 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
-    def _reservation(self, key, ranges, *, body_size=None, transfer=True, prior=None):
+    def _reservation(self, key, ranges, *, body_size=None, transfer=True, prior=None, observe=False):
         extent = self._extents.get(key[:2])
         if extent is None or extent[0] != key[2]:
-            return None
+            if observe:
+                measurement.note("refusal", lambda _: ("extent",))
+            return None  # extent
         _, size, substantive_start = extent
         if body_size is not None and body_size != size:
-            return None
+            if observe:
+                measurement.note("refusal", lambda _: ("binding",))
+            return None  # binding
         limit = recap_coverage_limit(size - substantive_start)
         if any(not substantive_start <= start < end <= size or end - start > limit for start, end in ranges):
-            return None
+            if observe:
+                measurement.note("refusal", lambda _: ("range",))
+            return None  # range
         charged, covered = prior if prior is not None else (self._charged.get(key, 0), self._covered.get(key, ()))
         if transfer:
             charged += sum(end - start for start, end in ranges)
             if charged >= size:
-                return None
+                if observe:
+                    measurement.note("refusal", lambda _: ("transfer",))
+                return None  # transfer
         union = []
         for low, high in sorted((*covered, *ranges)):
             if union and low <= union[-1][1]:
                 union[-1] = union[-1][0], max(high, union[-1][1])
             else:
                 union.append((low, high))
-        return (charged, union) if sum(high - low for low, high in union) <= limit else None
+        if sum(high - low for low, high in union) <= limit:
+            return charged, union
+        if observe:
+            measurement.note("refusal", lambda _: ("coverage",))
+        return None
 
     def allows_pin(self, pin):
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -859,6 +873,7 @@ class NativeRecapTransferBudget:
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         for start, end, size, body in self._captured_ranges.get(key, ()):
             if size == body_size and start <= proof.start_byte < proof.end_byte <= end:
+                measurement.note("cache_candidate", lambda tag: (tag(key), tag(proof.evidence_ref_id)))
                 return body[proof.start_byte - start:proof.end_byte - start]
         return None
 
@@ -886,6 +901,7 @@ class NativeRecapTransferBudget:
                 return low < end and 2 * (low - start) >= end - start
         return False
 
+    @measurement.phase("restore")
     def restore_checkpoint(self, execution):
         """Carry committed coverage across a reclaimed Turn without charging old transfers."""
         from application_state.agent_conversation.native_corpus import acquired_body_catalogs
@@ -914,6 +930,8 @@ class NativeRecapTransferBudget:
                 if reservation is None:
                     raise ValueError('Committed recap coverage exceeds the current substantive allowance')
                 self._covered[key] = reservation[1]
+                measurement.note("restored", lambda tag: (
+                    tag(key), sum(b - a for a, b in reservation[1])))
 
     def _restore_statement_spans(self, reads, ranges):
         """Resolve the transferred evidence extent, which can contain a shorter saved clause."""
@@ -1168,11 +1186,14 @@ class NativeRecapTransferBudget:
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
         with self._lock:
-            reservation = self._reservation(key, ((proof.start_byte, proof.end_byte),), body_size=body_size)
+            reservation = self._reservation(key, ((proof.start_byte, proof.end_byte),), body_size=body_size, observe=True)
             if reservation is None:
+                measurement.reservation(self, key, proof, "refused")
                 return False
             if allow_replay and reservation[0] + width >= body_size:
+                measurement.reservation(self, key, proof, "defer")
                 return None
+            measurement.reservation(self, key, proof, "charged", reservation)
             self._charged[key], self._covered[key] = reservation
             return True
 
@@ -1219,6 +1240,7 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published, section_tails
 
 
+@measurement.phase("lexical")
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None,
                              recap_session_cutoff=None, balance_recap_window=False, section_tails=None,
                              reserve_transfer=None):
@@ -1337,6 +1359,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                                         fallback = {'section_tail_fallback': (tuple(pin.evidence_ref_id for pin in shortlist), replacements)}
                     shortlist = balanced
     selected = tuple(pin.evidence_ref_id for pin in shortlist)
+    measurement.note("lexical_selection", lambda tag: tuple(map(tag, selected)))
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
@@ -1376,6 +1399,7 @@ def _search_window_section_tails(access, tokens, offered_tails, *, scope_text, h
             result.complete and len(requested) == len(offered_tails))
 
 
+@measurement.phase("lexical")
 def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
     from itertools import islice, zip_longest
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
@@ -1425,9 +1449,11 @@ def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_tran
         if extent not in extents:
             extents.add(extent)
             passages.append(_registered_recap_passage(prepared, by_ref[pin.evidence_ref_id], passage))
+    measurement.note("lexical_verified", lambda tag: tuple(tag(c.span_pin.evidence_ref_id) for c, _ in passages))
     return tuple(passages), batch.complete and all(passage is not None for passage in batch.passages)
 
 
+@measurement.phase("lexical")
 def _open_event_recap_passages(prepared, published, events, opened, *, reserve_transfer=None):
     """Find containing published proofs for Event hits absent from lexical results."""
     opened_by_source = {}
@@ -1557,6 +1583,7 @@ class _DirectRecapNomination:
 
     def reusable_passage(self):
         if self.captured is not None and self.captured.pin == self.pin:
+            measurement.note("direct_reuse", lambda tag: (tag(self.pin.evidence_ref_id),))
             return self.captured
         return None
 
@@ -1568,9 +1595,11 @@ class _DirectRecapNomination:
         return opened
 
 
+@measurement.phase("direct")
 def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, budget, deferred_refs=frozenset()):
     refs = tuple(row.pin.evidence_ref_id for row in nominations)
     opened = open_admitted_native_evidence_spans(access, refs, reserve_transfer=reserve_transfer).passages
+    measurement.note("direct_batch", lambda tag: tuple((tag(r), v is not None) for r, v in zip(refs, opened)))
     results, fallbacks = [], []
     for index, (row, passage) in enumerate(zip(nominations, opened, strict=True)):
         results.append(row.resolve(passage))
@@ -1811,6 +1840,7 @@ def _registered_recap_passage(prepared, source, passage):
     member = _captured_member(prepared, artifact, revision, evidence_ref_id=pin.evidence_ref_id,
         span_id=pin.span_id, start=pin.start_byte, end=pin.end_byte, digest=pin.slice_sha256,
         epoch=passage.source_authority_epoch)
+    measurement.note("recap_verified", lambda tag: (tag(pin.evidence_ref_id), tag(pin.slice_sha256)))
     return build_published_recap_passage(prepared.authority, member, passage,
         planning=_recap_passage_planning(prepared.access, pin))
 
@@ -1844,6 +1874,7 @@ class DirectNativeSourceBatch:
             scope.enter_context(reuse_connection())
         self.fresh_epoch = None
 
+    @measurement.phase("direct")
     def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
         with ExitStack() as read_scope:
             fresh = _refresh_native_context(
@@ -1929,6 +1960,7 @@ class DirectNativeSourceBatch:
             # a later nomination or passage read fails.
             return None
 
+    @measurement.phase("direct")
     def _read_published_group(self, keys, user_text, *, trace) -> _DirectSourceGroup | None:
         from application_state.agent_conversation.corpus_source_search import terms
 
@@ -2005,12 +2037,14 @@ class DirectNativeSourceBatch:
         _guest_access(self.prepared.principal, self.authority.managed_world_id)
         return True
 
+    @measurement.phase("direct")
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         key = (source_artifact_id, source_revision_id, content_sha256)
         eligible = self._eligible_source(fresh, key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
+        measurement.note("direct_source", lambda tag: (tag(key),))
         fresh = replace(fresh, _selected_metadata=eligible)
         if is_recap_artifact(eligible.source_artifact):
             result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
@@ -2019,6 +2053,7 @@ class DirectNativeSourceBatch:
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
+            measurement.note("direct_result", lambda tag: (tag(key), result is not None))
             return result
         for evidence_ref_id in sorted(eligible.evidence_ref_ids):
             result = open_native_corpus_member(fresh, evidence_ref_id)

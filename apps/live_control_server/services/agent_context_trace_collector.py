@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from apps.live_control_server import private_measurement as measurement
 import json
 from contextlib import nullcontext
 from datetime import datetime, timezone
@@ -278,6 +279,7 @@ class ContextTraceCollector:
     def provider_usage(self, calls: list[Mapping[str, Any]]) -> None:
         """Use already-canonical provider telemetry without estimating actuals."""
         for call in calls:
+            measurement.usage(call)
             provider = call.get("provider")
             model = call.get("response_model") or call.get("requested_model")
             if not isinstance(provider, str) or not isinstance(model, str) or not provider or not model:

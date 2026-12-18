@@ -1,4 +1,5 @@
 """One exact Plan writer dispatch; no retrieval tools, retries or repair loop."""
+from apps.live_control_server import private_measurement as measurement
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -454,6 +455,7 @@ class PlanJevWriter:
         with measure("writer_packet_composition"):
             self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
 
+    @measurement.phase("compose")
     def _compose_packet(self, adapter, proof, rules, *, dialogue, measure):
         self.adapter, self.proof, self.rules = adapter, proof, rules
         self.failure_stage = 'prepare'
@@ -853,6 +855,7 @@ class PlanJevWriter:
                 self.target_changed=self.rules.authoring is not None
                 raise
             self.prepared, self.authorization, self._sdk_prepared = admitted, event, prepared
+            measurement.packet(event, prepared)
             self._composed_build_work = None
             self._note_timing("ready")
             return True
@@ -910,6 +913,7 @@ class PlanJevWriter:
             producing_reads(a.turn,event,view["payloadJson"]),
             native_assertions=assertion_reads(a.turn,event,view["payloadJson"]))
         self.prepared, self.authorization, self._sdk_prepared = prepared, event, prepared
+        measurement.packet(event, prepared)
         return True
 
     def _revalidate_unstarted_writer(self, prepared, event):
@@ -945,6 +949,7 @@ class PlanJevWriter:
         elif len(prompts) != 1 or prompts[0].payload_sha256 != event.envelope_sha256:
             raise ValueError('Reclaimed writer has a different protected prompt')
 
+    @measurement.phase("writer_outcome")
     def record(self, event):
         if self.prepared is None or event.request != self._sdk_prepared: return False
         transition = {'sending':'sdk_entered','response_received':'response_received',
@@ -1141,6 +1146,7 @@ class PlanJevWriter:
                 with measure("writer_rules_completion"):
                     completed = self.rules.complete(final_turn, reply,
                         **({"work_proof": self.proof} if self.shared else {}))
+            measurement.clauses(completed)
             self._note_timing("completion")
             return completed
         except BaseException:
