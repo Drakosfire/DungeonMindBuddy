@@ -172,7 +172,7 @@ def validate_pdf(pdf):
     if len(pdf) > 20 * 1024 * 1024 or not pdf.startswith(b"%PDF-"):
         raise HTTPException(422, "Choose a PDF up to 20 MiB.")
     try:
-        validate_native_pdf_body(pdf)
+        return validate_native_pdf_body(pdf)
     except Exception:
         raise HTTPException(
             422, "Choose a readable, unencrypted character PDF."
@@ -231,3 +231,38 @@ async def save_sheet(request: Request, response: Response, world_id: str):
         request, max_bytes=29 * 1024 * 1024
     )
     return await run_in_threadpool(save, request, world_id, raw)
+
+
+@router.post("/extract")
+async def extract_sheet(request: Request, response: Response, world_id: str):
+    from apps.live_control_server.services import player_import
+
+    def access():
+        with authorized(request, world_id) as (_, scope, version):
+            return scope, version
+
+    scope, version = await run_in_threadpool(access)
+    if request.headers.getlist("content-type") != [
+        "application/pdf"
+    ] or request.headers.get("content-encoding"):
+        raise HTTPException(415, "Expected an uncompressed PDF")
+    pdf = await hosted_auth._read_bounded_request_body(
+        request, max_bytes=20 * 1024 * 1024
+    )
+    count = await run_in_threadpool(validate_pdf, pdf)
+
+    async def recheck():
+        await run_in_threadpool(check, request, scope, version)
+
+    try:
+        pages = await run_in_threadpool(player_import.render, pdf, count)
+        draft = await player_import.extract(pages, recheck)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            503, "Luna could not read this sheet. Retry or enter it manually."
+        ) from None
+    await recheck()
+    response.headers["Cache-Control"] = "no-store"
+    return draft

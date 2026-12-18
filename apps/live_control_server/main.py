@@ -121,6 +121,7 @@ from apps.live_control_server.services.dms_principal import (
 )
 from apps.live_control_server.services.hosted_auth import (
     PLAYERS_PATH,
+    PLAYER_IMPORT_PATH,
     AUTH_SESSION_PATH,
     CURRENT_USER_PATH,
     DMS_API_ORIGIN_ENV,
@@ -459,6 +460,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", PLAYERS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
     ("POST", PLAYERS_PATH): resolve_hosted_build_pdf_world,
+    ("POST", PLAYER_IMPORT_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEWS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEW_PATH): resolve_hosted_build_pdf_world,
     ("GET", f"{PDF_STATBLOCK_REVIEW_PATH}/publication"): resolve_hosted_build_pdf_world,
