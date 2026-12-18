@@ -140,7 +140,12 @@ it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
   const line=new TextEncoder().encode(JSON.stringify(meta)+"\n");
   expect(body.size).toBe(line.length+bytes.length);
   expect(body.size).toBeLessThan(1024*1024);
-  const sent=new Uint8Array(await body.arrayBuffer());
+  const sent=await new Promise<Uint8Array>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsArrayBuffer(body);
+  });
   expect(sent.slice(0,line.length)).toEqual(line);
   expect(sent.slice(line.length,line.length+8)).toEqual(bytes.slice(0,8));
 });

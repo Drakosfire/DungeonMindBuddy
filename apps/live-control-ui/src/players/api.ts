@@ -13,7 +13,7 @@ async function api(world:string, suffix:string, init?:RequestInit) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
     if(response.status===413)throw new InvalidSheet("The upload exceeds the hosted size limit. Choose a smaller PDF.");
-    if(response.status===504)throw Error("The server timed out. The save may still complete. Check the roster before starting a new save.");
+    if(response.status===504&&suffix===""&&init?.method==="POST")throw Error("The server timed out. The save may still complete. Check the roster before starting a new save.");
     const detail = (await response.json().catch(()=>null))?.detail;
     if (response.status===422) throw new InvalidSheet(typeof detail==="string"?detail:"Check your PDF and fields.");
     throw Error(typeof detail==="string"?detail:response.status===403?"Only the World owner can access Players.":"Unable to verify this request. Try again.");
