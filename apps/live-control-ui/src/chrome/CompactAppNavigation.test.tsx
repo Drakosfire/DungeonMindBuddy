@@ -181,7 +181,10 @@ describe("compact command-board navigation", () => {
     const menu = screen.getByLabelText("Profile");
     fireEvent.click(menu);
     expect(screen.getByRole("button", {name: "Appearance"})).toBeVisible();
+    const open = vi.fn();
+    screen.getByRole("button", {name: "Switch World: Elderwyld"}).addEventListener("click", open);
     fireEvent.click(screen.getByRole("button", {name: "Load World"}));
+    expect(open).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", {name: "Switch World: Elderwyld"})).toHaveFocus();
     expect(menu.closest("details")).not.toHaveAttribute("open");
   });
