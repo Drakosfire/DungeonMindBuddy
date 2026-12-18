@@ -5,6 +5,7 @@ import type {Reading} from "./Reading";
 function rows({evidence,interpretation,view}:Reading){
   const spans=new Map(evidence.spans.map(s=>[s.id,s]));
   const entries=new Map(interpretation.entries.map(e=>[e.id,e]));
+  const context=new Map<string,string[]>();
   const groups=new Map<string,string[]>(),links=new Map<string,string[]>();
   for(const g of view.groups)for(const id of g.entries){
     const names=groups.get(id)??[];
@@ -17,19 +18,25 @@ function rows({evidence,interpretation,view}:Reading){
     return s.locator.field?`p. ${s.page} · ${s.locator.field} #${(s.locator.occurrence??0)+1}`:"";
   }
   function facts(items:Reading["interpretation"]["entries"][number]["facts"]){
-    return items.map(f=>[f.key,typeof f.value==="object"?f.value?.expression:String(f.value??""),f.printed?"("+f.printed+")":"owner assertion",f.state==="known"?"":f.state].filter(Boolean).join(" ")).sort();
+    return items.map(f=>[f.key,typeof f.value==="object"?f.value?.expression:String(f.value??""),f.printed?"("+f.printed+")":f.state==="known"?"owner assertion":"",f.state==="known"?"":f.state].filter(Boolean).join(" ")).sort();
+  }
+  function passage(e:Reading["interpretation"]["entries"][number]){
+    return e.refs.map(r=>typeof r==="string"?spans.get(r)!.text:
+      Array.from(spans.get(r[0])!.text).slice(r[1],r[2]).join("")).join(" ").trim();
   }
   for(const l of interpretation.links){
     const items=links.get(l.from)??[];
-    items.push([l.kind,entries.get(l.to)!.label,locate(l.to),...facts(l.facts)].join(" · "));
+    const target=entries.get(l.to)!;
+    const detail=context.get(l.from)??[];
+    if(l.kind!=="contains")detail.push([l.kind,target.label,locate(l.to),passage(target),...facts(target.facts)].join(" · "));
+    context.set(l.from,detail);
+    items.push([l.kind,target.label,locate(l.to),...facts(l.facts)].join(" · "));
     links.set(l.from,items);
   }
   return interpretation.entries.flatMap(e=>{
-    const text=e.refs.map(r=>typeof r==="string"?spans.get(r)!.text:
-      Array.from(spans.get(r[0])!.text).slice(r[1],r[2]).join("")).join(" ").trim();
-    if(!text)return [];
+    const text=passage(e);
     const place=locate(e.id);
-    return [{name:e.label,place,text,roles:[...e.roles].sort(),terms:[...facts(e.facts),...(links.get(e.id)??[]).sort()],
+    return [{name:e.label,place,text,context:(context.get(e.id)??[]).sort(),terms:[...facts(e.facts),...(links.get(e.id)??[]).sort()],
       group:(groups.get(e.id)??[]).sort(),key:JSON.stringify([e.label,place,[...e.roles].sort()])}];
   });
 }
@@ -51,24 +58,27 @@ export function compareReadings(before:Reading,after:Reading){
   for(const old of left){
     const candidates=b.keys.get(old.key);
     if(!old.place||a.keys.get(old.key)?.length!==1||candidates?.length!==1){
-      changes.push({kind:b.names.has(old.name)?"Uncertain match":"Removed from reading",before:old});
+      if(old.text)changes.push({kind:b.names.has(old.name)?"Uncertain match":"Removed from reading",before:old});
       continue;
     }
     const next=candidates[0];
     matched.add(next);
+    if(!old.text&&!next.text)continue;
     const kind=old.text!==next.text?"Source changed":
       JSON.stringify(old.terms)!==JSON.stringify(next.terms)?"Interpretation changed":
+      JSON.stringify(old.context)!==JSON.stringify(next.context)?"Linked evidence changed":
       JSON.stringify(old.group)!==JSON.stringify(next.group)?"Grouping only":"";
     if(kind)changes.push({kind,before:old,after:next});
   }
-  for(const next of right)if(!matched.has(next))
+  for(const next of right)if(next.text&&!matched.has(next))
     changes.push({kind:a.names.has(next.name)?"Uncertain match":"Added to reading",after:next});
   return changes;
 }
 
 function Detail({row,revision}:{row:Row;revision:number}){
-  return <p><b>Revision {revision}</b> · {row.place} · {row.group.join(", ")}<br/>{row.text}
-    {row.terms.map((term,i)=><span key={i}><br/>{term}</span>)}</p>;
+  return <p><b>Revision {revision}</b> · {row.place} · {row.group.join(", ")}<br/>{row.text||"Blank"}
+    {row.terms.map((term,i)=><span key={i}><br/>{term}</span>)}
+    {row.context.map((line,i)=><span key={"source"+i}><br/>Linked source · {line}</span>)}</p>;
 }
 
 export function Progression({world,catalog,before,after}:{world:string;catalog:Catalog;before:Snapshot;after:Snapshot}){
@@ -88,6 +98,8 @@ export function Progression({world,catalog,before,after}:{world:string;catalog:C
       <p>{result.length?"Compare printed text and reviewed links. A missing entry may reflect extraction or review.":"No entry changes found."}</p>
       {result.map(({kind,before:a,after:b},i)=><details key={i}>
         <summary><strong>{(a??b)!.name}</strong> · {kind}</summary>
+        {a&&b&&a.context.length>0&&JSON.stringify(a.context)===JSON.stringify(b.context)&&
+          <p>Linked source text unchanged</p>}
         {a&&<Detail row={a} revision={before.revision}/>}
         {b&&<Detail row={b} revision={after.revision}/>}
       </details>)}

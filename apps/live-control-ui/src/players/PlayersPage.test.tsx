@@ -529,3 +529,26 @@ it("abstains on repeated identities within one field and on moved entries",()=>{
   b.evidence.spans[2].locator.field="Pools";
   expect(compareReadings(a,b).map(d=>d.kind)).toEqual(Array(6).fill("Uncertain match"));
 });
+
+it("shows unchanged recovery beside changed costs and disambiguates linked passages",async()=>{
+  const {Progression}=await import("./Progression");
+  const api=await import("./api");
+  const a=comparison(2,"Gear"),b=comparison(1,"Gear");
+  for(const reading of [a,b])vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"ok",reading,exceptions:[]});
+  render(<Progression world="test" catalog={data} before={records[1]} after={records[0]}/>);
+  fireEvent.click(await screen.findByText("Beacon"));
+  expect(screen.getByText("Linked source text unchanged")).toBeVisible();
+  expect(screen.getAllByText(/Restore one at sunset/)[0]).toBeVisible();
+  const c=comparison(2,"Gear");
+  c.interpretation.entries[3].label="Signal Flint";
+  a.interpretation.entries[3].label="Signal Flint";
+  c.interpretation.links[0].to="3";
+  expect(compareReadings(a,c)[0].kind).toBe("Linked evidence changed");
+});
+
+it("retains zero when a previously blank metric gains a value",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  a.evidence.spans[3].text="";
+  b.evidence.spans[3].text="0";
+  expect(compareReadings(a,b)).toMatchObject([{kind:"Source changed",before:{text:""},after:{text:"0"}}]);
+});
