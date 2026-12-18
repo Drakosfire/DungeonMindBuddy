@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from apps.live_control_server import private_measurement as measurement
 import json
 import logging
 import os
@@ -1951,6 +1952,12 @@ class _ClaimFence:
                 validate_transaction=self.service._validate_transaction)
 
     def _commit(self, method_name, *, source_events_only=False, outcome_only=False, **fields):
+        result = self._commit_owned(method_name, source_events_only=source_events_only,
+                                    outcome_only=outcome_only, **fields)
+        measurement.committed(method_name, fields, self.renewer)
+        return result
+
+    def _commit_owned(self, method_name, *, source_events_only=False, outcome_only=False, **fields):
         from application_state.agent_conversation.native_plan_session import BUILD_BALLOT_COMMANDS, PlanSessionCommand
 
         measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)

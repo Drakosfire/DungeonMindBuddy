@@ -5,6 +5,7 @@ composition uses those owners without a page, Plan, writer or UI dependency.
 Query discovery never opens supporting text; selected reads and citation reopening
 share the same pinned authority and binding checks.
 """
+from apps.live_control_server import private_measurement as measurement
 from collections import Counter
 from collections.abc import Callable
 from functools import lru_cache, partial
@@ -546,6 +547,7 @@ def _resolve_episode_campaign_focus(shape, objects, assertions, read, *, selecti
 
 
 
+@measurement.phase("discovery")
 def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
@@ -782,9 +784,11 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     if selective is not None:
         pinned = selective.retain_complete_facts(), access, domain, profile
     require_guest_read_access(principal, managed_world_id)
+    measurement.offer(query)
     return QueryContext(query, bound, pinned, repo, principal, resolve, replay_neighborhood), query
 
 
+@measurement.phase("selected")
 def read_selected(
     context, authorization, principal, *, measure_work=None, measure_detail=nullcontext,
     historical_view=False, reserve_transfer=None,
@@ -821,11 +825,13 @@ def read_selected(
     with (measure_work("native_selected_graph_materialization",
                        attributes={"selected_graph_record_family": family, "count": len(identities)})
           if measure_work is not None else nullcontext()):
+        measurement.granted(authorization, family, identities)
         result = reader(context, identities, measure_detail=measure_detail)
     with measure("native_selected_graph_authority_recheck"):
         if context.resolve_binding(authority.managed_world_id) != context.binding:
             raise ValueError('Native query binding changed during selected read')
         require_guest_read_access(principal, authority.managed_world_id)
+    measurement.delivered(authorization, family, result)
     return result
 
 
@@ -875,6 +881,7 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
+@measurement.phase("statement")
 def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext, reserve_transfer=None):
     query, repo = context.query, context.repository
     authority = query.authority
@@ -902,6 +909,7 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
     return tuple(reads), tuple(unavailable)
 
 
+@measurement.phase("assertion")
 def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
     reuse = getattr(reserve_transfer, "reuse_transfer", None)
     reuse_options = {"reuse_transfer": reuse} if reuse is not None else {}
@@ -910,7 +918,10 @@ def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_
             access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
             reserve_transfer=reserve_transfer, **reuse_options,
         )
-    return dict(zip(support_ids, batch.passages, strict=True))
+    opened = dict(zip(support_ids, batch.passages, strict=True))
+    measurement.note("bounded", lambda tag: tuple(
+        (tag(ref), passage is not None) for ref, passage in opened.items()))
+    return opened
 
 
 def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_detail,
@@ -963,6 +974,7 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
         )
 
 
+@measurement.phase("assertion")
 def _read_assertions(
     context, identities, *, matches=None, measure_detail=nullcontext, historical_view=False,
     reserve_transfer=None,
@@ -1011,12 +1023,15 @@ def _read_assertions(
         ))[:limit]
 
     for identity, assertion, refs, supports in selected:
+        measurement.note("joint", lambda tag: (tag(identity), tuple(tag(r.evidence_ref_id) for r in supports)))
         if assertion is None:
             unavailable.append(identity)
             continue
         spans = []
         for ref in supports:
             span = verified_spans.get(ref.evidence_ref_id)
+            if span is not None:
+                measurement.note("assertion_reuse", lambda tag: (tag(ref.evidence_ref_id),))
             if span is None and ref.evidence_ref_id.startswith('pdf-region:'):
                 try:
                     with measure_detail("native_graph_source_open"):
@@ -1034,6 +1049,7 @@ def _read_assertions(
                         region=region,
                     )
                 verified_spans[ref.evidence_ref_id] = span
+                measurement.note("pdf_verified", lambda tag: (tag(ref.evidence_ref_id),))
             if span is None:
                 if bounded and opened is None:
                     opened = _bounded_assertion_passages(
@@ -1045,6 +1061,7 @@ def _read_assertions(
                 )
                 if span is None:
                     break
+                measurement.note("assertion_verified", lambda tag: (tag(ref.evidence_ref_id),))
                 verified_spans[ref.evidence_ref_id] = span
             spans.append(span)
         if len(spans) != len(supports):

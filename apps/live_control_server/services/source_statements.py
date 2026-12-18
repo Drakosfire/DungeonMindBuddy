@@ -1,5 +1,6 @@
 """Governed source-statement publication and complete qualified subject readback."""
 
+from apps.live_control_server import private_measurement as measurement
 import hashlib
 import hmac
 import json
@@ -92,6 +93,7 @@ def semantic_digest(payload):
 _context = native.read_context
 
 
+@measurement.phase("statement")
 def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
     if reserve_transfer is not None:
         if callable(getattr(access.source_view, "read_native_evidence_spans", None)):
@@ -99,6 +101,7 @@ def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
                 access, (evidence_id,), reserve_transfer=reserve_transfer,
             ).passages
             if passage is not None:
+                measurement.note("statement_verified", lambda tag: (tag(evidence_id), "bounded"))
                 return passage
         # The whole-source fallback is still available for other source kinds.
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
@@ -118,6 +121,7 @@ def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
         content_sha256=opened.body_sha256, span_id=evidence.source_span_ref_id,
         start_byte=opened.span_start_byte, end_byte=opened.span_end_byte, slice_sha256=opened.span_sha256)
     body = opened.body_text.encode('utf-8')
+    measurement.note("statement_verified", lambda tag: (tag(evidence_id), "whole"))
     return NativeTextPassage(pin, body[pin.start_byte:pin.end_byte].decode('utf-8'),
         opened.source_authority_epoch, len(body))
 
@@ -134,6 +138,8 @@ def statement_passage_reader(reserve_transfer):
             if passage is None:
                 raise StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
             passages[key] = passage
+        else:
+            measurement.note("statement_reuse", lambda tag: (tag(evidence_id),))
         return passages[key]
 
     return read
