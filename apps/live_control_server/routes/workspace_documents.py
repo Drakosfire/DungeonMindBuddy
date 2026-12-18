@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.live_control_server.config import (
@@ -619,7 +619,8 @@ class SavedPagePassage(BaseModel):
     response_model=WorkspaceDocumentSnapshotAny | SavedPagePassage,
 )
 def get_workspace_document_snapshot_route(
-    document_id: str, view: Literal["editor", "committed", "passage"] = "editor", request: Request = None
+    document_id: str, request: Request, background_tasks: BackgroundTasks,
+    view: Literal["editor", "committed", "passage"] = "editor",
 ) -> WorkspaceDocumentSnapshotAny | SavedPagePassage:
     try:
         reader = get_workspace_document_snapshot if view == "editor" else get_committed_page_snapshot
@@ -627,6 +628,10 @@ def get_workspace_document_snapshot_route(
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     _require_document_read(request, snapshot.record)
+    if view == "editor":
+        from apps.live_control_server.services import conversation_warmup
+
+        conversation_warmup.schedule(background_tasks)
     if view == "passage":
         return SavedPagePassage(
             record=snapshot.record,

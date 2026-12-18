@@ -502,8 +502,15 @@ def test_snapshot_draft_without_file_returns_empty_markdown(root: Path) -> None:
 
 
 def test_snapshot_api_returns_committed_markdown(
-    client: TestClient, root: Path
+    client: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from unittest.mock import Mock
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import workspace_documents
+    from apps.live_control_server.services import conversation_warmup
+
+    schedule = Mock()
+    monkeypatch.setattr(conversation_warmup, "schedule", schedule)
     created = create_page_fixture(
         root,
         title="WB with file",
@@ -528,6 +535,14 @@ def test_snapshot_api_returns_committed_markdown(
     assert payload["file_exists"] is False
     assert payload["loaded_revision"] == payload["record"]["revision"]
     assert payload["content_sha256"]
+    schedule.assert_called_once()
+    schedule.reset_mock()
+    path = f"/api/live/workspace-documents/{created.document_id}/snapshot"
+    for view in ("passage", "committed"):
+        assert client.get(path, params={"view": view}).status_code == 200
+    monkeypatch.setattr(workspace_documents, "_require_document_read", Mock(side_effect=HTTPException(403)))
+    assert client.get(path).status_code == 403
+    schedule.assert_not_called()
 
 
 

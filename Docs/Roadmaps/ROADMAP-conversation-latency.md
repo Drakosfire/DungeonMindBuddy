@@ -304,3 +304,22 @@ bundle loading with the existing garbage collection and readiness work.
 Send no dialogue or warmup request. Keep the normal lease, liveness
 check, turn validation and shutdown path. Compare first exchange and
 overall delivery separately, including any cost to deployment readiness.
+
+After #7650 Node was present before any logged Pi turn. The first
+exchange took 20.8 ms (previously 722 ms). Staged to live was 34.5 s
+versus 29.5 s on a different release. The first send still took 3264 ms
+to context, 8041 ms visible wait, 7973 ms usable and 8206 ms saved.
+Reload and warm sends took 1823/3137/3067/3368 and 1412/2523/2431/2672 ms
+respectively. All three retained both scene facts and loaded traces.
+
+## Warm shared dependencies on editor entry
+
+First vs warm Jev client setup took 202 vs 1 ms. The provider module
+was still unloaded after the existing Responses resource warmup in a
+fresh local process. Schedule both after an authorized Build or Adventure
+editor snapshot. Retain the newest message page as a fallback for a
+conversation without a document. Coalesce concurrent work, retry failed
+imports, and never create a provider client or pass document or user
+state to the task. Measure actual imports before Send and compare
+first setup timing. Keep investigating packet composition (860 vs 79 ms)
+and writer dispatch to SDK result (2889 vs 544 ms) separately.
