@@ -64,7 +64,7 @@ export function ReadingReview({world,catalog,record,data,reload}:{
             </select></label>
             {(mode==="edit"||mode==="remove")&&<label>Existing link<select name="target" required>
               <option value="">Choose link</option>
-              {editable.map(l=><option key={l.id} value={l.id}>{name(byId.get(l.from)!)} {l.kind} {name(byId.get(l.to)!)} · {l.facts.map(f=>f.printed||String(f.value??"")).join(" ")}</option>)}
+              {editable.map(l=><option key={l.id} value={l.id}>{name(byId.get(l.from)!)} {l.kind} {name(byId.get(l.to)!)} · {l.facts.map(f=>f.key+" "+(f.value!=null?(typeof f.value==="object"?f.value.expression:f.value):f.printed||f.state)).join(" · ")} · {l.id}</option>)}
             </select></label>}
             {mode!=="remove"&&<>
               <label>Find entry<input type="search" value={filter} onChange={e=>search(e.target.value)}/></label>

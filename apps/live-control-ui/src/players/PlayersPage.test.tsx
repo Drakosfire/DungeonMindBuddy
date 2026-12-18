@@ -284,3 +284,27 @@ it("can add a shared resource link with an owner-scoped ID when accepting a draf
     kind:"relation",target:expect.stringMatching(/^owner-/),origin:"Flare",destination:"Light",relationship:"spends",amount:"1",
   }}]});
 });
+
+it("drops an edit on version change and distinguishes two recoveries with the same citation",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const ids=["Torch","Spark"];
+  const reading=(version:string):import("./api").SavedReading=>({base:"base",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:ids.map(id=>({id,page:2,text:id,locator:{field:"Lamps"}}))},
+    interpretation:{version,review:"accepted",unresolved:[],entries:ids.map(id=>({
+      id,label:id,roles:["passage"],facts:[],refs:[[id,0,5]]})),
+      links:[1,2].map(value=>({id:"owner-"+value,from:"Torch",to:"Spark",kind:"restores",
+        facts:[{key:"amount",value,state:"known",printed:"Recovery table"}]}))},
+    view:{groups:[]}
+  }});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce(reading("first")).mockResolvedValueOnce(reading("next"));
+  const page=render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  fireEvent.click(await screen.findByText("Correct reading"));
+  fireEvent.change(screen.getByLabelText("Correction"),{target:{value:"remove"}});
+  for(const i of [1,2])expect(screen.getByRole("option",{name:new RegExp("amount "+i+" · owner-"+i)})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Owner note"),{target:{value:"old note"}});
+  page.rerender(<CharacterReader world="test" catalog={{...data}} record={records[1]}/>);
+  await waitFor(()=>expect(screen.getByLabelText("Owner note")).toHaveValue(""));
+  expect(screen.getByLabelText("Correction")).toHaveValue("label");
+});
