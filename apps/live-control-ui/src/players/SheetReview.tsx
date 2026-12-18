@@ -30,9 +30,9 @@ function Preview({pdf}:{pdf:PDFDocumentProxy}) {
     <button type="button" disabled={page===pdf.numPages} onClick={()=>setPage(page+1)} aria-label="Next page">→</button>
   </div>{error&&<p role="alert">{error}</p>}<canvas ref={ref} aria-label={"Source PDF page "+page}/></div>;
 }
-function Fields({sheet:p,set}:{sheet:Sheet;set:(s:Sheet)=>void}) {
+function Fields({sheet:p,set,extras=false}:{sheet:Sheet;extras?:boolean;set:(s:Sheet)=>void}) {
   const numbers=["level","ac","max_hp","current_hp","initiative","proficiency","gold"];
-  return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].map(k=>{
+  return <div className="pc-fields">{["name","player","classes","level","species","background","ac","max_hp","current_hp","initiative","speed","proficiency","gold"].filter(k=>!extras||!["name","player","level"].includes(k)).map(k=>{
     const number=numbers.includes(k);
     return <label key={k}>{labels[k]}{["name","level"].includes(k)?" *":""}
       <input type={number?"number":"text"} required={k==="level"||k==="name"} maxLength={256}
@@ -54,6 +54,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
+  const [levelFree,chooseProfile]=useState(prior?.sheet.level===null);
   const [target,link]=useState(prior?.pc_id??""), [retry,setRetry]=useState(false);
   const [preview,show]=useState<UploadPreview>(),[approve,confirmReading]=useState(false);
   const [controller,cancellable]=useState<AbortController>();
@@ -119,10 +120,10 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
     catch(e){fail(message(e));}finally{work("");}
   }
   async function submit(){
-    if(!draft||!file||busy||!draft.name.trim())return;
+    if(!draft||!file||busy||!draft.name.trim()||(!levelFree&&!draft.level))return;
     work("Saving sheet…");fail("");
     try{
-      pending.current??=sheetUpload({sheet:draft,expected:prior?.revision??0,pc_id:target||null,
+      pending.current??=sheetUpload({sheet:levelFree?{...draft,level:null}:draft,level_free:levelFree,expected:prior?.revision??0,pc_id:target||null,
         native_world_id:catalog.native_world_id,binding_version:catalog.binding_version,
         graph_revision:catalog.graph_revision,operation_id:crypto.randomUUID()},file);
       const saved=await save(world,pending.current);
@@ -141,7 +142,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){setFile(f);show(undefined);confirmReading(false);}}}/></label>}
+      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){chooseProfile(prior?.sheet.level===null);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
     {draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>
@@ -161,12 +162,21 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
               <label><input type="checkbox" checked={approve} onChange={e=>confirmReading(e.target.checked)}/>
                 Accept this reading when saving the sheet</label>}
           </section>}
-        <Fields sheet={draft} set={setDraft}/>
-        {prior&&<Changes before={prior.sheet} after={draft}/>}
+        <label><input type="checkbox" checked={levelFree} onChange={e=>chooseProfile(e.target.checked)}/>
+          This sheet has no level</label>
+        {levelFree?<div className="pc-fields">
+          <p>Keep the PDF and its reading. History will use revision numbers.</p>
+          <label>Character *<input required maxLength={256} value={draft.name}
+            onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+          <label>Player<input maxLength={256} value={draft.player}
+            onChange={e=>setDraft({...draft,player:e.target.value})}/></label>
+          <details><summary>Other saved fields</summary><Fields sheet={draft} set={setDraft} extras/></details>
+        </div>:<Fields sheet={draft} set={setDraft}/>}
+        {prior&&<Changes before={prior.sheet} after={levelFree?{...draft,level:null}:draft}/>}
       </fieldset>
       {mode==="add"&&!target&&<p>Save creates a graph PC named {draft.name||"…"}. The sheet and player label stay private.</p>}
       {retry&&<p>Retry uses the same request. Close and refresh the roster before starting a different save.</p>}
-      <button className="pc-gold" disabled={!!busy||!draft.name.trim()||!draft.level}>
+      <button className="pc-gold" disabled={!!busy||!draft.name.trim()||(!levelFree&&!draft.level)}>
         {retry?"Retry save":prior?"Save new version":"Save to roster"}</button>
     </form>}</div>
   </dialog>;

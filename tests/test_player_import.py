@@ -94,3 +94,23 @@ def test_owner_revocation_stops_visual_dispatch(monkeypatch):
     with pytest.raises(Exception):
         asyncio.run(importer.extract(pages, denied, transport=httpx.MockTransport(handle)))
     assert calls == ["denied"]
+
+
+@pytest.mark.parametrize("binary", [False, True])
+@pytest.mark.parametrize("level,flag", [(None, False), (3, True)])
+def test_inconsistent_level_profile_rejected_before_save(monkeypatch, binary, level, flag):
+    from contextlib import nullcontext
+    from uuid import uuid4
+
+    from apps.live_control_server.routes import players
+
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, None, 1)))
+    data = dict(native_world_id="test", binding_version=1, graph_revision="r",
+                operation_id=str(uuid4()), expected=0, level_free=flag,
+                sheet=dict(name="Pilot", extraction="manual", level=level))
+    if not binary:
+        data["pdf"] = "JVBERg=="
+    raw = json.dumps(data).encode() + (b"\n%PDF" if binary else b"")
+    with pytest.raises(HTTPException) as exc:
+        players.save(None, "test", raw, binary)
+    assert exc.value.status_code == 422

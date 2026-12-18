@@ -651,3 +651,24 @@ it("renders a level-free revision without fabricated scores or a null level",asy
   fireEvent.click(screen.getByText("Saved fields"));
   expect(screen.getByText(/Chart/)).toBeVisible();
 });
+
+it("requires a conscious choice to save without a level and keeps the sheet identity",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const upload=vi.spyOn(api,"sheetUpload");
+  const write=vi.spyOn(api,"save").mockResolvedValueOnce(records[0]);
+  const done=vi.fn();
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
+  fireEvent.change(await screen.findByLabelText("Level *"),{target:{value:""}});
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  expect(screen.queryByLabelText("Level *")).toBeNull();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(done).toHaveBeenCalled());
+  expect(upload).toHaveBeenCalledWith(expect.objectContaining({level_free:true,pc_id:"one",expected:3,
+    sheet:expect.objectContaining({name:"Scout",level:null})}),expect.any(File));
+  upload.mockRestore();
+  write.mockRestore();
+});
