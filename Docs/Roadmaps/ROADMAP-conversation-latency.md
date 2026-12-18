@@ -140,3 +140,11 @@ Check the installed schema on the history transaction as the active-page
 reader does. Preserve transaction authorization, exact pagination, opening
 offer lineage and failure on a schema mismatch. Verify the connection count
 on the live follow-up independently of model latency.
+
+The same extra readiness connection preceded idempotency reconciliation
+on every new submission. Check schema before transaction authorization on
+both reads. A sampled warm request spent 210 ms in reconciliation and 214 ms
+resolving the committed Plan. Those are whole phases, not potential savings.
+The #7635 revision read used five connections and 13 SELECTs on all four
+observations. Warm median dispatch improved from 507 to 252 ms while median
+visible wait increased from 5572 to 6084 ms (three per release).

@@ -1664,8 +1664,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError(
                 "submitted intent World does not match verified World"
             )
-        dsn = _ready_dsn()
-        with self._transaction(dsn) as conn:
+        with self._transaction(check_schema=True) as conn:
             existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
             if self.continuation is not None:
                 self.continuation.verify(conn, existing[0] if existing else None)

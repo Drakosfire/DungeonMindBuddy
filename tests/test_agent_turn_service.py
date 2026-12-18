@@ -7256,7 +7256,9 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
 
 
 @pytest.mark.parametrize("current", [True, False])
-def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, current):
+@pytest.mark.parametrize("lookup", ["history", "reconcile"])
+def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, current, lookup):
+    from types import SimpleNamespace
     from contextlib import nullcontext
     from unittest.mock import Mock
     from application_state.agent_conversation import service
@@ -7269,19 +7271,30 @@ def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, curre
     check = Mock(side_effect=None if current else ApplicationStateMigrationError("outdated"))
     monkeypatch.setattr(service, "assert_connection_at_head", check)
     row = object()
-    read = Mock(return_value=([row], False))
-    monkeypatch.setattr(service.repo, "list_turn_page", read)
+    history = lookup == "history"
+    read = Mock(return_value=([row], False) if history else None)
+    monkeypatch.setattr(service.repo, "list_turn_page" if history else "get_turn_by_world_key", read)
     authorize = Mock()
     validate = Mock()
     owner = service.AgentConversationService(authorize_transaction=authorize, validate_transaction=validate)
-    conversation_id = uuid4()
+    key = uuid4()
+
+    def fetch():
+        if history:
+            return owner.list_turns("world", key, opening=True)
+        return owner.reconcile_turn("world", key, SimpleNamespace(world_id="world"))
+
     if current:
-        assert owner.list_turns("world", conversation_id, opening=True) == [row]
-        read.assert_called_once_with(conn, "world", conversation_id, limit=50,
-                                     before_sequence=None, lookahead=False, opening=True)
+        if history:
+            assert fetch() == [row]
+            read.assert_called_once_with(conn, "world", key, limit=50,
+                                         before_sequence=None, lookahead=False, opening=True)
+        else:
+            assert fetch() is None
+            read.assert_called_once_with(conn, "world", key)
     else:
         with pytest.raises(ApplicationStateMigrationError):
-            owner.list_turns("world", conversation_id, opening=True)
+            fetch()
         read.assert_not_called()
     unit.assert_called_once()
     check.assert_called_once_with(conn)
