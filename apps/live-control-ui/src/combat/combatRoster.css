@@ -14,8 +14,6 @@
 .combat-roster-caption { text-align:left; padding:.7rem 0; }
 .combat-roster-table { min-width:60rem; }
 .combat-roster-table input:not([type=checkbox]), .combat-roster-table select { box-sizing:border-box; }
-.combat-roster-group th { background:var(--ui-background-chrome); }
-.combat-roster-group button { text-align:left; }
 .combat-roster-defeated-row .combat-roster-participant > strong { text-decoration:line-through; }
 .combat-mechanics-dialog {
   width:min(55rem, calc(100vw - 2rem)); max-height:calc(100dvh - 2rem);
@@ -382,7 +380,6 @@
     border-radius:var(--ui-radius-md);
     margin:.3rem;
   }
-  .combat-roster-workspace .combat-roster-table .combat-roster-group:not([hidden]) { display:block; }
   .combat-roster-workspace .combat-roster-table :is(td,th) { min-width:0; }
   .combat-order { grid-area:order; }
   .combat-roster-init { grid-area:initiative; }
@@ -415,7 +412,7 @@
 .combat-roster-long-note[open] summary::after { content:"Full note"; }
 .combat-roster-long-note p { margin:.35rem 0 0; }
 
-.combat-roster-workspace .combat-roster-table :is(td,th):not(.combat-roster-group *) > :is(input,textarea,select),
+.combat-roster-workspace .combat-roster-table :is(td,th) > :is(input,textarea,select),
 .combat-roster-workspace .combat-inline-hp input {
   box-sizing:border-box; width:100%; padding:.28rem; min-height:1.9rem; font:inherit;
   color:inherit; background:transparent; border:1px solid transparent; border-radius:.3rem;
@@ -448,7 +445,7 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 }
 :is(.combat-roster-table,.manual-combat-table) button.combat-icon:is([aria-pressed=true],:hover) { color:#ed8787; }
 @container (max-width:48rem) {
-  .combat-roster-workspace .combat-roster-table tbody tr:not(.combat-roster-group,[hidden]) {
+  .combat-roster-workspace .combat-roster-table tbody tr:not([hidden]) {
     grid-template-columns:2.8rem minmax(3.2rem,1fr) minmax(6.8rem,2fr) minmax(4.8rem,1fr);
   }
 }

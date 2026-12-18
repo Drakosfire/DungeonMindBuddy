@@ -13,16 +13,16 @@ function draft(): CombatEncounterDraft {
     active_turn_entity_id:null,round_start_entity_id:null,queue_model:'circular_barrel_v1',groups:[],provenance:[],
     entities:[{id:'brute',name:'Bridge brute',defeated:false,mechanics_snapshot:{resource:structuredClone(fixture)} as unknown as CombatMechanicsSnapshot}] as CombatEntity[]};
 }
-function Row({entity, hidden, projection}: {entity:CombatEntity;hidden:boolean;projection:CombatProjectionControl}) {
+function Row({entity, projection}: {entity:CombatEntity;projection:CombatProjectionControl}) {
   const [damage,setDamage] = useState('1');
-  return <tr hidden={hidden}><td colSpan={8}>
+  return <tr><td colSpan={9}>
     <input aria-label="Staged damage" value={damage} onChange={event=>setDamage(event.target.value)}/>
     <button type="button" aria-pressed={projection.selected} onClick={event=>projection.open(event.currentTarget)}>Project {entity.name}</button>
   </td></tr>;
 }
-const row=(entity:CombatEntity,hidden:boolean,projection:CombatProjectionControl)=><Row key={entity.id} entity={entity} hidden={hidden} projection={projection}/>;
+const row=(entity:CombatEntity,projection:CombatProjectionControl)=><Row key={entity.id} entity={entity} projection={projection}/>;
 function board(value:CombatEncounterDraft,key='world:prepared') {
-  return <CombatRosterWorkspace key={key} draft={value} disabled={false} onToggleGroup={vi.fn()} renderRow={row}/>;
+  return <CombatRosterWorkspace key={key} draft={value} renderRow={row}/>;
 }
 
 it('keeps the exact source beside stable editable rows without fetching latest mechanics', async()=>{
@@ -73,7 +73,7 @@ it('projects the exact registered corpus text independently of turn and tracker 
     statblock_artifact_id: sourceId, corpus_fingerprint: sha,
   });
   const request = vi.spyOn(combatApi, 'getWorldCombatCorpusSheet').mockResolvedValue('# Original sheet\n\nRecorded abilities');
-  const props = {disabled: false, onToggleGroup: vi.fn(), renderRow: row, corpusScope: {worldId: 'elderwyld', encounterId: 'bridge'}};
+  const props = {renderRow: row, corpusScope: {worldId: 'elderwyld', encounterId: 'bridge'}};
   const view = render(<CombatRosterWorkspace draft={value} {...props}/>);
   const trigger = screen.getByRole('button', {name: 'Project Bridge brute'});
   await userEvent.click(trigger);
@@ -108,14 +108,16 @@ it('keeps defeated source access but clears selection when the full encounter sc
   expect(screen.getByRole('button',{name:'Project Bridge brute'})).toHaveAttribute('aria-pressed','false');
 });
 
-it('keeps selection through group collapse and returns close focus outside hidden rows',async()=>{
+it('always shows previously grouped actors and returns focus to their sheet button',async()=>{
   const initial=draft();initial.groups=[{group_key:'guards',label:'Guards',statblock_path:null,member_ids:['brute'],collapsed:false}];
   const view=render(board(initial));await userEvent.click(screen.getByRole('button',{name:'Project Bridge brute'}));
   view.rerender(board({...initial,groups:[{...initial.groups[0],collapsed:true}]}));
   expect(screen.getByRole('complementary')).toBeInTheDocument();
-  expect(screen.queryByRole('button',{name:'Project Bridge brute'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Guards/})).toBeNull();
+  const trigger=screen.getByRole('button',{name:'Project Bridge brute'});
+  expect(trigger).toBeVisible();
   await userEvent.click(screen.getByRole('button',{name:'Close projected statblock'}));
-  expect(screen.getByRole('region',{name:'Combat roster and statblock'})).toHaveFocus();
+  expect(trigger).toHaveFocus();
 });
 
 it('moves the selected source into a modal and restores roster focus on cancel', async () => {
