@@ -1409,7 +1409,6 @@ describe("World session-copy projection", () => {
     await user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
     await user.click(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Images" }));
-    await user.click(await screen.findByRole("button", { name: "Open Image Studio" }));
     expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Scene text" })).toHaveTextContent("Hall prose.");
     expect(toolbar.getByRole("button", { name: "Toolbox", exact: true })).toHaveAttribute("aria-expanded", "false");

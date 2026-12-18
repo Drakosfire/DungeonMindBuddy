@@ -1,3 +1,4 @@
+import { useToolboxImages } from "../media/useToolboxImages";
 import { useWorkingTarget } from "../agentInteraction/workingTarget";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
@@ -3188,7 +3189,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     markdown:serverMarkdownRef.current, edit_generation:editGenerationRef.current,
   } : null;
   const mediaIdentity = `${worldId}:${documentId ?? localDraftId}`;
-  const imageStudio = useSurfaceImageStudio(mediaIdentity, Boolean(documentId) && status === "ready" && !fidelityBlocked && !recoveryConflict);
+  const imagesReady = Boolean(documentId) && status === "ready" && !fidelityBlocked && !recoveryConflict;
+  const imageStudio = useSurfaceImageStudio(mediaIdentity, imagesReady);
+  useToolboxImages(imagesSlot, imagesReady, () => {
+    if (imageStudio.session) closeToolbox();
+    else if (imageStudio.open("", "library")) {
+      setSourceEditing(false);
+      closeToolbox();
+    }
+  });
   const tourSelection=useRef<symbol|null>(null),tourInspection=useRef<symbol|null>(null);
   const navigationPlan=!savedPlanDirty&&savedBasis.status==='verified'&&tourVerifiedPlan?.documentId===documentId&&tourVerifiedPlan.worldId===worldId&&tourVerifiedPlan.objectRevision===savedBasis.revision&&tourVerifiedPlan.pin.contentSha256===savedBasis.contentSha256?guidedPlanPin(worldId,tourVerifiedPlan.documentId,tourVerifiedPlan.pin):null;
   useStatblockWorkbenchProjection("plan",navigationPlan);
@@ -3455,14 +3464,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           {!documentId && <p>Save the Plan to add images.</p>}
           {(fidelityBlocked || recoveryConflict) && <p>Resolve the Plan’s editing issue before adding images.</p>}
           {imageStudio.session && <p>Image Studio is already open.</p>}
-          {(["library", "create"] as const).map(view => <button key={view} type="button"
-            disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict || Boolean(imageStudio.session)}
-            onClick={() => {
-              if (imageStudio.open("", view)) {
-                setSourceEditing(false);
-                closeToolbox();
-              }
-            }}>{view === "library" ? "View image library" : "Generate an image"}</button>)}
         </section>, imagesSlot)}
       {imageStudio.session ? <DocumentImageStudio key={mediaIdentity} initialPrompt={imageStudio.session.prompt} initialView={imageStudio.session.view} position={imageStudio.session.position} bridge={mediaBridge} targetLabel="Plan" onClose={imageStudio.close} /> : null}
       {documentId&&status==='ready'&&<ConnectedPageReviewControl key={JSON.stringify([worldId,documentId])} surface="plan" worldId={worldId} documentId={documentId}/>}

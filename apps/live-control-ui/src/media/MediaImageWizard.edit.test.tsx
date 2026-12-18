@@ -24,8 +24,8 @@ async function setup(modal=false) {
   const choose = vi.fn();
   const wizard = <MediaImageWizard port={port} onClose={()=>{}} onChoose={choose} selectionOnly={modal}/>;
   const view = render(modal ? <dialog open aria-label="Statblock portrait">{wizard}</dialog> : wizard);
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Image library'})).toBeEnabled());
-  fireEvent.click(screen.getByRole('button',{name:'Image library'}));
+  await waitFor(()=>expect(screen.getByRole('tab',{name:'Image library'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('tab',{name:'Image library'}));
   fireEvent.click(await screen.findByRole('button',{name:'Original artwork · Not yet on CDN'}));
   await screen.findByAltText('Original artwork');
   expect(screen.getByRole('toolbar',{name:'Image Studio controls'})).toContainElement(screen.getByRole('button',{name:'Edit image'}));
@@ -68,11 +68,11 @@ it('rejects a late preview read after library navigation',async()=>{
   vi.mocked(port.get).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
   fireEvent.click(screen.getByRole('button',{name:'Use this version'}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'Checking image…'})).toBeDisabled());
-  fireEvent.click(screen.getByRole('button',{name:'Image library'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Image library'}));
   await screen.findByRole('heading',{name:'Your images'});
   await act(async()=>finish(record(child)));
   expect(screen.queryByAltText('Edited artwork')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:'Back to studio'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Generation'}));
   expect(screen.getByAltText('Original artwork')).toBeInTheDocument();
   expect(tour.placed).not.toHaveBeenCalled();
 });

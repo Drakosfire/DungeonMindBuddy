@@ -56,12 +56,12 @@ beforeEach(async () => {
     content_sha256: await contentSha256(markdown), structure_sha256: "e".repeat(64), committed_at: "2026-10-18T00:00:00Z", observed_run_revision: 1 };
 });
 
-function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunContent; sceneId?: string }) {
+function InlineEditor({ content, sceneId = "scene:gate", images = false }: { content: PlayRunContent; sceneId?: string; images?: boolean }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [planSlot, setPlanSlot] = useState<HTMLDivElement | null>(null);
   const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
   return <>
-    <div ref={setImagesSlot} />
+    {images && <div ref={setImagesSlot} />}
     <div ref={setPlanSlot} />
     <div data-scene-id={sceneId} ref={setTarget} />
     <div className="play-inline-scene-reader">Read scene</div>
@@ -230,13 +230,13 @@ it("places a library image from the Play Toolbox only through its session-copy w
   const planWriter = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
   vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
-  const mounted = render(<InlineEditor content={content} />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+  const mounted = render(<InlineEditor images content={content} />);
+
   const surface = await screen.findByTestId("play-session-copy-visual");
   expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.doc.content.size - 1, inside: 0 });
+  expect(mediaWizardCapture.props.initialView).toBe("library");
   const placing = mediaWizardCapture.props.onChoose({ asset_id: assetId, state: "ready" }, { prompt: "Saved map" }, { mode: "click", signal: new AbortController().signal });
   fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
   await act(async () => { await placing; });
@@ -247,9 +247,8 @@ it("places a library image from the Play Toolbox only through its session-copy w
 });
 
 it("closes Image Studio when the Play scene target changes", async () => {
-  const mounted = render(<InlineEditor content={content} />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
-  mounted.rerender(<InlineEditor content={content} sceneId="scene:other" />);
+  const mounted = render(<InlineEditor images content={content} />);
+  expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
+  mounted.rerender(<InlineEditor images content={content} sceneId="scene:other" />);
   expect(screen.queryByLabelText("Image Studio · session copy")).not.toBeInTheDocument();
 });

@@ -1,3 +1,4 @@
+import { useToolboxImages } from "../../media/useToolboxImages";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
@@ -142,6 +143,11 @@ export function PlaySessionContentEditor({
     return () => cancelAnimationFrame(frame);
   }, [visualEditor, editing, mediaTarget]);
   const mediaCanEdit = Boolean(canRender && !externalMutationBlocked && ["saved", "dirty"].includes(controller.state.saveState));
+  useToolboxImages(imagesSlot, mediaCanEdit, () => {
+    setActiveBody(bodyTarget);
+    setMediaTarget(mediaIdentity);
+    closeToolbox();
+  });
 
   const discardDraftForLatest = () => {
     controller.useLatestDiscardingDraft();
@@ -200,11 +206,6 @@ export function PlaySessionContentEditor({
     {imagesSlot && createPortal(
       <section aria-label="Play images">
         {!mediaCanEdit && <p>Open an editable scene and resolve any pending save or roll to add images.</p>}
-        <button type="button" disabled={!mediaCanEdit} onClick={() => {
-          setActiveBody(bodyTarget);
-          setMediaTarget(mediaIdentity);
-          closeToolbox();
-        }}>Open Image Studio</button>
       </section>, imagesSlot)}
     {mediaTarget === mediaIdentity && visualEditor ? (
         <PlaySessionImageStudio key={mediaIdentity} editor={visualEditor} identity={mediaIdentity} version={mediaVersion}
