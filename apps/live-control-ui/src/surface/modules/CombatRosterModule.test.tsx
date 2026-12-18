@@ -86,7 +86,7 @@ function deferred<T>() {
 }
 
 describe("CombatRosterModule", () => {
-  beforeEach(() => {tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
+  beforeEach(() => {vi.spyOn(combatApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[],nextOffset:null});tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
   afterEach(() => vi.restoreAllMocks());
 
   function mockActorDialogs() {
@@ -698,7 +698,7 @@ describe("CombatRosterModule", () => {
     const title=await screen.findByLabelText("Encounter title");
     await userEvent.clear(title);await userEvent.type(title,'Prior local edit');
     await userEvent.click(screen.getByText('Add combatants'));
-    await userEvent.click(screen.getByRole('button',{name:'Find World creatures'}));
+    await userEvent.click(screen.getByRole('checkbox',{name:'Include other World creatures'}));
     await userEvent.click(await screen.findByRole('button',{name:'Keeper npc · World · keeper'}));
     await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
     await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');

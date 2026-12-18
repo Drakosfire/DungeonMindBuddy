@@ -169,15 +169,15 @@ export async function previewAcceptedCombatMechanics(worldId: string, selection:
 }
 
 /** Page the existing saved-draft catalog; loading this list never reads DMS. */
-export async function listAcceptedCombatMechanics(worldId: string, offset = 0): Promise<{
+export async function listAcceptedCombatMechanics(worldId: string, offset = 0, limit = 20): Promise<{
   choices: import('./combatTypes').AcceptedCombatMechanicsChoice[]; nextOffset: number | null;
 }> {
-  const query = new URLSearchParams({world_id: worldId, limit: '20', offset: String(offset)});
-  const page = await readJson<{drafts: {schema: string; draft_id: string; version: number; world_id: string | null; name: string; workflow_state: string}[]; total: number; limit: number; offset: number}>(
+  const query = new URLSearchParams({world_id: worldId, limit: String(limit), offset: String(offset)});
+  const page = await readJson<{drafts: {schema: string; draft_id: string; version: number; world_id: string | null; name: string; updated_at: string; workflow_state: string}[]; total: number; limit: number; offset: number}>(
     await fetchCombat(`/api/live/threat-drafts?${query}`));
   if (page.drafts.some(draft => draft.world_id !== worldId)) throw new Error('Saved mechanics belong to another World.');
   return {choices: page.drafts.filter(draft => draft.schema === 'dmb_threat_draft_summary_v2' && draft.workflow_state === 'mechanics_saved')
-    .map(draft => ({draft_id: draft.draft_id, draft_version: draft.version, name: draft.name})),
+    .map(draft => ({draft_id: draft.draft_id, draft_version: draft.version, name: draft.name, updated_at: draft.updated_at})),
     nextOffset: page.offset + page.limit < page.total ? page.offset + page.limit : null};
 }
 

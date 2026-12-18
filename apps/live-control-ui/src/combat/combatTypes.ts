@@ -25,7 +25,7 @@ export interface ConversationVariantCombatSnapshot extends ConversationVariantCo
   resource: StatblockRevisionResourceV1; snapshot_digest: string;
 }
 export type CombatMechanicsSnapshot = AssociatedCombatMechanicsSnapshot | AcceptedCombatMechanicsSnapshot | SavedCombatMechanicsSnapshot | ConversationVariantCombatSnapshot;
-export interface AcceptedCombatMechanicsChoice extends AcceptedCombatMechanicsSelection { name: string; }
+export interface AcceptedCombatMechanicsChoice extends AcceptedCombatMechanicsSelection { name: string; updated_at?: string; }
 
 export interface CombatRulesetField {
   key: "initiative" | "armor_class" | "hit_points" | "temp_hit_points" | "conditions" | "notes";

@@ -20,7 +20,7 @@ export function CombatEncounterAssembly(props:AssemblyProps) {
 }
 function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup}:AssemblyProps) {
   const [world, setWorld] = useState<WorldCreatureCatalog | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [worldError, setWorldError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<CombatWorldIdentity | null>(null);
@@ -47,10 +47,13 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   const [previewing, setPreviewing] = useState(false);
   const [acceptedChoices, setAcceptedChoices] = useState<AcceptedCombatMechanicsChoice[]>([]);
   const [acceptedLoaded, setAcceptedLoaded] = useState(false);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [includeWorld, setIncludeWorld] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState(false);
+  const catalogGeneration = useRef(0);
   const selectionGeneration = useRef(0);
   const alive = useRef(true);
-  function discardPreview() { selectionGeneration.current++; setSnapshot(null); setPreviewing(false); setLoading(false); }
+  function discardPreview() { selectionGeneration.current++; setSnapshot(null); setPreviewing(false); }
   const association = creatureAssociation(associations, selected);
   async function loadMechanics() {
     if (!selected || !association || previewing) return;
@@ -68,20 +71,33 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     } catch (caught) { if (alive.current && selectionGeneration.current === generation) setError(String(caught)); }
     finally { if (alive.current && selectionGeneration.current === generation) setPreviewing(false); }
   }
-  async function loadAccepted(offset = 0) {
-    const generation = ++selectionGeneration.current;
-    setLoading(true); setError(null); setSnapshot(null); setPreviewing(false);
+  async function loadAccepted() {
+    const generation = ++catalogGeneration.current;
+    setCatalogLoading(true); setCatalogError(false);
+    const choices = new Map<string, AcceptedCombatMechanicsChoice>();
     try {
-      const page = await listAcceptedCombatMechanics(worldId, offset);
-      if (!alive.current || selectionGeneration.current !== generation) return;
-      setAcceptedChoices(prior => offset === 0 ? page.choices : [...prior, ...page.choices]);
-      setNextOffset(page.nextOffset); setAcceptedLoaded(true);
-    } catch (caught) { if (alive.current && selectionGeneration.current === generation) setError(String(caught)); }
-    finally { if (alive.current && selectionGeneration.current === generation) setLoading(false); }
+      let offset = 0;
+      while (true) {
+        const page = await listAcceptedCombatMechanics(worldId, offset, 100);
+        if (!alive.current || catalogGeneration.current !== generation) return;
+        for (const choice of page.choices) choices.set(choice.draft_id, choice);
+        if (page.nextOffset === null) break;
+        if (page.nextOffset <= offset) throw new Error('Invalid statblock page');
+        offset = page.nextOffset;
+      }
+      setAcceptedChoices([...choices.values()]);
+      setAcceptedLoaded(true);
+    } catch {
+      if (alive.current && catalogGeneration.current === generation) {
+        setAcceptedChoices([]); setAcceptedLoaded(false); setCatalogError(true);
+      }
+    } finally {
+      if (alive.current && catalogGeneration.current === generation) setCatalogLoading(false);
+    }
   }
   async function selectAccepted(choice: AcceptedCombatMechanicsChoice) {
     const generation = ++selectionGeneration.current;
-    setPreviewing(true); setSnapshot(null); setError(null);
+    setSelected(null); setPreviewing(true); setSnapshot(null); setError(null);
     try {
       const result = await previewAcceptedCombatMechanics(worldId, {draft_id:choice.draft_id, draft_version:choice.draft_version});
       if (!alive.current || selectionGeneration.current !== generation) return;
@@ -112,18 +128,30 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   }
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  async function loadWorld() {
-    discardPreview(); const generation = selectionGeneration.current; setLoading(true); setError(null); setSelected(null); setWorld(null); setAssociations([]);
-    try {
-      const [result, records] = await Promise.all([listWorldCreatures(worldId), listWorldMechanicsAssociations(worldId)]);
-      if (!alive.current || selectionGeneration.current !== generation) return;
-      if (records.some(record => record.request.target.managed_world_id !== worldId)) throw new Error('Foreign mechanics associations.');
-      setWorld(result); setAssociations(records); setSelected(null);
-    } catch (caught) {
-      if (alive.current && selectionGeneration.current === generation) setError(caught instanceof Error ? caught.message : String(caught));
-    } finally { if (alive.current && selectionGeneration.current === generation) setLoading(false); }
-  }
-  const candidates = world?.targets.filter(node => node.label.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  // Expanding search must never cancel or replace a statblock preview.
+  useEffect(() => {
+    if (!includeWorld) return;
+    let cancelled = false;
+    setWorldError(null);
+    setWorld(null);
+    Promise.all([listWorldCreatures(worldId), listWorldMechanicsAssociations(worldId)])
+      .then(([result, records]) => {
+        if (cancelled) return;
+        if (result.managed_world_id !== worldId || records.some(record => record.request.target.managed_world_id !== worldId)) {
+          throw new Error('Foreign mechanics associations.');
+        }
+        setWorld(result);
+        setAssociations(records);
+      })
+      .catch(caught => {
+        if (!cancelled) setWorldError(caught instanceof Error ? caught.message : String(caught));
+      });
+    return () => { cancelled = true; };
+  }, [includeWorld, worldId]);
+
+  const search = query.trim().toLowerCase();
+  const matches = acceptedChoices.filter(choice => choice.name.toLowerCase().includes(search));
+  const candidates = world?.targets.filter(node => node.label.toLowerCase().includes(search)) ?? [];
   const copies = Number(count);
   const optionalNumber = (value: string) => value.trim() === '' ? null : Number(value);
   const numeric = [initiative, ac, hp].every(value => value.trim() === '' || Number.isSafeInteger(Number(value)));
@@ -137,7 +165,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     : (optionalNumber(hp) ?? 0) < 0 || (optionalNumber(hp) ?? 0) > 999999 ? 'HP must be between 0 and 999999.'
     : name.trim().length + (copies > 1 ? ` ${copies}`.length : 0) > 160 ? 'The name, including any copy number, must fit within 160 characters.'
     : null;
-  const canAdd = !disabled && !loading && !previewing && name.trim() !== '' && validationError === null;
+  const canAdd = !disabled && !previewing && name.trim() !== '' && validationError === null;
 
   function add() {
     if (!canAdd) return;
@@ -155,17 +183,37 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
     setAc(undefined); setHp(undefined);
     setError(null); setName(''); setSelected(null); discardPreview();
   }
-  return <details className="combat-assembly" name={disclosureGroup}><summary>Add combatants</summary>
+  return <details className="combat-assembly" name={disclosureGroup} onToggle={event => {
+    if (event.currentTarget.open) void loadAccepted();
+  }}><summary>Add combatants</summary>
     <div className="combat-assembly-content">
-    <p>Choose a World creature, load saved mechanics, or enter a name. Enter the stats you want to track; World identity alone supplies no mechanics.</p>
     {variant && <button type="button" disabled={disabled || previewing} onClick={() => void loadVariant()}>
       Load saved statblock variant
     </button>}
     <div className="combat-assembly__world">
-      <button type="button" disabled={disabled || loading} onClick={() => void loadWorld()}>{loading ? 'Loading creatures…' : world ? 'Refresh World creatures' : 'Find World creatures'}</button>
-      {world && <>
+      <label>Search statblocks
+        <input type="search" placeholder="Search by name" value={query} disabled={disabled} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <label className="combat-assembly__include">
+        <input type="checkbox" checked={includeWorld} disabled={disabled}
+          onChange={event => setIncludeWorld(event.target.checked)} />
+        Include other World creatures
+      </label>
+      {catalogLoading && <p>Loading statblocks…</p>}
+      {catalogError && <p role="alert">Could not load statblocks. <button type="button" disabled={disabled} onClick={() => void loadAccepted()}>Retry</button></p>}
+      {acceptedLoaded && <>
+        <ul aria-label="Saved statblocks" className="combat-assembly__candidates">{matches.map(choice =>
+          <li key={choice.draft_id}><button type="button" disabled={disabled || previewing || catalogLoading}
+            onClick={() => void selectAccepted(choice)}>{choice.name}
+            <small>Statblock{choice.updated_at && <> · Updated <time dateTime={choice.updated_at}>{new Date(choice.updated_at).toLocaleString()}</time></>}</small>
+          </button></li>)}</ul>
+        {!catalogLoading && matches.length === 0 && <p>{search ? 'No matching statblocks.' : 'No saved statblocks in this World.'}</p>}
+      </>}
+      {includeWorld && worldError && <p role="alert">{worldError}</p>}
+      {includeWorld && !world && !worldError && <p>Loading World creatures…</p>}
+      {includeWorld && world && <>
+        <p>World creatures · Select a creature to check for linked mechanics.</p>
         {world.completeness === 'partial' && <p>Some creature records are unavailable in this view.</p>}
-        <label>Search creatures<input aria-label="Search World creatures" value={query} disabled={disabled} onChange={event => setQuery(event.target.value)} /></label>
         <ul aria-label="World creatures" className="combat-assembly__candidates">{candidates.map(node => <li key={worldCreatureChoiceKey(node)}>
           <button type="button" disabled={disabled} aria-pressed={selected !== null && worldCreatureChoiceKey(selected) === worldCreatureChoiceKey(node)} onClick={() => {
             discardPreview(); setError(null);
@@ -173,24 +221,12 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
             setName(node.label);
           }}>{node.label} <small>{node.kind} · {node.campaign_scope || 'World'} · {node.node_id}</small></button>
         </li>)}</ul>
-        {candidates.length === 0 && <p>No matching creatures. You can enter a manual combatant below.</p>}
+        {candidates.length === 0 && <p>No matching World creatures.</p>}
       </>}
       {error && <p role="alert">{error}</p>}
     </div>
-    <div className="combat-assembly__world">
-      <button type="button" disabled={disabled || loading || previewing} onClick={() => void loadAccepted()}>
-        {acceptedLoaded ? 'Refresh saved mechanics' : 'Find saved mechanics'}</button>
-      {acceptedLoaded && <>
-        <ul aria-label="Saved mechanics" className="combat-assembly__candidates">{acceptedChoices.map(choice =>
-          <li key={choice.draft_id}><button type="button" disabled={disabled || loading || previewing}
-            onClick={() => void selectAccepted(choice)}>{choice.name} <small>Saved mechanics · draft {choice.draft_version}</small></button></li>)}</ul>
-        {acceptedChoices.length === 0 && <p>No accepted mechanics on this page. Save mechanics in Build Tools to use them here.</p>}
-        {nextOffset !== null && <button type="button" disabled={disabled || loading || previewing}
-          onClick={() => void loadAccepted(nextOffset)}>More saved drafts</button>}
-      </>}
-    </div>
     {selected && <p>World identity: {selected.label} · Manual stats <button type="button" disabled={disabled} onClick={() => {setSelected(null); discardPreview();}}>Use name only</button></p>}
-    {selected && association && <button type="button" disabled={disabled || previewing || loading}
+    {selected && association && <button type="button" disabled={disabled || previewing}
       onClick={() => void loadMechanics()}>{previewing ? 'Loading exact mechanics…' : 'Load associated mechanics'}</button>}
     {snapshot && <>
       <p>Exact saved mechanics loaded. You can edit AC and HP before adding.</p>
