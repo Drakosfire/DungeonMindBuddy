@@ -43,12 +43,17 @@ export function ManualCombatRosterTable({draft,profile,disabled,projection,sourc
         return <tr key={actor.id} ref={active?activeRow:undefined} aria-label={actor.name} hidden={!active&&!!group?.collapsed}
           className={`manual-combat-row${active?' is-active':''}${actor.participation==='out_of_action'?' is-out-of-action':''}`}>
           <th scope="row" className="manual-combat-participant">
+            <div className="combat-order">
+              <button aria-label={`Move ${actor.name} earlier`} disabled={disabled||participating[0]?.id===actor.id||actor.participation!=='in_action'} onClick={()=>onMove(actor.id,-1)}>↑</button>
+              <button aria-label={`Move ${actor.name} later`} disabled={disabled||participating.at(-1)?.id===actor.id||actor.participation!=='in_action'} onClick={()=>onMove(actor.id,1)}>↓</button>
+            </div>
+
             <ManualCombatValueInput label={`Name for ${actor.name}`} kind="name" value={actor.name} maxLength={160} disabled={disabled}
               onValue={value=>onActorChange({...actor,name:String(value)})}/>
             <div className="manual-combat-participant-actions">
               <span>{actor.participation==='out_of_action'?'Out of action':active?'Current turn':'In action'}</span>
               <button disabled={disabled} aria-label={actor.participation==='in_action'?'Take out of action':'Return to action'}
-                onClick={()=>onParticipation(actor.id,actor.participation==='in_action'?'out_of_action':'in_action')}>{actor.participation==='in_action'?'Out':'Return'}</button>
+                onClick={()=>onParticipation(actor.id,actor.participation==='in_action'?'out_of_action':'in_action')} className="combat-icon" aria-pressed={actor.participation==='out_of_action'} title={actor.participation==='in_action'?'Take out of action':'Return to action'}>☠︎</button>
               {actor.deleted_mechanics && <span>Statblock deleted</span>}
               {actor.mechanics_snapshot&&<button aria-label={`Project source for ${actor.name}`} aria-pressed={projection===actor.id} aria-controls={sourceRegionId}
                 onClick={event=>onProject(actor.id,event.currentTarget)}>Source</button>}
@@ -96,14 +101,10 @@ export function ManualCombatRosterTable({draft,profile,disabled,projection,sourc
             </label>)}</details>
           </td>;})}
           <td className="manual-combat-statuses"><StatusField actor={actor} disabled={disabled} onChange={statuses=>onActorChange({...actor,statuses})}/></td>
-          <td className="manual-combat-options"><details><summary>Notes and participant options{actor.notes?' · notes retained':''}</summary>
+          <td className="manual-combat-options">
             <label>Notes<textarea aria-label={`Notes for ${actor.name}`} value={actor.notes} maxLength={4096} disabled={disabled} onChange={event=>onActorChange({...actor,notes:event.target.value})}/></label>
-            <div className="manual-combat-participant-actions">
-              <button aria-label={`Move ${actor.name} earlier`} disabled={disabled||participating[0]?.id===actor.id||actor.participation!=='in_action'} onClick={()=>onMove(actor.id,-1)}>Earlier</button>
-              <button aria-label={`Move ${actor.name} later`} disabled={disabled||participating.at(-1)?.id===actor.id||actor.participation!=='in_action'} onClick={()=>onMove(actor.id,1)}>Later</button>
-            </div>
-            <button disabled={disabled} onClick={()=>onRemove(actor.id)}>Remove {actor.name} from encounter draft</button>
-          </details></td>
+            <button className="combat-icon" aria-label={`Remove ${actor.name} from encounter draft`} title="Remove from encounter" disabled={disabled} onClick={()=>onRemove(actor.id)}>×</button>
+          </td>
         </tr>;
       })}</tbody>
     </table>

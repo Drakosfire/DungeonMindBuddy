@@ -26,7 +26,7 @@ export function CombatRosterTable({draft, disabled, onToggleGroup, renderRow}: {
   return <div className="combat-roster-table-wrap" tabIndex={0} role="region" aria-label="Encounter roster">
     <table role="table" className="combat-roster-table">
       <caption className="combat-roster-caption">{participating.length} in action · {defeated.length} defeated{waiting.length ? ` · ${waiting.length} waiting` : ""}</caption>
-      <thead><tr><th scope="col">Init</th><th scope="col">Participant</th><th scope="col">AC</th><th scope="col">HP</th><th scope="col"><span className="sr-only">Adjust HP</span></th><th scope="col">Conditions</th><th scope="col">Notes</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col"><span className="sr-only">Order</span></th><th scope="col">Init</th><th scope="col">Participant</th><th scope="col">AC</th><th scope="col">HP</th><th scope="col"><span className="sr-only">Adjust HP</span></th><th scope="col">Conditions</th><th scope="col">Notes</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
       <tbody role="rowgroup">
       {[
       ...segments(participating, draft.groups).flatMap(segment => {
@@ -35,7 +35,7 @@ export function CombatRosterTable({draft, disabled, onToggleGroup, renderRow}: {
         const active = entities.some(entity => entity.id === draft.active_turn_entity_id);
         const expanded = !group?.collapsed || active;
         return [
-          group && <tr role="row" key={`group:${group.group_key}:${entities[0].id}`} className="combat-roster-group"><th role="cell" colSpan={8}>
+          group && <tr role="row" key={`group:${group.group_key}:${entities[0].id}`} className="combat-roster-group"><th role="cell" colSpan={9}>
             <button type="button" aria-expanded={expanded} disabled={disabled || active}
               onClick={() => onToggleGroup(group.group_key)}>
               {expanded ? '▾' : '▸'} {group.label} · {entities.length}{active ? ' · current actor' : ''}
@@ -44,9 +44,9 @@ export function CombatRosterTable({draft, disabled, onToggleGroup, renderRow}: {
           ...entities.map(entity => renderRow(entity, !expanded)),
         ];
       }),
-      waiting.length > 0 && <tr role="row" key="waiting-heading" className="combat-roster-group"><th role="cell" colSpan={8}>Waiting to enter</th></tr>,
+      waiting.length > 0 && <tr role="row" key="waiting-heading" className="combat-roster-group"><th role="cell" colSpan={9}>Waiting to enter</th></tr>,
       ...waiting.map(entity => renderRow(entity, false)),
-      defeated.length > 0 && <tr role="row" key="defeated-heading" className="combat-roster-group"><th role="cell" colSpan={8}>Out of action · {defeated.length} defeated</th></tr>,
+      defeated.length > 0 && <tr role="row" key="defeated-heading" className="combat-roster-group"><th role="cell" colSpan={9}>Out of action · {defeated.length} defeated</th></tr>,
       ...defeated.map(entity => renderRow(entity, false)),
       ]}
       </tbody>
