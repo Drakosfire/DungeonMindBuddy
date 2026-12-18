@@ -104,6 +104,7 @@ it('keeps a discarded suggestion terminal after reload without recreating placem
   await screen.findByRole('textbox',{name:'Suggestion text'});fireEvent.click(screen.getByRole('button',{name:'Dismiss suggestion'}));
   await screen.findByText('Suggestion discarded.');view.unmount();view=render(<PlanPageProposal {...h.props}/>);
   await screen.findByText('Suggestion discarded.');expect(screen.queryByRole('button',{name:'Save'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).not.toBeInTheDocument();
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['discard']);expect(h.bridge.saveAuthoring).not.toHaveBeenCalled();
 });
 

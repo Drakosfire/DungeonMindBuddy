@@ -67,12 +67,33 @@ on [the serving branch](https://github.com/Drakosfire/DungeonMindBuddy/actions/r
 The test chat was removed. Session and explicit research dispatch were tested
 at the host boundary. Live session testing remains open.
 
-The local factual question still took four controller calls and one writer
-call. Its first decision saw only the surface and user message. For stage 3,
-first accept the new scene scope on read, then enable it only for a submitted
-scene. Retain the separate exact-selection decision. Verify direct answers
-and requests requiring outside evidence separately before claiming savings.
+[Reader #7605](https://github.com/Drakosfire/DungeonMindBuddy/pull/7605)
+shipped through [#7615](https://github.com/Drakosfire/DungeonMindBuddy/pull/7615)
+before [dispatch #7608](https://github.com/Drakosfire/DungeonMindBuddy/pull/7608)
+went [live](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50375391992).
+All 84 opening and 36 dispatch cases passed, including disposable PostgreSQL 19.
 
+In one signed-in comparison the same saved scene question took one controller
+call instead of four. The writer response marker moved from 9.5 s to 3.5 s.
+This is one observation, not a latency distribution. Both details were correct
+but the writer returned the whole two-sentence block despite a one-sentence
+request. A missing local detail was reported as missing. Explicit lookup
+opened the correct saved schedule revision and did not invent the missing
+detail. All three turns survived reload. The subsequent two-item brainstorm
+rendered as an ordered list. Asking for the second idea preserved the other
+sentence in review. Dismissal left the original text and save time intact.
+The dedicated test conversation was permanently deleted.
+
+Next, distinguish cited scene paraphrases from literal excerpts. The writer
+schema currently admits summaries of session notes and literal Plan blocks.
+Keep the source revision and supporting block available on demand, and test
+local edits against conflicting published material. Do not label generated
+prose as a quotation. Matched Build timing and live session coverage remain open.
+
+Review messages belong to the mounted suggestion when its World and document
+match. Only show the navigation hint when review is unavailable here. A clean
+terminal review needs no manual recheck. Retain recovery for errors, conflicts
+and pending commands.
 
 For each stage record focused checks, independent executable review, merge,
 release and signed-in browser outcomes in its PR. Link results here as stages
