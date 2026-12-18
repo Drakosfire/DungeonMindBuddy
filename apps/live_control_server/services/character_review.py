@@ -19,7 +19,7 @@ from apps.live_control_server.services.character_evidence import (
     Extraction,
 )
 from apps.live_control_server.services.character_structure import StructureDraft
-from src.contracts.character_interpretation import (
+from contracts.character_interpretation import (
     CharacterReading,
     Fact,
     Link,

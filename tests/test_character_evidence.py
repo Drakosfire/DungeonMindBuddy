@@ -16,7 +16,7 @@ from apps.live_control_server.services.character_evidence import (
     VisualReview,
     extract_evidence,
 )
-from src.contracts.character_interpretation import Source, Resolver, Region, Evidence
+from contracts.character_interpretation import Source, Resolver, Region, Evidence
 
 
 def obj(**fields):

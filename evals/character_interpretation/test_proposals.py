@@ -3,7 +3,7 @@ import pytest
 
 from evals.character_interpretation.admission import probe_record
 from evals.character_interpretation.proposals import Proposal, bind, fields, Quote
-from src.contracts.character_interpretation import CharacterReading
+from contracts.character_interpretation import CharacterReading
 
 
 def refs(text):
