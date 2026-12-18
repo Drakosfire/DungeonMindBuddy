@@ -139,7 +139,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   return <dialog ref={dialog} aria-label="Player sheet" onCancel={e=>{e.preventDefault();cancel();}}>
     <div className="pc-row"><h2>{{add:"Add player",source:"Sheet source",update:"Review new version",correct:"Correct sheet"}[mode]}</h2>
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
-    {prior&&<p>{prior.sheet.name} · Level {prior.sheet.level} · Revision {prior.revision}</p>}
+    {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
       <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}

@@ -150,3 +150,14 @@ def test_player_runtime_grants(application_state_dsn, application_state_database
                 for denied in ("DELETE FROM {} WHERE false", "UPDATE {} SET world_id=world_id WHERE false"):
                     with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
                         conn.execute(sql.SQL(denied).format(name))
+
+
+def test_level_free_history_and_mixed_roster(application_state_dsn):
+    scope = Scope(world_id="pilot-test", native_world_id="one")
+    for pc, level in (("Scout", 4), ("Pilot", None)):
+        append(scope, pc_id=pc, expected=0, operation_id=uuid4(),
+               sheet=Sheet(name=pc, level=level, extraction="manual"), pdf=b"%PDF-test")
+    assert {row.pc_id: row.sheet.level for row in history(scope)} == {
+        "Scout": 4, "Pilot": None,
+    }
+    assert history(scope, "Pilot")[0].sheet.level is None
