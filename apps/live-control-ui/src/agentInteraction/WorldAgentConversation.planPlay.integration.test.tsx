@@ -196,6 +196,7 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
 }
 function PlanPublisher({ documentId, editBridge = null }: { documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
   const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
+    sceneCitationTarget={{identity: "scene", label: "Opening", attach: () => true}}
     surfaceInstanceId={documentId ? "plan-instance" : "local-plan:" + "a".repeat(154)} revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
     savedDirty={false} pageReady saveInFlight={false} />;
   return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
@@ -6279,6 +6280,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const standard = screen.getByRole("button", { name: "Send message" });
     await waitFor(() => expect(standard).toBeEnabled());
     const form = input.closest("form")!;
+    const search = document.createElement("input");
+    search.type = "search";
+    form.append(search);
+    expect(fireEvent.keyDown(search, {key: "Enter"})).toBe(false);
+    search.remove();
     expect(form.querySelectorAll('button[type="submit"]')).toHaveLength(1);
     expect(screen.queryByText(/Ask a question with Find source passages/)).toBeNull();
     if (route === "passage" || route === "ruling") {

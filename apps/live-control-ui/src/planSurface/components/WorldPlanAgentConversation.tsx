@@ -8776,7 +8776,11 @@ export function WorldPlanAgentConversation({
         {recovery.pending !== "error" && (recovery.pending.status === "failed" || recovery.pending.status === "unreadable")
           && <button type="button" onClick={() => void recovery.dismiss()}>{recovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
-      <form id={composerFormId} onSubmit={submitWorkspace}>
+      <form id={composerFormId} onSubmit={submitWorkspace} onKeyDown={event => {
+        // A reference search must never activate the form's first submitter.
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement
+          && ["search", "text"].includes(event.target.type)) event.preventDefault();
+      }}>
 
 
         {!worldOnly && !isReadOnly ? <p className="world-plan-agent-conversation__context" aria-label="Actual Plan change target">{displayedEditScope}</p> : null}
