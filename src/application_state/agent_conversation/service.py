@@ -1893,7 +1893,8 @@ class AgentConversationService:
         world_id = _world_id(world_id)
         _validate_turn_page(limit, before_sequence)
         if connection is None:
-            with self._transaction(_ready_dsn()) as conn:
+            with self._transaction() as conn:
+                assert_connection_at_head(conn)
                 return self.list_turn_page(
                     world_id, conversation_id, limit=limit,
                     before_sequence=before_sequence, lookahead=lookahead, opening=opening,

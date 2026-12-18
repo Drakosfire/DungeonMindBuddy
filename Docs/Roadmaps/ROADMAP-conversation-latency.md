@@ -118,3 +118,25 @@ Dynamic admission verifies the current owner in its grant query. Static grants
 still require the separate current owner lookup. Do not cache admission between
 checks or skip the post-read ownership check. Measure the connection counts
 again on the same World.
+
+## Opening history
+
+Three warm Adventure sends on #7634 reached context at 2773, 2413 and
+6001 ms. The visible preparation status disappeared at 5572, 4766 and
+8315 ms. Usable replies appeared at 5518, 4652 and 8288 ms. Saved DOM
+followed at 5851, 5026 and 8807 ms. All cited the correct scene.
+
+For the slowest repeat, dispatch to context took 5218 ms. Host ingress to
+trace start took 1091 ms, including 354 ms principal and 594 ms World access.
+On the trace clock, opening history ran from 950–1299, receipt preparation
+1300–1470, accept and claim 1471–2735, controller authorization through
+dispatch 2934–3309, response recording 3572–3649 and final writer SDK
+preparation ended at 4048 ms. This leaves about 79 ms outside the two clocks.
+The first 950 ms of the trace and time between measured operations still
+need attribution. Provider latency alone does not explain this repeat.
+
+Opening history used two connections, with 147 ms connecting on that turn.
+Check the installed schema on the history transaction as the active-page
+reader does. Preserve transaction authorization, exact pagination, opening
+offer lineage and failure on a schema mismatch. Verify the connection count
+on the live follow-up independently of model latency.
