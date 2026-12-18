@@ -114,7 +114,7 @@ describe("CombatRosterModule", () => {
     return screen.getByRole("dialog", {name: `Edit ${name}`});
   }
 
-  function mount() {
+  function mount(toolbar?: HTMLDivElement) {
     let worldId = "elderwyld";
     vi.spyOn(selectedWorld, "useSelectedWorld").mockImplementation(() => ({
       kind: "managed",
@@ -122,15 +122,46 @@ describe("CombatRosterModule", () => {
       name: worldId === "elderwyld" ? "Elderwyld" : "Conks and Cons",
       documentId: null,
     }));
-    const view = render(<CombatRosterModule />);
+    const view = render(<CombatRosterModule toolbar={toolbar} />);
     return {
       ...view,
       setWorld(nextWorldId: string) {
         worldId = nextWorldId;
-        view.rerender(<CombatRosterModule />);
+        view.rerender(<CombatRosterModule toolbar={toolbar} />);
       },
     };
   }
+
+  it.each([false, true])("uses the standalone header without duplicating editor controls (custom=%s)", async custom => {
+    const initial = custom ? {...manualCombatRecord(), world_id: "elderwyld"} : record();
+    vi.spyOn(combatApi, "listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi, "getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    const toolbar = document.createElement("div");
+    document.body.append(toolbar);
+    const header = within(toolbar);
+    const view = mount(toolbar);
+    try {
+      await header.findByRole("option", {name: /rev 1/});
+      expect(header.queryByRole("button", {name: "Save"})).toBeNull();
+      await userEvent.selectOptions(header.getByRole("combobox", {name:"Encounter"}), initial.encounter_id);
+      await userEvent.click(header.getByRole("button", {name:"Open"}));
+      const save = await header.findByRole("button", {name:"Save", exact:true});
+      expect(within(view.container).queryByRole("button", {name:"Save", exact:true})).toBeNull();
+      expect(save).toBeDisabled();
+      if (custom) {
+        await userEvent.click(await screen.findByRole("button", {name:"Start turns"}));
+      } else {
+        await userEvent.click(header.getByRole("button", {name:"Next turn"}));
+        const setup = header.getByText("Setup");
+        await userEvent.click(setup);
+        const title = header.getByLabelText("Encounter title");
+        fireEvent.keyDown(title, {key:"Escape"});
+        expect(setup).toHaveFocus();
+        expect(setup.closest("details")).not.toHaveAttribute("open");
+      }
+      await waitFor(() => expect(save).toBeEnabled());
+    } finally { view.unmount(); toolbar.remove(); }
+  });
 
   it("renders known zero separately from unrecorded HP and uses the existing draft for quick adjustments", async () => {
     const initial = record({draft: {...record().draft, entities: [

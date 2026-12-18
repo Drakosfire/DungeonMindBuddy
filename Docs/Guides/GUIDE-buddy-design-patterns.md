@@ -224,6 +224,11 @@ identify a draft as disposable by comparing its content to an example.
   chronology in companion views. In Play, give the current scene and its
   decisions priority, with notes and encounter controls nearby. Plan and Play
   use the same authored content.
+- Combat Tracker uses the 36px context row below primary navigation.
+  Keep encounter selection, turn controls and Save in reach. Open Add combatants,
+  Setup and More over the roster. Wrap turns onto a separate line on narrow
+  screens. Custom systems keep their turn rules beside the roster. Embedded
+  encounters retain their own controls inside the Adventure drawer.
 - Keep Play’s scene arrows, scene picker, active party, and Notes in the
   toolbar. Open party setup and reference tools in anchored panels so
   the card stays in place.
