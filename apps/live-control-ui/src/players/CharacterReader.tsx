@@ -1,3 +1,4 @@
+import {Availability} from "./Availability";
 import {ReadingReview} from "./ReadingReview";
 import {useEffect,useState} from "react";
 import {message,readCharacter,type SavedReading,type Catalog,type Snapshot} from "./api";
@@ -42,6 +43,7 @@ function Reader({world,catalog,record}:Props){
     <h3>Actions &amp; features</h3>
     <p>{data.reading.interpretation.review==="draft"?"Preview · Check against the printed sheet. ":""}
       Printed limits don’t track remaining uses.</p>
+    <Availability key={data.reading.interpretation.version} world={world} catalog={catalog} record={record} reading={data.reading}/>
     <ReadingView {...data}/>
     <ReadingReview key={data.base+":"+data.reading.interpretation.version} world={world} catalog={catalog} record={record} data={data} reload={load}/>
   </>;
