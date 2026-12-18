@@ -71,7 +71,7 @@ link. Closing the preview returns you to the card, and inspecting a future
 card leaves the party in its current scene.
 
 To search with Buddy, choose **Ask Buddy for sources**, type a question about the
-adventure, then choose **Find source passages**. When Buddy answers with a
+adventure, then choose **Conversation options → Find source passages**. When Buddy answers with a
 verified passage, open the citation and choose **Add passage to** the named
 scene. For a different position, choose **Copy Plan citation** and paste the
 link beside the cue in Plan’s **Markdown** view. In Document, Cards, or Play, open the link to read the

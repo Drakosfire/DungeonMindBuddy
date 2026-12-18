@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {sessionSummaryMarkdown} from "../../shared/sessionEvidenceCitation";
+import {AdventureIdeas} from "./AdventureIdeas";
 import {SourceCitationEvidence} from './SourceCitationEvidence';
 import {bodyCitationTitle,passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
 import {canonical} from '../../shared/sourcePassageProtocol';
@@ -33,9 +34,10 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
     if(s.kind === 'authored_quote' || s.kind === 'authored_excerpt') {
       const sessionUrl=s.source_kind === 'session' && worldId
         ? `/play?${new URLSearchParams({world:worldId,run:s.object_id,evidence_revision:s.revision})}` : null;
-      return <figure key={key}><figcaption>{sessionUrl
-        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</figcaption>
-        <blockquote><WorldPlanAgentAnswer answer={s.text}/></blockquote></figure>;
+      return <figure key={key}>
+        <blockquote><WorldPlanAgentAnswer answer={s.text}/></blockquote>
+        <figcaption><details><summary>Show citation</summary><span>{sessionUrl
+        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</span></details></figcaption></figure>;
     }
     const graph=s.kind === 'graph_claim'||s.kind==='native_assertion_claim', source=s.kind === 'source_passage_claim',saved=s.kind==='saved_source_claim';
     const selected=('source_citations' in completion ? completion.source_citations : []).filter(c=>c.segment_index === index);
@@ -67,6 +69,12 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
               return {...choice, buttonText: `${choice.number}. ${choice.title || choice.label}`};
             })}]}/>)}</section>}
     </details> : null;
+  }
+  const segments = completion.answer_segments;
+  if (!composition && (completion.surface_id === "plan" || completion.surface_id === "play")
+      && segments.length && segments.every(segment => segment.kind === "proposal")
+      && choicesBySegment.every(choices => !choices.length)) {
+    return <AdventureIdeas segments={segments}/>;
   }
   return <div aria-label="Evidence-grounded answer">{composition ? composition.ranges.map((r,i)=>
     r.domain === 'base' && r.base_segment_index !== null

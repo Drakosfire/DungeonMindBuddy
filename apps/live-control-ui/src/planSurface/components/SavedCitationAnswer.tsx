@@ -1,3 +1,4 @@
+import {AdventureIdeas} from "./AdventureIdeas";
 import {isSessionSummary} from '../../shared/surfaceEvidenceProtocol';
 import {sessionSummaryMarkdown} from '../../shared/sessionEvidenceCitation';
 import type {SavedCitationPreview} from '../../api/savedCitationPreview';
@@ -9,6 +10,10 @@ import {nativeChoices,nativeSavedChoices,relatedPageChoice} from './sourceCitati
 /** Retained display metadata; executable work and admission stay in full history. */
 export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope,warmFirst}:{evidenceScope?:string;warmFirst?:boolean;preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
   if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer conversationReply answer={answer}/>;
+  if (preview.surface_id !== "build" && preview.answer_segments.length
+    && preview.answer_segments.every(segment => segment.kind === "proposal")) {
+    return <AdventureIdeas segments={preview.answer_segments}/>;
+  }
   let next=0;
   const displaySegments:string[]=[],targets:string[]=[];
   const statements=preview.answer_segments.map((segment,index)=>{
