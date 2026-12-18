@@ -146,3 +146,14 @@ def test_local_ranges(sample, change):
     change(sample)
     with pytest.raises(ValueError):
         decode(sample)
+
+
+def test_source_order_collision_and_disjoint_quotes(sample):
+    sample["entries"][0]["id"] = "rel-0"
+    sample["links"][0]["origin"] = "rel-0"
+    sample["entries"][2]["facts"][0]["refs"] = refs("Marker") + refs("Cycle")
+    sample["entries"].reverse()
+    result = decode(sample)
+    assert result.view.groups[0].entries == ("rel-0", "b", "c")
+    assert result.interpretation.links[0].id != "rel-0"
+    assert result.interpretation.entries[0].facts[0].printed == "Marker […] Cycle"

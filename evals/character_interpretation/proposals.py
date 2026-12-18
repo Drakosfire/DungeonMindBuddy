@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+from itertools import count
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -98,7 +99,7 @@ class Claim(Cited):
             state=self.state,
             value=self.value,
             unit=self.unit,
-            printed="".join(q.quote for q in self.refs),
+            printed=" […] ".join(q.quote for q in self.refs),
             refs=self.ranges(record),
         )
 
@@ -160,16 +161,18 @@ def bind(
         )
         for e in proposal.entries
     )
+    occupied = {e.id for e in entries}
+    link_ids = (f"rel-{n}" for n in count() if f"rel-{n}" not in occupied)
     links = tuple(
         Link(
-            id=f"rel-{i}",
+            id=next(link_ids),
             kind=link.kind,
             **{"from": link.origin},
             to=link.target,
             refs=link.ranges(record),
             facts=tuple(f.bind(record) for f in link.facts),
         )
-        for i, link in enumerate(proposal.links)
+        for link in proposal.links
     )
     issues = tuple(
         Unresolved(
@@ -208,9 +211,13 @@ def bind(
         raise ValueError("Unaccounted source field")
     groups = []
     for index, span in enumerate(record.spans):
-        ids = tuple(
-            e.id for e in proposal.entries if any(q.field == index for q in e.refs)
-        )
+        positions = {}
+        for e in entries:
+            for ref in e.refs:
+                key, start = (ref, 0) if isinstance(ref, str) else ref[:2]
+                if key == span.id:
+                    positions.setdefault(e.id, start)
+        ids = tuple(sorted(positions, key=positions.get))
         if ids:
             label = " / ".join(span.path) or (
                 span.locator.field
