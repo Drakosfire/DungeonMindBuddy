@@ -1776,7 +1776,7 @@ class AgentConversationService:
                               adopt_existing_execution_id: bool = False) -> RulesLedgerRecordV1:
         """Internal parent port; caller already admitted current operator/World."""
         from .rules_authority_store import open_execution_locked
-        with self._transaction(_ready_dsn()) as conn:
+        with self._transaction(check_schema=True) as conn:
             record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision,
                 adopt_existing_execution_id=adopt_existing_execution_id)
         return record
@@ -1865,7 +1865,7 @@ class AgentConversationService:
                                     prepared_request_json: str | None = None) -> RulesLedgerRecordV1:
         """Internal exact-input/lifecycle append; no dispatch permission on failure."""
         from .rules_authority_store import append_provider_event_locked
-        with self._transaction(_ready_dsn()) as conn:
+        with self._transaction(check_schema=True) as conn:
             record, _ = append_provider_event_locked(conn, scope,
                 expected_turn_revision=expected_turn_revision,
                 expected_ledger_revision=expected_ledger_revision, event=event,
@@ -6480,10 +6480,9 @@ class AgentConversationService:
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
         world_id = _world_id(result.world_id)
-        dsn = _ready_dsn()
         from .plan_authoring import lock_authoring_owners,validate_authoring_transaction,validate_stored_authoring_result
         from application_state.plan_action_dialogue import repository as actions
-        with self._transaction(dsn) as conn:
+        with self._transaction(check_schema=True) as conn:
             with storage_phase("completion_locked_owner_validation"):
                 if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
                     raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
