@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import cache
 from threading import get_ident
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
+from psycopg import Connection
 from psycopg.errors import CheckViolation
 from psycopg.pq import TransactionStatus
 
@@ -339,36 +339,70 @@ def _ready_dsn() -> str:
     return dsn
 
 
-_source_append_connection = ContextVar("_source_append_connection", default=None)
+@dataclass(repr=False)
+class _ConversationSession:
+    thread: int
+    source_only: bool
+    active: bool = True
+    dsn: str | None = None
+    connection: Connection | None = None
+
+
+_session = ContextVar("_conversation_session", default=None)
+
+
+@contextmanager
+def reuse_turn_connection(*, source_only=False):
+    """Reuse PostgreSQL plans, never a transaction, across synchronous turn writes."""
+    session = _ConversationSession(get_ident(), source_only)
+    token = _session.set(session)
+    try:
+        yield
+    finally:
+        _session.reset(token)
+        session.active = False
+        if session.connection is not None:
+            session.connection.close()
 
 
 @contextmanager
 def reuse_source_append_connection():
-    """Lease one App connection for synchronous source appends in a selection."""
-    with ExitStack() as scope:
-        @cache
-        def open_connection():
-            return scope.enter_context(closing(connect(load_runtime_dsn())))
-
-        token = _source_append_connection.set((get_ident(), open_connection))
-        try:
+    current = _session.get()
+    if current and current.active and current.thread == get_ident():
+        yield
+    else:
+        with reuse_turn_connection(source_only=True):
             yield
-        finally:
-            _source_append_connection.reset(token)
+
+
+@contextmanager
+def _turn_write(dsn=None, *, source_append=False):
+    session = _session.get()
+    if (session is None or not session.active or session.thread != get_ident()
+            or (session.source_only and not source_append)):
+        with unit_of_work(dsn) as conn:
+            yield conn
+        return
+
+    target = dsn if dsn is not None else load_runtime_dsn()
+    conn = session.connection
+    if conn is None or conn.closed:
+        session.connection = conn = connect(target, observe_later=True)
+        session.dsn = target
+    if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
+        # A nested operation must still have its own commit, never a savepoint.
+        with unit_of_work(target) as independent:
+            yield independent
+        return
+    with conn.transaction():
+        yield conn
 
 
 @contextmanager
 def _execution_append_transaction(measure, *, source_append=False, validate_transaction=None):
     with ExitStack() as stack:
         with measure("first_jev_send_transaction_open"):
-            lease = _source_append_connection.get() if source_append else None
-            if lease is not None and lease[0] == get_ident():
-                conn = lease[1]()
-                if conn.info.transaction_status != TransactionStatus.IDLE:
-                    raise ApplicationStateIntegrityError("Source append connection is not idle")
-                stack.enter_context(conn.transaction())
-            else:
-                conn = stack.enter_context(unit_of_work(load_runtime_dsn()))
+            conn = stack.enter_context(_turn_write(load_runtime_dsn(), source_append=source_append))
         with measure("first_jev_send_schema_check"):
             assert_connection_at_head(conn)
         yield conn
@@ -780,7 +814,8 @@ class AgentConversationService:
     @contextmanager
     def _transaction(self, dsn=None, *, read_only=False, check_schema=False):
         """Authorize retained state on the connection that owns its transaction."""
-        with unit_of_work(dsn) as conn:
+        transaction = unit_of_work if read_only else _turn_write
+        with transaction(dsn) as conn:
             if read_only:
                 conn.execute("SET TRANSACTION READ ONLY")
             if check_schema:

@@ -1509,3 +1509,49 @@ def test_source_append_connection_reuse_preserves_independent_commits(applicatio
         with psycopg.connect(application_state_dsn) as observer:
             assert observer.execute("SELECT sequence FROM source_append_commit_witness").fetchall() == [(1,)]
     assert first.closed
+
+
+def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+    from contextvars import copy_context
+    from application_state.storage_observation import observe_storage
+    from application_state.agent_conversation.service import (
+        AgentConversationService, _execution_append_transaction, reuse_turn_connection,
+    )
+
+    authorized = []
+    service = AgentConversationService(
+        authorize_transaction=lambda conn, **kw: authorized.append(conn),
+    )
+
+    def independent():
+        with service._transaction() as other:
+            return other
+
+    with reuse_turn_connection():
+        inherited = copy_context()
+        with service._transaction() as first:
+            first.execute("CREATE TABLE turn_commit_witness (id integer PRIMARY KEY)")
+            assert independent() is not first
+        with pytest.raises(RuntimeError, match="rollback"):
+            with _execution_append_transaction(lambda _: nullcontext()) as second:
+                assert second is first
+                second.execute("INSERT INTO turn_commit_witness VALUES (1)")
+                raise RuntimeError("rollback")
+        with observe_storage() as metrics, service._transaction() as third:
+            assert third is first
+            assert third.execute("SELECT * FROM turn_commit_witness").fetchall() == []
+        assert metrics["sql_select"].count == 1
+        assert metrics["commit"].count == 1
+        assert "connection" not in metrics
+        assert authorized.count(first) == 2
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            assert worker.submit(inherited.run, independent).result() is not first
+        with reuse_turn_connection():
+            nested = independent()
+            assert nested is not first
+        assert nested.closed
+        assert independent() is first
+    assert first.closed
+    assert inherited.run(independent).closed

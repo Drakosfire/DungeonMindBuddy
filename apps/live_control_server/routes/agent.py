@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application_state.agent_conversation.lore_page_confirmation import LorePageConfirmation
 from application_state.agent_conversation import AgentConversationService
+from application_state.agent_conversation.service import reuse_turn_connection
 from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
@@ -2626,6 +2627,7 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
 
 
+@reuse_turn_connection()
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
     # Authorization is a prerequisite for every turn, including Graph none.
     # It runs before World/receipt/DB resolution and before runtime lookup.
