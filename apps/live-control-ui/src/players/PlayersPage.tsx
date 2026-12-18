@@ -1,3 +1,4 @@
+import {Progression} from "./Progression";
 import {ReadingQueue} from "./ReadingQueue";
 import {CharacterReader} from "./CharacterReader";
 import {useEffect,useRef,useState} from "react";
@@ -116,6 +117,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
         <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"} · Level {selected.sheet.level}</span>
           <button className="pc-push" disabled={loading} onClick={()=>review("source")}>View source</button></div>
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
+        {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
         <SheetView key={selected.operation_id} sheet={selected.sheet}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
         <div className="pc-row pc-bar"><small>Revision {selected.revision} · {new Date(selected.created_at).toLocaleDateString()}</small>
           {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
