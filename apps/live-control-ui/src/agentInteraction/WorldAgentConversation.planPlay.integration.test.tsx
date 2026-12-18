@@ -6186,8 +6186,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),schema:'dmb_agent_conversation_history_v3',turns:[{...row,idempotency_key:'11111111-1111-4111-8111-000000000001'}]});
     render(<Harness initial={initial}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    fireEvent.click(await screen.findByText('Trace',{selector:'summary'}));
-    await screen.findByText('Saved Play scene · quoted excerpt');
+    if (initial === 'plan') {
+      fireEvent.click(await screen.findByRole('button', {name:'Show citations'}));
+    } else {
+      fireEvent.click(await screen.findByText('Trace',{selector:'summary'}));
+    }
+    const attribution = await screen.findByText('Saved Play scene · quoted excerpt');
+    expect(Boolean(attribution.closest('details'))).toBe(initial !== 'plan');
     expect((await screen.findByText(text)).closest('blockquote')).not.toBeNull();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
