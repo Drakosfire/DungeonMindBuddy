@@ -94,15 +94,18 @@ _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("build_dialogue_warmup"):
-        outcome = _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
+        outcome = _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
     if timing is not None:
         timing.warmup = outcome
 
 
-def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
+def _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
     if not _dialogue_warmup_lock.acquire(blocking=False):
         return "lock_busy"
     started = monotonic()
+    # Build projections depend on the latest slots. Adventure only primes
+    # exact validation once per selection, never once per reply.
+    kind = "adventure" if slots is None else "build"
     key = (world, conversation, pointer_revision, slots)
     try:
         if key in _dialogue_warmup_snapshots:
@@ -110,18 +113,21 @@ def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision
         pointer = service.get_world_pointer(world)
         if (pointer.active_conversation_id, pointer.revision) != (conversation, pointer_revision):
             return "pointer_changed"
-        service.list_build_dialogue(world, conversation)
+        if slots is None:
+            service.list_turns(world, conversation, opening=True)
+        else:
+            service.list_build_dialogue(world, conversation)
         _dialogue_warmup_snapshots[key] = None
         if len(_dialogue_warmup_snapshots) > _DIALOGUE_WARMUP_SNAPSHOT_LIMIT:
             _dialogue_warmup_snapshots.popitem(last=False)
         _dialogue_warmup_logger.info(
-            "buddy_build_dialogue_warmup status=ready elapsed_ms=%.1f",
+            f"buddy_{kind}_dialogue_warmup status=ready elapsed_ms=%.1f",
             (monotonic() - started) * 1000,
         )
         return "ready"
     except Exception as exc:
         _dialogue_warmup_logger.warning(
-            "buddy_build_dialogue_warmup status=error error_type=%s elapsed_ms=%.1f",
+            f"buddy_{kind}_dialogue_warmup status=error error_type=%s elapsed_ms=%.1f",
             type(exc).__name__, (monotonic() - started) * 1000,
         )
         return "error"
@@ -180,6 +186,12 @@ def active_messages(
 
     if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
         rows = page["messages"][-6:]
+        if (rows and rows[-1]["status"] == "completed"
+                and rows[-1]["provenance"]["surface_id"] == "plan"):
+            background_tasks.add_task(
+                _warm_dialogue_snapshot, _conversation_service(request), world,
+                UUID(page["active_conversation_id"]), page["pointer_revision"], None,
+            )
         if rows and rows[-1]["status"] not in {"accepted", "running"} and any(
             row["status"] == "completed" and row["provenance"]["surface_id"] == "build"
             for row in rows

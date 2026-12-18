@@ -345,3 +345,20 @@ and proposals. On a disposable fixture a copy cost 0.19 ms versus 0.89–0.93
 ms for validation (best of three batches of 20). Compare first and repeated
 history reads live, including the extra copy on misses. Visible wait and
 tail latency still need separate measurement.
+
+### Prepare Adventure history after the newest message page
+
+On #7655 the first, reload and repeat sends took 2412/1795/1402 ms to
+context, approximately 4984/3062/2417 ms visible, 4915/2931/2398 ms to
+usable and 5260/3107/2723 ms to saved. All answers retained both facts
+but used two sentences when asked for one. Validation took 220/39/57 ms
+with 22–24 prior turns. The first miss still paid for validation and a copy.
+
+When the latest completed message is from Adventure, prime that exact
+decoder after returning the active page. Share Build's nonblocking lock,
+bounded selection tracking and pointer check. Skip older pages and pending
+turns. Avoid repeating this read on every new reply. Selection tracking
+is best effort, since validated rows can be evicted independently.
+Send still reloads current history and verifies every changed input.
+Check production for one completed warmup before Send and compare cold
+validation, visible wait and delivery. No inference is requested by warmup.
