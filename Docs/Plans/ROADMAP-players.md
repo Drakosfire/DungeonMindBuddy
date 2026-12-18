@@ -110,3 +110,14 @@ Players UI must offer the existing explicit profile review and confirmation
 (`prepareProfile` then `confirmProfile`), refresh the roster and recheck the
 capability. Never upgrade a World automatically. The existing Build manual
 knowledge panel also supports this review.
+
+## PDF import boundary
+
+PDF.js reads page widgets locally. Unknowns stay blank, including current HP.
+The owner can explicitly send a readable PDF to `POST /players/extract` under
+the selected World. This renders up to ten pages for Luna through GenerationEngine
+with provider storage disabled. Explain that visible page content will be
+shared before sending. Oversized or unreadable scans require manual review.
+Extraction returns a draft with no graph or App writes. The original upload
+and edited draft travel together only on Save. Server limits are 20 MiB per
+PDF and 18 MiB of PNGs for visual extraction.

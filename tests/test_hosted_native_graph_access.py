@@ -8751,3 +8751,27 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
     result = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
                                    headers={"Content-Type": "application/json"}, content=b"{}")
     assert result.status_code == (422 if expected == 200 else 403), result.text
+
+
+@pytest.mark.parametrize("session, expected", [("owner-session", 200), ("other-session", 403)])
+def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expected):
+    from apps.live_control_server.routes import players
+    from apps.live_control_server.services import player_import
+
+    calls = []
+
+    async def extract(pages, recheck):
+        await recheck()
+        calls.append(pages)
+        return {"name": "Test"}
+
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "test", "binding_version": 1})
+    monkeypatch.setattr(players, "validate_pdf", lambda _: 1)
+    monkeypatch.setattr(player_import, "render", lambda *_: ["page"])
+    monkeypatch.setattr(player_import, "extract", extract)
+    result = hosted.client.request(
+        "POST", "/api/live/worlds/managed/players/extract", session=session, origin=FRONTEND_ORIGIN,
+        headers={"Content-Type": "application/pdf"}, content=b"%PDF-illustration",
+    )
+    assert result.status_code == expected, result.text
+    assert calls == ([["page"]] if expected == 200 else [])
