@@ -123,3 +123,25 @@ observations report timing unavailable and disable the timing promotion path.
 4. Publish aggregate evidence and a reviewed decision. If no arm qualifies,
    retain verbatim deterministic presentation and explicit review. Suppress
    unsupported summaries. Record all remaining gaps before rollout.
+
+## Admission workflow
+
+Use a trusted absolute DUNGEON_RESEARCH_ROOT and Node 24. Run
+`python -m pytest evals/character_interpretation/test_admission.py` to exercise
+an isolated catalog and disjoint synthetic probe. For a registered local
+study run `python -m evals.character_interpretation.admission FOLDER PLAN`
+from Buddy. This validates only. The explicit --execute flag reserves the
+configuration, probes the worker and records proposals under runs by receipt.
+Require a completed receipt before scoring. Keep the private folder mode 0700.
+
+The inputs directory contains 0 through 5 as paired PDF and JSON files in
+system order with widgets first in each pair. JSON rows have page, key, text
+and normalized rectangle. The runner checks widget transcription and binds
+reviewed visual regions to source bytes. Review-a and review-b each supply
+a private reading.json under their lowercase directory names. The reference
+directory contains baseline.json and adjudicated gold.json. Only digests of
+review files enter preflight. The reader receives widget pages only. Visual
+pages deliberately have no synthetic form fields. This slice admits the
+existing reader only. Freeze all additional workers and scoring code before
+the first comparison.
+Reader latency includes a fresh Node subprocess per sheet. Report it separately from browser rendering time.
