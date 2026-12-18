@@ -27,6 +27,16 @@ def upgrade():
         RETURNS boolean LANGUAGE plpgsql AS $guard${body}$guard$
     """)
     conn.exec_driver_sql("""
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                GRANT EXECUTE ON FUNCTION agent.validate_turn_row(text,anyelement,anyelement)
+                    TO dmb_app_runtime;
+            END IF;
+        END;
+        $grant$
+    """)
+    conn.exec_driver_sql("""
         CREATE OR REPLACE FUNCTION agent.validate_turn_graph_write()
         RETURNS trigger LANGUAGE plpgsql AS $wrapper$
         BEGIN

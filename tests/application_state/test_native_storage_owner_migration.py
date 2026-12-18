@@ -570,6 +570,26 @@ def test_shared_turn_guard_preserves_installed_checks_and_triggers(
             _setup_turn()
         with psycopg.connect(dsn) as conn:
             before = snapshot(conn, "agent.validate_turn_graph_write()")
+        # Rehearse a hardened installation without changing cluster roles
+        # or default privileges outside this rolled-back transaction.
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import make_url
+
+        engine = create_engine(make_url(dsn).set(drivername="postgresql+psycopg"))
+        try:
+            with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+                if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
+                    db.exec_driver_sql("CREATE ROLE dmb_app_runtime")
+                db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
+                import_module("application_state.migrations.versions.20261218_0257_share_turn_validator").upgrade()
+                assert db.exec_driver_sql("""
+                    SELECT has_function_privilege('dmb_app_runtime',
+                        'agent.validate_turn_row(text,anyelement,anyelement)', 'EXECUTE')
+                """).scalar_one()
+        finally:
+            engine.dispose()
         command.upgrade(cli.alembic_config(), "20261218_0257")
         with psycopg.connect(dsn) as conn:
             assert snapshot(conn, "agent.validate_turn_row(text,anyelement,anyelement)") == before
