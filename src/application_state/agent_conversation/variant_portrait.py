@@ -45,6 +45,10 @@ def claim(conn, *, operation_id, intent, append_request, **scope):
         (review_id,),
     ).fetchone():
         raise ApplicationStateConflictError("Retry the pending portrait Save before making another revision.")
+    from application_state.media_deletion import guard_asset
+    from uuid import UUID
+
+    guard_asset(conn, UUID(str(intent["portrait_asset_id"])))
     created = conn.execute(
         """
         INSERT INTO agent.conversation_variant_portrait

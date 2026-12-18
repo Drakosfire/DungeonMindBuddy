@@ -75,6 +75,11 @@ def test_prepared_image_association_and_actual_source_save_reopen(
         action, image["asset_id"], "local_operator", record.revision
     )
     assert updated.asset_id == image["asset_id"]
+    from application_state.media_deletion import removal
+    from application_state.errors import ApplicationStateConflictError
+    with pytest.raises(ApplicationStateConflictError, match=str(action)):
+        with removal(image["asset_id"], "local_operator", image["created_at"], state):
+            pytest.fail("A Build image preparation still uses this image")
     with pytest.raises(PermissionError, match="World ownership revoked"):
         store.associate(action, image["asset_id"], "local_operator", record.revision, authorize_world=revoked)
     assert media.get_asset(image["asset_id"], "local_operator")["state"] == state

@@ -292,10 +292,14 @@ def test_media_removal_blocks_current_card_and_concurrent_link(database):
             pytest.fail("Linked card allowed deletion")
     with unit_of_work() as conn:
         conn.execute("DELETE FROM content.working_copy WHERE work_object_id=%s", (doc,))
+    from application_state.map_publication import MapRegionWork, save_map_publication
+    from application_state.graph_depictions import GraphDepictionTarget
+    work = MapRegionWork(GraphDepictionTarget("managed", "native", 1, "door"), asset, "a"*64, "b"*64, "door")
     with removal(*args):
+        with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+            save_map_publication(work, "held", "parent")
         with unit_of_work() as conn:
-            conn.execute("SET LOCAL lock_timeout = '100ms'")
-            with pytest.raises(psycopg.errors.LockNotAvailable):
+            with pytest.raises(ApplicationStateConflictError, match="being deleted"):
                 guard_links(conn, markdown)
     with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="removed"):
         guard_links(conn, markdown)

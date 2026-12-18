@@ -41,6 +41,13 @@ def _manifest_from_row(row: dict) -> PlayRunManifest:
 
 
 def insert_run(conn: psycopg.Connection, run: PlayRun) -> PlayRun:
+    from application_state.media_deletion import guard_links
+
+    source = conn.execute(
+        "SELECT markdown FROM content.work_revision WHERE work_revision_id=%s", (run.playable_work_revision_id,)
+    ).fetchone()
+    if source:
+        guard_links(conn, source[0])
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

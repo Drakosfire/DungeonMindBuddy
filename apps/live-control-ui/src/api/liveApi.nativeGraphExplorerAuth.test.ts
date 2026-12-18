@@ -2133,3 +2133,19 @@ it("lists campaigns only through an exact hosted page GET and rejects the wrong 
   await expect(api.authenticatedApiFetch(path, { method: "POST" })).rejects.toThrow(/exact same-origin/);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("sends only conditional image deletes to the exact hosted artwork route", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {status: 204}));
+  const path = "/api/live/media/images/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const version = '"2026-12-18T04:20:00.123456Z/staged"';
+  const options = {method: "DELETE", headers: {"If-Match": version, Authorization: "local"}};
+  await api.authenticatedApiFetch(path, options);
+  const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+  expect(headers.get("If-Match")).toBe(version);
+  expect(headers.has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path, {method: "DELETE"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {...options, body: "{}"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledOnce();
+});

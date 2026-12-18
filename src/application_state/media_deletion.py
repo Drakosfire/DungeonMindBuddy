@@ -20,7 +20,11 @@ def guard_links(conn, markdown: str) -> None:
 
 
 def guard_asset(conn, asset_id: UUID) -> None:
-    conn.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(%s,0))", ("media:" + str(asset_id),))
+    locked = conn.execute(
+        "SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s,0))", ("media:" + str(asset_id),)
+    ).fetchone()[0]
+    if not locked:
+        raise ApplicationStateConflictError("This image is being deleted. Retry after deletion finishes.")
     if not conn.execute("SELECT 1 FROM media.asset WHERE asset_id=%s", (asset_id,)).fetchone():
         raise ApplicationStateConflictError("This image was removed. Choose another image.")
 
@@ -49,7 +53,8 @@ def _check_links(conn, row):
         ("Play run", "SELECT run_id FROM play.run_edition_revision WHERE strpos(markdown,%s)>0", link),
         ("Play run", "SELECT run_id FROM play.run p JOIN content.work_revision r ON r.work_revision_id=p.playable_work_revision_id WHERE strpos(r.markdown,%s)>0", link),
         ("Statblock", "SELECT statblock_id FROM mechanics_revision.operation WHERE state <> 'refused' AND strpos(payload::text,%s)>0", str(aid)),
-        ("Guest release", "SELECT release_id FROM workspace.guest_release_asset WHERE asset_id=%s", aid),
+        ("Variant portrait", "SELECT intent#>>'{base,statblock_id}' FROM agent.conversation_variant_portrait WHERE refusal IS NULL AND intent->>'portrait_asset_id'=%s", str(aid)),
+        ("Build image preparation", "SELECT action_id FROM agent.build_proposal WHERE payload->>'schema_version'='dmb_build_image_preparation_v2' AND payload->>'asset_id'=%s", str(aid)),
     ):
         found = conn.execute(query + " LIMIT 1", (value,)).fetchone()
         if found:
@@ -63,7 +68,8 @@ def removal(asset_id: UUID, owner: str, created: datetime, state: str):
     conn = connect()
     try:
         conn.autocommit = True
-        conn.execute("SELECT pg_advisory_lock(hashtextextended(%s,0))", ("media:" + str(asset_id),))
+        if not conn.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))", ("media:" + str(asset_id),)).fetchone()[0]:
+            raise ApplicationStateConflictError("This image is being updated. Try again in a moment.")
         row = _read(conn, asset_id, owner)
         if row["created_at"] != created or row["state"] != state or state not in ("ready", "staged"):
             raise ApplicationStateConflictError("Image changed or is still saving. Refresh the library and try again.")

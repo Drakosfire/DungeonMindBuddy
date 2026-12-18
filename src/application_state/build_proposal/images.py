@@ -215,6 +215,9 @@ class BuildImageService:
             raise ApplicationStateConflictError("The retained image is unavailable for placement")
         basis = self.get(action_id, owner)
         with unit_of_work(_ready_dsn()) as conn:
+            from application_state.media_deletion import guard_asset
+
+            guard_asset(conn, asset_id)
             pointer = _lock_pointer(conn, basis.reservation.basis.world_id)
             row = conn.execute(
                 "SELECT payload FROM agent.build_proposal WHERE action_id=%s AND payload->>'schema_version'='dmb_build_image_preparation_v2' AND payload->>'owner_id'=%s FOR UPDATE",
