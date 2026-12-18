@@ -81,7 +81,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
       if(!validManualDraft(state.current.base,next))throw new Error('Enter valid values for the pinned profile before applying this change.');
       if(combatDraftEqual(state.current.draft,next))return true;
       session.write(state.current.base,next,state.current.pending);
-      state.current.draft=next;setDraft(next);setError(null);return true;
+      state.current.draft=next;setMessage(null);setDraft(next);setError(null);return true;
     } catch(caught){setError(String(caught));return false;}
   }
   function actorChange(actor:ManualCombatActor) {
@@ -102,7 +102,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
       if(combatDraftEqual(later,submitted.draft))session.clear();
       else session.write(result,later);
       state.current={base:result,draft:later,pending:null};setBase(result);setDraft(later);onSaved(result);
-      setMessage(null);
+      if (!automatic) setMessage(null);
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
     finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
@@ -147,8 +147,8 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
-  const quiet = !message && (!state.current.pending || saving);
-  const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>;
+  const quiet = !state.current.pending || saving;
+  const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}</span>;
   const actions = (
     <div className="combat-roster-save-rail">
       <span className="combat-manual-system" title={base.ruleset.name}>
@@ -162,7 +162,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   );
   return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
     {toolbar ? createPortal(actions, toolbar) : actions}
-    {toolbar && message && <p role="status">{message}</p>}
+    {message && <p role="status">{message}</p>}
     {error&&<p role="alert" className="module-error">{error}</p>}
     {recovery&&<aside aria-label="Retained Combat draft"><p>Local edits are available. Recover or discard them before editing.</p><button onClick={recover}>Recover local edits</button><button onClick={discard}>Discard retained draft</button></aside>}
     <label>Encounter title<ManualCombatValueInput label="Encounter title" kind="name" value={draft.title} maxLength={160} disabled={disabled} onValue={value=>update({...draft,title:String(value)})}/></label>
