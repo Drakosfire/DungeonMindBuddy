@@ -56,7 +56,22 @@ turn identity and saved evidence across changes to the current workspace.
 
 [Composer #7591](https://github.com/Drakosfire/DungeonMindBuddy/pull/7591)
 merged after eight focused cases, both TypeScript checks and independent
-review. Production acceptance is paired with answer parity.
+review. [Answer presentation #7594](https://github.com/Drakosfire/DungeonMindBuddy/pull/7594)
+shipped with it in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50362106178).
+Signed-in prep showed one Send and optional research under Conversation options.
+Shift+Enter inserted a newline. Enter and click each sent once. Attribution
+opened below the quote. Two brainstormed alternatives remained a list across
+reload. A second click on reloaded sources was fixed in
+[#7597](https://github.com/Drakosfire/DungeonMindBuddy/pull/7597) and verified
+on [the serving branch](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50366278530).
+The test chat was removed. Session and explicit research dispatch were tested
+at the host boundary. Live session testing remains open.
+
+The local factual question still took four controller calls and one writer
+call. Its first decision saw only the surface and user message. For stage 3,
+first accept the new scene scope on read, then enable it only for a submitted
+scene. Retain the separate exact-selection decision. Verify direct answers
+and requests requiring outside evidence separately before claiming savings.
 
 
 For each stage record focused checks, independent executable review, merge,
