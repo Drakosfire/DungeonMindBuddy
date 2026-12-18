@@ -210,6 +210,11 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByLabelText('Encounter'), initial.encounter_id);
     await userEvent.click(screen.getByRole('button', {name:'Open'}));
     const row = within(await screen.findByRole('row', {name:/Geomantic Drake/}));
+    const name = row.getByLabelText('Name for Geomantic Drake');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage quota exceeded'); });
+    fireEvent.change(name, {target:{value:'Rejected name'}});
+    expect(name).toHaveValue('Geomantic Drake');
+    expect(screen.getByRole('alert')).toHaveTextContent('Storage quota exceeded');
     for (const [field, value] of Object.entries({
       Initiative:'-2', Team:'ally', AC:'17', HP:'21', 'Maximum HP':'45', 'Temp HP':'5',
       Conditions:'Prone, Stunned', Notes:'Behind cover', Name:'River Drake',

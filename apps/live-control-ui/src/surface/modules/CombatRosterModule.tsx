@@ -86,7 +86,7 @@ function RosterRow({
   next: boolean;
   hidden: boolean;
   disabled: boolean;
-  onChange: (entity: CombatEntity) => void;
+  onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
   projection: CombatProjectionControl;
@@ -110,7 +110,7 @@ function RosterRow({
 
   function update(patch: Partial<CombatEntity>) {
     setError(null);
-    onChange({ ...entity, ...patch });
+    return onChange({ ...entity, ...patch });
   }
 
   function applyDelta(action: "damage" | "heal", amount: number) {
@@ -152,8 +152,8 @@ function RosterRow({
           onBlur={() => setNameInput(null)}
           onChange={event => {
             const text = event.target.value;
-            setNameInput(text);
-            if (text.trim() && text.trim() !== entity.name) update({name: text.trim()});
+            const name = text.trim();
+            setNameInput(!name || name === entity.name || update({name}) ? text : null);
           }}/>
         <select disabled={disabled} aria-label={`Team for ${entity.name}`} value={entity.team}
               onChange={event => update({team: event.target.value as CombatEntity["team"]})}>
@@ -192,8 +192,8 @@ function RosterRow({
               onBlur={() => setConditionsInput(null)}
               onChange={event => {
                 const value = event.target.value;
-                setConditionsInput(value);
-                update({conditions: value.split(",").map(item => item.trim()).filter(Boolean)});
+                const conditions = value.split(",").map(item => item.trim()).filter(Boolean);
+                setConditionsInput(update({conditions}) ? value : null);
               }}/>
       </td>
       <td role="cell" className="combat-roster-note-preview" data-column="Notes">
@@ -429,7 +429,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function updateEntity(entityId: string, replacement: CombatEntity) {
-    updateDraft((current) => {
+    return updateDraft((current) => {
       const entities = current.entities.map((entity) => entity.id === entityId ? replacement : entity);
       const index = entities.findIndex(entity => entity.id === entityId);
       const successor = [...entities.slice(index + 1), ...entities.slice(0, index)]
