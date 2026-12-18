@@ -225,3 +225,9 @@ it('keeps separate ideas readable and still labels ideas mixed with facts', () =
   view.rerender(<SurfaceEvidenceAnswer completion={{...completion, answer_segments: [quote, completion.answer_segments[0]!]}}/>);
   expect(screen.getByText('Proposed idea')).toBeTruthy();
 });
+
+it('shows the attribution immediately when saved details were already requested', () => {
+  render(<SurfaceEvidenceAnswer completion={evidence()} revealQuoteSource/>);
+  expect(screen.queryByText('Show citation')).toBeNull();
+  expect(screen.getByText('Committed Plan · quoted excerpt').closest('details')).toBeNull();
+});
