@@ -20,6 +20,7 @@ from apps.live_control_server.services.character_evidence import (
 )
 from apps.live_control_server.services import character_structure
 from evals.srd_research import policy
+from .models import MODELS, Model, fingerprint
 from src.contracts.character_interpretation import (
     CharacterReading,
     Evidence,
@@ -46,6 +47,8 @@ FILES = (
     "evals/character_interpretation/reader.mjs",
     "evals/character_interpretation/admission.py",
     "evals/character_interpretation/scoring.py",
+    "evals/character_interpretation/proposals.py",
+    "evals/character_interpretation/models.py",
 )
 INPUTS = [f"inputs/{i}.{ext}" for i in range(6) for ext in ("pdf", "json")]
 PRIVATE = [
@@ -59,6 +62,7 @@ PRIVATE = [
 
 def frozen(gate, folder):
     return dict(
+        model_settings=fingerprint(),
         files={key: gate.digest(ROOT / key) for key in FILES},
         data={key: gate.digest(folder / key) for key in PRIVATE},
         python=sys.version.split()[0],
@@ -248,7 +252,20 @@ WORKERS = {Reader.name: Reader, Structure.name: Structure}
 def run(folder, plan, *, check, arm=CONTROL):
     gate = policy()
     pins = frozen(gate, folder)
-    worker = WORKERS[arm]()
+    worker = Model(arm, folder) if arm in MODELS else WORKERS[arm]()
+
+    def construct():
+        if frozen(gate, folder) != pins:
+            raise ValueError("Changed before construction")
+        if isinstance(worker, Model):
+            text = "Beacon 7"
+            probe = probe_record()
+            span = probe.spans[0].model_copy(
+                update=dict(text=text, locator=Widget(field="Statistics", occurrence=0))
+            )
+            return worker.probe(probe.model_copy(update=dict(spans=(span,))))
+        return worker.probe()
+
     actual = {"interpreter": worker.name}
     with gate.experiment(
         FAMILY,
@@ -257,17 +274,25 @@ def run(folder, plan, *, check, arm=CONTROL):
         actual,
         pins,
         check=check,
-        construct=worker.probe,
+        construct=construct,
     ) as receipt:
         if check:
             return
         out = folder / "runs" / receipt.stem
         out.mkdir(mode=0o700, parents=True, exist_ok=False)
         (out / "receipt.txt").write_text(receipt.name)
+        if isinstance(worker, Model):
+            (out / "probe.txt").write_text(worker.probe_path.name)
         for index in range(6):
             record = evidence(folder, index)
             if frozen(gate, folder) != pins:
                 raise ValueError("Input changed after admission")
+            if isinstance(worker, Model):
+                result = worker(record)
+                (out / f"{index}.json").write_text(json.dumps(result))
+                if result["status"] == "route-mismatch":
+                    raise ValueError("Unexpected provider model")
+                continue
             start = time.monotonic()
             try:
                 proposal = worker(record)
@@ -293,6 +318,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("plan", type=Path)
     parser.add_argument("--execute", action="store_true")
-    parser.add_argument("--arm", choices=tuple(WORKERS), default=CONTROL)
+    parser.add_argument("--arm", choices=(*WORKERS, *MODELS), default=CONTROL)
     args = parser.parse_args()
     run(args.folder, args.plan, check=not args.execute, arm=args.arm)
