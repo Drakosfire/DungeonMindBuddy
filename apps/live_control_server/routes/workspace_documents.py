@@ -652,7 +652,7 @@ def get_workspace_document_current_committed_revision(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     with measure_storage("plan_revision_binding"):
         require_hosted_plan_world_context(
-            request, getattr(committed, "world_id", None) if committed.kind == "plan" else None
+            request, getattr(committed, "world_id", None) if committed.kind == "plan" else None, owner_only=True
         )
     phase = timing.phase if timing is not None else nullcontext
     with phase("plan_revision_response"):

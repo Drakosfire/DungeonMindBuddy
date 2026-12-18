@@ -8934,3 +8934,37 @@ def test_character_reading_unsaved_upload(hosted, monkeypatch):
 
     monkeypatch.setattr(players, "interpret", rebind)
     assert upload().status_code == 409
+
+
+@pytest.mark.parametrize("dynamic,transfer", [(True, False), (False, False), (True, True), (False, True)])
+def test_committed_plan_owner_rechecked_without_materializing_world(monkeypatch, dynamic, transfer):
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock, Mock
+    from apps.live_control_server.services import workspace_document_registry as registry
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(access, "_hosted_subject", lambda request: OWNER)
+    document_id = str(uuid4())
+    record = registry.WorldOwnedPlanRecordV2(document_id=document_id, title="Fixture",
+        world_id="managed", created_at="today", updated_at="today")
+    request = SimpleNamespace(query_params={}, body=AsyncMock(return_value=b""),
+                              state=SimpleNamespace(hosted_route_document_id=document_id))
+    monkeypatch.setattr(registry, "get_workspace_document", lambda root, doc: record)
+    monkeypatch.setattr(access, "get_world_container", lambda *_: pytest.fail("loaded full World"))
+    granted = frozenset({"managed"}) if dynamic else frozenset()
+    admission = Mock(side_effect=[granted, HTTPException(403) if dynamic and transfer else granted])
+    monkeypatch.setattr(auth, "authorize_world_access", admission)
+    owner = Mock(side_effect=[OWNER, "another" if transfer else OWNER])
+    monkeypatch.setattr(catalog, "get_world_owner", owner)
+    assert asyncio.run(access.resolve_hosted_committed_plan(request)) == "managed"
+    committed = SimpleNamespace(kind="plan", world_id="managed", model_dump=lambda **kwargs: {"ok": True})
+    monkeypatch.setattr(workspace_documents, "get_committed_playable_revision", lambda doc: committed)
+    read = workspace_documents.get_workspace_document_current_committed_revision
+    if transfer:
+        with pytest.raises(HTTPException) as denied:
+            read(document_id, request)
+        assert denied.value.status_code == 403
+    else:
+        assert read(document_id, request) == {"ok": True}
+    assert admission.call_count == 2
+    assert owner.call_count == (0 if dynamic else 2)
