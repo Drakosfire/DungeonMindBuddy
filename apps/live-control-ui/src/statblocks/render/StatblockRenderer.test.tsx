@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { within, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type {
@@ -358,4 +358,34 @@ it('keeps mechanics visible on an unsafe or failed portrait and resets on a new 
 it('does not substitute a token or a phase portrait for the default portrait',()=>{
  render(<StatblockRenderer revision={{...revision,asset_bindings:[{role:'token',asset:portraitAsset},{role:'portrait',phase_key:'enraged',asset:portraitAsset}]}}/>);
  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it.each(["campaign","default"] as const)("opens a shared read-only creature reference in %s",async chrome=>{
+  const element={...baseElement,name:"Test swing",usage:{...baseElement.usage,resource_key:"vigor"},costs:[{resource_key:"vigor",amount:2}]};
+  const saved:StatblockRevisionResourceV1={...revision,definition:{...revision.definition,
+    rule_elements:[element],resources:[{key:"vigor",name:"Vigor",maximum:4,refresh:"long_rest",rules_text:"Recover at camp."}]}};
+  const original=JSON.stringify(saved);
+  render(<StatblockRenderer revision={saved} mode="full" chrome={chrome}/>);
+  const control=screen.getByText("Abilities & linked resources");
+  fireEvent.click(control);
+  const ref=within(control.closest("details")!);
+  const name=await ref.findByText("Test swing");
+  fireEvent.click(name);
+  const detail=within(name.closest("details")!);
+  fireEvent.click(detail.getByText("Test swing spends Vigor"));
+  expect(await detail.findByText("amount · 2")).toBeVisible();
+  expect(detail.getByText(/Recover at camp/)).toBeVisible();
+  expect(detail.queryByText("Test swing uses Vigor")).toBeNull();
+  expect(detail.getByText("Source · Revision "+saved.revision_id+" · capability · "+element.key)).toBeVisible();
+  expect(JSON.stringify(saved)).toBe(original);
+});
+
+it("links usage-only resources without assuming an amount",async()=>{
+  const {creatureReference}=await import("./CreatureReference");
+  const view=buildStatblockViewModel(revision,"full");
+  const rule=view.ruleElements[0];
+  const model=creatureReference({...view,resources:[{name:"Heat",key:"heat",maximum:3,refresh:"custom",rulesText:"Clear on docking."}],
+    ruleElements:[{...rule,costs:[],usage:{...rule.usage,resourceKey:"heat"}}]});
+  expect(model.interpretation.links).toMatchObject([{kind:"uses",to:"pool/heat",facts:[]}]);
+  expect(model.evidence.spans.find(s=>s.id==="pool/heat")?.text).toContain("Clear on docking.");
 });

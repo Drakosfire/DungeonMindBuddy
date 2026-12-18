@@ -64,6 +64,7 @@ export type FormattedActivation = {
 };
 
 export type FormattedUsage = {
+  resourceKey?: string | null;
   kind: string;
   summary: string;
 };
@@ -227,7 +228,7 @@ function formatUsage(usage: Usage): FormattedUsage {
   }
   if (usage.resource_key) parts.push(`resource ${usage.resource_key}`);
   if (usage.refresh_text) parts.push(usage.refresh_text);
-  return { kind: usage.kind, summary: parts.join(" · ") };
+  return { kind: usage.kind, resourceKey: usage.resource_key, summary: parts.join(" · ") };
 }
 
 function formatTarget(
