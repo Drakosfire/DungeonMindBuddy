@@ -6,7 +6,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOutlineCard, renameOutlineItem, createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { deleteOutlineCard, addOutlineCard, renameOutlineItem, createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -670,4 +670,57 @@ it("reserves legacy card and parent card display names without changing existing
   addOutlineCard(editor, "scene:second", "beat");
   expect(editor.state.doc.content.content.filter(node => node.type.name === "heading").map(node => node.textContent))
     .toEqual(["Untitled beat", "Untitled scene", "Untitled card 3", "Untitled scene 2", "Untitled parent card 2", "Untitled card 4"]);
+});
+
+it("deletes only the requested card, retains selection and replaces the final card", () => {
+  mount(decisionSource);
+  const original = editor.getJSON();
+  expect(deleteOutlineCard(editor, "scene:two", "scene:one")).toBe("scene:one");
+  expect(editor.getText()).not.toContain("Preserve this.");
+  expect(editor.getText()).toContain("Discuss before initiative.");
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(original);
+  editor.commands.redo();
+  const blank = deleteOutlineCard(editor, "scene:one", "scene:one");
+  expect(blank).not.toBe("scene:one");
+  expect(editor.getText()).toContain("Untitled card");
+  expect(editor.getText()).not.toContain("Discuss before initiative.");
+});
+
+it("deletes a parent with its cards without touching adjacent cards", () => {
+  mount(decisionSource);
+  const other = addOutlineCard(editor, "scene:two", "beat");
+  expect(deleteOutlineCard(editor, "beat:one", "scene:two")).toBe(other);
+  expect(editor.getText()).not.toContain("Rehearsal");
+  expect(editor.getText()).not.toContain("Preserve this.");
+  expect(editor.getText()).toContain("Untitled parent card");
+});
+
+it("protects incoming routes and removes outgoing choices with their owner", () => {
+  mount(decisionSource.replace("Discuss before initiative.",
+    "Discuss before initiative.\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:one -->\n### Route\n\n<!-- dmb-playable-element:v2 kind=option id=option:go activates=scene:two -->\n- Go\n"));
+  const before = editor.state.doc;
+  expect(() => deleteOutlineCard(editor, "scene:two", "scene:one")).toThrow("links here");
+  expect(editor.state.doc).toBe(before);
+  expect(deleteOutlineCard(editor, "scene:one", "scene:one")).toBe("scene:two");
+  expect(editor.getText()).not.toContain("Route");
+});
+
+it.each(["", " scene=scene:one"])("protects choices belonging to other cards (%s)", association => {
+  mount(decisionSource + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path" + association + " -->\n### Path\n");
+  const before = editor.state.doc;
+  expect(() => deleteOutlineCard(editor, "scene:two", "scene:two")).toThrow("owning card");
+  expect(editor.state.doc).toBe(before);
+});
+
+it("keeps a linked parent accessible when deleting its only card", () => {
+  mount(decisionSource.replace("### First Scene", "### Untitled scene") + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:two -->\n### Path\n\n<!-- dmb-playable-element:v2 kind=option id=option:next activates=beat:next -->\n- Continue\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:next beat_kind=spine -->\n## Next\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:last -->\n### Last\n");
+  expect(() => deleteOutlineCard(editor, "beat:next", "scene:one")).toThrow("links here");
+  expect(deleteOutlineCard(editor, "scene:last", "scene:one")).toBe("scene:one");
+  const parsed = indexPlayableStructureV2(editor.getJSON());
+  if (parsed.status !== "ready") throw new Error("invalid outline");
+  expect(editor.getText()).toContain("Untitled card 2");
+  expect(parsed.index.beats[1].sceneOrder).toHaveLength(1);
+  expect(parsed.index.beats[1].sceneOrder).not.toContain("scene:last");
+  expect(parsed.index.options[0].activates).toEqual(["beat:next"]);
 });

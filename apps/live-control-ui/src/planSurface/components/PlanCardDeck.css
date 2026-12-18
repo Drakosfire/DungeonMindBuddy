@@ -205,3 +205,23 @@
   border: 0;
   padding: 0;
 }
+
+dialog.plan-delete-card {
+  max-width: min(24rem, 85vw);
+  overflow-wrap: anywhere;
+  background: #1c222d;
+  color: #f1f5fb;
+  border: 1px solid #526178;
+  border-radius: .6rem;
+}
+.plan-delete-card::backdrop { background: #0008; }
+dialog.plan-delete-card button {
+  padding: .35rem .65rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #61718a;
+  border-radius: .35rem;
+}
+dialog.plan-delete-card button + button { color: #ffa9a9; margin-left: .5rem; }
+dialog.plan-delete-card button:hover { background: #2d3b54; }
