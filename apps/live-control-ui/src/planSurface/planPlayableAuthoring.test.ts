@@ -659,3 +659,15 @@ it("adds empty scenes on either side and a beat without moving the original body
   expect(parsed.index.beats).toHaveLength(2);
   expect(parsed.index.scenes[3].beatId).toBe(parsed.index.beats[1].beatId);
 });
+
+it("reserves legacy card and parent card display names without changing existing headings", () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Untitled beat', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:first -->', '### Untitled scene', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:second -->', '### Untitled scene 2',
+  ].join("\n"));
+  addOutlineCard(editor, "scene:first", "after");
+  addOutlineCard(editor, "scene:second", "beat");
+  expect(editor.state.doc.content.content.filter(node => node.type.name === "heading").map(node => node.textContent))
+    .toEqual(["Untitled beat", "Untitled scene", "Untitled card 3", "Untitled scene 2", "Untitled parent card 2", "Untitled card 4"]);
+});

@@ -204,5 +204,5 @@ it("routes World Adventure title and Save through the visible toolbar at 390×84
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`document:${savedRecord.document_id}`));
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0]?.[0].markdown).toContain("dmb_scene_ideas: [Dormant idea]");
-  expect(screen.queryByRole("button", { name: "Show scene: Dormant idea" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show card: Dormant idea" })).not.toBeInTheDocument();
 });
