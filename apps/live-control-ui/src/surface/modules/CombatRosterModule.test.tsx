@@ -765,6 +765,26 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByRole('button',{name:'Save'}));await screen.findByText('Saved · rev 3');
     expect(save.mock.calls[1][2]).toBe(2);expect(save.mock.calls[1][3].title).toBe('Later edits');
   });
+  it('waits for valid initiative before autosaving the roster', async () => {
+    const initial = record({...record(), draft: {...record().draft, entities: [entity]}});
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    mount();
+    await screen.findByRole('option', {name: 'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox', {name: 'Encounter'}), initial.encounter_id);
+    await userEvent.click(screen.getByRole('button', {name: 'Open'}));
+    const initiative = await screen.findByLabelText('Initiative for Geomantic Drake');
+    fireEvent.change(initiative, {target: {value: '1000'}});
+    expect(screen.getByRole('button', {name: 'Save'})).toBeDisabled();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(initiative, {target: {value: '18'}});
+    await screen.findByText('Saved · rev 2', {}, {timeout: 2500});
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses local changes when browser recovery storage fails",async()=>{
     const initial=record();vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));

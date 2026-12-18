@@ -485,8 +485,13 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
 
   const validDraft = useMemo(() => {
     const validName = (name: string) => name.length > 0 && name === name.trim() && [...name].length <= 160;
-    return visibleDraft && validName(visibleDraft.title) && visibleDraft.entities.every(entity =>
-      validName(entity.name) && [...entity.notes].length <= 4096 && entity.conditions.length <= 32
+    const validStat = (value: number | string | null) => value === null ||
+      (typeof value === 'string' ? [...value].length <= 64 : Number.isInteger(value) && Math.abs(value) <= 999999);
+    return visibleDraft && visibleDraft.round <= 9999 && validName(visibleDraft.title) && visibleDraft.entities.every(entity =>
+      (entity.init === null || Number.isInteger(entity.init) && Math.abs(entity.init) <= 999)
+      && Number.isInteger(entity.temp_hp) && entity.temp_hp >= 0 && entity.temp_hp <= 999999
+      && [entity.ac, entity.hp, entity.max_hp].every(validStat)
+      && validName(entity.name) && [...entity.notes].length <= 4096 && entity.conditions.length <= 32
       && new Set(entity.conditions).size === entity.conditions.length
       && entity.conditions.every(condition => condition.trim() && [...condition].length <= 80));
   }, [visibleDraft]);
@@ -765,7 +770,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                   </div>
                 </details>
               </> : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
-              {pendingSave.current ? <span className="module-muted" role="status">{busy === 'save' ? 'Saving exact request…' : 'Save outcome unconfirmed · exact request retained'}</span> : dirty ? <span className="module-muted" role="status">{validDraft ? 'Unsaved changes' : 'Check encounter fields before saving. Remove spaces around names and title.'}</span> : visibleRecord ? <span className="module-muted" role="status">Saved · rev {visibleRecord.revision}</span> : null}
+              {pendingSave.current ? <span className="module-muted" role="status">{busy === 'save' ? 'Saving exact request…' : 'Save outcome unconfirmed · exact request retained'}</span> : dirty ? <span className="module-muted" role="status">{validDraft ? 'Unsaved changes' : 'Autosave paused. Check names, stat limits and duplicate conditions.'}</span> : visibleRecord ? <span className="module-muted" role="status">Saved · rev {visibleRecord.revision}</span> : null}
             </>}
           </section>
           {!scope && (showSetup ? (
