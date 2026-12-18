@@ -33,7 +33,7 @@ export function Changes({before,after}:{before:Sheet;after:Sheet}){
   return <div className="pc-changes"><strong>Level {before.level} → {after.level??"?"} · {changes.length} changes</strong>
     {changes.map(k=><div key={k}><b>{k}</b> {a.get(k)??"—"} → {b.get(k)??"—"}</div>)}</div>;
 }
-export function SheetView({sheet:p}:{sheet:Sheet}){
+export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactNode}){
   return <section className="pc-paper">
     <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
       {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
@@ -50,6 +50,7 @@ export function SheetView({sheet:p}:{sheet:Sheet}){
     <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
       <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
     <h3>Attacks</h3><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
+    {children}
     {p.spellcasting&&<details><summary>Spellcasting</summary><div className="pc-lines">{p.spellcasting}</div></details>}
     <details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
       <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>
