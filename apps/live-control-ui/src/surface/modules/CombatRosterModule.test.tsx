@@ -250,9 +250,16 @@ describe("CombatRosterModule", () => {
     expect(drake.getByRole("meter")).toHaveAttribute("value", "0");
     expect(unknown.getByLabelText("HP for Uncharted Guardian")).toHaveValue("");
     expect(unknown.queryByRole("meter")).not.toBeInTheDocument();
-    expect(unknown.getByRole("button", {name: "Heal Uncharted Guardian by 1"})).toBeDisabled();
+    await userEvent.click(unknown.getByRole('button',{name:'Turn and HP for Uncharted Guardian'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter numeric HP');
+    expect(unknown.getByLabelText('HP for Uncharted Guardian')).toHaveValue('');
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
+    expect(screen.queryByRole("columnheader", {name: "Adjust HP"})).not.toBeInTheDocument();
 
-    await userEvent.click(drake.getByRole("button", {name: "Heal Geomantic Drake by 1"}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(drake.getByLabelText("HP for Geomantic Drake")).toHaveValue("1");
     expect(drake.getByRole("meter")).toHaveAttribute("value", "1");
     expect(save).not.toHaveBeenCalled();
@@ -315,7 +322,9 @@ describe("CombatRosterModule", () => {
     fireEvent.change(await screen.findByLabelText('AC for Geomantic Drake'),{target:{value:'21'}});
     fireEvent.change(screen.getByLabelText('Maximum HP for Geomantic Drake'),{target:{value:'30'}});
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
-    await userEvent.click(screen.getByRole('button',{name:'Heal Geomantic Drake by 1'}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
     await screen.findByText('Saved · rev 2');
@@ -339,7 +348,9 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
     fireEvent.change(await screen.findByLabelText('Maximum HP for Geomantic Drake'),{target:{value:'10.5'}});
-    await userEvent.click(screen.getByRole('button',{name:'Heal Geomantic Drake by 1'}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('11');
     expect(screen.getByLabelText('Maximum HP for Geomantic Drake')).toHaveValue('10.5');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -1134,12 +1145,13 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    expect(await screen.findByRole('button',{name:'Now · Turn and HP for Watch guard'})).toHaveTextContent('Now');
+    expect(await screen.findByRole('button',{name:'Turn and HP for Watch guard'})).toHaveTextContent('/');
+    expect(screen.getByLabelText('Name for Watch guard').closest('table')?.querySelector('.combat-turn-control, .combat-roster-quick-adjust')).toBeNull();
     expect(screen.getByLabelText('Notes for Watch guard')).toHaveAttribute('rows','1');
     expect(screen.getByLabelText('Conditions for Watch guard')).toHaveAttribute('rows','1');
     expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
     expect(screen.queryByText('⋯')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Now · Turn and HP for Watch guard'}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Watch guard'}));
     const panel = screen.getByRole('dialog',{name:'Edit Watch guard'});
     expect(within(panel).getByLabelText('Damage for Watch guard')).toBeVisible();
     expect(within(panel).getByRole('button',{name:'Wait to enter'})).toBeEnabled();

@@ -70,7 +70,6 @@ function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
 function RosterRow({
   entity,
   active,
-  next,
   disabled,
   onChange,
   onSetActive,
@@ -82,7 +81,6 @@ function RosterRow({
 }: {
   entity: CombatEntity;
   active: boolean;
-  next: boolean;
   disabled: boolean;
   onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
@@ -159,11 +157,7 @@ function RosterRow({
               <option value="pc">PC</option><option value="ally">Ally</option>
               <option value="enemy">Enemy</option><option value="neutral">Neutral</option>
             </select>
-        <button ref={editTrigger} type="button" className="combat-turn-control"
-          aria-label={`${entity.defeated ? "Defeated" : entity.waiting_to_enter ? "Waiting to enter" : active ? "Now" : next ? "Next" : "Turn"} · Turn and HP for ${entity.name}`} aria-haspopup="dialog" disabled={disabled}
-          title="Turn, damage and healing" onClick={() => editor.current?.showModal()}>
-          {entity.defeated ? "Out" : entity.waiting_to_enter ? "Waiting" : active ? "Now" : next ? "Next" : "Turn"}
-        </button>
+        {entity.waiting_to_enter && <span className="combat-roster-out">Waiting</span>}
         </div>
       </th>
       <td role="cell" className="combat-roster-defense" data-column="AC">
@@ -174,7 +168,9 @@ function RosterRow({
         <div className="combat-inline-hp">
           <input aria-label={`HP for ${entity.name}`} value={asInput(entity.hp)} maxLength={64} disabled={disabled} placeholder="—"
             onChange={event => update({hp: manualStatValue(event.target.value)})}/>
-          /
+          <button ref={editTrigger} type="button" className="combat-hp-divider"
+            aria-label={`Turn and HP for ${entity.name}`} aria-haspopup="dialog" disabled={disabled}
+            title="Turn, damage and healing" onClick={() => editor.current?.showModal()}>/</button>
           <input aria-label={`Maximum HP for ${entity.name}`} value={asInput(entity.max_hp)} disabled={disabled} placeholder="Max" maxLength={64}
             onChange={event => update({max_hp: manualStatValue(event.target.value)})}/>
         </div>
@@ -183,10 +179,6 @@ function RosterRow({
             onChange={event => update({temp_hp: Math.max(0, numberOrNull(event.target.value) ?? 0)})}/>
         </label>
         {meterValue !== null && maximum !== null && <meter className="combat-roster-hp-meter" min={0} max={maximum} value={meterValue} aria-label={`Recorded HP for ${entity.name}`}/>}
-      </td>
-      <td role="cell" className="combat-roster-quick-adjust" data-column="Adjust HP">
-        <button type="button" aria-label={`Deal 1 damage to ${entity.name}`} disabled={disabled || hp === null} onClick={() => applyDelta("damage", 1)}>−</button>
-        <button type="button" aria-label={`Heal ${entity.name} by 1`} disabled={disabled || hp === null} onClick={() => applyDelta("heal", 1)}>+</button>
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
         <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
@@ -875,7 +867,6 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           key={entity.id}
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
-                          next={entity.id === next?.id}
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
