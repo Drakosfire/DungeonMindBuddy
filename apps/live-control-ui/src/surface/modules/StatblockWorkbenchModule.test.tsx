@@ -1,3 +1,4 @@
+import { writeCandidateWorkingCopy } from "../../statblocks/revision/statblockRevisionAttempt";
 import type {ReactNode} from 'react';
 import {SavedStatblockProvider} from '../../statblocks/SavedStatblockSession';
 import {GuidedTourProvider} from '../../guidedTour/GuidedTour';
@@ -1193,6 +1194,26 @@ describe("StatblockWorkbenchModule", () => {
     });
     expect(screen.queryByDisplayValue("Ironhide Brute")).toBeNull();
     expect(screen.getByPlaceholderText("cand_…")).toHaveProperty("value", "cand_fixture2");
+  });
+
+  it.each(["generated", "restored"])("validates the visible HP average for a %s proposal", async (origin) => {
+    const proposal = structuredClone(candidate);
+    const formula = { count: 5, die: 10, modifier: 10 };
+    proposal.definition.vitality.hit_points = { method: "formula", formula, displayed_average: 38, fixed_value: null };
+    if (origin === "restored") {
+      const copy = structuredClone(proposal.definition);
+      copy.identity.name = "Restored scout";
+      writeCandidateWorkingCopy("td_fixture", proposal.candidate_id, copy);
+    }
+    vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+    const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    expect(await screen.findByLabelText("Hit points")).toHaveProperty("value", "37");
+    await user.click(screen.getByRole("button", { name: "Validate working copy" }));
+    const sent = validate.mock.calls[0][0].definition;
+    expect(sent.vitality.hit_points).toEqual({ method: "formula", formula, displayed_average: 37, fixed_value: null });
+    if (origin === "restored") expect(sent.identity.name).toBe("Restored scout");
+    expect(proposal.definition.vitality.hit_points.displayed_average).toBe(38);
   });
 
   it("maps clean valid receipt to validated UI status", async () => {
