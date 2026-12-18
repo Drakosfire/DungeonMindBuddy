@@ -1,3 +1,4 @@
+import {useImageLibraryTarget} from "../media/useToolboxImages";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
@@ -104,6 +105,20 @@ describe("compact command-board navigation", () => {
       Object.assign(proto, saved);
       list.mockRestore();
     }
+  });
+  it("opens the current editor library or browses without a document", async () => {
+    const open = vi.fn();
+    function Target() {
+      useImageLibraryTarget(true, open);
+      return null;
+    }
+    const view = render(<><CompactAppNavigation activeRoute="plan" /><Target /></>);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    view.rerender(<CompactAppNavigation activeRoute="combat" />);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("region", {name: "Image library"})).toBeVisible();
   });
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);

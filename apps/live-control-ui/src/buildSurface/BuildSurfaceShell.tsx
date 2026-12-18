@@ -1,3 +1,4 @@
+import {useImageLibraryTarget} from "../media/useToolboxImages";
 import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { compactBuild } from "./buildAuthoring";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
@@ -82,6 +83,7 @@ function BuildPresentableSourceView({
     try { mediaCapture.current=await composeBridge.capture();setMediaError('');setMediaOpen(true); }
     catch(reason) {setMediaError(reason instanceof Error?reason.message:'Open an editable page first.');}
   }, [composeBridge]);
+  useImageLibraryTarget(Boolean(session.editor && session.record && navigationTarget.status === "none"), openMedia);
   useEffect(() => {
     const editor = session.editor;
     const record = session.record;

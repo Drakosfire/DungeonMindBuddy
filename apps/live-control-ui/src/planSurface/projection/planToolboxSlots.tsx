@@ -15,7 +15,7 @@ function planTool(id: string, label: string, itemOrder: number): SurfaceInteract
 }
 
 export const PLAN_SOURCE_TOOL = planTool(sourcesId, "Sources", 0);
-export const PLAN_IMAGES_TOOL = planTool(imagesId, "Images", 1);
+export const PLAN_IMAGES_TOOL = planTool(imagesId, "Image Library", 1);
 export const PLAN_TOOLBOX_PROJECTIONS: SurfaceInteractionProjectionDescriptor[] = [sourcesId, imagesId].map(id => ({
   id, kind: "tool", preferredSize: "wide", bindingIds: [],
 }));

@@ -307,7 +307,7 @@ export function BuildSurfaceContext({
               {activeDocumentId ? <>
                 <SurfaceNavbarIconButton icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
                   onClick={() => { closeToolbox(); if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
-                <SurfaceNavbarIconButton icon="image" label="Images" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
+                <SurfaceNavbarIconButton icon="image" label="Image Library" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
                   onClick={() => { closeToolbox(); requestBuildStudioAction("image"); }} />
               </> : null}
             </SurfaceContextPopover></WorkspaceToolbox>}

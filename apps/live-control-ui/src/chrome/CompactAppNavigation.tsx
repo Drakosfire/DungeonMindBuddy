@@ -1,3 +1,5 @@
+import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
+import { requestImageLibrary } from "../media/useToolboxImages";
 import { WorkspaceDocumentButton } from "./DocumentButton";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -13,6 +15,29 @@ import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
 const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
+
+function ImageLibraryButton({ ready, chooseWorld }: { ready: boolean; chooseWorld?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <>
+    <button type="button" className="app-nav-images" ref={trigger} aria-label="Open Image Library" title="Image Library"
+      disabled={!ready && !chooseWorld} onClick={() => {
+        if (!ready) chooseWorld?.();
+        else if (requestImageLibrary()) setOpen(true);
+      }}>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="m3 17 5-5 4 4 4-5 5 6" />
+      </svg>
+    </button>
+    {open && ready && <DeferredMediaImageWizard initialView="library" onClose={() => {
+      setOpen(false);
+      trigger.current?.focus();
+    }} />}
+  </>;
+}
 
 function LibraryButton({ current }: {current?: string}) {
   const [open, setOpen] = useState(false);
@@ -177,6 +202,10 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
           <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
+      <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
+        ready={world.kind === "managed" && (!guestBuildActive() || import.meta.env.VITE_HOSTED_GUEST_MEDIA === "1")}
+        chooseWorld={!localOnly && world.kind !== "managed" && (auth.status === "local_operator" || auth.status === "authenticated")
+          ? () => switchRef.current?.click() : undefined} />
       {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef} />}
       {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef}>
         {(activeRoute !== "build" || world.kind === "legacy" && localOnly) &&

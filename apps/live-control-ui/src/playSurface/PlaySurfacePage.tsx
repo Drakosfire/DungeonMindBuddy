@@ -266,7 +266,7 @@ function playPublicationAuthority(input: {
 
 const playImagesProjection = { id: "play-images", kind: "tool", preferredSize: "wide", bindingIds: [] } as const;
 const playImagesTool = {
-  id: playImagesProjection.id, label: "Images",
+  id: playImagesProjection.id, label: "Image Library",
   placement: { groupId: "play", groupLabel: "Play", groupOrder: 50, itemOrder: 0 },
   availability: { status: "enabled" },
   activation: { kind: "projection", projectionId: playImagesProjection.id },
