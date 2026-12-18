@@ -27,6 +27,12 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   const initialization=useRef<ReturnType<typeof initializeWorldGraph>|null>(null);
   const seq=useRef(0);
   const failedPc=useRef<string|undefined>(undefined);
+  const [panel,showPanel]=useState<"party"|"history"|null>(null);
+  const partyButton=useRef<HTMLButtonElement>(null),historyButton=useRef<HTMLButtonElement>(null);
+  function closePanel(){
+    (panel==="party"?partyButton:historyButton).current?.focus();
+    showPanel(null);
+  }
   const [queue,showQueue]=useState(false);
   const [pending,switching]=useState<Snapshot>();
   const active=versions[0],selected=pending??versions[index];
@@ -100,9 +106,22 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
   }
   const filtered=data?.sheets.filter(({sheet})=>(sheet.name+" "+sheet.player+" "+sheet.classes).toLowerCase().includes(term.trim().toLowerCase()))
     .sort((a,b)=>a.sheet.name.localeCompare(b.sheet.name));
-  return <main className="pc" aria-label="Players">
-    <header className="pc-row"><div><h1>Players</h1><small>{name}</small></div>
-      <button className="pc-push pc-gold" disabled={loading||!data||data.can_create===false} onClick={e=>void edit("add",e.currentTarget)}>＋ Add player</button></header>
+  return <main className="pc" aria-label="Players" onKeyDown={e=>{
+    if(panel&&e.key==="Escape"&&!mode&&!queue&&!e.defaultPrevented&&
+      !(e.target instanceof HTMLInputElement&&e.target.value))closePanel();
+  }}>
+    <header className="pc-row pc-tools">
+      <button ref={partyButton} aria-expanded={panel==="party"} aria-controls="pc-party"
+        onClick={()=>showPanel(panel==="party"?null:"party")}>Party roster <span>{data?.sheets.length??"…"}</span></button>
+      <button className="pc-gold" disabled={loading||!data||data.can_create===false} onClick={e=>void edit("add",e.currentTarget)}>＋ Add player</button>
+      {(!data||selected&&active)&&<div className="pc-context" aria-hidden={!data}>
+        <span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{!selected?" · Level —":selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
+        <button ref={historyButton} aria-expanded={panel==="history"} aria-controls="pc-history"
+          onClick={()=>showPanel(panel==="history"?null:"history")}>{active&&active.sheet.level==null?"Sheet history":"Level history"}</button>
+        <button disabled={loading||index!==0} className="pc-upload" onClick={e=>void edit("update",e.currentTarget)}>↑ Upload new sheet</button>
+        <button disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;review("source");}}>View source</button>
+      </div>}
+    </header>
     {error&&<div role="alert" className="pc-row">{error}<button onClick={()=>load(failedPc.current??active?.pc_id,true)}>Retry</button></div>}
     {notice&&<p role="status">{notice}</p>}
     {data&&data.can_create===false&&<section className="pc-panel">
@@ -113,17 +132,26 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
     {queue&&data&&<ReadingQueue world={world} catalog={data}
       close={changed=>{showQueue(false);if(changed)void load(active?.pc_id,true);}}/>}
     <div className="pc-layout" aria-busy={loading}>
-      <aside className="pc-panel"><div className="pc-row"><h3>Party roster</h3><small className="pc-push">{data?.sheets.length??0} PCs</small></div>
+      <aside id="pc-party" aria-label="Party roster" className="pc-panel" hidden={panel!=="party"}>
         <input type="search" aria-label="Search party" placeholder="Search party…" value={term} onChange={e=>search(e.target.value)}/>
         <div className="pc-roster">{filtered?.map(({pc_id,sheet})=>
-          <button key={pc_id} className="pc-choice" aria-pressed={pc_id===(pending??active)?.pc_id} onClick={()=>{inform("");void load(pc_id);}}>
+          <button key={pc_id} className="pc-choice" aria-pressed={pc_id===(pending??active)?.pc_id} onClick={()=>{inform("");closePanel();void load(pc_id);}}>
             <Emblem sheet={sheet}/><span>{sheet.name}<small>{title(sheet)}</small>{sheet.player&&<small>{sheet.player}</small>}</span></button>)}
           {filtered?.length===0&&term&&<p>No matches</p>}</div>
         {!!data?.sheets.length&&<button className="pc-wide" disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;showQueue(true);}}>Review saved sheets</button>}
       </aside>
-      {selected&&active?<><article className="pc-panel pc-center">
-        <div className="pc-row pc-bar"><span className="pc-tag">{pending?"Checking history…":index?"Archived":"Current"}{selected.sheet.level==null?" · v"+selected.revision:" · Level "+selected.sheet.level}</span>
-          <button className="pc-push" disabled={loading} onClick={e=>{returnTo.current=e.currentTarget;review("source");}}>View source</button></div>
+      {selected&&active&&<aside id="pc-history" className="pc-panel pc-history" aria-label="Sheet revisions" hidden={panel!=="history"}>
+        <div className="pc-roster">
+        {!pending&&versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>{pick(i);closePanel();}}>
+          <span className="pc-level">{sheet.level??"·"}</span><span>{sheet.level==null?"Revision "+revision:"Level "+sheet.level} {!i&&<em>Current</em>}
+            {sheet.level!=null&&<small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>}
+            <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
+        </div>
+        {versions.length>1&&<button disabled={loading} onClick={()=>{if(!index)view(1);diff(!compare);closePanel();}}>
+          {compare?"Hide changes":index?"Compare with current":active.sheet.level==null?"Compare previous sheet":"Compare previous level"}</button>}
+        <small>Each save keeps the previous version.</small>
+      </aside>}
+      {selected&&active?<article className="pc-panel pc-center">
         {compare&&!pending&&<Changes before={selected.sheet} after={active.sheet}/>}
         {compare&&!pending&&data&&<Progression key={JSON.stringify([selected.operation_id,active.operation_id,data.binding_version])} world={world} catalog={data} before={selected} after={active}/>}
         <SheetView key={selected.operation_id} sheet={selected.sheet}>{pending?<p role="status">Checking saved reading…</p>:data&&<CharacterReader world={world} record={selected} catalog={data}/>}</SheetView>
@@ -131,17 +159,7 @@ export function Players({world,name,provisioning=false}:{world:string;name:strin
           {pending?null:index?<button disabled={loading} className="pc-push" onClick={()=>pick(0)}>Back to current</button>:
           <><button className="pc-push" disabled={loading} onClick={e=>void edit("correct",e.currentTarget)}>Edit sheet</button>
           <a className="pc-gold" href={"/combat?"+new URLSearchParams({world,playerSheet:selected.operation_id})}>Add to combat</a></>}</div>
-      </article>
-      <aside className="pc-panel pc-history"><h3>{active.sheet.level==null?"Sheet history":"Level history"}</h3>
-        <button disabled={loading||index!==0} className="pc-wide" onClick={e=>void edit("update",e.currentTarget)}>↑ Upload new sheet</button>
-        {!pending&&versions.map(({revision,sheet,created_at},i)=><button disabled={loading} key={revision} className="pc-choice" aria-pressed={i===index} onClick={()=>pick(i)}>
-          <span className="pc-level">{sheet.level??"·"}</span><span>{sheet.level==null?"Revision "+revision:"Level "+sheet.level} {!i&&<em>Current</em>}
-            {sheet.level!=null&&<small>AC {sheet.ac??"—"}　·　{sheet.max_hp??"—"} HP</small>}
-            <small>v{revision} · {new Date(created_at).toLocaleDateString()}</small></span></button>)}
-        {versions.length>1&&<button disabled={loading} className="pc-wide" onClick={()=>{if(!index)view(1);diff(!compare);}}>
-          {compare?"Hide changes":index?"Compare with current":active.sheet.level==null?"Compare previous sheet":"Compare previous level"}</button>}
-        <small>Each save keeps the previous version.</small>
-      </aside></>:<section className="pc-panel">
+      </article>:<section className="pc-panel">
         {loading?<p role="status">Opening the roster…</p>:!error&&data?.can_create&&<><h2>Bring your party together</h2>
           <p>Choose Add player to review a character PDF or link it to an existing World character.</p></>}
       </section>}
