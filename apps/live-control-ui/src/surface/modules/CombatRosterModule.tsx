@@ -496,10 +496,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     setSampleWorld(null);
   }
 
-  async function openEncounter() {
-    if (!worldId || !selectedEncounterId || dirty) return;
+  async function openEncounter(requestedEncounterId = selectedEncounterId) {
+    if (!worldId || !requestedEncounterId || dirty || operationsBlocked || availableRecovery || pendingSave.current) return;
     const requestedWorldId = worldId;
-    const requestedEncounterId = selectedEncounterId;
     const generation = worldRequestGeneration.current;
     setBusy("open");
     setError(null);
@@ -770,11 +769,16 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         {!running && !toolbar && <span className="eyebrow">Encounter</span>}
         <select
           aria-label="Encounter"
-          value={selectedEncounterId}
-          onChange={(event) => setSelectedEncounterId(event.target.value)}
-          disabled={showSample || (operationsBlocked && busy !== "save") || availableRecovery !== null}
+          value={resumeLast ? (visibleRecord?.encounter_id ?? manualRecord?.encounter_id ?? "") : selectedEncounterId}
+          onChange={(event) => {
+            if (resumeLast) void openEncounter(event.target.value);
+            else setSelectedEncounterId(event.target.value);
+          }}
+          disabled={showSample || availableRecovery !== null || (resumeLast
+            ? operationsBlocked || dirty || !!pendingSave.current
+            : operationsBlocked && busy !== "save")}
         >
-          <option value="">Choose an encounter…</option>
+          <option value="" disabled={resumeLast}>Choose an encounter…</option>
           {visibleEncounters.map((item) => (
             <option key={item.encounter_id} value={item.encounter_id} aria-label={`${item.draft.title} · rev ${item.revision}`}>
               {item.draft.title}{!toolbar && ` · rev ${item.revision}`}
@@ -782,9 +786,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           ))}
         </select>
       </label>
-      <button type="button" disabled={showSample || operationsBlocked || manualRecord?.encounter_id===selectedEncounterId || !visibleEncounters.some((item) => item.encounter_id === selectedEncounterId) || dirty} onClick={() => void openEncounter()}>
+      {resumeLast && busy === "open" && <span role="status">Opening…</span>}
+      {!resumeLast && <button type="button" disabled={showSample || operationsBlocked || manualRecord?.encounter_id===selectedEncounterId || !visibleEncounters.some((item) => item.encounter_id === selectedEncounterId) || dirty} onClick={() => void openEncounter()}>
         Open
-      </button>
+      </button>}
       {!toolbar && encounterLink}
       {!showSetup && !running && (!toolbar || !worldListLoading) && (toolbar ?
         <details name={disclosureGroup}>{manualRecord ? <summary aria-label="Encounter options" title="Encounter options">…</summary> : <summary>New encounter</summary>}
