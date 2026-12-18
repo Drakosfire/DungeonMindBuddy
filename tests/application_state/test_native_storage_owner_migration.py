@@ -28,7 +28,7 @@ def test_native_predicate_has_one_storage_owner(application_state_dsn):
             "('agent_turn_lifecycle_check','agent_turn_graph_context_receipt_check',"
             "'agent_turn_graph_context_execution_check','agent_turn_graph_completion_check')").fetchall())
         installed, saved = conn.execute(
-            "SELECT pg_get_functiondef(guard), obj_description(guard, 'pg_proc') "
+            "SELECT pg_get_functiondef('agent.validate_turn_row(text,anyelement,anyelement)'::regprocedure), obj_description(guard, 'pg_proc') "
             "FROM (SELECT 'agent.validate_turn_graph_write()'::regprocedure AS guard) AS graph_guard"
         ).fetchone()
         definitions = json.loads(saved)
@@ -540,3 +540,39 @@ def test_unexpected_function_identity_refuses_without_replacing_it(storage_prede
         assert _definition(conn) == before
         assert conn.execute('SELECT version_num FROM application_state.schema_migrations').fetchone() == ('20261108_0141',)
         assert conn.execute('SELECT pg_get_functiondef(to_regprocedure(%s))', (owner._SIGNATURE,)).fetchone() == (original,)
+
+
+def test_shared_turn_guard_preserves_installed_checks_and_triggers(
+    application_state_database, application_state_dsn, monkeypatch,
+):
+    from tests.application_state.conftest import empty_app_state
+    from tests.application_state.test_agent_conversation_context_trace_postgres import _setup_turn
+
+    def snapshot(conn, function):
+        body, strict, definer = conn.execute(
+            "SELECT prosrc, proisstrict, prosecdef FROM pg_proc WHERE oid=%s::regprocedure",
+            (function,),
+        ).fetchone()
+        assert not strict and not definer
+        triggers = conn.execute("""
+            SELECT pg_get_triggerdef(oid), tgenabled FROM pg_trigger
+            WHERE tgrelid='agent.turn'::regclass AND NOT tgisinternal ORDER BY tgname
+        """).fetchall()
+        rows = conn.execute("SELECT to_jsonb(t) FROM agent.turn t").fetchall()
+        assert len(rows) == 1
+        return body, triggers, rows
+
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(cli.alembic_config(), "20261218_0256")
+        with monkeypatch.context() as previous:
+            previous.setattr(cli, "_alembic_head", lambda: "20261218_0256")
+            _setup_turn()
+        with psycopg.connect(dsn) as conn:
+            before = snapshot(conn, "agent.validate_turn_graph_write()")
+        command.upgrade(cli.alembic_config(), "20261218_0257")
+        with psycopg.connect(dsn) as conn:
+            assert snapshot(conn, "agent.validate_turn_row(text,anyelement,anyelement)") == before
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with conn.transaction():
+                    conn.execute("UPDATE agent.turn SET status='completed', completion=NULL")

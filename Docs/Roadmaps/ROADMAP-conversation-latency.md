@@ -265,3 +265,24 @@ Check before authorization even on reused sessions. Verify separate commits
 and rejection after a schema change. Expect fewer connections, with limited
 impact on median latency. The same follow-up spent 241 and 232 ms in
 acceptance and claim SQL mutations, the larger remaining storage costs.
+
+After #7644 none of four live sends opened additional writer connections.
+Three first sends had median context 1486 ms, visible wait estimate 2719 ms,
+usable reply 2580 ms and saved reply 2772 ms. One warm send measured
+1736/3142/3033/3932 ms, including an 899 ms active messages refresh.
+All traces loaded and both facts were retained. Investigate refresh outliers
+separately from preparation.
+
+## Share turn validation across acceptance and claim
+
+Production SQL mutations took 206–249 ms on acceptance and 174–200 ms
+on claim (four sends). Different triggers call the same large function.
+On temporary empty-row PostgreSQL 16 probes in four fresh sessions,
+alternating the original and shared implementations in ABBA order,
+the first update after insert took 46.2/46.5 ms before and 4.5/4.5 ms
+with the shared typed row function. This isolates plan reuse and does
+not predict production latency. Preserve both ALWAYS triggers, the
+conditional update predicate and the exact installed validation body.
+Check a populated upgrade, SQL rejection, replay and claim fencing.
+Release 0257 through the App reader fence with candidate forward recovery.
+Compare live claim and acceptance separately on the same Adventure.

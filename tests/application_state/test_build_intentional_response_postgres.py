@@ -10,6 +10,14 @@ from application_state.agent_conversation import types as t
 from tests.test_build_intentional_response import run_no_editor
 
 
+def test_shared_turn_guard_includes_build_completion(application_state_dsn):
+    with psycopg.connect(application_state_dsn) as conn:
+        installed = conn.execute(
+            "SELECT pg_get_functiondef('agent.validate_turn_row(text,anyelement,anyelement)'::regprocedure)"
+        ).fetchone()[0]
+        assert c.COMPLETION in installed
+
+
 def test_installed_lifecycle_retains_object_only_turn_and_rejects_empty_or_historical_shape(
     tmp_path, monkeypatch, application_state_dsn
 ):
@@ -17,10 +25,6 @@ def test_installed_lifecycle_retains_object_only_turn_and_rejects_empty_or_histo
         tmp_path, monkeypatch, application_state_dsn, "clarify_request"
     )
     with psycopg.connect(application_state_dsn) as conn:
-        installed = conn.execute(
-            "SELECT pg_get_functiondef('agent.validate_turn_graph_write()'::regprocedure)"
-        ).fetchone()[0]
-        assert c.COMPLETION in installed
         row = conn.execute(
             "SELECT assistant_text, completion FROM agent.turn WHERE turn_id=%s",
             (turn.turn_id,),
