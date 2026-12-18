@@ -1,5 +1,7 @@
 # Players in Buddy
 
+[Semantic character interpretation](../Roadmaps/ROADMAP-semantic-character-interpretation.md) owns the next Players redesign and shared character views.
+
 A GM selects Players in the current World, finds a character and reads the
 sheet without opening its PDF. Adding a player starts with a PDF. Updating
 a character starts from that character. Neither action publishes an extraction
