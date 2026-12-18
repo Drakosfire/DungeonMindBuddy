@@ -730,9 +730,9 @@ it("does not carry a no-level decision to a new PDF",async()=>{
 
 it("uses passage headings for repeated PDF fields and spaces fallback labels",async()=>{
   const {ReadingView}=await import("./Reading");
-  const fields=["SaveModifiers","ProficienciesLang","ProficienciesLang","ProficienciesLang"];
-  const headings=["SaveModifiers","WEAPONS","TOOLS","LANGUAGES"];
-  const values=["Save bonus","Bow","Compass","Elvish"];
+  const fields=["SaveModifiers","ProficienciesLang","ProficienciesLang","ProficienciesLang","VitalFields"];
+  const headings=["SaveModifiers","WEAPONS","TOOLS","LANGUAGES","HP"];
+  const values=["Save bonus","Bow","Compass","Elvish","30"];
   render(<ReadingView exceptions={[]} reading={{
     evidence:{spans:fields.map((field,i)=>({id:String(i),page:1,text:values[i],locator:{field}}))},
     interpretation:{links:[],unresolved:[],entries:fields.map((label,i)=>({
@@ -743,7 +743,7 @@ it("uses passage headings for repeated PDF fields and spaces fallback labels",as
   fireEvent.click(screen.getByText(/Other fields/));
   await screen.findByText("Save Modifiers");
   expect(screen.queryByText("ProficienciesLang")).toBeNull();
-  ["Save Modifiers","Weapons","Tools","Languages"].forEach((label,i)=>{
+  ["Save Modifiers","Weapons","Tools","Languages","HP"].forEach((label,i)=>{
     fireEvent.click(screen.getByText(label));
     expect(screen.getByText(values[i])).toBeVisible();
   });

@@ -189,7 +189,7 @@ export function ReadingView({reading,exceptions,decisions}:Omit<Preview,"reading
     const only=items.length===1?items[0]:undefined;
     const field=only&&fieldName(only);
     if(only&&field&&g.label.trim()&&g.label!==only.label&&only.roles.includes("passage")){
-      const heading=/^[A-Z]+$/.test(g.label)?g.label[0]+g.label.slice(1).toLowerCase():g.label;
+      const heading=/^[A-Z]{5,}$/.test(g.label)?g.label[0]+g.label.slice(1).toLowerCase():g.label;
       return <section key={g.id}>{row(only,heading)}</section>;
     }
     return <section key={g.id}>
