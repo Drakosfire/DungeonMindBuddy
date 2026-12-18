@@ -2,7 +2,8 @@
 from contextlib import contextmanager
 from datetime import datetime
 import re
-from html import unescape
+
+from markdown_it import MarkdownIt
 from uuid import UUID
 
 from psycopg import errors
@@ -12,11 +13,20 @@ from application_state.errors import ApplicationStateConflictError, ApplicationS
 from application_state.media import _read
 
 
+def _references(markdown):
+    if not markdown or ("dmb" not in markdown and "&" not in markdown):
+        return set()
+    # Resolve entities and reference-style destinations as the document writer does.
+    return {
+        UUID(match[1]) for token in MarkdownIt("commonmark").parse(markdown)
+        for child in token.children or [] if child.type == "image"
+        if (match := re.fullmatch(r"dmb-media:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", child.attrGet("src") or ""))
+    }
+
+
 def guard_links(conn, markdown: str) -> None:
-    if "dmb" not in markdown and "&#" not in markdown:
-        return
-    for raw in sorted(set(re.findall(r"dmb-media:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", unescape(markdown)))):
-        guard_asset(conn, UUID(raw))
+    for asset_id in sorted(_references(markdown)):
+        guard_asset(conn, asset_id)
 
 
 def guard_asset(conn, asset_id: UUID) -> None:
@@ -35,23 +45,38 @@ def _check_links(conn, row):
     world = owner.removeprefix("hosted_world:") if owner.startswith("hosted_world:") else None
     link = str(aid)
     docs = conn.execute("""
-        SELECT w.kind, w.title, w.world_id, w.status FROM content.work_object w
+        SELECT w.kind, w.title, w.world_id, w.status, r.markdown, c.markdown FROM content.work_object w
         LEFT JOIN content.work_revision r ON r.work_revision_id=w.current_revision_id
         LEFT JOIN content.working_copy c ON c.work_object_id=w.work_object_id
         WHERE strpos(r.markdown,%s)>0 OR strpos(c.markdown,%s)>0
-        ORDER BY w.title LIMIT 5
+        OR strpos(r.markdown,'&')>0 OR strpos(c.markdown,'&')>0
+        ORDER BY w.title
     """, (link, link)).fetchall()
     uses = []
-    for kind, title, wid, status in docs:
+    for kind, title, wid, status, saved, draft in docs:
+        if aid not in _references(saved) and aid not in _references(draft):
+            continue
         name = {"plan": "Adventure", "runbook": "Runbook"}.get(kind, "Build")
         if not world or wid == world:
             name += f' “{title}”' + (" (Trash)" if status == "discarded" else "")
         uses.append(name)
+        if len(uses) == 5:
+            break
+    runs = conn.execute("""
+        SELECT run_id, markdown FROM play.run_edition_revision
+        WHERE strpos(markdown,%s)>0 OR strpos(markdown,'&')>0
+        UNION ALL
+        SELECT run_id, r.markdown FROM play.run p
+        JOIN content.work_revision r ON r.work_revision_id=p.playable_work_revision_id
+        WHERE strpos(r.markdown,%s)>0 OR strpos(r.markdown,'&')>0
+    """, (link, link))
+    for run_id, source in runs:
+        if aid in _references(source):
+            uses.append(f"Play run {run_id}")
+            break
     for location, query, value in (
         ("Graph entity", "SELECT entity_id FROM media.graph_depiction WHERE asset_id=%s", aid),
         ("Map entity", "SELECT entity_id FROM media.map_publication WHERE asset_id=%s", aid),
-        ("Play run", "SELECT run_id FROM play.run_edition_revision WHERE strpos(markdown,%s)>0", link),
-        ("Play run", "SELECT run_id FROM play.run p JOIN content.work_revision r ON r.work_revision_id=p.playable_work_revision_id WHERE strpos(r.markdown,%s)>0", link),
         ("Statblock", "SELECT statblock_id FROM mechanics_revision.operation WHERE state <> 'refused' AND strpos(payload::text,%s)>0", str(aid)),
         ("Variant portrait", "SELECT intent#>>'{base,statblock_id}' FROM agent.conversation_variant_portrait WHERE refusal IS NULL AND intent->>'portrait_asset_id'=%s", str(aid)),
         ("Build image preparation", "SELECT action_id FROM agent.build_proposal WHERE payload->>'schema_version'='dmb_build_image_preparation_v2' AND payload->>'asset_id'=%s", str(aid)),
