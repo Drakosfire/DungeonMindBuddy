@@ -89,6 +89,37 @@ it("refuses mismatched or incomplete receipts", () => {
     expect(() => decodeDiscussion(delivery,{...s,...change})).toThrow();
 });
 
+it("checks question identity, ownership, links and transitions on delivery and recovery",()=>{
+  const {saved_turn:s}=fixture();
+  const question={question_turn:turn,surfaces:["plan"],mode:"choose",prompt:"Who?",preview:"Watcher",
+    consequence:"Link the watcher.",choices:[{name:"Elira",kind:"person",detail:"",key,
+      view:{path:"/graph",parameter:"node",id:"elira"}}]};
+  const reply={...s,user_question:question,provenance:{...s.provenance,capability_reply:true}};
+  expect(decodeDiscussion(delivery,reply).user_question).toEqual(question);
+  for (const change of [{provenance:s.provenance},{previous_question:"other"},{previous_question:turn},
+      {user_question:{...question,question_turn:key}},{status:"failed"},{user_question:null},
+      {user_question:{...question,choices:[{...question.choices[0],view:{path:"//elsewhere",parameter:"node",id:"x"}}]}},
+      {saved_passage:{turn_id:key,document_id:conversation,title:"Watch"}}])
+    expect(()=>decodeDiscussion(delivery,{...reply,...change})).toThrow();
+  const answered={...delivery,baseline:{...baseline,question_answer:{question_turn:key,action:"cancel" as const}}};
+  expect(()=>decodeDiscussion(answered,{...reply,previous_question:conversation})).toThrow();
+});
+
+it.each(["effect","question","passage"])("requires an answer transition on %s delivery and exact lookup",async kind=>{
+  const {saved_turn:s}=fixture();
+  const answered={...delivery,baseline:{...baseline,question_answer:{question_turn:key,action:"apply" as const}}};
+  const receipt=kind==="effect" ? {...s,provenance:{...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn},
+    graph_write_receipt:{node_id:"person",assertion_id:"edge"}} :
+    {...s,provenance:{...s.provenance,capability_reply:true},...(kind==="question" ?
+      {user_question:{question_turn:turn,surfaces:["plan"],mode:"search",prompt:"Who?",preview:"Watcher",consequence:"",choices:[]}} :
+      {saved_passage:{turn_id:turn,document_id:conversation,title:"Watch",change:{before:"Old",after:"New"}}})};
+  expect(decodeDiscussion(answered,{...receipt,previous_question:key}).previous_question).toBe(key);
+  expect(()=>decodeDiscussion(answered,receipt)).toThrow("Missing question transition");
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:receipt});
+  await expect(readDiscussion(answered,current,new AbortController().signal)).rejects.toThrow("Missing question transition");
+  expect(apiFetch).not.toHaveBeenCalled();
+});
+
 it("refuses conflicting action receipts and unrelated operation roots",()=>{
   const {saved_turn:s}=fixture();
   const provenance={...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn};

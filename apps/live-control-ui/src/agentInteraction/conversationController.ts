@@ -1,5 +1,9 @@
 import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from "../api/types";
 
+type Answer = Readonly<NonNullable<Baseline["question_answer"]>>;
+export class QuestionUnavailable extends Error {
+  constructor(readonly reason:"stale"|"denied") { super(reason); }
+}
 type Baseline = WorldConversationSubmission["conversation_baseline"];
 export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" | "expected_pointer_revision">>;
 export type Origin = Readonly<{surface: import("../api/types").DiscussionSurface; instance: string}>;
@@ -8,6 +12,7 @@ export type Message = Readonly<{
   text: string;
   origin: Origin;
   observedReply: string | null;
+  questionAnswer?: Answer;
 }>;
 export type SavedReply = Readonly<{
   world: string;
@@ -20,12 +25,15 @@ export type SavedReply = Readonly<{
   origin: Origin;
   text: string;
   answer: string | null;
+  user_question?: import("../api/conversationLibraryApi").UserQuestion;
+  previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   saved_passage?: import("../api/types").SavedPassageLink;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
+  questionFailure?: QuestionUnavailable["reason"];
   saved?: SavedReply;
   preview?: string;
   memoryOnly?: boolean;
@@ -38,6 +46,16 @@ export type DraftReader = Readonly<{
   current: (origin: Origin) => boolean;
   read: () => {title:string; text:string; selection:string; truncated:boolean} | null;
 }>;
+export function questionState(rows:readonly Row[], turn:string) {
+  let pending = false;
+  for (const row of rows) {
+    if (row.saved?.previous_question === turn) return "retired";
+    if (row.questionAnswer?.question_turn !== turn) continue;
+    if (row.questionFailure === "stale") return "retired";
+    if (row.observation !== "cancelled" && row.observation !== "settled") pending = true;
+  }
+  return pending ? "pending" : "available";
+}
 export type Delivery = Readonly<{
   draftReader?: DraftReader;
   account: string;
@@ -163,7 +181,8 @@ export function createConversation(
     clearDeadline(key);
     const abort = new AbortController();
     active = {key, abort, timer:setTimeout(() => uncertain(key), timeoutMs)};
-    const baseline = {...thread, observed_reply_id:thread.expected_active_conversation_id ? observedReply : null};
+    const baseline = {...thread, ...(row.questionAnswer && {question_answer:row.questionAnswer}),
+      observed_reply_id:thread.expected_active_conversation_id ? observedReply : null};
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
     try {
@@ -174,8 +193,12 @@ export function createConversation(
           replace({...current, preview});
         });
       if (reply.key !== key || !reconcile(reply)) uncertain(key);
-    } catch {
-      uncertain(key);
+    } catch (error) {
+      if (error instanceof QuestionUnavailable && row.questionAnswer && active?.key === key && !disposed) {
+        release(key);
+        replace({...row, observation:"settled", questionFailure:error.reason});
+        queueMicrotask(pump);
+      } else uncertain(key);
     }
   }
 
@@ -196,11 +219,14 @@ export function createConversation(
       queueMicrotask(pump);
       return true;
     },
-    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader) {
+    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader, answer?: Answer) {
       if (disposed || !text.trim()) return null;
+      if (answer && (!observedReply || !thread?.expected_active_conversation_id
+        || questionState(rows,answer.question_turn) !== "available")) return null;
       const key = clientKey();
-      const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued"};
-      if (reader) readers.set(key,reader);
+      const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+        ...(answer && {questionAnswer:Object.freeze({...answer})})};
+      if (reader && !answer) readers.set(key,reader);
       deadlines.set(key, setTimeout(() => {
         deadlines.delete(key);
         if (!disposed && rows.find(item => item.key === key)?.observation === "queued")

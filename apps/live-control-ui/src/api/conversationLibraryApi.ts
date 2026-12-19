@@ -67,7 +67,8 @@ export interface UserQuestion {
   choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string}}[]
 }
 
-function validQuestion(question: UserQuestion, turn: string): boolean {
+export function validQuestion(value: unknown, turn: string): value is UserQuestion {
+  const question = value as UserQuestion
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
   return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])

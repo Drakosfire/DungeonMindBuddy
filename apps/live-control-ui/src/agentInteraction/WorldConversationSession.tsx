@@ -1,5 +1,7 @@
 import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
+import {ConversationQuestion} from "./ConversationQuestion";
+import {questionState} from "./conversationController";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
@@ -177,7 +179,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage">;
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage"|"user_question">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
@@ -245,6 +247,11 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
             graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}
+        {item.status === "completed" && observedReply && pointer?.expected_active_conversation_id === item.conversation
+          && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
+          <ConversationQuestion disabled={questionState(rows,id) === "pending"}
+            askUser={{world,question:item.result.user_question,
+              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)}}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
