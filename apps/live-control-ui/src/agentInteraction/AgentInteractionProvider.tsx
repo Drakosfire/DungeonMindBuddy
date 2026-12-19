@@ -166,6 +166,10 @@ function revalidateLeasedToolProjection(
   );
   if (!descriptor) return null;
 
+  const prior = leased.projection.retained;
+  const retained = prior && revalidateLeasedToolProjection(publication, {
+    surfaceToken: leased.surfaceToken, launchingToolId: prior.toolId, projection: prior.projection,
+  });
   return {
     surfaceToken: leased.surfaceToken,
     launchingToolId: tool.id,
@@ -174,6 +178,7 @@ function revalidateLeasedToolProjection(
       key: projectionId,
       size: descriptor.preferredSize,
       title: tool.label,
+      ...(prior && retained ? {retained:{toolId:prior.toolId, projection:retained.projection}} : {}),
     },
   };
 }
@@ -547,13 +552,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
 
   const currentSurfaceToken = leaseBundle?.snapshot.token ?? null;
 
-  const close = useCallback(() => {
-    const capturedToken = currentSurfaceToken;
-    const bundle = leaseBundleRef.current;
-    if (!surfaceTokenGuard(capturedToken, bundle)) return;
-    clearSelectedProjection();
-  }, [clearSelectedProjection, currentSurfaceToken]);
-
   const openToolFromEffectivePublication = useCallback(
     (toolId: string): boolean => {
       const capturedToken = currentSurfaceToken;
@@ -573,6 +571,15 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
       if (!descriptor) return false;
 
       const activeToken = bundle!.snapshot.token;
+      const previous = leasedActiveRef.current;
+      // Only a Play ruling can cover a running encounter. Resolve both tools
+      // through the current lease, including on return after dismissal.
+      const retainToolId = publication.surfaceId === 'play' && toolId === 'rules-lookup' ? 'combat' : null;
+      const retained = previous?.surfaceToken === activeToken && retainToolId
+        ? previous.launchingToolId === retainToolId && previous.projection.kind === "tool"
+          ? {toolId:retainToolId, projection:previous.projection}
+          : previous.launchingToolId === tool.id ? previous.projection.retained : undefined
+        : undefined;
       const next: LeasedActiveProjection = {
         surfaceToken: activeToken,
         launchingToolId: toolId,
@@ -581,6 +588,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
           key: projectionId,
           size: descriptor.preferredSize,
           title: tool.label,
+          ...(retained ? {retained} : {}),
         },
       };
       leasedActiveRef.current = next;
@@ -591,6 +599,15 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     },
     [currentSurfaceToken],
   );
+
+  const close = useCallback(() => {
+    const capturedToken = currentSurfaceToken;
+    const bundle = leaseBundleRef.current;
+    if (!surfaceTokenGuard(capturedToken, bundle)) return;
+    const retained = leasedActiveRef.current?.projection.retained;
+    if (retained && openToolFromEffectivePublication(retained.toolId)) return;
+    clearSelectedProjection();
+  }, [clearSelectedProjection, currentSurfaceToken, openToolFromEffectivePublication]);
 
   const openTool = useCallback(
     (toolId: string): boolean => openToolFromEffectivePublication(toolId),

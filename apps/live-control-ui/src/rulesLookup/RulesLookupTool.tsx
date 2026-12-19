@@ -25,9 +25,17 @@ function validatePacket(packet: RulesLookupPacket, corpus: string) {
     throw new Error('The rules evidence did not match this source.');
   }
 }
-export default function RulesLookupTool() {
+export type RulesMemory = {current: {
+  epoch: number; worldId?: string; corpus: string; question: string; packet: RulesLookupPacket | null;
+} | null};
+
+export default function RulesLookupTool({memory}: {memory?: RulesMemory} = {}) {
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : undefined;
+  return <RulesSession key={JSON.stringify([worldId, !!memory])} worldId={worldId} memory={memory} />;
+}
+
+function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory}) {
   const [catalog, setCatalog] = useState<RulesCatalog | null>(null);
   const [corpus, setCorpus] = useState('');
   const [question, setQuestion] = useState('');
@@ -73,11 +81,24 @@ export default function RulesLookupTool() {
             || typeof item.coverage !== 'string' || item.coverage.length > 1000
             || typeof item.ruleset_id !== 'string' || !/^[a-z0-9_]{1,80}$/.test(item.ruleset_id)
             || !Number.isSafeInteger(item.unit_count) || item.unit_count! < 1 || item.unit_count! > 10000)))) throw new Error('The rules source catalog is invalid.');
-      setCatalog(value); setCorpus(value.sources.find(item => item.available)?.corpus ?? '');
+      const last = memory?.current;
+      const remembered = last && last.epoch === getNativeGraphAccessGeneration() && last.worldId === worldId
+        && value.sources.find(item => item.available && item.corpus === last.corpus);
+      setCatalog(value);
+      setCorpus((remembered || value.sources.find(item => item.available))?.corpus ?? '');
+      if (remembered && last) {
+        setQuestion(last.question);
+        if (last.packet?.ruleset_id === remembered.ruleset_id) setPacket(last.packet);
+      } else if (memory) setQuestion('');
     }).catch(reason => failed(action, reason, 'Rules sources unavailable.'))
       .finally(() => { if (action.ownerCurrent()) setBusy(false); });
     return retire;
-  }, [retry, worldId]);
+  }, [retry, worldId, memory]);
+  useLayoutEffect(() => {
+    if (memory && catalog && corpus && accessEpoch.current === getNativeGraphAccessGeneration()) {
+      memory.current = {epoch:accessEpoch.current, worldId, corpus, question, packet};
+    }
+  }, [catalog, corpus, memory, packet, question, worldId]);
   // Access loss retires visible private evidence immediately, not only on the next request.
   useLayoutEffect(() => {
     const changed = () => { const next = getNativeGraphAccessGeneration(); if (next === accessEpoch.current) return; accessEpoch.current = next; retire(); setCatalog(null); setCorpus(''); setPacket(null); setPassage(null); setBusy(false); setError('Access changed. Reload rules sources.'); };
@@ -114,7 +135,7 @@ export default function RulesLookupTool() {
   }
   const selected = catalog?.sources.find(item => item.corpus === corpus);
   return <section aria-label="Rules lookup">
-    <h2>Rules Lookup</h2>
+    <h2>{memory ? 'Rules Lawyer' : 'Rules Lookup'}</h2>
     <p>Find source text to support a ruling.</p>
     {error && <p role="alert">{error}</p>}
     {!catalog && !busy && <button type="button" onClick={() => setRetry(value => value + 1)}>Reload rules sources</button>}
@@ -125,7 +146,7 @@ export default function RulesLookupTool() {
       </select></label>
       <p>{selected?.coverage ?? 'No rules source is available.'}</p>
       <form onSubmit={event => { event.preventDefault(); if (corpus && question.trim() && !busy) void search(); }}>
-        <label>Rules question <textarea value={question} maxLength={800} onChange={event => { retire(); setQuestion(event.target.value); setPacket(null); setPassage(null); setError(null); setBusy(false); }} /></label>
+        <label>Rules question <textarea autoFocus={!!memory} value={question} maxLength={800} onChange={event => { retire(); setQuestion(event.target.value); setPacket(null); setPassage(null); setError(null); setBusy(false); }} /></label>
         <button type="submit" disabled={busy || !corpus || !question.trim()}>Look up rules</button>
       </form>
     </>}

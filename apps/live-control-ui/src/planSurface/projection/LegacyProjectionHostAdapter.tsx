@@ -304,6 +304,10 @@ export function LegacyProjectionHostAdapter() {
     return {};
   }, [policy]);
 
+  const covered = active?.retained?.projection;
+  const retained = covered ? resolveProjectionCatalog({
+    projectionId: covered.key, active: covered, bindings: runtimeBindings,
+  }) : null;
   const onNavigate = useCallback(
     (itemId: string) => {
       if (policy.kind === "legacy-plan-or-ingest") {
@@ -366,6 +370,7 @@ export function LegacyProjectionHostAdapter() {
         labels={hostLabels}
         theme={hostTheme}
         body={body}
+        retainedBody={retained?.status === "ready" ? retained.body : undefined}
         onNavigate={onNavigate}
         onClose={close}
         onExpand={expandContent}
