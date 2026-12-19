@@ -1,4 +1,4 @@
-"""Import shared SDK and runtime code after a surface opens, without constructing a client."""
+"""Import shared SDK and runtime code on hosted startup or surface entry, without constructing a client."""
 
 from importlib import import_module
 import logging

@@ -1421,12 +1421,23 @@ def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkey
 
 @pytest.mark.parametrize("hosted", [True, False])
 def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted):
+    from threading import Event, get_ident
     from unittest.mock import AsyncMock, Mock
     from application_state.agent_conversation import service
     from application_state.config import APPLICATION_STATE_DSN_ENV
     from apps.live_control_server import main
     from apps.live_control_server.routes import agent
-    from apps.live_control_server.services import build_jev_runtime, conversation_erasure
+    from apps.live_control_server.services import build_jev_runtime, conversation_erasure, conversation_warmup
+
+    started, release = Event(), Event()
+    threads = []
+
+    def warm():
+        threads.append(get_ident())
+        started.set()
+        assert release.wait(5)
+
+    monkeypatch.setattr(conversation_warmup, "_load", warm)
 
     monkeypatch.delenv(APPLICATION_STATE_DSN_ENV, raising=False)
     monkeypatch.setenv(DMS_API_ORIGIN_ENV, "https://example.invalid")
@@ -1439,6 +1450,14 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted)
     async def run():
         app = FastAPI()
         async with main.lifespan(app):
+            if hosted:
+                try:
+                    assert await asyncio.to_thread(started.wait, 3)
+                    assert len(threads) == 1 and threads[0] != get_ident()
+                finally:
+                    release.set()
+            else:
+                assert not started.is_set()
             request = Request({"type": "http", "app": app})
             slot = agent._execute_agent_turn(Mock(), request)
             if hosted:
