@@ -1424,3 +1424,68 @@ def test_world_content_stamp_checks_run_edition_images(stamp_dsn):
     with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
         with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
             world_content_stamp(conn, binding)
+
+
+def test_world_image_structured_references(application_state_dsn):
+    from uuid import uuid4
+    from psycopg.types.json import Jsonb
+    from application_state import media
+    from application_state.agent_conversation import AgentConversationService, conversation_drafts
+    from application_state.agent_conversation.types import TurnResult, TurnSubmission
+    from application_state.media_deletion import check_foreign_image_links
+    from tests.application_state.test_agent_conversation_service import _new, _provenance, _submitted_intent
+    from tests.application_state.test_mechanics_revisions_postgres import intent
+    from tests.integration.test_media_catalog_postgres import png
+
+    image = str(media.stage_image(png(), "hosted_world:reviewed", {})["asset_id"])
+    account = str(media.stage_image(png(), "subject:owner", {})["asset_id"])
+    chat = AgentConversationService()
+    world = "turn-world"
+    cid = _new(chat, world, expected_revision=0).conversation_id
+    accepted = chat.accept_turn(TurnSubmission(
+        world_id=world, conversation_id=cid, idempotency_key=uuid4(), expected_conversation_revision=1,
+        user_text="Draft", provenance=_provenance(world), submitted_intent_v1=_submitted_intent(world, "Draft"),
+    ))
+    turn = chat.begin_turn(world, cid, accepted.turn_id, expected_revision=1)
+    chat.complete_turn(TurnResult(world_id=world, conversation_id=cid, turn_id=turn.turn_id,
+                                  expected_revision=turn.revision, assistant_text="Draft"))
+    with psycopg.connect(application_state_dsn) as conn:
+        def blocked():
+            with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+                check_foreign_image_links(conn, "reviewed")
+
+        action = uuid4()
+        payload = dict(action_id=str(action), reservation={}, revision=1, state="ready",
+                       request_fingerprint="a"*64, schema_version="dmb_build_image_preparation_v2", asset_id=image)
+        conn.execute("""INSERT INTO agent.build_proposal
+            (action_id,world_id,conversation_id,idempotency_key,revision,payload)
+            VALUES (%s,%s,%s,%s,1,%s)""", (action, world, cid, action, Jsonb(payload)))
+        blocked()
+        conn.execute("UPDATE agent.build_proposal SET payload=%s WHERE action_id=%s",
+                     (Jsonb(dict(payload, asset_id=account)), action))
+        check_foreign_image_links(conn, "reviewed")
+
+        conversation_drafts.create_draft(conn, world_id=world, conversation_id=cid, turn_id=turn.turn_id,
+                                         markdown="Draft")
+        review = uuid4()
+        conn.execute("""INSERT INTO agent.conversation_variant_review
+            (review_id,turn_id,revision,definition,base_locator) VALUES (%s,%s,1,'{}','{}')""", (review, turn.turn_id))
+        conn.execute("""INSERT INTO agent.conversation_variant_portrait
+            (operation_id,review_id,intent,append_request) VALUES (%s,%s,%s,'{}')""",
+                     (uuid4(), review, Jsonb({"portrait_asset_id": image})))
+        blocked()
+        conn.execute("UPDATE agent.conversation_variant_portrait SET refusal='declined' WHERE review_id=%s", (review,))
+        check_foreign_image_links(conn, "reviewed")
+
+        record = intent()
+        body = record.model_dump(mode="json", by_alias=True)
+        body["request_body"]["accepted_through"]["buddy_portrait_asset_id"] = image
+        conn.execute("""INSERT INTO mechanics_revision.operation
+            (operation_id,world_id,draft_id,statblock_id,state,created_at,payload)
+            VALUES (%s,%s,%s,%s,%s,now(),%s)""", (record.operation_id, record.world_id,
+            record.draft_id, record.base.statblock_id, body["state"], Jsonb(body)))
+        blocked()
+        body["state"] = "refused"
+        conn.execute("UPDATE mechanics_revision.operation SET state='refused',payload=%s WHERE operation_id=%s",
+                     (Jsonb(body), record.operation_id))
+        check_foreign_image_links(conn, "reviewed")
