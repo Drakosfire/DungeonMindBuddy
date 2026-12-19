@@ -472,6 +472,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/graph-preview/extraction-runs/{run_id}"): access.resolve_hosted_exact_extraction_read,
             ("GET", "/api/live/world-workspace/trash"): HOSTED_WORLD_SCOPE_RESOLVERS[("GET", "/api/live/world-workspace/trash")],
             ("GET", "/api/live/rules/catalog"): access.resolve_hosted_rules_lookup,
+            ("GET", "/api/live/rules/books"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/query"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/passages/{citation_id}"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/plan-view"): access.resolve_hosted_plan_world_context,
@@ -9085,3 +9086,15 @@ def test_conversation_admission_without_world_hydration(monkeypatch, submit, dyn
         verify()
     assert admission.call_count == 2
     assert owner.call_count == (0 if dynamic else 2)
+
+
+def test_published_rules_catalog_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules
+    path = "/api/live/rules/books?world_id=managed"
+    monkeypatch.setattr(published_rules, "catalog", lambda: {"books": []})
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&world_id=foreign").status_code == 403
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"books": []}
