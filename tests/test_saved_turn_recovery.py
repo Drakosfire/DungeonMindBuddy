@@ -600,8 +600,14 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
             node_id="witness", assertion_id="witness-at-tower"))
 
     monkeypatch.setattr(commands, "execute", execute)
-    assert chat.client.post(TURN_URL, json=payload).status_code == 403
-    assert not writes
+    # A local GM has conversation access without the hosted write grant.
+    # Exercise that identity through the governed harness, not this injected FakeRuntime.
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="player", subject="fixture", auth_method="hosted_owner"))
+    denied = chat.client.post(TURN_URL, json=payload)
+    assert denied.status_code == 403, denied.text[:300]
+    assert not writes and not chat.runtime.invocations
+    assert _status(chat.client, chat.world, key).json() == {"status": "unseen"}
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
         role="gm", subject="fixture", auth_method="hosted_owner"))
     if interrupted:

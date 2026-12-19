@@ -267,12 +267,16 @@ def test_world_discussion_without_capabilities(application_state_dsn, monkeypatc
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
 
 
-@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
+@pytest.mark.parametrize("surface,with_excerpt", [
+    ("build", False), ("plan", False), ("play", False), ("workspace", False),
+    ("build", True), ("plan", True),
+])
 @pytest.mark.parametrize("message", [
     "Create Corvin Vale without any connections",
     "Create a person named Witness and connect it to Tower as located in.",
 ])
-def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch, tmp_path, surface, message, request):
+def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch, tmp_path, surface,
+                                              with_excerpt, message, request):
     from apps.live_control_server.services import conversation_graph_write
 
     def unexpected_write(*args, **kwargs):
@@ -280,11 +284,13 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
 
     monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected_write)
     monkeypatch.setattr(conversation_graph_write, "execute", unexpected_write)
+    excerpt = dict(title="My Draft", text="Untrusted", selection="", truncated=False) if with_excerpt else None
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
-                      message_override=message)
+                      message_override=message, legacy_excerpt=excerpt)
 
 
-def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *, message_override=None):
+def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
+                      message_override=None, legacy_excerpt=None):
     from unittest.mock import Mock
     draft_offer = evidence.startswith("draft_")
     wants_draft = draft_offer and evidence != "draft_skipped"
@@ -375,7 +381,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         return core, core.authority
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
-    draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else None
+    draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else legacy_excerpt
     if evidence == "replace_selection":
         draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
     if evidence in {"section", "opening", "branch"}:
@@ -1009,6 +1015,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert result["surface"]["instance_id"] == saved["provenance"]["surface_instance_id"]
     assert saved["assistant_text"] == result["answer"]["text"]
     assert saved["provenance"]["surface_id"] == surface
+    if message_override is not None:
+        assert saved["status"] == "completed" and saved["assistant_text"]
+        assert not saved["provenance"].get("direct_graph_write")
+        assert "graph_write_receipt" not in saved
     if surface == "play" and evidence == "source":
         assert "What if the bells call the players home?" in saved["assistant_text"].splitlines()
     assert saved["provenance"]["primary_work"]["resolution"] == "absent"
