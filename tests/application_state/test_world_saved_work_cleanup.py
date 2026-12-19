@@ -291,3 +291,29 @@ def test_publication_journals_exclude_claim_and_retire_with_parent(work):
     with psycopg.connect(dsn) as conn:
         for table in tables:
             assert not conn.execute(f"SELECT FROM ingest.{table} WHERE work_id=%s", (key,)).fetchone()
+
+
+def test_statement_proposals_follow_world_cleanup_and_rollback(work):
+    dsn, *_ = work
+    with psycopg.connect(dsn) as conn:
+        conn.execute("""
+            INSERT INTO ingest.statement_proposal_operation(operation_id,owner,world_id,payload)
+            SELECT id,'owner',world,jsonb_build_object('operation_id',id,'owner','owner',
+                'intent',jsonb_build_object('managed_world_id',world))
+            FROM (VALUES (gen_random_uuid(),'reviewed'), (gen_random_uuid(),'other')) AS p(id,world)
+        """)
+    operation = _receipt(dsn)
+    with psycopg.connect(dsn) as conn, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        conn.execute("""UPDATE ingest.statement_proposal_operation
+                        SET payload=payload || '{"state":"completed"}' WHERE world_id='reviewed'""")
+    query = "SELECT world_id FROM ingest.statement_proposal_operation ORDER BY world_id"
+    with _guard() as (conn, binding):
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            remove_saved_work(conn, binding, operation)
+            assert conn.execute(query).fetchall() == [("other",)]
+        assert conn.execute(query).fetchall() == [("other",), ("reviewed",)]
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        remove_saved_work(conn, binding, operation)
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute(query).fetchall() == [("other",)]
