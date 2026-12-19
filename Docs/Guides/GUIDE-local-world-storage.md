@@ -270,6 +270,21 @@ The cleanup locks documents and revisions before rechecking cascading
 ingestion links. It removes layouts, drafts, metadata and connected Page
 records by World. A single statement removes heads and revision histories
 together, preserving the update fence. Retain first-save allocation IDs.
-Page removal emits deleted support records. The coordinator must account
-for and settle those records before commit. This helper alone cannot mark
+Ordinary Page removal emits deleted support records. Whole-World cleanup
+uses the transaction boundary below. This helper alone cannot mark
 a World complete, remove native or shared data, or enable a browser action.
+
+### APP 0264 document support retirement
+
+A World claim stops polling and completion of individual document support
+jobs. Already dispatched jobs recheck after taking the catalog lock.
+A write trigger also serializes support changes with the World claim.
+A verified terminal World transaction suppresses redundant Page withdrawal
+inserts. Ordinary Page deletion and PDF-only operations still reconcile.
+
+At commit, the deferred trigger rejects remaining documents, revisions,
+connected Page operations or revision processing work. It clears that
+World's support rows in the same transaction without granting the worker
+general DELETE access. On failure both the queue and journal roll back.
+This assumes native space removal has already been verified. Keep the
+other domains and external storage under their independent cleanup checks.
