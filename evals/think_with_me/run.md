@@ -39,6 +39,16 @@ For a saved related-page claim, inspect `related-citation-reopen.json` in the pr
 
 ### Offline saved-page audit
 
+For a complete development comparison, add `--browser-run /private/run` to each
+scorecard command. Use each arm’s own worker output. Require
+`browser_audit.unassisted_visible` before advancing. Review missing timings,
+assisted cases and both launcher counts separately. Missing browser evidence
+leaves visible delivery unproven even if the server saved the answer. The
+audit checks the six turn IDs restored before A07, the worker’s intervention
+records and each timing against the durable turn ID. It cannot establish
+answer quality or replace review of the effects journal. Older runs without
+turn-specific timing retain their original reports without this option.
+
 For development runs with saved-page ledger credit, add `--saved-pages /private/run` to the scorecard command. Use the worker output containing `recipe.json` and `group-*` folders. Keep the original inputs and reports. The additional audit checks positive A04 and B04 credits against the saved conversation, turn, fixture revision, segment and reopened byte ranges. A04 requires both complete ledger statements and B04 requires the wheel statement. Partial quotations that cannot prove these statements need separate adjudication. Never treat the audit as a substitute for judging what Buddy actually claimed.
 
 An empty audit means there were no positive credits to inspect. This option covers saved-page citations only. Native sources need their own readbacks. The default command preserves historical reports.
