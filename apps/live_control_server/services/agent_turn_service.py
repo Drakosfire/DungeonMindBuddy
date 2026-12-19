@@ -7704,6 +7704,7 @@ def execute_agent_turn(
     runtime: AgentRuntime | GovernedConversationRuntime | None = None,
     runtime_factory: Callable[[], AgentRuntime | GovernedConversationRuntime | None] | None = None,
     build_runtime_factory: Any | None = None,
+    idle_jev=None,
     conversation_service: AgentConversationService | None = None,
     trace_builder: AgentTurnTraceBuilder | None = None,
     operator_subject: str | None = None,
@@ -9074,6 +9075,7 @@ def execute_agent_turn(
                     selected_runtime = (build_runtime_factory or PreparedBuildJevRuntime()).create()
                 elif default_plan_jev:
                     selected_runtime = default_plan_jev_runtime()
+                    selected_runtime.idle_jev = idle_jev
                 elif request.surface.surface_id == "play" and native_surface_sources:
                     selected_runtime = default_play_pi_runtime()
                 else:

@@ -36,6 +36,7 @@ def _destination_unavailable():
 
 
 class PlanJevHarness(GovernedConversationRuntime):
+    idle_jev = None
     delivery_failure_suffix = "jev_delivery_failure"
     descriptor = AgentRuntimeDescriptor('buddy-plan-pi','generationengine','pi-plan-one-writer','graph')
 
@@ -48,7 +49,13 @@ class PlanJevHarness(GovernedConversationRuntime):
         try:
             from .conversation_opening import Opening
             opening = Opening(dispatch.adapter, calls) if getattr(dispatch.parent.intent_opening, "capabilities", ()) else None
-            asyncio.run(dispatch.run(transport=self.decision_transport, api_key=self.decision_api_key, opening=opening))
+            def decide(transport):
+                return dispatch.run(transport=transport, api_key=self.decision_api_key, opening=opening)
+
+            if self.idle_jev is not None and self.decision_transport is None and self.decision_api_key is None:
+                self.idle_jev.run(decide)
+            else:
+                asyncio.run(decide(self.decision_transport))
         finally:
             if dispatch.call is not None:
                 calls.append(dispatch.call)

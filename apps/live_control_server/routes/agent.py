@@ -2704,6 +2704,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
                 request.app.state, "agent_turn_runtime", None
             ),
             conversation_service=service,
+            idle_jev=getattr(getattr(request.app, "state", None), "idle_jev", None),
             build_runtime_factory=getattr(getattr(request.app, "state", None), "build_jev_runtime_factory", None),
             trace_builder=trace,
             operator_subject=principal.subject,

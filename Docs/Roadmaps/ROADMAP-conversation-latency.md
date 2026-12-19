@@ -1454,3 +1454,15 @@ TCP connection, TLS and body upload separately from waiting for headers
 and finishing the response. Share the existing writer hook. Preserve
 any previous observer and retain only offsets on admitted attempts in
 private logs. Check interrupts, vetoes, hook cleanup and live timings.
+
+### Reuse the hosted Adventure routing connection
+
+On #7736 dispatch through TLS took 87/83/69/66/82 ms. Waiting for
+headers after upload took 451/267/242/203/206 ms. Keep one idle HTTP
+transport on its own event loop per hosted app for Plan opening scope
+decisions. Recreate the SDK client, authorization gate and task context
+per call. Keep the original worker thread and use independent connections
+on contention. Discard the runner on failure or unfinished tasks and close
+it at shutdown. Leave injected clients and other surfaces unchanged.
+Check real socket reuse, per-call denial, cookies, shutdown and production
+timing. Missing connection events alone cannot establish a speedup.

@@ -632,6 +632,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     if dms_http_client is not None:
         from apps.live_control_server.services import conversation_warmup
         from application_state.agent_conversation.service import IdleTurnConnection
+        from apps.live_control_server.services.idle_jev import IdleJev
+        _application.state.idle_jev = IdleJev()
         _application.state.idle_turn_connection = IdleTurnConnection()
         # An in-flight refresh must not replace the worker's warmed SQL session.
         _application.state.idle_history_connection = IdleTurnConnection()
@@ -643,6 +645,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         if dms_http_client is not None:
+            await asyncio.to_thread(_application.state.idle_jev.close)
+            _application.state.idle_jev = None
             _application.state.idle_turn_connection.close()
             _application.state.idle_turn_connection = None
             _application.state.idle_history_connection.close()
