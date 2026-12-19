@@ -1571,6 +1571,7 @@
       "tests/test_rules_build_input.py",
       "tests/test_rules_build_parent.py",
       "tests/test_rules_capability_policy.py",
+      "tests/test_published_rules.py",
       "tests/test_rules_lookup.py",
       "tests/test_rules_lookup_broker.py",
       "tests/test_rules_only_parent.py",
