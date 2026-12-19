@@ -263,3 +263,12 @@ leases by rejecting the attempt before native deletion. Expired leases
 can be retired. Skip claimed Worlds during visual queue maintenance and
 dispatch. Serialize native map publication through its final APP write.
 The provider receipt and local cleanup path remain separate delivery work.
+
+### D4 · Foreign image references
+
+For Worlds with hosted images, review foreign Build preparations, variant
+and statblock portraits, saved revisions, working copies and Adventure
+editions before consent and under the confirmation lock. Stream Markdown
+candidates once for the set and parse them as the writer does, including
+reference destinations, escapes and entities. Keep private titles and
+content out of the blocker. Repeat the check before provider removal.

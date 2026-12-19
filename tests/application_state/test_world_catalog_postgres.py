@@ -1366,3 +1366,61 @@ def test_world_content_stamp_media_ownership(stamp_dsn):
         conn.execute("DELETE FROM media.storage WHERE asset_id=%s", (asset,))
         with pytest.raises(ApplicationStateConflictError, match="World image"):
             stamp()
+
+
+def test_world_content_stamp_protects_replayable_image_links(stamp_dsn):
+    from uuid import uuid4
+    from application_state import media
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.integration.test_media_catalog_postgres import png
+
+    for record in (_catalog().records[-1], _catalog().records[0]):
+        service.save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            return world_content_stamp(conn, binding)
+
+    image = media.stage_image(png(), "hosted_world:reviewed", {})["asset_id"]
+    account = media.stage_image(png(), "subject:owner", {})["asset_id"]
+    markup = f"![Tower][map]\n\n[map]: dmb-media:{str(image).replace('-', '&#45;')}"
+    with psycopg.connect(stamp_dsn, autocommit=True) as conn:
+        for world in ("reviewed", "elderwyld"):
+            doc = uuid4()
+            conn.execute("""INSERT INTO content.work_object
+                (work_object_id,kind,world_id,title,status,object_revision,created_at,updated_at)
+                VALUES (%s,'plan',%s,'private','active',1,now(),now())""", (doc, world))
+            conn.execute("""INSERT INTO content.working_copy
+                (work_object_id,markdown,content_sha256,working_copy_revision,updated_at)
+                VALUES (%s,%s,%s,1,now())""", (doc, markup, "a"*64))
+            if world == "reviewed":
+                stamp()
+        with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+            stamp()
+        conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
+                     (f"![Account](dmb-media:{account}) and `![Example](dmb-media:{image})`", doc))
+        stamp()
+        conn.execute("""INSERT INTO content.work_revision
+            (work_revision_id,work_object_id,world_id,revision_n,markdown,content_sha256,created_at)
+            VALUES (%s,%s,'elderwyld',1,%s,%s,now())""", (uuid4(), doc, markup, "a"*64))
+        with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+            stamp()
+
+
+def test_world_content_stamp_checks_run_edition_images(stamp_dsn):
+    from application_state import media
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_play_scene_edit_proposals import _insert_run, RUN_ID
+    from tests.integration.test_media_catalog_postgres import png
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    image = media.stage_image(png(), "hosted_world:reviewed", {})["asset_id"]
+    _insert_run(stamp_dsn)
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("UPDATE play.run_edition_revision SET markdown=%s WHERE run_id=%s",
+                     (rf"![Map](dmb\-media:{image})", RUN_ID))
+    with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+            world_content_stamp(conn, binding)
