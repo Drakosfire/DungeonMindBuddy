@@ -248,10 +248,15 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     assert intent.discussion_scope == "anchored"
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
     (trace,) = [row for row in traces if row.get("jev_transport")]
-    for operation in ("enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
+    opening_steps = ("authorize_pending_build_opening_with_prompt", "enter_pending_app_page_sdk",
+                     "record_pending_app_controller_outcome")
+    for operation in (*opening_steps,
                       "record_pending_build_opening_intent", "record_build_requested_work_resolution"):
         step = next(row for row in trace["app_storage"] if row["operation"] == operation)
-        assert "turn_decode_validation" not in step["metrics"]
+        if operation in opening_steps:
+            assert "connection" not in step["metrics"]
+        if operation != "authorize_pending_build_opening_with_prompt":
+            assert "turn_decode_validation" not in step["metrics"]
         assert step["metrics"]["commit"]["count"] == 1
 
 

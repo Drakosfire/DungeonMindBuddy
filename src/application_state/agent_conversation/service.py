@@ -5331,7 +5331,7 @@ class AgentConversationService:
         guarded_prefix = (_pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='navigate')
                           or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='select')
                           or _pending_provider_checkpoint(owned, outcome.provider_attempt_id))
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
@@ -5552,7 +5552,7 @@ class AgentConversationService:
                 context_phase='select', prior_outcomes=('sdk_entered',))
             or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, prior_outcomes=('sdk_entered',))
         )
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
@@ -5801,7 +5801,7 @@ class AgentConversationService:
                 or retained[0] is runtime_view)):
             retained = None
         committed = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=retained)
             initial = turn.graph_context_receipt.assembled_input
