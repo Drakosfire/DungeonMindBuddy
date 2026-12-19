@@ -941,3 +941,62 @@ usefulness and fit of 2, intact constraints and no blind preference for
 control. Reject extra assignments on the draft or acknowledgment, lost
 roles on A08, regressions or unresolved grades. Apply the roadmap cost,
 replication and stop rules. No runtime change follows from this diagnosis.
+
+## Can writer guidance separate preparation from play?
+
+**Reject both variants and stop tuning this instruction.** Explicit roles
+changed the observed A03 answer. The GM could choose predictable narrow
+lanes or an unstable crossing and the players could sweep tendons away
+at the cost of worse footing. On A08 the same writer added preparation
+advice despite the exception for focused requests. Three group tasks left
+individual rescue decisions unclear. Both primary readers preferred the
+control on that turn in both trials.
+
+Use the fixed-delivery candidate report at 499e87f4ba9 and archived
+gpt-6-luna streaming requests for A03 B02 A08 B08, in that order.
+[Research PR 150](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+registers buddy-think-author-choice at 82dc6914 and
+buddy-think-author-choice-role at a7eb5d54. Both receipts completed with
+four control and four candidate wire pins. Alternate first arm starting
+with control in trial one and candidate in trial two. All four repeated
+control bodies were byte-identical. The sole request change was a newline
+and the following instruction appended to the original instructions.
+
+1. In open encounter design discussion, give the GM one concrete design choice by showing how two versions of a single feature would play differently.
+2. When developing an open encounter concept, distinguish what the GM can choose during preparation from what the party can choose during play. Offer the GM two ways to tune one feature and explain the effect of each on play. Skip this for focused requests about specific roles or wording.
+
+Resolve work4 to the saved card in the first A08 candidate. No limitations
+or requested detail gaps appeared. Two independent readers per trial
+saw opposite orders before grading. A third adjudicated the B02 split
+in trial one and the B08 split in trial two. These are writer preferences.
+
+| Trial | A03 | B02 | A08 | B08 |
+| --- | --- | --- | --- | --- |
+| One | Candidate | Candidate | Control | Tie |
+| Two | Candidate | Control | Control | Control |
+
+Trial one still assigned the choice to players. B02 and B08 retained
+the requested form in both trials. In trial two both primary readers
+graded A03 control 1/1 and candidate 2/2 for usefulness and fit. Both
+interpreted the approach as the alley. The reply could name it more
+clearly. On A08 they graded control 2/2 and candidate 1/1. They split on
+whether three jobs sufficed for five people. A third found insufficient
+roles in both, also disputing control usefulness. Retain this disagreement.
+The candidate still needed an explanation for why a house trying to
+rescue someone would drag the captive deeper.
+
+| Trial | Input | Cached within input | Output | Reasoning within output | Median provider ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One | 5391 → 5495 | 0 → 0 | 726 → 1230 | 123 → 685 | 1578 → 2024.5 |
+| Two | 5391 → 5603 | 3593 → 1042 | 746 → 1060 | 172 → 478 | 1568 → 1914.5 |
+
+All 16 requests returned the requested model with one attempt each.
+Billing unavailable. Median provider time rose 28% and 22%. In trial
+one A03 total tokens rose 22%, with 291 additional reasoning tokens.
+On A08 reasoning grew by 301 and 276 tokens respectively while the
+answers got shorter. In trial two A03 and A08 also had fewer cached
+input tokens than controls. These observations cannot isolate the timing
+cause. No browser timing, controller replay, effects, real GM votes,
+full development or transfer credit. Keep the failures for integrated
+review. Check who owns the next decision in the ordinary conversation
+before proposing a different mechanism.
