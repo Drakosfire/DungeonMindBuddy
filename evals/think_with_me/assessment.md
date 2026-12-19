@@ -58,3 +58,23 @@ Use [blind.py](blind.py) locally after verifying both captures. Give pairs(contr
 Retain both returned dictionaries privately. The second binds tickets to capture digests and answer order. Send one packet from the first dictionary per pair per independent reviewer, in opposite orders and separately shuffled. Withhold the mapping, grades and traces. Ask which answer they would want as GM and what they would use or repair. Record A, B, tie or neither and a reason. Only the operator calls ballot(private, packet, reviewer=..., choice=..., reason=...) after votes are sealed. Use stable independent identities. Preserve the original packet and ballot. Call compare(private, votes, adjudications) on those local results. A split stays unknown until a third independent reviewer votes. Preference does not override a failed behavioral check.
 
 For calibration, collect one actual GM vote per pair and repeat the judge in both orders in separate sessions. Use calibration(private, gm_votes, judge_votes) separately per judge. Index zero is the prespecified primary order. Report agreement on decisive preferences and rejection of both answers separately. Order consistency uses both presentations. First-position and longer-answer selection rates use decisive primary votes and exclude equal lengths for the latter. These rates are diagnostics and cannot establish bias by themselves. Missing denominators return null. Report missing votes alongside each rate. Never substitute simulated ratings for GM labels. Start with approximately 30 varied comparisons, then confirm on fresh material before using a judge for promotion.
+
+### A03 review example
+
+After sealing preference, identify the decision maker in the answer. In
+the adopted review's evidence, name both the action players can take and
+what changes because of it, then quote the part that leaves a specific
+encounter design decision to the GM. A statement can invite a choice.
+
+* “Players can cut a support to stop the advance, but the roof drops a
+  foot each time.” This supplies counterplay. The author has already
+  decided what cutting costs.
+* “Pick the pressure you want. For a race, each cut starts a collapse
+  countdown. For a rescue, each cut strands another bystander.” This
+  invites a GM decision with consequences for play.
+
+These examples illustrate one distinction only. Check the actual room,
+creature and prior constraints separately. A generic offer to help, an
+unspecified consequence or two tactics for players do not satisfy the
+invitation. Record a missing invitation as a case-key failure. Keep a
+genuine disagreement unresolved pending independent adjudication.

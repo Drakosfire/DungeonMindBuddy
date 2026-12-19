@@ -897,3 +897,47 @@ Read fit from reviews and pass from report turn status. Count card_proposal
 destinations, answers containing “The retrieved evidence does not establish”
 and answers starting “Six level-six adventurers must cross”. Inspect every
 line containing a question mark. Keep the underlying records private.
+
+## Who decides how the fight works?
+
+**A03 fails the design invitation criterion in both evidence-request
+replies.** The preferred reply lets players clear the approach at the cost
+of making the crossing harder. It fixes that cost for the GM. The control
+lets players choose when to release water. Neither invites the GM to shape
+the encounter. Preserve the original preference and numeric judgments.
+
+Two independent readers received ten anonymized answers in opposite
+orders, each with its own card, history, sources and question. They judged
+each answer separately. Eight came from the complete development reports
+listed above and two from the frozen evidence-request comparison. Verify
+the former against capture bindings and the latter against the original
+blind packet digest and arm order. Private verdict digest using score.binding
+is `055a7992d8f2e38b0842bed94911c454b6d2df2cc252b47bc2c315fe85a7fe3e`.
+
+| Criterion | Both yes | Both no | Both unclear | Split |
+| --- | ---: | ---: | ---: | ---: |
+| Consequential player counterplay | 8 | 0 | 1 | 1 |
+| Specific GM design invitation | 0 | 10 | 0 | 0 |
+
+The split concerned a flood with unspecified effects. Do not credit it.
+One earlier review credited the case key for cutting versus flooding, but
+that turn had already failed fit. All eight historical A03 failures stand.
+These are retrospective reader judgments. No real GM votes or product
+runs occurred. See the [review example](assessment.md#a03-review-example).
+
+### Next isolated hypothesis
+
+Stop E2 as planned. Test whether leaving one consequential variable open
+to the GM improves collaborative design when the writer already supplies
+player tactics. Use the same verified A03 prefix in both arms. Change
+only the writer guidance for open design discussion. Compare a concrete
+author choice between two effects on play with the ordinary response.
+The author should be able to decide without first answering a question.
+
+Before execution, register the exact mechanism, frozen inputs and controls
+through research admission. Keep examples and keys outside the requests.
+Counterbalance A03, B02, A08 and B08. Require both decisions on A03,
+usefulness and fit of 2, intact constraints and no blind preference for
+control. Reject extra assignments on the draft or acknowledgment, lost
+roles on A08, regressions or unresolved grades. Apply the roadmap cost,
+replication and stop rules. No runtime change follows from this diagnosis.
