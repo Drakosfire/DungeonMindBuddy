@@ -491,7 +491,7 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
             binding.assert_called_once()
 
 
-@pytest.mark.parametrize("case", ["warm", "already_warm", "denied", "app_error"])
+@pytest.mark.parametrize("case", ["warm", "already_warm", "mixed", "denied", "app_error"])
 def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -513,6 +513,10 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         "messages": [{"turn_id": str(turn), "revision": 2, "status": "completed",
                       "user_text": "synthetic-private-message", "provenance": {"surface_id": "build"}}],
     }
+
+    if case == "mixed":
+        page["messages"].insert(0, {"turn_id": str(uuid4()), "revision": 1, "status": "completed",
+                                    "user_text": "synthetic-private-message", "provenance": {"surface_id": "plan"}})
 
     from application_state.agent_conversation import service as sessions
 
@@ -536,10 +540,10 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
             return SimpleNamespace(active_conversation_id=conversation, revision=4)
 
     read = Mock(side_effect=read_page)
-    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock())
+    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock(), list_turns=Mock())
     snapshots = routes.OrderedDict()
-    if case == "already_warm":
-        snapshots[(world, conversation, 4, ((str(turn), 2, "completed"),))] = None
+    if case in {"already_warm", "mixed"}:
+        snapshots[(world, conversation, 4, tuple((row["turn_id"], row["revision"], row["status"]) for row in page["messages"]))] = None
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", snapshots)
     monkeypatch.setattr(routes.library, "read_active_messages", read)
     monkeypatch.setattr(routes, "_verified_world_id", verify_world)
@@ -579,27 +583,33 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         fetch = receipt["app_storage"]["active_message_app_read"]["history_message_fetch"]
         assert (fetch["count"], fetch["failures"]) == (1, int(case == "app_error"))
 
-    if case in {"warm", "already_warm"}:
+    if case in {"warm", "already_warm", "mixed"}:
         assert response.status_code == 200 and response.json() == page
-        assert receipt["rows"] == 1
+        assert receipt["rows"] == len(page["messages"])
         assert response.headers["x-buddy-history-request"] == receipt["trace_id"]
         assert offsets["active_message_app_read_end"] <= offsets["handler_return"] <= offsets["response_start"]
         assert offsets["response_start"] <= offsets["build_dialogue_warmup_start"]
         assert offsets["build_dialogue_warmup_end"] <= offsets["request_exit"]
         if case == "warm":
-            assert receipt["warmup"] == "ready"
+            assert receipt["warmup"] == {"build": "ready"}
             assert receipt["app_storage"]["build_dialogue_warmup"]["history_active_pointer"]["count"] == 1
             service.get_world_pointer.assert_called_once_with(world)
             service.list_build_dialogue.assert_called_once_with(world, conversation)
+        elif case == "mixed":
+            assert receipt["warmup"] == {"adventure": "ready", "build": "already_warm"}
+            assert offsets["response_start"] <= offsets["adventure_dialogue_warmup_start"]
+            assert offsets["adventure_dialogue_warmup_end"] <= offsets["build_dialogue_warmup_start"]
+            service.list_turns.assert_called_once_with(world, conversation, opening=True)
+            service.list_build_dialogue.assert_not_called()
         else:
-            assert receipt["warmup"] == "already_warm"
+            assert receipt["warmup"] == {"build": "already_warm"}
             assert receipt["app_storage"]["build_dialogue_warmup"] == {}
     else:
         assert response.status_code == (409 if case == "app_error" else 401)
         assert "x-buddy-history-request" not in response.headers and receipt["rows"] is None
-        assert receipt["warmup"] == "not_scheduled"
+        assert receipt["warmup"] == {}
         assert "build_dialogue_warmup_start" not in offsets
-    if case != "warm":
+    if case not in {"warm", "mixed"}:
         service.get_world_pointer.assert_not_called()
         service.list_build_dialogue.assert_not_called()
 

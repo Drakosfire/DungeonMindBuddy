@@ -61,7 +61,7 @@ class AgentReadHttpTiming(AgentTurnHttpTiming):
     trace_id: str = field(default_factory=lambda: uuid4().hex)
     rows: int | None = None
     body_bytes: int = 0
-    warmup: str = "not_scheduled"
+    warmup: dict[str, str] = field(default_factory=dict)
     durable_turn_id: str | None = None
 
     def log_record(self) -> dict:

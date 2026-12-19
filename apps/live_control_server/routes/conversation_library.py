@@ -94,10 +94,11 @@ _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 
 def _warm_measured_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
     measure = timing.measure_storage if timing is not None else nullcontext
-    with measure("adventure_dialogue_warmup" if slots is None else "build_dialogue_warmup"):
+    surface = "adventure" if slots is None else "build"
+    with measure(f"{surface}_dialogue_warmup"):
         outcome = _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
     if timing is not None:
-        timing.warmup = outcome
+        timing.warmup[surface] = outcome
 
 
 def _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
@@ -206,8 +207,8 @@ def active_messages(
                 and any(row["status"] == "completed" and row["provenance"]["surface_id"] == "plan"
                         for row in page["messages"][-WORLD_HISTORY_LIMIT:])):
             background_tasks.add_task(
-                _warm_dialogue_snapshot, _conversation_service(request), world,
-                UUID(page["active_conversation_id"]), page["pointer_revision"], None,
+                _warm_measured_dialogue, _conversation_service(request), world,
+                UUID(page["active_conversation_id"]), page["pointer_revision"], None, timing,
             )
         if rows and rows[-1]["status"] not in {"accepted", "running"} and any(
             row["status"] == "completed" and row["provenance"]["surface_id"] == "build"
@@ -222,8 +223,6 @@ def active_messages(
                 tuple((row["turn_id"], row["revision"], row["status"]) for row in rows),
                 timing,
             )
-            if timing is not None:
-                timing.warmup = "scheduled"
     if before_sequence is None and limit >= BUILD_HISTORY_LIMIT:
         conversation_warmup.schedule(background_tasks)
 
