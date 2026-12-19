@@ -438,3 +438,63 @@ def test_revision_transactions_check_schema_on_their_own_connection(application_
         with pytest.raises(ApplicationStateMigrationError):
             service.settle(record, state="outcome_unknown")
     assert service.read(**scope, operation_id=record.operation_id).state == "prepared"
+
+
+def test_world_claim_excludes_draft_writes_through_index(application_state_dsn, tmp_path, monkeypatch):
+    import psycopg
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from apps.live_control_server.services import threat_draft_store as drafts
+    from tests.application_state.test_purge_journal import _insert
+    from tests.test_threat_draft_store import _create_request, _update_request, _world_create_request
+
+    record = intent()
+    request = _world_create_request(world_id=record.world_id)
+    with psycopg.connect(application_state_dsn, autocommit=True) as claimant:
+        writes = []
+        original = drafts.write_json
+
+        def can_claim():
+            return claimant.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))",
+                (record.world_id,),
+            ).fetchone()[0]
+
+        def observe(path, payload):
+            assert not can_claim()
+            writes.append(path.name)
+            original(path, payload)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(drafts, "write_json", observe)
+            draft = drafts.create_threat_draft(tmp_path, request, stable_id=record.draft_id)
+            assert writes == [draft.draft_id + ".json", "index.json"]
+            assert can_claim()
+            saved = drafts.attach_accepted_mechanics_ref(
+                tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+                locator=AcceptedMechanicsRefV1.from_locator(
+                    record.origin, accepted_from_draft_version=draft.version,
+                    accepted_at=datetime.now(UTC).isoformat(), accepted_from_candidate_id=None,
+                ),
+            )
+        with claimant.transaction():
+            assert can_claim()
+            with pytest.raises(drafts.ThreatDraftStoreError, match="World is being removed"):
+                drafts.create_threat_draft(tmp_path, request)
+            _insert(claimant, record.world_id, target_kind="world")
+
+    for attempt in (
+        lambda: drafts.create_threat_draft(tmp_path, request, stable_id=record.draft_id),
+        lambda: drafts.create_threat_draft(tmp_path, _create_request(world_id=record.world_id)),
+        lambda: drafts.update_threat_draft(
+            tmp_path, saved.draft_id, _update_request(saved, description="Late", expected_version=saved.version),
+        ),
+        lambda: drafts.archive_saved_threat_draft(
+            tmp_path, world_id=record.world_id, draft_id=saved.draft_id, expected_version=saved.version,
+        ),
+    ):
+        with pytest.raises(drafts.ThreatDraftStoreError, match="World is being removed") as error:
+            attempt()
+        assert error.value.status_code == 409
+    assert drafts.get_threat_draft(tmp_path, saved.draft_id) == saved
+    assert drafts.list_threat_drafts(tmp_path, world_id=record.world_id)[1] == 1
+    assert drafts.create_threat_draft(tmp_path, _world_create_request(world_id="other")).world_id == "other"

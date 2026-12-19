@@ -375,3 +375,10 @@ catalog revision, binding version and reservation in the same query.
 First publication invalidates the old review even if the native ID stays
 the same. Only active bindings can take the confirmation lock. Native
 resolution, rollout and production verification remain open.
+
+D4 · Statblock draft writes now hold shared World admission through
+file and index publication, including stable retries and archiving.
+With APP storage configured, both campaign and World drafts check
+the World claim and individual statblock receipt in one query. The
+draft store lock precedes admission. A competing confirmation must
+retry. File inventory and provider cleanup still need integration.
