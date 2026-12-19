@@ -7986,7 +7986,10 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     work, = [e for e in events if type(e) is t.BuildRequestedWorkResolutionV1]
     assert read.selection_event_id == work.event_id
     assert len(case.decisions.calls) == 1
-    assert "The current saved Build page only." in json.loads(case.writer.calls[0].content)["input"][0]["content"]
+    request = json.loads(case.writer.calls[0].content)
+    assert "The current saved Build page only." in request["input"][0]["content"]
+    assert "use related_page_claim" in request["instructions"]
+    assert "Set read_id to that page's selection" in request["instructions"]
     claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
     assert claim.read_id == read.read_id
     opened = case.client.get(
@@ -8021,5 +8024,7 @@ def test_current_page_only_respects_prior_retrieval_exclusion(lane, tmp_path, mo
     with pytest.raises(ValueError, match="exact acknowledged offer"):
         shared_build_page_selection(events, page.document_id)
     assert not any(type(e) is t.RelatedPageRead for e in events)
-    assert "not_read" in json.loads(case.writer.calls[0].content)["input"][0]["content"]
+    request = json.loads(case.writer.calls[0].content)
+    assert "not_read" in request["input"][0]["content"]
+    assert "use related_page_claim" not in request["instructions"]
     assert not any(row.kind == "related_page_claim" for row in case.turn.completion.answer_segments)
