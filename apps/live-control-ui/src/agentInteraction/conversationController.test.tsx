@@ -1,4 +1,7 @@
-import {useState, useSyncExternalStore} from "react";
+import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
+import {createRecoveringConversation} from "./recoveringConversation";
+import {useConversationComposerDrafts, composerDraftStorageKey} from "./conversationComposerDrafts";
+import {useSyncExternalStore} from "react";
 import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import {createConversation, type Delivery, type Origin, type SavedReply, type Submit} from "./conversationController";
@@ -21,6 +24,9 @@ afterEach(() => {
   owners.forEach(c => c.dispose());
   owners.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
 });
 
 function saved(delivery: Delivery, sequence = 1): SavedReply {
@@ -37,21 +43,17 @@ function deferred() {
 }
 
 // Deliberately no editor or readiness adapter in this mounted consumer.
-function Dock({controller, origin}: {controller:ReturnType<typeof owner>; origin:Origin}) {
+function Dock({controller, origin, scope="test-thread"}: {controller:ReturnType<typeof owner>; origin:Origin; scope?:string}) {
   const rows = useSyncExternalStore(controller.subscribe, controller.snapshot);
-  const [text, setText] = useState("");
-  const send = () => { if (controller.accept(text, origin)) setText(""); };
+  const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(scope);
+  const draft = origin.surface + ":" + origin.instance;
+  const text = composerDrafts[draft] ?? "";
+  const setText = (value:string) => setComposerDrafts(before => ({...before,[draft]:value}));
   return <>
     <ul>{rows.map(row => <li key={row.key}>{row.text}<span>{row.saved?.answer ?? row.preview}</span>
-      <output>{row.observation}</output></li>)}</ul>
-    <textarea aria-label="Message" value={text} onChange={event => setText(event.target.value)}
-      onKeyDown={event => {
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          send();
-        }
-      }}/>
-    <button onClick={send}>Send</button>
+      <ConversationDeliveryStatus row={row} owner={controller}/></li>)}</ul>
+    {composerDraftWarning && <p>{composerDraftWarning}</p>}
+    <ConversationComposer owner={controller} origin={origin} text={text} setText={setText}/>
   </>;
 }
 
@@ -209,14 +211,148 @@ it("keeps uncertainty visible beside partial prose and reorders late admissions"
   act(() => first.preview("Partial answer"));
   await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
   expect(screen.getByText("Partial answer")).toBeVisible();
-  expect(screen.getByText("uncertain")).toBeVisible();
+  expect(screen.getByText("Checking for a saved reply…")).toBeVisible();
   await act(async () => { controller.accept("Second local", prep); });
   await act(async () => calls[1]!.resolve(saved(calls[1]!.delivery, 1)));
   await act(async () => { controller.reconcile(saved(first.delivery, 2)); });
   expect(screen.queryByText("Partial answer")).toBeNull();
-  expect(screen.queryByText("uncertain")).toBeNull();
+  expect(screen.queryByText("Checking for a saved reply…")).toBeNull();
   const items = screen.getAllByRole("listitem");
   expect(items[0]).toHaveTextContent("Second localAnswer 1");
   expect(items[1]).toHaveTextContent("First localAnswer 2");
   expect(calls).toHaveLength(2);
+});
+
+function gesture(text:string, enter:boolean) {
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input,{target:{value:text}});
+  if (enter) fireEvent.keyDown(input,{key:"Enter"});
+  else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  expect(screen.getAllByText(text)).toHaveLength(1);
+}
+
+for (const origin of [build,prep,play]) {
+  it.each([true,false])(`${origin.surface} accepts while unbound, cancels only queued work and keeps focus (Enter %s)`,async enter => {
+    vi.useFakeTimers();
+    const {controller,calls} = deferred();
+    render(<Dock controller={controller} origin={origin}/>);
+    gesture("What could go wrong?",enter);
+    await act(async () => {await vi.advanceTimersByTimeAsync(1001);});
+    expect(screen.getByRole("status")).toHaveTextContent("Kept in this tab");
+    fireEvent.click(screen.getByRole("button",{name:"Cancel send"}));
+    gesture("Tell me about him.",!enter);
+    await act(async () => {controller.bind(bound);});
+    expect(calls.map(call => call.delivery.message.text)).toEqual(["Tell me about him."]);
+    expect(screen.queryByRole("button",{name:"Cancel send"})).toBeNull();
+    expect(screen.getByText("Cancelled before sending.")).toBeVisible();
+    await act(async () => calls[0]!.resolve(saved(calls[0]!.delivery)));
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it.each([true,false])(`${origin.surface} keeps sending through storage denial and a stalled reply (Enter %s)`,async enter => {
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage",undefined);
+    vi.stubGlobal("sessionStorage",undefined);
+    const submit = vi.fn<Submit>()
+      .mockImplementationOnce(() => new Promise<never>(() => {}))
+      .mockImplementationOnce(async delivery => saved(delivery,2));
+    const controller = createRecoveringConversation("account","world",() => true,1000,submit);
+    owners.add(controller);
+    controller.bind(bound);
+    render(<Dock controller={controller} origin={origin}/>);
+    gesture("What makes this fight interesting?",enter);
+    await act(async () => {await vi.advanceTimersByTimeAsync(1001);});
+    expect(screen.getByRole("status")).toHaveTextContent("may lose track");
+    expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+    gesture("Give me a quieter option.",!enter);
+    await act(async () => {});
+    expect(screen.getByText("Answer 2")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+}
+
+it("leaves composing, modified and repeated Enter alone and preserves the exact submitted text",async () => {
+  const {controller,calls} = deferred();
+  controller.bind(bound);
+  render(<Dock controller={controller} origin={prep}/>);
+  const input = screen.getByRole("textbox");
+  const text = "  A second line\nabout the gate.  ";
+  fireEvent.change(input,{target:{value:text}});
+  for (const modifier of [{isComposing:true},{keyCode:229},{shiftKey:true},{ctrlKey:true},{altKey:true},{metaKey:true},{repeat:true}])
+    fireEvent.keyDown(input,{key:"Enter",...modifier});
+  expect(input).toHaveValue(text);
+  expect(controller.snapshot()).toHaveLength(0);
+  fireEvent.keyDown(input,{key:"Enter"});
+  fireEvent.submit(screen.getByRole("form"));
+  await act(async () => {});
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.delivery.message.text).toBe(text);
+});
+
+it.each([build,prep,play])("$surface isolates new conversations during a stalled first send and preserves the old draft",async origin => {
+  const previous = deferred();
+  previous.controller.bind(empty);
+  const view = render(<Dock controller={previous.controller} origin={origin}/>);
+  gesture("First send",true);
+  await act(async () => {});
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"An unsent thought"}});
+  const next = deferred();
+  next.controller.bind(empty);
+  view.rerender(<Dock controller={next.controller} origin={origin} scope="new-thread"/>);
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  expect(screen.queryByText("First send")).toBeNull();
+  gesture("Start somewhere else",false);
+  await act(async () => {});
+  expect(next.calls[0]?.delivery.message.text).toBe("Start somewhere else");
+  await act(async () => previous.calls[0]!.resolve(saved(previous.calls[0]!.delivery)));
+  expect(screen.queryByText("Answer 1")).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveFocus();
+  view.rerender(<Dock controller={previous.controller} origin={origin}/>);
+  expect(screen.getByRole("textbox")).toHaveValue("An unsent thought");
+  expect(screen.getByText("Answer 1")).toBeVisible();
+});
+
+it.each([build,prep,play])("$surface preserves malformed drafts and pending data while repeated questions settle",async origin => {
+  const slot = 'buddy.discussion.v1:["account","world"]:45511017-e527-49ba-9e1a-906d5dcf691b';
+  const draft = composerDraftStorageKey("test-thread");
+  localStorage.setItem(slot,"{");
+  sessionStorage.setItem(draft,"{");
+  let sequence = 0;
+  const submit = vi.fn<Submit>(async delivery => saved(delivery,++sequence));
+  const controller = createRecoveringConversation("account","world",() => true,1000,submit);
+  owners.add(controller);
+  controller.bind(bound);
+  render(<Dock controller={controller} origin={origin}/>);
+  gesture("Tell me about him.",false);
+  await act(async () => {});
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"Tell me about him."}});
+  fireEvent.keyDown(screen.getByRole("textbox"),{key:"Enter"});
+  await act(async () => {});
+  expect(screen.getAllByText("Tell me about him.")).toHaveLength(2);
+  expect(screen.getByText("Answer 2")).toBeVisible();
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(localStorage.getItem(slot)).toBe("{");
+  expect(sessionStorage.getItem(draft)).toBe("{");
+});
+
+it.each(["accepted","running"] as const)("preserves confirmed receipt after a %s turn loses contact",async status => {
+  vi.useFakeTimers();
+  const {controller,calls} = deferred();
+  controller.bind(bound);
+  render(<Dock controller={controller} origin={prep}/>);
+  gesture("Where did she go?",true);
+  await act(async () => {});
+  const first = calls[0]!;
+  await act(async () => first.resolve({...saved(first.delivery),status,answer:null}));
+  await act(async () => {await vi.advanceTimersByTimeAsync(1001);});
+  for (const recovery of ["timeout","paused","inaccessible","unseen"] as const) {
+    act(() => controller.note(first.delivery.message.key,{recovery}));
+    expect(screen.getByRole("status")).toHaveTextContent("Message received.");
+    expect(screen.getByRole("status")).not.toHaveTextContent("unconfirmed");
+  }
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
 });
