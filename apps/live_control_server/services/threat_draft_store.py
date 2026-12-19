@@ -5,10 +5,12 @@ import fcntl
 import os
 import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable, Iterator, Literal
+
+from psycopg import Connection
 
 from apps.live_control_server.models.statblock_mechanics_acceptance import (
     AcceptedMechanicsRefV1,
@@ -241,7 +243,7 @@ def _purge_fences(root: Path) -> dict[str, str]:
 
 
 @contextmanager
-def _draft_write(root: Path, draft: ThreatDraft) -> Iterator[None]:
+def _draft_write(root: Path, draft: ThreatDraft) -> Iterator[Connection | None]:
     ref = draft.accepted_mechanics_ref
     fences = _purge_fences(root)
     if draft.draft_id in fences or (ref is not None and ref.statblock_id in fences.values()):
@@ -249,17 +251,18 @@ def _draft_write(root: Path, draft: ThreatDraft) -> Iterator[None]:
     if not os.getenv(APPLICATION_STATE_DSN_ENV):
         yield
         return
-    try:
-        with purge.draft_write(
-            world_id=draft.world_id,
-            draft_id=uuid.UUID(draft.draft_id),
-            statblock_id=ref.statblock_id if ref is not None else None,
-        ):
-            yield
-    except ApplicationStateConflictError as exc:
-        raise ThreatDraftStoreError(str(exc), status_code=409) from exc
-    except ApplicationStateError as exc:
-        raise ThreatDraftStoreError("Statblock deletion state unavailable", status_code=503) from exc
+    with ExitStack() as stack:
+        try:
+            conn = stack.enter_context(purge.draft_write(
+                world_id=draft.world_id,
+                draft_id=uuid.UUID(draft.draft_id),
+                statblock_id=ref.statblock_id if ref is not None else None,
+            ))
+        except ApplicationStateConflictError as exc:
+            raise ThreatDraftStoreError(str(exc), status_code=409) from exc
+        except ApplicationStateError as exc:
+            raise ThreatDraftStoreError("Statblock deletion state unavailable", status_code=503) from exc
+        yield conn
 
 
 def _save_draft_unlocked(root: Path, draft: ThreatDraft, *, as_draft_id: str) -> None:
@@ -425,18 +428,6 @@ def find_threat_draft_for_candidate(
                 if ref.candidate_id == cleaned:
                     return draft, ref
     return None
-
-
-def read_committed_draft_version(root: Path, draft_id: str) -> int:
-    """Read a committed draft's version under the ThreatDraft store lock.
-
-    Callers that already hold the acceptance journal lock may nest this call
-    (lock order: acceptance journal → ThreatDraft store). Do not call this
-    while holding the generation reconciliation lock.
-    """
-    with _store_lock(root):
-        committed_id = _require_committed_draft_id(root, draft_id)
-        return _load_draft_unlocked(root, committed_id).version
 
 
 def saved_mechanics_refs(root: Path, *, world_id: str) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:

@@ -498,3 +498,51 @@ def test_world_claim_excludes_draft_writes_through_index(application_state_dsn, 
     assert drafts.get_threat_draft(tmp_path, saved.draft_id) == saved
     assert drafts.list_threat_drafts(tmp_path, world_id=record.world_id)[1] == 1
     assert drafts.create_threat_draft(tmp_path, _world_create_request(world_id="other")).world_id == "other"
+
+
+def test_world_claim_blocks_new_statblock_jobs(application_state_dsn, tmp_path):
+    import psycopg
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services import statblock_candidate_generation as generation
+    from apps.live_control_server.services import statblock_revise_reconciliation as revise
+    from apps.live_control_server.services.threat_draft_store import ThreatDraftStoreError
+    from tests.application_state.test_purge_journal import _insert
+    from tests.test_statblock_acceptance_reconciliation import _body
+    from tests.test_statblock_candidate_revision import _create_draft, _service_request, _body_and_digests
+
+    draft = _create_draft(tmp_path)
+    operation = str(uuid4())
+    body = _body(operation)
+    request = _service_request(draft)
+    revision, digest, source, instructions = _body_and_digests(request)
+    keys = dict(draft_id=draft.draft_id, expected_draft_version=draft.version)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, draft.world_id, target_kind="world")
+
+    with pytest.raises(acceptance.AcceptanceReconciliationError, match="World is being removed"):
+        acceptance.claim_acceptance_operation(
+            tmp_path, **keys, operation_id=operation, create_request_digest=acceptance.create_request_digest_for_body(body),
+            request_body=body, validation_receipt_digest="sha256:" + "c" * 64, source_candidate_id=None,
+        )
+    with pytest.raises(ThreatDraftStoreError, match="World is being removed"):
+        generation._admit_and_claim_new_generation(tmp_path, **keys, request_id="req-new")
+    with pytest.raises(revise.ReviseReconciliationError, match="World is being removed"):
+        revise.claim_revise_operation(
+            tmp_path, **keys, request_id=request.request_id, request_digest=digest, request_body=revision,
+            editor_state_revision=request.editor_state_revision, source_definition_digest=source,
+            instruction_options_digest=instructions,
+        )
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation) is None
+    assert generation.read_reconciliation(
+        tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+    ) is None
+    assert revise.get_revise_operation(tmp_path, draft_id=draft.draft_id, request_id=request.request_id) is None
+    generated = generation.map_draft_to_generate_request(draft, request_id="req-new")
+    with pytest.raises(ThreatDraftStoreError, match="World is being removed"):
+        generation.claim_generation_request(
+            tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+            request_body=generated, request_digest=generation.request_digest_for_body(generated), ref_candidate_ids=set(),
+        )
+    assert generation.read_reconciliation(
+        tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+    ) is None

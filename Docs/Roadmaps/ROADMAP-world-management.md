@@ -391,3 +391,10 @@ duplicate claim, pending deletion or unverified saved origin blocks
 the affected Worlds. Repeat the inventory under exclusive admission
 before confirming. Acceptance, generation and canonical history need
 separate checks after releasing the draft lock.
+
+D4 · New acceptance, candidate generation and revision jobs use the
+same World admission as draft writes until the job record is on disk.
+PDF acceptance shares that transaction with the source check. Generation
+recovery requires the original journal entry so a late retry cannot recreate
+a removed job. Existing unresolved jobs still require inventory and
+resolution before deleting a World.

@@ -3268,3 +3268,18 @@ def test_same_key_retry_recovers_after_peer_claim_and_acceptance(tmp_path: Path)
     assert after.workflow_state == "mechanics_saved"
     assert after.accepted_mechanics_ref is not None
     assert after.accepted_mechanics_ref.model_dump(mode="json") == accepted["accepted_ref"]
+
+
+def test_missing_generation_claim_cannot_be_recreated_by_recovery(tmp_path):
+    from apps.live_control_server.services import statblock_generation_reconciliation as journal
+    from apps.live_control_server.services.statblock_candidate_generation import map_draft_to_generate_request
+
+    draft = _create_draft(tmp_path)
+    keys = dict(draft_id=draft.draft_id, draft_version=draft.version, request_id="req-missing")
+    body = map_draft_to_generate_request(draft, request_id=keys["request_id"])
+    with pytest.raises(journal.GenerationReconciliationError, match="no longer exists"):
+        journal.claim_generation_request(
+            tmp_path, **keys, request_body=body, request_digest=journal.request_digest_for_body(body),
+            ref_candidate_ids=set(), require_existing=True,
+        )
+    assert journal.read_reconciliation(tmp_path, **keys) is None

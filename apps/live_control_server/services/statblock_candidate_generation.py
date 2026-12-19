@@ -52,6 +52,7 @@ from apps.live_control_server.services.statblock_generation_reconciliation impor
 )
 from apps.live_control_server.services.threat_draft_store import (
     ThreatDraftStoreError,
+    _draft_write,
     _load_draft_unlocked,
     _require_committed_draft_id,
     _store_lock,
@@ -159,16 +160,17 @@ def _admit_and_claim_new_generation(
 
                 body = map_draft_to_generate_request(draft, request_id=request_id)
                 request_digest = request_digest_for_body(body)
-                claim_status, claim = _claim_generation_request_unlocked(
-                    root,
-                    draft_id=draft.draft_id,
-                    draft_version=expected_draft_version,
-                    request_id=request_id,
-                    request_digest=request_digest,
-                    request_body=body,
-                    ref_candidate_ids=ref_candidate_ids,
-                    ref_entries=ref_entries,
-                )
+                with _draft_write(root, draft):
+                    claim_status, claim = _claim_generation_request_unlocked(
+                        root,
+                        draft_id=draft.draft_id,
+                        draft_version=expected_draft_version,
+                        request_id=request_id,
+                        request_digest=request_digest,
+                        request_body=body,
+                        ref_candidate_ids=ref_candidate_ids,
+                        ref_entries=ref_entries,
+                    )
                 return draft, body, request_digest, claim_status, claim
 
 
@@ -732,6 +734,7 @@ def _recover_uncertain_with_stored_body(
     try:
         claim_status, claim = claim_generation_request(
             root,
+            require_existing=True,
             draft_id=record.draft_id,
             draft_version=record.draft_version,
             request_id=record.request_id,
