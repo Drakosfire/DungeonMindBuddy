@@ -1824,3 +1824,17 @@ of text streaming. Preserve revision-specific handoff, placement,
 draft validation and review. Check exactly one notice across committed
 proposal and replay, no premature prose, and readiness before terminal
 on signed-in production. Discard the test suggestion without applying it.
+
+### Finish source-free Adventure edits with placement
+
+On #7754 a signed-in append cleared at 494 ms, reached context at 1784,
+usable at 3304 and saved at 3525. Reload retained timing. Dismissing the
+single proposal preserved the page. A conditional request instead routed
+to discussion, so investigate that separately from explicit placement.
+
+The append used three decisions. The last opened a connection (82 ms
+through upload) just to finish an empty offer. Reuse the explicit finish
+vote only on plain Plan openings with retained conversation-only writing
+intent, no candidates or discovery, and resolved current-page writing.
+Retain the original policy for replay and leave other scopes unchanged.
+Check two decisions, one reviewed proposal and unchanged saved text.

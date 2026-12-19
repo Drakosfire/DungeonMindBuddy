@@ -36,6 +36,7 @@ class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecision
         default='dmb_native_plan_opening_input_v1', alias='schema')
     source_requirement_guidance_version: Literal["v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    finish_source_free_edit: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     work_choice_guidance_version: Literal['v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
@@ -982,6 +983,10 @@ def prepare_opening_decision(request):
             'clarification, another destination and connected-page review keep these votes '
             'inactive. A clarification asks a question from captured context, not an evidence '
             'answer. Inactive votes grant no reads or fallback.')
+    if request.finish_source_free_edit:
+        state['conditional_read_plan_policy'] = (
+            'Only the conversation and current Plan are in scope. Choose finish_retrieval '
+            'for discussion, clarification or a current-page edit. No additional reads are available.')
     questions = tuple(q.model_copy(update={'question': q.question.replace(
         'all independent candidate relevance votes exclude', 'all applicable candidate relevance votes exclude')})
         if q.name == 'operation' else q for q in navigation.questions)
@@ -1091,12 +1096,24 @@ def decode_opening_decision(request, result):
     if type(request) in (NativePlanOpeningInputV2, NativePlanOpeningInputV3) and actual_work != 'discuss':
         _validate_selection_choices(request, answers)
         return selected_work, None
+    if (request.finish_source_free_edit and actual_work == 'write_current_page'
+            and answers['operation'] == 'finish_retrieval' and not request.candidates):
+        return selected_work, _selection_from_choices(request, answers)
     if actual_work not in {'discuss', 'clarify'}:
         _validate_selection_choices(request, answers)
         return selected_work, None
     applicable = frozenset(i for i, c in enumerate(request.candidates)
         if actual_work == 'discuss' or not c.handle.startswith('saved-authored-page:'))
     return selected_work, _selection_from_choices(request, answers, applicable_indexes=applicable)
+
+
+def can_finish_source_free_edit(parent, events):
+    if (type(parent) is not NativePlanOpeningInputV1 or parent.candidates
+            or 'discover_more' in parent.allowed_operations or 'finish_retrieval' not in parent.allowed_operations):
+        return False
+    return any(type(event) is NativePlanAuthorScopeObservedV1
+               and event.scope_observation.requested_work == 'write_current_page'
+               and event.scope_observation.source_use == 'conversation_only' for event in events)
 
 
 def validate_opening_parent(context, execution, parent, authorization):
@@ -1115,6 +1132,8 @@ def validate_opening_parent(context, execution, parent, authorization):
             or any(getattr(parent, k) != v for k, v in _source_pins(context).items())):
         raise ValueError('Opening SDK parent differs from its actual request/source/dialogue admission')
     prefix = execution.events[:authorization.sequence]
+    if parent.finish_source_free_edit and not can_finish_source_free_edit(parent, prefix):
+        raise ValueError('Source-free edit requires its retained conversation-only intent')
     binding = getattr(parent, 'author_scope_binding', None)
     event_id = binding.observation_event_id if binding is not None else None
     if authorization.author_scope_event_id != event_id:
