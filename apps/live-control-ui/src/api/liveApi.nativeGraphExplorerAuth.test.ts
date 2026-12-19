@@ -1915,7 +1915,7 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
   expect(url).toBe("/api/live/agent/turn");
   expect(init).toMatchObject({credentials: "same-origin", redirect: "error"});
   expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
-    accept: "text/event-stream", "content-type": "application/json", "x-buddy-reply-stream": "1", "x-buddy-retrieval-stream": "1",
+    accept: "text/event-stream", "content-type": "application/json", "x-buddy-activity-stream": "1", "x-buddy-reply-stream": "1", "x-buddy-retrieval-stream": "1",
   });
   expect(observe.mock.calls.flat()).toEqual([
     {kind: "context_ready"}, {kind: "text", sequence: 1, text: "Real answer"},

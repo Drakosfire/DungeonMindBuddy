@@ -457,3 +457,20 @@ contention or premature history changes on first use.
 
 An unreserved first send keeps its original observer until terminal
 reconciliation. Discovering the pointer earlier would retire its preview.
+
+### Build activity and first-send evidence
+
+On #7666 Adventure first/reload/repeat pending reads began at 1170/485/587 ms.
+Visible fallback ended by about 1943/799/898 ms. Context was ready at
+2917/1174/1280 ms, usable at 4956/2221/2631 ms and saved at 5666/2780/3140 ms.
+All three traces loaded and both facts survived. SDK imports finished before
+the first send. Its Jev transport took 836 ms versus 339/326 ms. Earlier
+inspection does not imply a faster controller.
+
+Build answered the distinct saved-page question correctly twice. First/repeat
+context took 5185/2687 ms, usable prose 7744/4556 ms and saved 9268/6001 ms.
+The fallback persisted to about 9033/5616 ms. The second pending read began
+19 ms after Send, before admission. Use the same claim signal for Build.
+Keep retry and recovery demand-driven. Compare live history reads with
+context and reply times. Four versus one Jev calls and 2118/1167 ms of
+execution append work warrant separate investigation. Do not sum nested spans.

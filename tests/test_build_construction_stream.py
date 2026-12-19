@@ -194,6 +194,8 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     def execute(body, request):
         calls.append(body.turn_id)
         stream.observe({'sequence':1})
+        if activity := stream.activity_sink.get():
+            activity()
         stream.observe_retrieval({'stage':'native_retrieval'})
         reply = stream.reply_sink.get()
         if reply is not None:
@@ -214,11 +216,11 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
             assert frames[-1]['kind']=='result' and calls==[payload['turn_id']]
             assert [frame["kind"] for frame in frames] == ["construction", "result"]
             enabled = await client.post('/agent/turn', json=payload,
-                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1'})
+                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1', 'x-buddy-activity-stream': '1'})
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
             assert [frame["kind"] for frame in frames if frame["kind"] != "retrieval_trail"] == [
-                "construction", "reply_context_ready", "reply_text", "result",
+                "construction", "activity_available", "reply_context_ready", "reply_text", "result",
             ]
             assert [f["frames"] for f in frames if f["kind"] == "retrieval_trail"] == [[{"sequence": 1, "stage": "native_retrieval"}]]
             def deny(_):
