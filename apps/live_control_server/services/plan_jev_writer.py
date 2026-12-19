@@ -156,9 +156,24 @@ class _ObservedWriterTransport(httpx.AsyncBaseTransport):
         self.transport = transport
         self.observe = observe
 
+    async def _wire_event(self, name, info):
+        # httpcore info may include headers, sockets or the full request.
+        if name == "connection.connect_tcp.complete":
+            self.observe("tcp_connected")
+        elif name == "connection.start_tls.complete":
+            self.observe("tls_ready")
+        elif name in ("http11.send_request_body.complete", "http2.send_request_body.complete"):
+            self.observe("body_sent")
+
     async def handle_async_request(self, request):
         self.observe("dispatch")
-        response = await self.transport.handle_async_request(request)
+        hook = self._wire_event
+        request.extensions.setdefault("trace", hook)
+        try:
+            response = await self.transport.handle_async_request(request)
+        finally:
+            if request.extensions.get("trace") is hook:
+                del request.extensions["trace"]
         self.observe("response_headers")
         return response
 
