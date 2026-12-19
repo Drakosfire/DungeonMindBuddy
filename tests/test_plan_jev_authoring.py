@@ -1700,7 +1700,7 @@ def test_saved_question_rejoins_plan_turn(plan_adapter, tmp_path, monkeypatch, f
 def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
-    ordinary_caret=False, author_scope_calls=None, first_intent=None, scene=False, limited=False,
+    ordinary_caret=False, source_free_append=False, author_scope_calls=None, first_intent=None, scene=False, limited=False,
 ):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_plan_statements import (
@@ -1747,7 +1747,7 @@ def _shared_plan_authoring_case(
         ),
     )
     # A conflicting second vote is reachable only when the first vote needs evidence.
-    source_free = ordinary_caret or routing in {"discuss", "clarify"}
+    source_free = source_free_append or ordinary_caret or routing in {"discuss", "clarify"}
     if source_free:
         from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -2298,7 +2298,7 @@ def _shared_plan_authoring_case(
         from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
         footer = "This answer uses partial retrieval and does not establish corpus completeness."
         assert (footer in response.answer.text) == (not source_free)
-        if type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2:
+        if source_free or type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2:
             assert footer not in response.plan_proposal.replacement_markdown
         else:
             assert footer in response.plan_proposal.replacement_markdown
@@ -2329,7 +2329,7 @@ def _shared_plan_authoring_case(
     )
     # The final selection consumes the only Rules candidate. No further
     # decision is needed to discover an empty offer.
-    assert len(decisions.calls) == 2 + author_scope_calls and len(writer.calls) == 1
+    assert len(decisions.calls) == (1 if source_free_append else 2) + author_scope_calls and len(writer.calls) == 1
     if mode != "base":
         final = json.loads(decisions.calls[-1].content)
         assert set(final["questions"]) == {"operation", "candidate_0"}
@@ -2340,7 +2340,7 @@ def _shared_plan_authoring_case(
     assert (
         replay.plan_proposal == response.plan_proposal
         and len(writer.calls) == 1
-        and len(decisions.calls) == 2 + author_scope_calls
+        and len(decisions.calls) == (1 if source_free_append else 2) + author_scope_calls
     )
     if capture.saved_reply:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
@@ -2352,6 +2352,10 @@ def _shared_plan_authoring_case(
         assert refused.value.code == "plan_authoring_target_changed"
         assert calls == (len(decisions.calls), len(writer.calls))
     return response
+
+
+def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base", source_free_append=True)
 
 
 def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(

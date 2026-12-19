@@ -391,7 +391,9 @@ class NativePlanOpeningSelectedV1(NativePlanRequestedWorkSelectedV3, NativeRetri
 
     @model_validator(mode='after')
     def applicable_read_plan(self):
-        active = self.requested_work in {'discuss', 'clarify'}
+        active = self.requested_work in {'discuss', 'clarify'} or (
+            type(self) is NativePlanOpeningSelectedV1 and self.requested_work == 'write_current_page'
+            and self.operation == 'finish_retrieval' and not self.selected_handles)
         if active != (self.operation is not None and self.post_read_plan is not None):
             raise ValueError('Opening read plan differs from its actual work branch')
         if not active and (self.operation is not None or self.post_read_plan is not None or self.selected_handles):
