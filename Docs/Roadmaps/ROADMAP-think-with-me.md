@@ -8,6 +8,8 @@ Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
 
 ## Evidence we already have
 
+* The [first complete Buddy control and E1 comparison](../../evals/think_with_me/results-2026-12-19.md) recorded three unsolicited proposals. E1 was rejected. E2 is the next diagnostic.
+
 * The successful Session 32 ChatGPT preparation is a private reference for how a GM works. It is neither a matched comparison nor evidence that Buddy completed the journey.
 * The [Living house incident](../../evals/adventure-to-follow-up-benchmark.md#living-house-monster-design) records premature card authoring. The [Meat Mind control](../../evals/adventure-to-follow-up-benchmark.md#meat-mind-brainstorming-control) records costly repeated retrieval and a partially useful discussion. Prefer retained evidence for those questions.
 * [Adventure conversation](ROADMAP-adventure-conversation.md#evidence) shows short brainstorm continuity and source lookup. [Right Action](../../evals/right-action-baseline.md#current-local-build-and-plan-baseline) supplies the registered local controls. Preserve those results and their original scopes. Neither measures sustained creative usefulness through a change of direction.
