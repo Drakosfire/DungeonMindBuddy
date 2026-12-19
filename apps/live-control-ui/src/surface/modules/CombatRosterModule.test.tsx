@@ -875,6 +875,7 @@ describe("CombatRosterModule", () => {
 
     const drakeRow = await screen.findByRole("row", { name: /Geomantic Drake/ });
     const guardRow = screen.getByRole("row", { name: /Longbow Guard/ });
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     const fallenRow = screen.getByRole("row", { name: /Fallen Guard/ });
     const roundValue = () => screen.getByText("Round").parentElement;
     await userEvent.click(screen.getByRole("button", { name: "Next turn" }));
@@ -1093,6 +1094,7 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('HP for Geomantic Drake')).not.toBeInTheDocument();
     expect(screen.getByRole('row',{name:/Living guard/})).toHaveClass('combat-roster-active-row');
     expect(screen.getByText('Round').parentElement).toHaveTextContent('7');
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     await userEvent.click(screen.getByRole('button',{name:'Remove Fallen guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
@@ -1366,6 +1368,44 @@ describe("CombatRosterModule", () => {
     expect(save.mock.calls[0][3].entities.map(actor=>actor.id)).toEqual(['guard',entity.id]);
   });
 
+  it('wraps on defeat, undoes the turn change and clears the last actor without treating zero HP as defeat',async()=>{
+    const guard={...entity,id:'guard',name:'Watch guard',order:2,hp:0};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:'guard',entities:[entity,guard]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();
+    await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>userEvent.click(screen.getByRole('button',{name}));
+    await click('Open');
+    await screen.findByRole('row',{name:/Watch guard/});
+    const trigger=screen.getByRole('button',{name:'Defeated: Watch guard'});
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button',{name:'Undo defeat of Watch guard'})).toHaveFocus();
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('2');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(()=>expect(trigger).toHaveFocus());
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('1');
+    expect(screen.getByRole('row',{name:/Watch guard/})).toHaveClass('combat-roster-active-row');
+    await click('Turn and HP for Watch guard');
+    await click('Wait to enter');
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('1');
+    await click('Turn and HP for Watch guard');
+    await click('Enter encounter');
+    await click('Turn and HP for Watch guard');
+    await click('Set Watch guard as current actor');
+    await click('Done');
+    await click('Defeated: Watch guard');
+    screen.getByRole('button',{name:'Defeated: Geomantic Drake'}).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button',{name:'Undo defeat of Geomantic Drake'})).toHaveFocus();
+    await click('Save');
+    await waitFor(()=>expect(save).toHaveBeenCalled());
+    expect(save.mock.calls.at(-1)![3]).toMatchObject({round:2,active_turn_entity_id:null});
+  });
+
   it('retains defeated units and their notes, advances participation, and restores without healing',async()=>{
     const guard={...entity,id:'guard',name:'Watch guard',order:2,hp:12,max_hp:20};
     const initial=record({draft:{...record().draft,round:4,entities:[entity,guard]}});
@@ -1385,12 +1425,14 @@ describe("CombatRosterModule", () => {
     expect(guardDamage).toHaveValue(9);
     expect(screen.getByRole('row',{name:/Watch guard/})).toHaveClass('combat-roster-active-row');
     expect(screen.getByText('Round').parentElement).toHaveTextContent('4');
+    expect(screen.queryByRole('row',{name:/Geomantic Drake/})).toBeNull();
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     const fallen=screen.getByRole('row',{name:/Geomantic Drake/});
     expect(screen.getByLabelText('Damage for Geomantic Drake')).toBe(drakeDamage);
     expect(drakeDamage).toHaveValue(8);
     expect(within(fallen).getByLabelText('Notes for Geomantic Drake')).toHaveValue('Guards the pass');
     expect(within(fallen).getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
-    await userEvent.click(within(fallen).getByRole('button',{name:'Defeated: Geomantic Drake'}));
+    await userEvent.click(within(fallen).getByRole('button',{name:'Restore Geomantic Drake'}));
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][3]).toMatchObject({round:4,active_turn_entity_id:'guard',entities:[entity,guard]});

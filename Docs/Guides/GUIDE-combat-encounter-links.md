@@ -29,3 +29,12 @@ actions or traits. Overview returns to the top. Switching actors or docking
 the expanded sheet keeps your place for each actor while the encounter stays
 open. Reading an action never spends it or changes the turn. Imported original
 documents retain their own layout.
+
+## Defeated combatants
+
+In standard encounters, use the skull to mark a participant defeated. Zero HP
+alone leaves the participant in play. Defeating the current actor advances the
+turn, including a round change when appropriate. Undo reverses that change
+until the next edit. Expand Defeated below the roster to inspect or restore a
+participant later without healing them or rewinding play. This browser remembers
+the expanded or collapsed view for the encounter.
