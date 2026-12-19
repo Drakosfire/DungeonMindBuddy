@@ -346,3 +346,9 @@ A detached Create key no longer admits the World or consumes quota.
 After commit, drain conversation file erasure before reporting success.
 The coordinator, independent file stores, provisioning path, cache
 invalidation and production activation remain open.
+
+Runtime privilege check · The production role can read and insert admissions
+but has no UPDATE column for a direct row lock. APP 0282 locks the admission
+and policy through an owner-scoped function. The isolated role test denies
+direct catalog deletes and admission locks, then completes removal and
+checks the retained key. Confirm grants again at activation.

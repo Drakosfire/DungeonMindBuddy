@@ -10,6 +10,24 @@ depends_on = None
 
 def upgrade():
     op.execute("""
+        -- The runtime has SELECT and INSERT on admission. FOR SHARE needs
+        -- UPDATE authority, which must not be handed to the calling role.
+        CREATE FUNCTION workspace.lock_world_admission(actor text, target text) RETURNS boolean
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+        DECLARE admitted boolean;
+        BEGIN
+            IF NOT EXISTS (SELECT FROM workspace.managed_world WHERE world_id=target AND owner_subject=actor) THEN
+                RETURN false;
+            END IF;
+            SELECT creator_subject=actor AND revoked_at IS NULL INTO admitted
+                FROM workspace.hosted_world_admission WHERE world_id=target FOR SHARE NOWAIT;
+            IF NOT FOUND THEN RETURN true; END IF;
+            RETURN admitted AND EXISTS (
+                SELECT FROM workspace.hosted_world_creation_policy WHERE singleton AND enabled FOR SHARE NOWAIT
+            );
+        END $$;
+        REVOKE EXECUTE ON FUNCTION workspace.lock_world_admission(text,text) FROM PUBLIC;
+
         CREATE FUNCTION workspace.remove_world_catalog(op_id uuid, actor text, target text,
                                                         native text, catalog_rev bigint, binding_rev bigint)
         RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -52,6 +70,7 @@ def upgrade():
         REVOKE EXECUTE ON FUNCTION workspace.remove_world_catalog(uuid,text,text,text,bigint,bigint) FROM PUBLIC;
         DO $$ BEGIN
             IF EXISTS (SELECT FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                GRANT EXECUTE ON FUNCTION workspace.lock_world_admission(text,text) TO dmb_app_runtime;
                 GRANT EXECUTE ON FUNCTION workspace.remove_world_catalog(uuid,text,text,text,bigint,bigint)
                     TO dmb_app_runtime;
             END IF;
@@ -60,4 +79,5 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("DROP FUNCTION workspace.lock_world_admission(text,text)")
     op.execute("DROP FUNCTION workspace.remove_world_catalog(uuid,text,text,text,bigint,bigint)")

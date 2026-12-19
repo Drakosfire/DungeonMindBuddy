@@ -72,17 +72,8 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
     ).fetchone()
     if not owner:
         raise ApplicationStateNotFoundError("Owned World not found.")
-    admission = conn.execute(
-        """SELECT creator_subject, revoked_at FROM workspace.hosted_world_admission
-           WHERE world_id=%s FOR SHARE NOWAIT""", (world,),
-    ).fetchone()
-    if admission:
-        policy = conn.execute(
-            """SELECT enabled FROM workspace.hosted_world_creation_policy
-               WHERE singleton FOR SHARE NOWAIT"""
-        ).fetchone()
-        if admission != (actor, None) or policy != (True,):
-            raise ApplicationStateNotFoundError("Owned World not found.")
+    if conn.execute("SELECT workspace.lock_world_admission(%s,%s)", (actor, world)).fetchone() != (True,):
+        raise ApplicationStateNotFoundError("Owned World not found.")
 
     # The unique claim index excludes inactive bindings. A row lock alone would
     # allow an alias or a release from a different World to appear after preview.
