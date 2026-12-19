@@ -57,3 +57,12 @@ Changing sources keeps your question and clears the previous passages.
 Only the selected source identifier is saved as a preference for this World
 and account in the browser. Newly admitted catalog entries supply their own
 title, coverage and examples. The direct reader never combines editions.
+
+### Check docked controls in Play
+
+At 1280 × 720, open a scene encounter with eleven rows and a long boss
+statblock. Dock the sheet and scroll the outer drawer to the final row.
+The section strip must remain below the turn controls. Select Legendary,
+open Rules Lawyer, and dismiss it. Check the same roster position, actor and
+section. At 390 px wide the sheet stacks above the roster and scrolls
+independently while in view.
