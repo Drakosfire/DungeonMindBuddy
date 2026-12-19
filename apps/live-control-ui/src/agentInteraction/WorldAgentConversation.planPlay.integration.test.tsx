@@ -3428,12 +3428,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
       mounted = render(<Harness initial="plan" />);
       fireEvent.click(await screen.findByRole("button", {name:"Open"}));
       const next = await screen.findByLabelText("Message DungeonBuddy");
+      const savedOnce = (id: string) => {
+        const articles = document.querySelectorAll(`article[data-turn-id="${id}"]`);
+        expect(articles).toHaveLength(1);
+        expect(articles[0]).toHaveTextContent(observation);
+        expect(articles[0]).toHaveTextContent(suggestion);
+        return articles[0];
+      };
+      const original = "44444444-4444-4444-8444-444444444444";
+      await waitFor(() => savedOnce(original));
       fireEvent.change(next, {target:{value:"What if they turn back?"}});
       const send = screen.getByRole("button", {name:"Send message"});
       await waitFor(() => expect(send).toBeEnabled());
       fireEvent.click(send);
-      await waitFor(() => expect(document.querySelector('article[data-turn-id="55555555-5555-4555-8555-555555555555"]'))
-        .toHaveTextContent("What if they turn back?"));
+      await waitFor(() => {
+        savedOnce(original);
+        expect(savedOnce("55555555-5555-4555-8555-555555555555")).toHaveTextContent("What if they turn back?");
+      });
       expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(2);
     }
     if (reload) {
