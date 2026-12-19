@@ -30,7 +30,7 @@ def test_world_claim_blocks_conversation_and_late_evidence(application_state_dsn
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             with register_private_evidence(("world-one", cid), kind="prompt", evidence_id=uuid4()):
                 pytest.fail("late file creation")
-        assert not conn.execute("SELECT FROM agent.conversation_evidence_file").fetchone()
+        assert conn.execute("SELECT FROM agent.conversation_evidence_file").fetchone() is None
     assert new(service, "other")
 
 
@@ -121,7 +121,7 @@ def test_busy_world_can_finish_reply_before_retrying_claim(application_state_dsn
         running = service.claim_turn("world-one", cid, turn.turn_id, expected_revision=turn.revision).turn
         with pytest.raises(psycopg.errors.CheckViolation, match="reply or save"):
             _insert(conn, "world-one", target_kind="world")
-        assert not conn.execute("SELECT FROM workspace.purge_operation WHERE world_id='world-one'").fetchone()
+        assert conn.execute("SELECT FROM workspace.purge_operation WHERE world_id='world-one'").fetchone() is None
         _finish(service, "world-one", cid, running)
         _insert(conn, "world-one", target_kind="world")
 
@@ -132,10 +132,10 @@ def test_standalone_plan_lease_blocks_claim_until_expiry(application_state_dsn):
     request = _reservation()
     action, _ = PlanActionDialogueService().reserve(request)
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        assert not conn.execute("SELECT FROM agent.conversation").fetchone()
+        assert conn.execute("SELECT FROM agent.conversation").fetchone() is None
         with pytest.raises(psycopg.errors.CheckViolation, match="reply or save"):
             _insert(conn, request.basis.world_id, target_kind="world")
-        assert not conn.execute("SELECT FROM workspace.purge_operation").fetchone()
+        assert conn.execute("SELECT FROM workspace.purge_operation").fetchone() is None
         conn.execute("""UPDATE plan_action.action SET lease_expires_at=clock_timestamp()-interval '1 second'
                         WHERE action_id=%s""", (action.action_id,))
         _insert(conn, request.basis.world_id, target_kind="world")
@@ -205,8 +205,8 @@ def test_terminal_cleanup_transfers_pending_files_and_preserves_other_chats(appl
         assert dict(conn.execute(files, (operation,)).fetchall()) == evidence
         for table in ("conversation", "conversation_identity", "command_receipt", "command_resolution",
                       "world_state", "turn", "recovery_episode", "conversation_evidence_file"):
-            assert not conn.execute(f"SELECT FROM agent.{table} WHERE world_id='world-one'").fetchone()
-        assert not conn.execute("SELECT FROM agent.recovery_attempt").fetchone()
+            assert conn.execute(f"SELECT FROM agent.{table} WHERE world_id='world-one'").fetchone() is None
+        assert conn.execute("SELECT FROM agent.recovery_attempt").fetchone() is None
     assert service.get_conversation("other", other).status == "active"
 
 
@@ -247,3 +247,77 @@ def test_foreign_answer_blocks_preview_and_final_cleanup(application_state_dsn, 
             world_content_stamp(conn, binding)
         with pytest.raises(ApplicationStateConflictError, match="crosses World"), conn.transaction():
             _remove(conn, binding, operation)
+
+
+def _pending_files(dsn, root, monkeypatch, count):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from apps.live_control_server.services import conversation_erasure as erasure
+
+    monkeypatch.setattr(erasure, "artifact_data_root", lambda: root)
+    directory = root / "out" / "agent_request_evidence"
+    directory.mkdir(mode=0o700, parents=True)
+    cid = new(AgentConversationService())
+    ids = sorted(uuid4() for _ in range(count))
+    with psycopg.connect(dsn) as conn, conn.cursor() as cursor:
+        cursor.executemany("""INSERT INTO agent.conversation_evidence_file
+            (world_id,conversation_id,evidence_id,kind) VALUES ('world-one',%s,%s,'prompt')""",
+            [(cid, key) for key in ids])
+    files = [directory / f"{key}.json" for key in ids]
+    for path in files:
+        path.write_text("{}")
+    operation = _world_claim(dsn)
+    args = dict(actor_subject="owner", world_id="world-one", operation_id=operation)
+    with locked_purge_binding(actor_subject="owner", world_id="world-one") as (conn, binding):
+        _remove(conn, binding, operation)
+    return erasure, args, files
+
+
+def test_world_files_retry_only_unresolved_across_batches(application_state_dsn, tmp_path, monkeypatch):
+    from application_state.errors import ApplicationStateUnavailableError
+
+    erasure, args, files = _pending_files(application_state_dsn, tmp_path, monkeypatch, 65)
+    for changed in (dict(actor_subject="other"), dict(world_id="other"), dict(operation_id=uuid4())):
+        with pytest.raises(ApplicationStateUnavailableError):
+            erasure.finish_world_conversation_erasure(**(args | changed))
+    assert all(path.exists() for path in files)
+    foreign = files[0].with_name(f"{uuid4()}.json")
+    foreign.write_text("{}")
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO agent.conversation_erasure_file(conversation_id,evidence_id,kind)
+                        VALUES (gen_random_uuid(),%s,'prompt')""", (foreign.stem,))
+    calls = []
+    erase = erasure._erase_file
+
+    def fail_first(kind, key):
+        calls.append(str(key))
+        if len(calls) == 1:
+            raise PermissionError
+        erase(kind, key)
+
+    monkeypatch.setattr(erasure, "_erase_file", fail_first)
+    assert not erasure.finish_world_conversation_erasure(**args)
+    assert [path for path in files if path.exists()] == files[:1]
+    assert erasure.finish_world_conversation_erasure(**args)
+    assert erasure.finish_world_conversation_erasure(**args)
+    assert calls == [path.stem for path in files] + [files[0].stem]
+    assert foreign.exists() and not files[0].exists()
+
+
+def test_world_file_recovery_after_unlink_and_while_locked(application_state_dsn, tmp_path, monkeypatch):
+    erasure, args, files = _pending_files(application_state_dsn, tmp_path, monkeypatch, 1)
+    with psycopg.connect(application_state_dsn) as worker:
+        worker.execute("SELECT FROM agent.conversation_erasure_file FOR UPDATE")
+        assert not erasure.finish_world_conversation_erasure(**args)
+        assert files[0].exists()
+    erase = erasure._erase_file
+
+    def interrupt(kind, key):
+        erase(kind, key)
+        raise RuntimeError("lost acknowledgement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(erasure, "_erase_file", interrupt)
+        with pytest.raises(RuntimeError, match="lost acknowledgement"):
+            erasure.finish_world_conversation_erasure(**args)
+    assert not files[0].exists()
+    assert erasure.finish_world_conversation_erasure(**args)

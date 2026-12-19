@@ -61,7 +61,7 @@ def test_remove_saved_work_in_terminal_transaction(work):
         assert conn.execute("SELECT work_object_id FROM content.working_copy").fetchall() == [(other,)]
         for table in ("page_layout_writer_profile", "page_metadata", "page_presentation"):
             assert not conn.execute(f"SELECT 1 FROM content.{table}").fetchone()
-        assert not conn.execute("SELECT FROM ingest.document_revision_work WHERE world_id='reviewed'").fetchone()
+        assert conn.execute("SELECT FROM ingest.document_revision_work WHERE world_id='reviewed'").fetchone() is None
     with psycopg.connect(dsn) as conn:
         assert not conn.execute("SELECT 1 FROM ingest.document_support_work WHERE source_id=%s", (doc,)).fetchone()
     with _guard() as (conn, binding):
@@ -290,7 +290,7 @@ def test_publication_journals_exclude_claim_and_retire_with_parent(work):
         remove_saved_work(conn, binding, operation)
     with psycopg.connect(dsn) as conn:
         for table in tables:
-            assert not conn.execute(f"SELECT FROM ingest.{table} WHERE work_id=%s", (key,)).fetchone()
+            assert conn.execute(f"SELECT FROM ingest.{table} WHERE work_id=%s", (key,)).fetchone() is None
 
 
 def test_statement_proposals_follow_world_cleanup_and_rollback(work):

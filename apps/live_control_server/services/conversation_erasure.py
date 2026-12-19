@@ -72,26 +72,64 @@ def _erase_file(kind: str, evidence_id: UUID) -> None:
         os.fsync(directory)
 
 
+def _erase_rows(conn, rows):
+    removed, deferred = [], []
+    for target, kind, evidence_id in rows:
+        try:
+            _erase_file(kind, evidence_id)
+        except (OSError, ArtifactDataRootError) as exc:
+            _LOG.warning("Conversation evidence cleanup deferred: %s", type(exc).__name__)
+            deferred.append((target, kind, evidence_id))
+        else:
+            removed.append((target, kind, evidence_id))
+    with conn.cursor() as cursor:
+        if removed:
+            cursor.executemany("""
+                DELETE FROM agent.conversation_erasure_file
+                WHERE conversation_id=%s AND kind=%s AND evidence_id=%s
+            """, removed)
+        if deferred:
+            cursor.executemany("""
+                UPDATE agent.conversation_erasure_file
+                SET retry_after = clock_timestamp() + interval '5 minutes'
+                WHERE conversation_id=%s AND kind=%s AND evidence_id=%s
+            """, deferred)
+
+
+def finish_world_conversation_erasure(*, actor_subject: str, world_id: str, operation_id: UUID) -> bool:
+    """After commit, retry only this owner's durable pending files. False means retry later."""
+    dsn = _ready_dsn()
+    after = None
+    while True:
+        with unit_of_work(dsn) as conn:
+            if conn.execute("""
+                SELECT FROM workspace.purge_operation WHERE operation_id=%s AND owner_subject=%s
+                    AND world_id=%s AND request->>'target_kind'='world'
+                    AND receipt IS NOT NULL AND cleaned_at IS NOT NULL
+            """, (operation_id, actor_subject, world_id)).fetchone() is None:
+                raise ApplicationStateUnavailableError("Completed World cleanup receipt unavailable.")
+            # Advance even past failures. Do not starve later rows or loop on
+            # an inaccessible file. The existing background worker can race us.
+            rows = conn.execute("""
+                SELECT conversation_id, kind, evidence_id FROM agent.conversation_erasure_file
+                WHERE world_operation_id=%s AND (%s::uuid IS NULL OR
+                    (conversation_id,kind,evidence_id) > (%s,%s,%s))
+                ORDER BY conversation_id,kind,evidence_id LIMIT 64 FOR UPDATE SKIP LOCKED
+            """, (operation_id, after[0] if after else None, *(after or (None, None, None)))).fetchall()
+            _erase_rows(conn, rows)
+            if len(rows) < 64:
+                return conn.execute("""
+                    SELECT FROM agent.conversation_erasure_file WHERE world_operation_id=%s LIMIT 1
+                """, (operation_id,)).fetchone() is None
+            after = rows[-1]
+
+
 def _drain(conversation_id: UUID | None = None) -> bool:
     with unit_of_work(_ready_dsn()) as conn:
         rows = conn.execute(
             "SELECT * FROM agent.lock_conversation_erasure_files(%s)", (conversation_id,),
         ).fetchall()
-        for target, kind, evidence_id in rows:
-            try:
-                _erase_file(kind, evidence_id)
-            except (OSError, ArtifactDataRootError) as exc:
-                _LOG.warning("Conversation evidence cleanup deferred: %s", type(exc).__name__)
-                conn.execute("""
-                    UPDATE agent.conversation_erasure_file
-                    SET retry_after = clock_timestamp() + interval '5 minutes'
-                    WHERE conversation_id=%s AND kind=%s AND evidence_id=%s
-                """, (target, kind, evidence_id))
-                continue
-            conn.execute("""
-                DELETE FROM agent.conversation_erasure_file
-                WHERE conversation_id=%s AND kind=%s AND evidence_id=%s
-            """, (target, kind, evidence_id))
+        _erase_rows(conn, rows)
         if conversation_id is None:
             return not rows
         return conn.execute("""
