@@ -755,6 +755,10 @@ def install_hosted_request_boundary(
                     from .hosted_native_graph_access import resolve_hosted_chat_turn
 
                     grant_checked = resolver is resolve_hosted_chat_turn
+                elif (method, route_path) == ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"):
+                    from .hosted_native_graph_access import resolve_hosted_conversation_world
+
+                    grant_checked = resolver is resolve_hosted_conversation_world
                 else:
                     grant_checked = False
                 if not grant_checked:

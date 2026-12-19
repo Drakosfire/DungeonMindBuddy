@@ -811,3 +811,24 @@ with the UPDATE statement start and RETURNING evaluation bounds. Preserve
 the independent locked image check, lease predicate and execution proof.
 Test rollback on backdated and future timestamps. Compare provider SQL
 SELECT counts, preparation, first answer and saved delivery separately.
+
+### Active message refresh after the terminal response
+
+On #7685, 20 signed-in sends in the same long Adventure conversation
+had median/p95/max ms from Send of 704/2469/2685 to preparation cleared,
+944/2959/3370 to context, 1967/4668/5150 to usable and 2458/5736/6720
+to saved. All 20 traces loaded and both scene facts appeared with citations.
+Forty calls used 161680 input and 3760 output tokens, price unavailable.
+Tracked SELECT counts fell from 160 to 150 per send. Tail latency varied.
+The first send in an existing tab after deployment spent 840 ms validating
+history. Opening the transcript normally schedules this work. Investigate
+warming after worker replacement separately.
+
+Terminal response to saved DOM was 345/1404/1443 ms. Forty active message
+requests had median HTTP response start of 219 ms including World access
+52 ms, route scope 48 ms and snapshot 73 ms. All 40 opened two connections
+in route scope. Use the existing idle session for independent catalog checks
+and release it before the repeatable-read snapshot. As on Send, avoid
+repeating the built-in resolver's grant inside middleware. Preserve route
+reauthorization, alternate resolver checks and all snapshot validation.
+Compare connection counts, scope timing, saved DOM and Send latency.

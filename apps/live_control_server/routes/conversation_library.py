@@ -17,7 +17,7 @@ from application_state.agent_conversation.retry import AuthoringRetryRequiredErr
 from apps.live_control_server.services import conversation_warmup
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
-from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service
+from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service, _turn_connection
 from apps.live_control_server.services.agent_turn_http_timing import AgentReadHttpTiming
 from application_state.agent_conversation.types import (
     ArchiveCommand, ConversationCommandReceipt, ConversationDeleteCommand, ConversationTrashCommand, ReopenCommand,
@@ -175,7 +175,8 @@ def active_messages(
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
-    with measure("route_scope"):
+    # Release the catalog session before starting the read-only history snapshot.
+    with measure("route_scope"), _turn_connection(request):
         world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
     options = {"limit": limit, "before_sequence": before_sequence}
     if retry_lineage:
