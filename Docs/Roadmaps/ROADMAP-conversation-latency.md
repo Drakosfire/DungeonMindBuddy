@@ -1177,3 +1177,17 @@ The discussion writer looked for related_authored_pages.pages on the model
 input. Build projects those reads to build_work.related_pages. Supply the
 claim and quote instructions for populated reads and check repeat attribution
 through the actual source control. No retrieval or permission change.
+
+### Resolve Build identity once when no head is read
+
+On #7715 all three signed-in repeats opened the exact saved passage.
+Preparation ended at 2007/1803/2330 ms, context arrived at 3171/2745/3368,
+usable at 5119/4512/4920 and saved at 6787/6223/6419. Jev 1.14.0 used
+5861 input and 708 output tokens ($0.000246 estimated). Writer gpt-6-luna
+used 5987 input and 621 output (price unavailable).
+
+Source binding took 100/165/367 ms. Deferred and pinned observations
+resolved identity twice around local field copies. Keep the second check
+around every Core head read, including missing heads. Keep both World
+access checks and subsequent source authorization. Compare the binding
+span and full delivery separately after deployment.
