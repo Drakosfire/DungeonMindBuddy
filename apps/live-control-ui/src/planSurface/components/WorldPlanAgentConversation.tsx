@@ -3133,7 +3133,7 @@ export function WorldPlanAgentConversation({
     message: string; kind: "discuss" | "propose";
     authoredReferences?: import("../../api/types").AuthoredReferencesV2;
     idempotencyKey?: string | null;
-    planActivityTurnId?: string;
+    activityClaim?: import("../../api/buildConstructionStream").DocumentActivity;
   } | null>(null);
   const confirmedResetRef = useRef<{ commandId: string; worldId: string; conversationId: string; pointerRevision: number } | null>(null);
   const [retiredProposalTurns, setRetiredProposalTurns] = useState<{
@@ -3420,6 +3420,17 @@ export function WorldPlanAgentConversation({
   const sourceReadEpochRef = useRef(0);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
+  function observeDocumentActivity(event: import("../../api/buildConstructionStream").BuildReplyEvent,
+    clientId: string, originScope: string, conversationId: string, idempotencyKey: string | null) {
+    const claim = event.kind === "activity_available" && event.claim;
+    if (!claim || claim.conversation_id !== conversationId || claim.idempotency_key !== idempotencyKey) {
+      refreshWorldHistory();
+      return;
+    }
+    setSubmittedMessage(current => current?.id === clientId && current.scopeKey === originScope
+      && current.conversationId === conversationId ? {...current, activityClaim: claim} : current);
+  }
+
   const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
   const latestMessage = useMemo(() => messagePage && newestMessage(messagePage.messages), [messagePage]);
   const questionScope = useMemo(() => history && history.world_id === verifiedWorldId
@@ -4822,12 +4833,7 @@ export function WorldPlanAgentConversation({
           // Let terminal reconciliation discover its conversation instead.
           if (sharedConversation && originConversationId && !activityRequested) {
             activityRequested = true;
-            const plan = event.kind === "activity_available" && event.plan;
-            if (plan && plan.conversation_id === originConversationId && plan.idempotency_key === idempotencyKey) {
-              setSubmittedMessage(current => current?.id === envelope.request.turn_id
-                && current.scopeKey === originScopeKey && current.conversationId === originConversationId
-                ? {...current, planActivityTurnId: plan.turn_id} : current);
-            } else refreshWorldHistory();
+            observeDocumentActivity(event, envelope.request.turn_id, originScopeKey, originConversationId, idempotencyKey);
           }
           return;
         }
@@ -5489,7 +5495,7 @@ export function WorldPlanAgentConversation({
           if (event.kind === "context_ready") timing?.mark("context-ready");
           if (replySurface === "build" && sharedConversation && originConversationId && !activityRequested) {
             activityRequested = true;
-            refreshWorldHistory();
+            observeDocumentActivity(event, request.turn_id, scopeKey, originConversationId, idempotencyKey);
           }
           return;
         }
@@ -7425,12 +7431,15 @@ export function WorldPlanAgentConversation({
     : [...(displayHistory?.turns ?? [])].sort((a, b) => b.sequence - a.sequence)[0];
   // The stream only identifies a claimed turn for live inspection. Saved
   // messages and recovery still require the authoritative history refresh.
-  const streamedPlanTurnId = sending && !isBuild && !isReadOnly && submittedMessage
+  const claim = submittedMessage?.activityClaim;
+  const streamedTurnId = sending && submittedMessage && claim
+    && claim.surface === (isBuild ? "build" : isReadOnly ? "play" : "plan")
+    && claim.document_id === (isBuild ? buildMode?.savedSource?.documentId : documentId)
     && submittedMessage.id === pendingActivityId && submittedMessage.scopeKey === scopeKey
     && submittedMessage.conversationId === activityHistory?.conversation_id
     && activityHistory?.world_id === verifiedWorldId && pendingActivityMatches.length === 0
-    ? submittedMessage.planActivityTurnId : undefined;
-  const activityTurnId = activityTurn?.turn_id ?? streamedPlanTurnId;
+    ? claim.turn_id : undefined;
+  const activityTurnId = activityTurn?.turn_id ?? streamedTurnId;
   const activityLifecycle = activityTurn?.lifecycle_status ?? 'running';
   const inspectWhenLoaded = useRef<string | null>(null);
   const openActivity = (turnId: string) => {
@@ -8284,8 +8293,8 @@ export function WorldPlanAgentConversation({
     lifecycle={activityLifecycle}>
     <BuddyActivity worldId={verifiedWorldId} conversationId={activityHistory.conversation_id} turnId={activityTurnId} lifecycle={activityLifecycle}
       onInspect={() => {
-        if (streamedPlanTurnId) {
-          inspectWhenLoaded.current = streamedPlanTurnId;
+        if (streamedTurnId) {
+          inspectWhenLoaded.current = streamedTurnId;
           refreshWorldHistory();
         } else openActivity(activityTurnId);
       }} />

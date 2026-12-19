@@ -34,8 +34,8 @@ function normalized(value:unknown):unknown{
 }
 const stable=(value:unknown):string=>JSON.stringify(normalized(value));
 
-type PlanActivity = {conversation_id: string; idempotency_key: string; turn_id: string};
-export type BuildReplyEvent = {kind: "activity_available"; plan?: PlanActivity} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
+export type DocumentActivity = {surface: "plan" | "build"; document_id: string; conversation_id: string; idempotency_key: string; turn_id: string};
+export type BuildReplyEvent = {kind: "activity_available"; claim?: DocumentActivity} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
 
 export type RetrievalFrame =
   | { sequence: number; stage: 'intent'; options: string[]; selected: string }
@@ -121,13 +121,15 @@ export async function readBuildConstructionStream(response:Response, request:Str
     if (event.kind === "activity_available") {
       if (activityAvailable || replyReady) return;
       activityAvailable = true;
-      const plan = event.plan as Record<string, unknown> | undefined;
-      const matched = plan && request.primary_work?.kind === "plan"
-        && plan.world_id === request.owner_scope.world_id && plan.document_id === request.primary_work.object_id
-        && uuid(plan.conversation_id) && uuid(plan.idempotency_key) && uuid(plan.turn_id);
-      try { onReply(matched ? {kind: "activity_available", plan: {
-        conversation_id: plan.conversation_id as string, idempotency_key: plan.idempotency_key as string,
-        turn_id: plan.turn_id as string,
+      const claim = event.claim as Record<string, unknown> | undefined;
+      const work = request.primary_work;
+      const matched = claim && (work?.kind === "plan" || work?.kind === "build")
+        && claim.surface === work.kind && claim.world_id === request.owner_scope.world_id
+        && claim.document_id === work.object_id && uuid(claim.conversation_id)
+        && uuid(claim.idempotency_key) && uuid(claim.turn_id);
+      try { onReply(matched ? {kind: "activity_available", claim: {
+        surface: work.kind, document_id: work.object_id, conversation_id: claim.conversation_id as string,
+        idempotency_key: claim.idempotency_key as string, turn_id: claim.turn_id as string,
       }} : {kind: "activity_available"}); } catch { /* Observation only. */ }
       return;
     }
