@@ -545,3 +545,22 @@ def test_world_claim_protects_catalog_grants_and_native_aliases(application_stat
         with pytest.raises(ApplicationStateNotFoundError):
             with _guard():
                 pytest.fail("revoked admission remained usable")
+
+
+def test_world_claim_guards_owner_generation_until_terminal_cascade(application_state_dsn):
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("INSERT INTO workspace.guest_world_owner_generation VALUES ('reviewed',1)")
+        _receipt(application_state_dsn)
+        for change in (
+            "UPDATE workspace.guest_world_owner_generation SET generation=2",
+            "DELETE FROM workspace.guest_world_owner_generation",
+        ):
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(change)
+        with conn.transaction():
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            conn.execute("DELETE FROM workspace.world_native_binding WHERE world_id='reviewed'")
+            conn.execute("DELETE FROM workspace.managed_world WHERE world_id='reviewed'")
+        assert conn.execute("SELECT FROM workspace.guest_world_owner_generation").fetchone() is None

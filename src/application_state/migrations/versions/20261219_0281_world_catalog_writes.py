@@ -9,7 +9,7 @@ depends_on = None
 
 _TABLES = ("managed_world", "world_native_binding", "world_access_grant", "hosted_world_admission",
            "hosted_world_creation_receipt", "guest_release", "guest_release_publication_receipt",
-           "guest_release_pointer")
+           "guest_release_pointer", "guest_world_owner_generation")
 
 
 def upgrade():
