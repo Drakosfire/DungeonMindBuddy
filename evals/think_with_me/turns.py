@@ -9,6 +9,7 @@ from evals.buddy_benchmark import workflow
 from evals.buddy_benchmark.artifacts import immutable_save, row_inventory
 from evals.buddy_benchmark.browser_capture import build_browser_terminal
 from evals.buddy_benchmark.cohort_capture import APP_DSN, readonly
+from .citations import retain_related_pages
 from .fixture import BODY
 from .mount import exchange
 
@@ -182,6 +183,7 @@ def record_group(session, group, directory):
                 raise ValueError("Unmatched saved turn")
             turn = turns[0]
             if status == 200:
+                retain_related_pages(client, dest, route, mount.record, turn)
                 workflow.retain_citation_readbacks(
                     client, dest, route, mount.record["world"], turn["turn_id"], answer
                 )

@@ -131,6 +131,14 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     (tmp_path / "thread.json").write_text(json.dumps(history))
     reloads = []
     reopened = []
+    related = []
+
+    def capture_related(client, dest, route, record, turn):
+        assert record is mount.record and route == "route"
+        assert turn["turn_id"] == dest.name
+        related.append(turn["turn_id"])
+
+    monkeypatch.setattr(turns, "retain_related_pages", capture_related)
     monkeypatch.setattr(
         turns.workflow,
         "retain_citation_readbacks",
@@ -276,6 +284,7 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         assert json.loads((tmp_path / f"A{i:02}" / "browser.json").read_bytes())[
             "assisted"
         ] == bool(blocked and i >= 4)
+    assert related == reopened
     assert reopened == [
         key
         for key, _ in admission.schedule()[-1]

@@ -11,6 +11,7 @@
       "tests/test_right_action_smoke.py",
       "tests/test_think_with_me_score.py",
       "tests/test_think_with_me_blind.py",
+      "tests/test_think_with_me_citations.py",
       "tests/test_think_with_me_native.py",
       "tests/test_think_with_me_worker.py",
       "tests/test_full_context_followup.py",
