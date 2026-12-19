@@ -1349,3 +1349,20 @@ def test_world_content_stamp_media_ownership(stamp_dsn):
         conn.execute("UPDATE media.storage SET state='unknown', fence=gen_random_uuid() WHERE asset_id=%s", (asset,))
         with pytest.raises(ApplicationStateConflictError, match="World image"):
             stamp()
+        conn.execute("""UPDATE media.storage SET state='ready', receipt='{"account_id":"first"}'
+                        WHERE asset_id=%s""", (asset,))
+        ready = stamp()
+        conn.execute("""UPDATE media.storage SET receipt='{"account_id":"other"}'
+                        WHERE asset_id=%s""", (asset,))
+        assert stamp() != ready
+        conn.execute("""INSERT INTO media.map_publication
+            (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+             content_sha256,region_id,state,parent_revision_id)
+            VALUES ('elderwyld','native:eldyrwild',7,'tower',%s,'origin',
+                    repeat('a',64),repeat('b',64),'held','parent')""", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
+            stamp()
+        conn.execute("DELETE FROM media.map_publication WHERE asset_id=%s", (asset,))
+        conn.execute("DELETE FROM media.storage WHERE asset_id=%s", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
+            stamp()
