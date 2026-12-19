@@ -1376,3 +1376,50 @@ jev-1.14.0 (estimated $0.000564) and 10629/176 on gpt-6-luna. Writer
 pricing unavailable. Provider durations varied. These checks establish
 workflow behavior only. Retain the 20-repeat sample on #7696 for tail
 timings. The original single report has no recoverable server breakdown.
+
+### Desktop Adventure acceptance check · #7731 · 2026-12-19
+
+Signed-in production a738a25c147. Twenty consecutive saved-scene sends
+after switching from Build, starting at 403 turns in the same mixed chat.
+The worker was running. Every preparation indicator cleared before context.
+All traces opened. Reloading and reopening the last reply recovered its
+turn identity, both provider records and all nine observed browser marks.
+
+| From Send, ms | Median | Nearest-rank p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Dispatch | 16.85 | 17.9 | 19.7 |
+| Preparation cleared | 676 | 965.5 | 1197 |
+| Context ready | 977.3 | 1338.7 | 1608.3 |
+| First usable DOM | 1819.1 | 2669.8 | 2802.7 |
+| Terminal | 1967.75 | 2802.8 | 2924.9 |
+| Saved DOM | 2243.05 | 3086.1 | 3270.1 |
+
+The earlier #7669 sample included the first turn after cutover and
+started at 48 turns. Its context median/p95 were 1393/1845 ms. The
+current sample is 30%/27% lower and all 20 met two seconds. Half that
+median is 696.5 ms. The smaller three-turn warm #7637 median was 2290 ms.
+Keep those comparisons separate. Neither establishes a distribution for
+the original single report. The faster warm #7696 sample also excluded
+the first three turns. No causal claim across releases or host loads.
+
+All answers contained both facts. Turns 6 and 13 answered in one
+sentence without a citation. The other 18 showed the cited two-sentence
+excerpt. Keep discussion distinct from evidence and investigate writer
+selection before changing output. Browser and server totals agree on
+161543 input and 3816 output tokens across 40 calls. Browser breakdown
+was jev-1.14.0 90096/2720 and gpt-6-luna 71447/1096. Combined cost
+unavailable.
+
+Median/p95 ms on the server were 59.5/74.5 from HTTP entry to trace,
+410/742 from trace to Jev dispatch, 352/467 for Jev through SDK result,
+and 193/253 from there to writer dispatch. Writer dispatch can follow
+the browser readiness event. Do not sum percentiles. Median history,
+acceptance and claim inside pre-dispatch were 98/46/45 ms. Investigate
+the pre-dispatch tail before changing routing. The refresh projection
+comparison on #7732 saved only 0.10 ms in synthetic Build and added
+0.18 ms in Adventure. Keep existing SQL.
+
+The three slowest dispatches were turns 2, 5 and 7. History took
+231/86/235 ms, claim 149/84/52 ms and committed Plan resolution
+38/130/59 ms. Different phases dominated. Start with history, which
+also has the largest measured median of these three storage operations.
