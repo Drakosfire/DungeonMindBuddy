@@ -2,7 +2,7 @@ import { useToolboxImages } from "../../media/useToolboxImages";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
-import { editorExcerpt, watchEditorExcerpt } from "../../agentInteraction/workingTarget";
+import { editorExcerpt, watchEditorExcerpt, useEditorAccount } from "../../agentInteraction/workingTarget";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -133,13 +133,14 @@ export function PlaySessionContentEditor({
   }, [bodyTarget, editEnabled]);
   const editing = activeBody === bodyTarget && bodyTarget !== null;
   // Never capture the full Run or invoke the edit bridge for a discussion.
+  const account = useEditorAccount(visualEditor);
   const sceneDraft = useMemo(() => {
-    if (!editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
+    if (!account || !editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
         || !controller.hasUnsubmittedContent || controller.state.serializationIssues.length) return;
-    return {worldId:content.world_id, runId:content.run_id, revision:runRevision ?? content.observed_run_revision, sceneId:displayedSceneId,
+    return {account, worldId:content.world_id, runId:content.run_id, revision:runRevision ?? content.observed_run_revision, sceneId:displayedSceneId,
       watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(visualEditor,invalidate),
       read:() => visualEditor.isDestroyed || !visualEditor.isEditable ? null : editorExcerpt(visualEditor,"")};
-  }, [editing, editEnabled, visualEditor, displayedSceneId, runRevision, content.observed_run_revision, controller.hasUnsubmittedContent,
+  }, [account, editing, editEnabled, visualEditor, displayedSceneId, runRevision, content.observed_run_revision, controller.hasUnsubmittedContent,
       controller.state.serializationIssues.length, content.world_id, content.run_id]);
   usePublishPlaySceneEditBridge(sceneEditBridge, sceneDraft);
   useEffect(() => {

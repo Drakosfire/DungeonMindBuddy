@@ -199,6 +199,12 @@ describe("Inline Play card editor", () => {
     expect(restored.read()).toBeNull();
     expect(registration.draftReader).toBeUndefined();
     expect(node).toBeInTheDocument();
+    act(() => { editor.commands.insertContentAt(editor.state.doc.content.size-1," Other user's note."); });
+    auth.mockReturnValue({status:"local_operator",subject:null,displayName:null});
+    account = "local";
+    host.rerender(view(true));
+    expect(registration.draftReader).toBeUndefined();
+    expect(restored.read()).toBeNull();
   });
 
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {

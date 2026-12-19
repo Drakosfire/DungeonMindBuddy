@@ -43,7 +43,7 @@ export interface SavedWorldBuildConversationContext {
 interface BuildConversationRegistration { localDraftKey?: string; readWorkingTarget?: ReadWorkingTarget; savedSource: SavedWorldBuildConversationContext | null; composeBridge?: BuildComposeBridge | null; presentationHosts?: PlanConversationPresentationHosts }
 
 type SceneDraft = {
-  worldId:string; runId:string; revision:number; sceneId:string;
+  account:string; worldId:string; runId:string; revision:number; sceneId:string;
   read:DraftReader["read"];
   watchExcerpt:NonNullable<ReadWorkingTarget["watchExcerpt"]>;
 };
@@ -159,15 +159,11 @@ export function usePublishWorldBuildConversation(context: SavedWorldBuildConvers
 export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discussion?:SceneDraft): void {
   const registry = useContext(Registry);
   const token = useRef(Symbol("play-scene-editor"));
-  const auth = useHostedAuthStatus();
-  const account = guestBuildActive() ? null : conversationAccount(auth.status,auth.subject);
-  const owner = useRef(account);
-  const owned = account && account === owner.current ? discussion : undefined;
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerSceneEditor(token.current, bridge, owned);
+    registry.registerSceneEditor(token.current, bridge, discussion);
     return () => registry.unregisterSceneEditor(token.current);
-  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, owned]);
+  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, discussion]);
 }
 
 /** The composer binds a capability, never a snapshot, to the queued message. */
@@ -180,7 +176,7 @@ export function useDiscussionOrigin(surface:Origin["surface"], account:string, w
   const play = sameWorld && surface === "play" ? registry.play?.value : undefined;
   const scene = play && !registry?.play?.unavailableReason ? registry?.sceneEditor?.discussion : undefined;
   const source = plan?.worldId === world ? plan.readWorkingTarget : build?.readWorkingTarget;
-  const activeScene = scene && play && play.worldId === world && scene.worldId === world
+  const activeScene = scene && scene.account === account && play && play.worldId === world && scene.worldId === world
     && scene.runId === play.runId && scene.revision === play.runRevision
     && scene.sceneId === (play.inspectedSceneId ?? play.sceneId) ? scene : undefined;
   const instance = plan?.surfaceInstanceId ?? build?.savedSource?.surfaceInstanceId

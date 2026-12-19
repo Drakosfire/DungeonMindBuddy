@@ -131,21 +131,33 @@ export function editorExcerpt(editor: Editor, title: string): Excerpt {
   };
 }
 
-/** A retained registration cannot return a replacement editor after unmount. */
-export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
+// Once shared across sessions, this editor cannot establish who authored
+// the remaining text. A fresh editor starts a new ownership lifetime.
+export function useEditorAccount(editor:Editor | null) {
   const auth = useHostedAuthStatus();
   const account = guestBuildActive() ? null : conversationAccount(auth.status, auth.subject);
+  const owners = useRef(new WeakMap<Editor,string|null>());
+  useLayoutEffect(() => {
+    if (!editor) return;
+    const known = owners.current;
+    if (!known.has(editor)) known.set(editor,account);
+    else if (known.get(editor) !== account) known.set(editor,null);
+  }, [editor,account]);
+  return editor && owners.current.has(editor) && owners.current.get(editor) !== account ? null : account;
+}
+
+/** A retained registration cannot return a replacement editor after unmount. */
+export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
+  const account = useEditorAccount(copy.editor);
   const {editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty} = copy;
   const target = useMemo(() => workingTarget({
     editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,
   }, account), [account, editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty]);
   const current = useRef<typeof target>(null);
-  const owners = useRef(new WeakMap<Editor,string|null>());
   useLayoutEffect(() => {
-    if (editor && !owners.current.has(editor)) owners.current.set(editor,account);
-    current.current = editor && owners.current.get(editor) === account ? target : null;
+    current.current = target;
     return () => { current.current = null; };
-  }, [target,editor,account]);
+  }, [target]);
   const {titleInput, createBranch, emptyScene} = copy;
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
