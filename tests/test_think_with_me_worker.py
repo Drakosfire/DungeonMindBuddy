@@ -94,6 +94,12 @@ def test_reload_and_history(tmp_path, monkeypatch):
     history = dict(active_conversation_id="thread", turns=[])
     (tmp_path / "thread.json").write_text(json.dumps(history))
     reloads = []
+    reopened = []
+    monkeypatch.setattr(
+        turns.workflow,
+        "retain_citation_readbacks",
+        lambda client, dest, route, world, turn_id, answer: reopened.append(turn_id),
+    )
 
     def exchange(process, command):
         if "reload" in command:
@@ -130,17 +136,25 @@ def test_reload_and_history(tmp_path, monkeypatch):
     monkeypatch.setattr(turns, "exchange", exchange)
     monkeypatch.setattr(turns, "row_inventory", lambda *a, **kw: {})
     monkeypatch.setattr(turns.workflow, "response_envelope", lambda value: {})
-    client = SimpleNamespace(
-        get=lambda url: SimpleNamespace(
-            raise_for_status=lambda: SimpleNamespace(
-                json=lambda: json.loads(json.dumps(history))
-            )
+
+    def get(url, params=None):
+        snapshot = json.loads(json.dumps(history))
+        if params != {"include_turn_correlation": "true"}:
+            for row in snapshot["turns"]:
+                row.pop("idempotency_key")
+        return SimpleNamespace(
+            raise_for_status=lambda: SimpleNamespace(json=lambda: snapshot)
         )
+
+    client = SimpleNamespace(get=get)
+    monkeypatch.setattr(
+        turns, "sleep", lambda seconds: pytest.fail("correlation missing")
     )
     turns.record_group(
         (mount, client, "route", None), admission.schedule()[-1], tmp_path
     )
     assert reloads == ["A06"]
+    assert reopened == [key for key, _ in admission.schedule()[-1]]
     assert len(list(tmp_path.glob("A*/context-trace.json"))) == 10
     assert (
         len(json.loads((tmp_path / "A07/history-before.json").read_bytes())["turns"])

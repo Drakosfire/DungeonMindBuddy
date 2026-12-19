@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 import os
+from time import monotonic, sleep
 
 from evals.buddy_benchmark import workflow
 from evals.buddy_benchmark.artifacts import immutable_save, row_inventory
@@ -28,6 +29,27 @@ def pin(history):
             for t in sorted(history["turns"], key=lambda t: t["sequence"])
         ],
     )
+
+
+def settled_history(client, route, dest, world):
+    request_path = dest / "request.json"
+    request = json.loads(request_path.read_bytes()) if request_path.exists() else None
+    deadline = monotonic() + 60
+    while True:
+        history = (
+            client.get(route, params={"include_turn_correlation": "true"})
+            .raise_for_status()
+            .json()
+        )
+        if not request or monotonic() >= deadline:
+            return history
+        matches = workflow._request_turns(history, request, world, browser_plan=True)
+        if matches and (
+            len(matches) != 1
+            or matches[0]["lifecycle_status"] not in {"accepted", "running"}
+        ):
+            return history
+        sleep(0.5)
 
 
 def record_group(session, group, directory):
@@ -63,7 +85,7 @@ def record_group(session, group, directory):
             raise
         finally:
             mount.pending = None
-            after = client.get(route).raise_for_status().json()
+            after = settled_history(client, route, dest, mount.record["world"])
             immutable_save(dest, "history-after", after)
             immutable_save(
                 dest, "app-after", row_inventory(os.environ[APP_DSN], readonly=readonly)
@@ -83,6 +105,10 @@ def record_group(session, group, directory):
         if len(turns) != 1 or after["active_conversation_id"] != thread:
             raise ValueError("Unmatched saved turn")
         turn = turns[0]
+        if status == 200:
+            workflow.retain_citation_readbacks(
+                client, dest, route, mount.record["world"], turn["turn_id"], answer
+            )
         trace = client.get(route + "/turns/" + turn["turn_id"] + "/context-trace")
         immutable_save(dest, "context-trace", workflow.response_envelope(trace))
         if (
