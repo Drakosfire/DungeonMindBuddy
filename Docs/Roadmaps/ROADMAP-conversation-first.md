@@ -20,6 +20,21 @@ If delivery itself fails, preserve the message and give a truthful, accessible u
 
 Adopt the [unified World conversation design](../Design/DESIGN-unified-world-conversation.md) and its [cutover inventory](../Design/DESIGN-world-conversation-cutover-inventory.md). This roadmap sequences the shared module. [Adventure parity](ROADMAP-adventure-conversation.md) owns surface behavior, [Think with me](ROADMAP-think-with-me.md) owns creative assessment and [latency](ROADMAP-conversation-latency.md) owns timing. Keep the [Jev-first contract](../Design/DESIGN-jev-first-pi.md) authoritative for interpretation. Use the existing World host and services.
 
+### Proposed working agreement with Think with me
+
+One runtime owner and one independent qualification owner share a release decision.
+
+| Owner | Delivers | Hand off |
+| --- | --- | --- |
+| Conversation First | Shared composer and saved history, admission and recovery, Jev and Pi decisions, context requests, retrieval, citations and effect routing. Coordinate with domain owners on authorization and specialized controls. Own production integration and rollback. | Supply a candidate commit, comparison base, model and configuration, changed behavior, deterministic checks and rollback point. |
+| Think with me | Development fixtures, isolated experiments, effect and timing evidence, blind grading, sealed transfer and the real GM card-to-combat rehearsal. Own the creative scorecard. | Return the first failing turn, expected and observed behavior, reproducible evidence, regressions, costs and qualification verdict for that exact commit. |
+
+Conversation First runs C3 integration checks and C5 delivery and recovery checks. Think with me runs the full creative qualification once per agreed candidate and links the same evidence into C5. Coordinate one signed-in rehearsal covering both sets of observations. Keep sealed fixtures private and reserve their single use per setting for eligible candidates. A controller test using synthetic decisions cannot establish live selection quality. A successful isolated experiment cannot authorize a runtime change.
+
+For a shared failure, record one implementation owner on the existing PR before changing production files. Think with me can supply a failing test or an isolated prototype. Conversation First integrates the fix or names the domain owner. Keep the reviewed promotion decision separate from either thread's local verdict.
+
+**Pending handoff.** Think with me retains [mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) and [repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) until Conversation First checks both against the shared reader and response decoder. Reuse each regression on the candidate and record whether the fix is needed or superseded. Preserve the [readback evidence](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source). C3 owns the next production change for title-only discovery and unsolicited edits. Think with me owns the corresponding live decision tests.
+
 Three gaps anchor the work at `f0d3c743458`.
 
 - **Availability.** The [recovery goal](ROADMAP-conversation-recovery.md#recovery-goal) promises that older requests cannot disable new conversation. In [the composer](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx), a pending request load error can block Send, New conversation and library changes. The [malformed record test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) stops after history loads. Extend it through the next turn.
