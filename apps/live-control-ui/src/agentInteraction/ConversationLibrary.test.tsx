@@ -235,11 +235,24 @@ it.each([new TypeError('offline'),new LiveApiError('gateway',502),new LiveApiErr
 it('limits delete recovery to one replay in the same World',async()=>{
  const change=vi.fn().mockRejectedValue(new TypeError('offline'));
  const plan={...batch,operation:'delete' as const};
- expect((await runBulkConversationLifecycle(plan,()=>true,change)).retry).toEqual(plan);
+ expect((await runBulkConversationLifecycle(plan,()=>true,change)).retry).toEqual({...plan,unconfirmedCommandId:'command-one'});
  expect(change).toHaveBeenCalledTimes(2);
  change.mockClear();
  await runBulkConversationLifecycle(plan,()=>change.mock.calls.length===0,change);
  expect(change).toHaveBeenCalledTimes(1);
+});
+
+it.each([[502,403],[504,404]])('keeps a lost %i deletion unconfirmed after replay returns %i',async (gateway,status)=>{
+ const change=vi.fn().mockRejectedValueOnce(new LiveApiError('gateway',gateway))
+  .mockRejectedValue(new LiveApiError('unavailable',status));
+ const first=await runBulkConversationLifecycle({...batch,operation:'delete'},()=>true,change);
+ expect(first.stopped).toEqual(batch.targets);
+ expect(first.failed).toEqual([]);
+ expect(change).toHaveBeenCalledTimes(2);
+ const next=await runBulkConversationLifecycle(first.retry!,()=>true,change);
+ expect(next).toEqual(first);
+ expect(change).toHaveBeenCalledTimes(3);
+ expect(change.mock.calls[2]).toEqual(change.mock.calls[0]);
 });
 
 it('replays only an unconfirmed command with its original ID and expected pointer',async()=>{
