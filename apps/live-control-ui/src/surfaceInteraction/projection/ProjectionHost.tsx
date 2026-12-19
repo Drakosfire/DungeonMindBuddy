@@ -56,7 +56,7 @@ export function ProjectionHost({
   const drawerClass = projectionDrawerClass(active?.size);
   const toolsNavRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useRef<{key:string; button:HTMLButtonElement} | null>(null);
   const launchFocusRef = useRef<HTMLElement | null>(null);
   const rootClass = [
     "surface-projection-host",
@@ -91,19 +91,20 @@ export function ProjectionHost({
 
   useEffect(() => {
     if (active?.retained) {
-      returnFocus.current = toolsNavRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ?? null;
+      const button = toolsNavRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      returnFocus.current = button ? {key:active.retained.projection.key, button} : null;
     }
     const launcher = returnFocus.current;
     if (launcher && !active?.retained) {
       returnFocus.current = null;
-      if (isOpen && launcher.isConnected && launcher.getAttribute("aria-pressed") === "false") {
-        launcher.focus({preventScroll:true});
+      if (activeToolId === launcher.key && launcher.button.isConnected) {
+        launcher.button.focus({preventScroll:true});
         return;
       }
     }
     if (!isOpen || (activeToolId && toolsNavRef.current?.contains(document.activeElement))) return;
     closeButtonRef.current?.focus();
-  }, [isOpen, active?.key, activeToolId]);
+  }, [isOpen, active?.key, activeToolId, active?.retained?.projection.key]);
 
   useEffect(() => {
     if (!isOpen) return;

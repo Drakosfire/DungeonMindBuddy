@@ -166,6 +166,10 @@ function revalidateLeasedToolProjection(
   );
   if (!descriptor) return null;
 
+  const prior = leased.projection.retained;
+  const retained = prior && revalidateLeasedToolProjection(publication, {
+    surfaceToken: leased.surfaceToken, launchingToolId: prior.toolId, projection: prior.projection,
+  });
   return {
     surfaceToken: leased.surfaceToken,
     launchingToolId: tool.id,
@@ -174,6 +178,7 @@ function revalidateLeasedToolProjection(
       key: projectionId,
       size: descriptor.preferredSize,
       title: tool.label,
+      ...(prior && retained ? {retained:{toolId:prior.toolId, projection:retained.projection}} : {}),
     },
   };
 }

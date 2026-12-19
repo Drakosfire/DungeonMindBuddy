@@ -41,12 +41,13 @@ it('does not substitute a renderer when the current catalog is unregistered',asy
  expect(await screen.findByText('Unknown tool: rules-lookup')).toBeInTheDocument();expect(screen.queryByRole('region',{name:'Rules body'})).not.toBeInTheDocument();
 });
 
-function EncounterPublisher() {
+function EncounterPublisher({available=true, revision=1} = {}) {
   const publication = useMemo(() => ({
-    surfaceId:'play',label:'Play',identity:buildSurfaceInteractionIdentity({surfaceId:'play', instanceParts:['turn']}),
-    canvas:null,agentContext:null,tools:[COMBAT_TOOL,RULES_LAWYER_TOOL],
-    projections:[COMBAT_PROJECTION,RULES_LOOKUP_PROJECTION],projectionBindings:[],
-  }),[]);
+    surfaceId:'play',label:'Play '+revision,identity:buildSurfaceInteractionIdentity({surfaceId:'play', instanceParts:['turn']}),
+    canvas:null,agentContext:null,tools:[...(available?[COMBAT_TOOL]:[]),RULES_LAWYER_TOOL,
+      {...RULES_LOOKUP_TOOL,id:'other',label:'Other',activation:{kind:'projection' as const,projectionId:'other'}}],
+    projections:[...(available?[COMBAT_PROJECTION]:[]),RULES_LOOKUP_PROJECTION,{...RULES_LOOKUP_PROJECTION,id:'other'}],projectionBindings:[],
+  }),[available,revision]);
   usePublishSurfaceInteraction(publication);
   useRulesLookupProjection('play', true, publication.identity.instanceKey);
   const {registerProjectionCatalog,openTool} = useAgentInteraction();
@@ -56,7 +57,7 @@ function EncounterPublisher() {
 }
 
 it.each(['Escape','Toolbox'])('returns to the same Play encounter after a ruling via %s',async method=>{
-  render(<AgentInteractionProvider><EncounterPublisher/></AgentInteractionProvider>);
+  const view=render(<AgentInteractionProvider><EncounterPublisher/></AgentInteractionProvider>);
   fireEvent.click(screen.getByText('Start combat'));
   const input = await screen.findByLabelText('Pending damage');
   const panel = input.closest('.surface-projection-body')!;
@@ -64,6 +65,7 @@ it.each(['Escape','Toolbox'])('returns to the same Play encounter after a ruling
   fireEvent.change(input,{target:{value:'28'}});
   fireEvent.click(screen.getByRole('button',{name:'Rules Lawyer'}));
   expect(await screen.findByRole('region',{name:'Rules body'})).toBeVisible();
+  view.rerender(<AgentInteractionProvider><EncounterPublisher revision={2}/></AgentInteractionProvider>);
   expect(input).not.toBeVisible();
   if (method === 'Escape') fireEvent.keyDown(document,{key:'Escape'});
   else fireEvent.click(screen.getByRole('button',{name:'Toolbox'}));
@@ -71,4 +73,24 @@ it.each(['Escape','Toolbox'])('returns to the same Play encounter after a ruling
   expect(await screen.findByRole('textbox',{name:'Pending damage'})).toBe(input);
   expect(input).toHaveValue('28');
   expect(panel.scrollTop).toBe(174);
+});
+
+it('retires a covered encounter when the capability disappears and keeps third-tool focus',async()=>{
+  const view=render(<AgentInteractionProvider><EncounterPublisher/></AgentInteractionProvider>);
+  fireEvent.click(screen.getByText('Start combat'));
+  const input=await screen.findByLabelText('Pending damage');
+  fireEvent.click(screen.getByRole('button',{name:'Rules Lawyer'}));
+  await screen.findByRole('region',{name:'Rules body'});
+  const other=screen.getByRole('button',{name:'Other'});
+  other.focus();
+  fireEvent.click(other);
+  expect(other).toHaveFocus();
+  fireEvent.click(screen.getByText('Start combat'));
+  const next=await screen.findByLabelText('Pending damage');
+  expect(next).not.toBe(input);
+  fireEvent.click(screen.getByRole('button',{name:'Rules Lawyer'}));
+  view.rerender(<AgentInteractionProvider><EncounterPublisher available={false}/></AgentInteractionProvider>);
+  expect(next).not.toBeInTheDocument();
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByLabelText('Pending damage')).toBeNull();
 });
