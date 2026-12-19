@@ -17,6 +17,7 @@ from evals.buddy_benchmark.disposable_database import disposable_benchmark_datab
 from . import admission, fixture, native
 from .mount import browser
 from .turns import record_group
+from .journal import install
 
 
 async def clients():
@@ -142,6 +143,7 @@ class Worker:
             saved_card=1,
             browser_ready=1,
             empty_thread=1,
+            monitored_tables=len(self.current[1][0].journal.tables),
         )
 
     def check_seed(self, dsn):
@@ -187,6 +189,7 @@ class Worker:
         session = stack.enter_context(
             browser(self.check_bundle(), self.record, directory)
         )
+        session[0].journal = install(clone)
         immutable_save(directory, "clone", clone)
         return stack, session, directory
 

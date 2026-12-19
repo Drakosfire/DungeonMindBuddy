@@ -118,7 +118,10 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     drift = interruption == "drift"
     if drift:
         interruption = "plan_jev_delivery_failure"
-    mount = SimpleNamespace(record=dict(world="test"))
+    mount = SimpleNamespace(
+        record=dict(world="test"),
+        journal=SimpleNamespace(capture=lambda dest: nullcontext()),
+    )
     history = dict(active_conversation_id="thread", turns=[], pointer_revision=1)
     (tmp_path / "thread.json").write_text(json.dumps(history))
     reloads = []
@@ -343,3 +346,89 @@ const assert = require("node:assert/strict");
         ],
         check=True,
     )
+
+
+def test_effect_counters_across_rollback(tmp_path, monkeypatch):
+    """Use only a newly owned clone of a loopback App template."""
+    import os
+    import psycopg
+    from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
+    from evals.think_with_me.journal import install
+    from evals.think_with_me.fixture import _database
+    from urllib.parse import urlsplit
+
+    admin = os.environ.get("TWM_TEST_ADMIN")
+    if not admin:
+        pytest.skip("Requires isolated App template")
+    if not urlsplit(admin).query:
+        admin += "?application_name=twm"
+    with disposable_benchmark_database(
+        admin, json.loads(os.environ["TWM_TEST_TEMPLATE"])
+    ) as clone:
+        dsn = urlsplit(admin)._replace(path="/" + clone["database"]).geturl()
+        monkeypatch.setenv(turns.APP_DSN, dsn)
+        _database(clone)
+        with psycopg.connect(dsn) as conn:
+            conn.execute("CREATE TABLE public.effect_probe (id int primary key)")
+        journal = install(clone)
+        with journal.capture(tmp_path / "read"), psycopg.connect(dsn) as conn:
+            conn.execute("SELECT * FROM public.effect_probe")
+        assert (
+            json.loads((tmp_path / "read/db-effects.json").read_bytes())["changes"]
+            == {}
+        )
+        with journal.capture(tmp_path / "rollback"), psycopg.connect(dsn) as conn:
+            with conn.transaction(force_rollback=True):
+                conn.execute("INSERT INTO public.effect_probe VALUES (1),(2)")
+                conn.execute("UPDATE public.effect_probe SET id=3 WHERE id=2")
+                conn.execute("DELETE FROM public.effect_probe WHERE id=1")
+                conn.execute("TRUNCATE public.effect_probe")
+            assert conn.execute(
+                "SELECT count(*) FROM public.effect_probe"
+            ).fetchone() == (0,)
+        assert json.loads((tmp_path / "rollback/db-effects.json").read_bytes())[
+            "changes"
+        ] == {
+            "public.effect_probe/insert": 2,
+            "public.effect_probe/update": 1,
+            "public.effect_probe/delete": 1,
+            "public.effect_probe/truncate": 1,
+        }
+        with journal.capture(tmp_path / "savepoint"), psycopg.connect(dsn) as conn:
+            with conn.transaction():
+                with conn.transaction(force_rollback=True):
+                    conn.execute("INSERT INTO public.effect_probe VALUES (3)")
+                assert conn.execute(
+                    "SELECT count(*) FROM public.effect_probe"
+                ).fetchone() == (0,)
+        with (
+            pytest.raises(RuntimeError, match="simulated disconnect"),
+            journal.capture(tmp_path / "exception"),
+            psycopg.connect(dsn) as conn,
+        ):
+            conn.execute("INSERT INTO public.effect_probe VALUES (4)")
+            raise RuntimeError("simulated disconnect")
+        for case in ("savepoint", "exception"):
+            assert json.loads((tmp_path / case / "db-effects.json").read_bytes())[
+                "changes"
+            ] == {"public.effect_probe/insert": 1}
+        with journal.capture(tmp_path / "failure"), psycopg.connect(dsn) as conn:
+            with pytest.raises(psycopg.errors.NotNullViolation), conn.transaction():
+                conn.execute("INSERT INTO plan_action.action DEFAULT VALUES")
+        assert (
+            json.loads((tmp_path / "failure/db-effects.json").read_bytes())["changes"][
+                "plan_action.action/insert"
+            ]
+            == 1
+        )
+        with psycopg.connect(dsn) as conn:
+            conn.execute("INSERT INTO public.effect_probe VALUES (1)")
+        with (
+            pytest.raises(ValueError, match="Unattributed"),
+            journal.capture(tmp_path / "gap"),
+        ):
+            pytest.fail("An unobserved write should stop the run")
+        with psycopg.connect(dsn) as conn:
+            conn.execute("ALTER TABLE public.effect_probe DISABLE TRIGGER twm_row")
+        with pytest.raises(ValueError, match="Missing effect guard"):
+            journal.read()
