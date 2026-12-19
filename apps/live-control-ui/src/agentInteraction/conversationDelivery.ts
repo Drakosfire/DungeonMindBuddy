@@ -1,5 +1,5 @@
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
-import {getWorldTurnOutcome} from "../api/liveApi";
+import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
 import {isConversationLifecycle} from "../api/types";
@@ -78,6 +78,33 @@ export async function readDiscussion(delivery: DiscussionLookup, current: ScopeC
   return decodeDiscussion(delivery, result.saved_turn);
 }
 
+async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, signal:AbortSignal, verify:()=>void) {
+  const {message:{origin,key}, world, draftReader:reader} = delivery;
+  if (!reader || event.client_turn_id !== key || event.world_id !== world
+      || event.surface_id !== origin.surface || event.instance_id !== origin.instance
+      || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
+  verify();
+  let draft = null;
+  try {
+    const value = reader.current(origin) ? reader.read() : null;
+    if (value && reader.current(origin) && !("requested_change" in value)) {
+      const {title, text, selection, truncated} = value;
+      if (typeof title === "string" && typeof text === "string" && typeof selection === "string"
+          && typeof truncated === "boolean" && title.length <= 1024 && text.length <= 16000
+          && selection.length <= 8000 && [...title].length <= 512 && [...text].length <= 8000
+          && [...selection].length <= 4000) draft = {title,text,selection,truncated};
+    }
+  } catch { /* A retired or unavailable editor contributes no private text. */ }
+  verify();
+  const body = JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+    attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,draft});
+  await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+    {method:"POST",signal,body}, async () => undefined, () => {
+      verify();
+      if (draft && !reader.current(origin)) throw new Error("Draft scope retired.");
+    });
+}
+
 /** Signed-in World discussion. The guest path never requests saved-turn access. */
 export function discussionTransport(current: ScopeCheck, stream = true): Submit {
   return async (delivery, signal, preview) => {
@@ -85,13 +112,21 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     const verify = () => check(delivery, current, signal);
     verify();
     let text = "";
+    let open = true;
+    const onDraft = stream && delivery.draftReader ? (event:Record<string,unknown>) => {
+      void replyToDraft(delivery,event,signal,() => {
+        if (!open) throw new Error("Draft read expired.");
+        verify();
+      }).catch(() => { /* The writer continues on its own deadline. */ });
+    } : undefined;
     try {
       const result = await postSavedDiscussion(request, signal, verify, stream ? event => {
         if (event.kind !== "text") return;
         verify();
         text += event.text;
         preview(text);
-      } : undefined);
+      } : undefined,onDraft);
+      open = false;
       verify();
       if (!record(result) || !matchesTerminalReply(request, result)
           || !record(result.conversation) || !record(result.answer))
@@ -102,6 +137,7 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
         throw new Error("The response differs from the saved answer.");
       return saved;
     } catch (error) {
+      open = false;
       verify();
       const found = await readDiscussion(delivery, current, signal);
       if (!found) throw error;

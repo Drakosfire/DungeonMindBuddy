@@ -27,7 +27,7 @@ export function createRecoveringConversation(account:string, world:string, curre
   const owner = createConversation(account,world,(delivery,signal,preview) => {
     if (!live()) throw new Error("Retired conversation.");
     const {key,origin} = delivery.message;
-    const record: Pending = {lookup:delivery};
+    const record: Pending = {lookup:{account,world,message:delivery.message,baseline:delivery.baseline}};
     pending.set(key,record);
     try {
       const bytes = JSON.stringify({origin,conversation:delivery.baseline.expected_active_conversation_id,

@@ -110,3 +110,7 @@ Only an admitted World retrieval selection can request a read from the original 
 ### C3 · Live discussion stream draft request
 
 Signed-in clients with an origin reader can opt in with X-Buddy-Draft-Stream on the existing turn stream. Only the selected read emits draft_requested. A single authenticated POST to the World conversation/draft-reply route returns a bounded excerpt or null. The request ID, subject, World, client and durable turn, attempt, surface and original instance must match. Expiry, disconnect, a different worker or denied access leaves the writer with an unavailable result. This process-local exchange never starts another turn. Browser opt-in remains pending.
+
+### C3 · Shared composer draft registration
+
+The mounted test composer carries one optional revision-bound reader per queued key, separate from the transcript and recovery record. Intake never calls it. The signed-in stream can request one read before reply text. Verify the original registration before and after reading and again at dispatch. A stale or failed editor supplies no text. Ignore mismatched or repeated requests. Reply failure cannot replay the user message. Production surface registration remains pending.

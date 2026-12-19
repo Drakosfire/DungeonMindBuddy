@@ -8,6 +8,7 @@ import type { WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldPla
 interface WorldReplyTransportObserver {
   onDispatch?: () => void;
   onTerminal?: () => void;
+  onDraft?: (event:Record<string,unknown>) => void;
 }
 
 export function postWorldQuestion(
@@ -54,9 +55,10 @@ export async function postWorldBuildAgentTurn(
 }
 
 export function postSavedDiscussion(request: DiscussionRequest, signal: AbortSignal,
-  onDispatch: () => void, onReply?: (event: BuildReplyEvent) => void): Promise<unknown> {
+  onDispatch: () => void, onReply?: (event: BuildReplyEvent) => void,
+  onDraft?: WorldReplyTransportObserver["onDraft"]): Promise<unknown> {
   if (guestBuildActive()) throw new Error("Saved replies require a signed-in World.");
-  return postWorldConversationTurn(request, undefined, onReply, undefined, {onDispatch}, signal, true);
+  return postWorldConversationTurn(request, undefined, onReply, undefined, {onDispatch,onDraft}, signal, true);
 }
 
 async function postWorldConversationTurn(
@@ -85,11 +87,12 @@ async function postWorldConversationTurn(
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
       {method:"POST",body:JSON.stringify(request),signal,headers: {
         ...preference,
+        ...(observer?.onDraft ? {"X-Buddy-Draft-Stream":"1"} : {}),
         ...(onReply && (request.primary_work?.kind === "plan" || request.primary_work?.kind === "build") ? {"X-Buddy-Activity-Stream": "1"} : {}),
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...((onRetrieval || saved) ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal), observer?.onDispatch);
+      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal,observer?.onDraft), observer?.onDispatch);
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       throw worldTurnStreamError(reason);

@@ -335,3 +335,48 @@ it("keeps an unknown first assignment off unrelated transcripts until its thread
   expect(localStorage.length).toBe(0);
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
+
+it.each(["read","skipped","retired","changed","throws","wrong instance","wrong world","aborted","late","denied","edit","oversize"] as const)(
+  "keeps draft capability separate from delivery when %s", async scenario => {
+    let mounted = scenario !== "retired";
+    const snapshot = {title:"Private",text:"Never on intake",selection:"",truncated:false};
+    const reader = {current:vi.fn(() => mounted),read:vi.fn(() => {
+      if (scenario === "throws") throw new Error("Editor gone");
+      if (scenario === "changed") mounted = false;
+      if (scenario === "edit") return {...snapshot,requested_change:"append"};
+      if (scenario === "oversize") return {...snapshot,text:"a".repeat(8001)};
+      return {...snapshot,unrelated:"not shared"};
+    })};
+    const abort = new AbortController();
+    const sent:unknown[] = [];
+    const binding = {request_id:conversation,turn_id:turn,attempt:1,surface_id:"plan",
+      instance_id:scenario === "wrong instance" ? "other" : "prep"};
+    vi.mocked(apiFetch).mockImplementation(async (path,init,decode,onDispatch) => {
+      if (path.endsWith("/draft-reply")) {
+        expect(path).toBe("/api/live/agent/worlds/w/conversation/draft-reply");
+        if (scenario === "late") mounted = false;
+        onDispatch!();
+        sent.push(JSON.parse(String(init?.body)));
+        if (scenario === "denied") throw new Error("Access expired");
+        return undefined;
+      }
+      expect(reader.read).not.toHaveBeenCalled();
+      expect(init?.headers).toMatchObject({"X-Buddy-Draft-Stream":"1"});
+      expect(String(init?.body)).not.toContain("Private");
+      onDispatch!();
+      const request = {...binding,world_id:scenario === "wrong world" ? "other" : "w",kind:"draft_requested"};
+      const frames = [...(scenario === "skipped" ? [] : [request,request]),{kind:"result",response:fixture()}];
+      const data = frames.map(frame=>"data: "+JSON.stringify({schema:"dmb_build_turn_stream_v1",
+        client_turn_id:key,...frame})+"\n\n").join("");
+      if (scenario === "aborted") abort.abort();
+      return decode!(new Response(data,{headers:{"Content-Type":"text/event-stream"}}),()=>{});
+    });
+    const response = discussionTransport(current)({...delivery,draftReader:reader},abort.signal,vi.fn());
+    if (scenario === "aborted") await expect(response).rejects.toThrow();
+    else expect((await response).answer).toBe(fixture().saved_turn.assistant_text);
+    const skipped = ["skipped","wrong instance","wrong world","aborted"].includes(scenario);
+    expect(reader.read).toHaveBeenCalledTimes(skipped || scenario === "retired" ? 0 : 1);
+    expect(sent).toEqual(skipped || scenario === "late" ? [] : [{...binding,client_turn_id:key,
+      draft:["read","denied"].includes(scenario) ? snapshot : null}]);
+    expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  });
