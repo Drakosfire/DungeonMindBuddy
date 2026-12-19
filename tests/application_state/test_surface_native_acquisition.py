@@ -1604,6 +1604,31 @@ def test_idle_turn_connection_resets_between_authorized_transactions(application
         idle.close()
 
 
+def test_idle_turn_probes_once_outside_the_next_transaction(application_state_dsn, monkeypatch):
+    from psycopg.pq import TransactionStatus
+    from application_state.agent_conversation.service import IdleTurnConnection
+
+    idle = IdleTurnConnection()
+    conn = idle.take(application_state_dsn)
+    try:
+        idle.release(application_state_dsn, conn)
+        calls = []
+        execute = conn.execute
+
+        def observe(query, *args, **kwargs):
+            calls.append((query, conn.autocommit))
+            return execute(query, *args, **kwargs)
+
+        monkeypatch.setattr(conn, "execute", observe)
+        assert idle.take(application_state_dsn) is conn
+        assert calls == [("SELECT 1", True)]
+        assert not conn.autocommit
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+    finally:
+        conn.close()
+        idle.close()
+
+
 def test_idle_turn_disconnect_target_and_shutdown(application_state_dsn):
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
     from application_state.engine import connect
