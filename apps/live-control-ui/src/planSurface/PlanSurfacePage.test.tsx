@@ -1822,8 +1822,10 @@ it("binds Ask to the exact committed revision and complete current working draft
   act(() => capturedPlanControls().changeTitle({ target: { value: "Unsaved local title" } }));
   fireEvent.change(messageDungeonBuddyField(), { target: { value: "What Plan metadata can you see?" } });
   sendDiscussMessage();
-  expect(await screen.findByText(/The keeper is below the black arch\./)).toBeInTheDocument();
-  expect(serverHistoryTurns[0].provenance.primary_work).toMatchObject({ object_revision: 7, revision_n: 4, content_sha256: "b".repeat(64) });
+  await waitFor(() => {
+    expect(screen.getByText(/The keeper is below the black arch\./)).toBeInTheDocument();
+    expect(serverHistoryTurns[0].provenance.primary_work).toMatchObject({ object_revision: 7, revision_n: 4, content_sha256: "b".repeat(64) });
+  });
   fireEvent.change(messageDungeonBuddyField(), { target: { value: "And what is its saved revision?" } });
   await waitFor(() => expect(screen.getByRole("button", {name: "Send message"})).toBeEnabled());
   sendDiscussMessage();
