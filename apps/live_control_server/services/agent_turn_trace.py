@@ -190,8 +190,6 @@ async def send_with_wire_timing(transport, request, observe):
             observe("tls_ready")
         elif name in ("http11.send_request_body.complete", "http2.send_request_body.complete"):
             observe("body_sent")
-        elif name in ("http11.receive_response_headers.complete", "http2.receive_response_headers.complete") and getattr(transport, "buffers_jev_body", False):
-            observe("response_headers")
 
     request.extensions.setdefault("trace", hook)
     try:

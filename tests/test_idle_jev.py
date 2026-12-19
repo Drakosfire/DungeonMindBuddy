@@ -10,8 +10,7 @@ import pytest
 from apps.live_control_server.services.idle_jev import IdleJev
 
 
-@pytest.mark.parametrize("buffered", [False, True])
-def test_idle_jev_reuses_socket_across_workers_without_client_state(buffered):
+def test_idle_jev_reuses_socket_across_workers_without_client_state():
     observed = []
     scope = ContextVar("request")
 
@@ -40,11 +39,7 @@ def test_idle_jev_reuses_socket_across_workers_without_client_state(buffered):
 
             def send(value):
                 scope.set(value)
-                if buffered:
-                    from apps.live_control_server.services.idle_jev import BufferedJevTransport
-                    asyncio.run(request(BufferedJevTransport(slot)))
-                else:
-                    slot.run(request)
+                slot.run(request)
                 assert scope.get() == value
 
             send("first")
@@ -89,11 +84,7 @@ def test_idle_jev_busy_failure_and_shutdown():
     assert not slot.run(borrowed)
 
 
-@pytest.mark.parametrize("buffered", [False, True])
-def test_idle_jev_requires_new_authorization_on_every_borrow(monkeypatch, buffered):
-    from threading import get_ident
-    from apps.live_control_server.services.idle_jev import BufferedJevTransport
-    owner = get_ident()
+def test_idle_jev_requires_new_authorization_on_every_borrow(monkeypatch):
     from generationengine import BinaryDecisionQuestion, DecisionRequest, GenerationEngineError
     from apps.live_control_server.services.plan_jev_dispatch import decision_client
 
@@ -110,12 +101,10 @@ def test_idle_jev_requires_new_authorization_on_every_borrow(monkeypatch, buffer
 
     async def decide(transport):
         async def authorize(prepared):
-            assert get_ident() == owner
             attempts.append(prepared.attempt_id)
             return len(attempts) != 2
 
         async def record(event):
-            assert get_ident() == owner
             return True
 
         client = decision_client(authorize=authorize, record=record, transport=transport,
@@ -127,20 +116,15 @@ def test_idle_jev_requires_new_authorization_on_every_borrow(monkeypatch, buffer
         finally:
             await client.aclose()
 
-    def run():
-        if buffered:
-            return asyncio.run(decide(BufferedJevTransport(slot)))
-        return slot.run(decide)
-
     try:
-        assert run().answers["yes"].value
+        assert slot.run(decide).answers["yes"].value
         first = slot._runner.get_loop()
         with pytest.raises(GenerationEngineError):
-            run()
-        assert first.is_closed() is (not buffered)
-        assert run().answers["yes"].value
+            slot.run(decide)
+        assert first.is_closed()
+        assert slot.run(decide).answers["yes"].value
         assert len(set(attempts)) == 3
-        assert len(sends) == 2 and (sends[0] is sends[1]) is buffered
+        assert len(sends) == 2 and sends[0] is not sends[1]
     finally:
         slot.close()
 
@@ -167,5 +151,38 @@ def test_idle_jev_discards_runner_with_unfinished_work():
         loop, original = slot.run(leave_task)
         assert cancelled.is_set() and loop.is_closed()
         assert slot.run(fresh) is not original
+    finally:
+        slot.close()
+
+
+def test_build_opening_releases_before_followup_on_turn_thread(monkeypatch):
+    from contextlib import contextmanager
+    from threading import get_ident
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    owner = get_ident()
+    harness = BuildJevHarness()
+    slot = harness.idle_jev = IdleJev()
+
+    @contextmanager
+    def decision(adapter, driver):
+        async def dispatch(transport):
+            assert get_ident() == owner
+            return transport.handle_async_request
+
+        async def finish(first):
+            assert get_ident() == owner
+            async def borrow(transport):
+                return transport.handle_async_request
+
+            second = await asyncio.to_thread(slot.run, borrow)
+            assert first == second
+            return "finished"
+
+        yield dispatch, finish
+
+    monkeypatch.setattr(harness, "_decision", decision)
+    try:
+        assert harness._opening_decision(None, None) == "finished"
     finally:
         slot.close()
