@@ -81,3 +81,12 @@ D4 starts with the [isolated restore](../Runbooks/RUNBOOK-worldgraph-restore-reh
 Track batch inventory, exact identity and dependency checks, writer exclusion,
 provider receipt recovery and local cleanup separately. Keep D5 execution
 behind those checks. D6 still needs authoritative retry reconciliation.
+
+The D4 hosted inventory uses the batch read from #7837. On explicit
+selection review, send up to 64 distinct IDs per POST to
+`/api/live/world-containers/inventory` in `world_ids` within the 4096-byte
+collection limit. The response maps eligible IDs to eight APP counts.
+A missing entry means unavailable. A failed request leaves its entire
+group unresolved. Neither result establishes consent or native impact.
+The request never accepts a subject. Hosted access and database ownership
+are checked on each read. No guest or anonymous inventory path is enabled.

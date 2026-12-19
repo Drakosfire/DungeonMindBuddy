@@ -1,8 +1,11 @@
-"""Managed world-container list/create API for Build new-world creation."""
+"""Managed World collection, inventory and graph binding."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from application_state.world_catalog.purge import WorldLibraryImpact
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.world_container_registry import (
@@ -41,6 +44,26 @@ def get_world_containers(request: Request = None) -> WorldContainersListResponse
     return WorldContainersListResponse(
         records=[WorldContainerPublicRecord.from_record(record) for record in records]
     )
+
+
+class WorldInventoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    world_ids: list[str] = Field(min_length=1, max_length=64)
+
+    @field_validator("world_ids")
+    @classmethod
+    def exact_ids(cls, ids: list[str]) -> list[str]:
+        if len(set(ids)) != len(ids) or any(not key or key.strip() != key or "\x00" in key for key in ids):
+            raise ValueError("Expected distinct exact World IDs.")
+        return ids
+
+
+@router.post("/world-containers/inventory")
+def world_inventory(body: WorldInventoryRequest, request: Request) -> dict[str, WorldLibraryImpact]:
+    """Missing results mean unavailable. Counts do not authorize deletion."""
+    from apps.live_control_server.services.hosted_native_graph_access import read_owner_inventory
+
+    return read_owner_inventory(request, body.world_ids)
 
 
 @router.get("/world-containers/lookup", response_model=WorldContainerPublicRecord)

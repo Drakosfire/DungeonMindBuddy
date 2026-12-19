@@ -690,7 +690,10 @@ def hosted(monkeypatch, request):
             ("GET", access.WORLD_LOOKUP_PATH): access.resolve_hosted_world_lookup,
             ("POST", access.WORLD_INITIALIZE_GRAPH_PATH): access.resolve_hosted_graph_initialization,
         },
-        collection_authorizers={("GET", COLLECTION): access.hosted_owner_collection},
+        collection_authorizers={
+            ("GET", COLLECTION): access.hosted_owner_collection,
+            ("POST", f"{COLLECTION}/inventory"): access.hosted_owner_inventory,
+        },
     )
     unrelated_calls = []
 
@@ -969,6 +972,42 @@ def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeyp
     assert x.records["managed"].native_graph_binding.status == "provisioning"
     assert x.records["managed"].native_graph_binding.provisioning_id == "provision:" + "7" * 32
     assert repository.get_head(reserved.native_world_id) is not None
+
+
+def test_owner_inventory_scopes_one_batch_and_rechecks_access(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    calls = []
+
+    def inventory(*, actor_subject, world_ids):
+        calls.append((actor_subject, world_ids))
+        return {"managed": purge.WorldLibraryImpact(1, 2, 3, 4, 5, 6, 7, 8)} if "managed" in world_ids else {}
+
+    monkeypatch.setattr(purge, "world_library_impacts", inventory)
+    path = f"{COLLECTION}/inventory"
+    body = {"world_ids": ["managed", "foreign", "not-allowlisted"]}
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert list(response.json()) == ["managed"]
+    assert response.json()["managed"]["turns"] == 8
+    assert calls == [(OWNER, ["managed", "foreign"])]
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+    assert hosted.client.request("POST", path, json=body).json() == {}
+    assert calls[-1] == (OWNER, ["foreign"])
+
+
+def test_owner_inventory_rejects_ambiguous_or_unauthenticated_requests(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    monkeypatch.setattr(purge, "world_library_impacts", lambda **_: pytest.fail("unexpected inventory"))
+    path = f"{COLLECTION}/inventory"
+    for ids in ([], ["managed"] * 2, [" managed"], list(map(str, range(65)))):
+        assert hosted.client.request("POST", path, json={"world_ids": ids}).status_code == 422
+    body = {"world_ids": ["managed"]}
+    assert hosted.client.request("POST", path, json=body, session=None).status_code == 401
+    assert hosted.client.request("POST", path + "?scope=all", json=body).status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "actor": OWNER}).status_code == 422
 
 
 def test_owner_collection_returns_only_allowlisted_owned_sanitized_records(hosted):
