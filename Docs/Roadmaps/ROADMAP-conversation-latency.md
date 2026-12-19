@@ -1791,3 +1791,15 @@ Signal at the same prepared-request boundary for Plan clarification
 without enabling provider streaming or publishing unvalidated prose.
 Keep terminal rejection and ordinary answer behavior. Verify a genuine
 two-decision clarification, reload and a cited discussion separately.
+
+### Placement-aware clarification
+
+The two production attempts used the current placement catalog, which
+selects a separate clarification task. Include this task in readiness.
+The earlier successful question used the proposal text field. The second
+writer selected an excerpt instead. Give the placement task one question
+instruction in the existing proposal format without general citation
+guidance. Preserve Rules, related-page instructions, other specialized
+tasks and saved schema validation. This is a prompt constraint, not a
+new guarantee on generated text. Check live question form, timing before
+terminal and a normal factual answer with a saved citation.
