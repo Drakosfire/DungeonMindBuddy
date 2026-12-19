@@ -6,6 +6,7 @@ import psycopg
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.world_catalog.purge import PurgeBinding
+from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
 
 # Static, reviewed ownership paths only. The journal must not change its own
@@ -117,7 +118,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     media, ingestion payloads, native graph state or external files.
     """
     rows = conn.execute(
-        "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT + ") UNION ALL "
+        "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},

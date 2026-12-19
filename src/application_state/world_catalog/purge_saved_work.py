@@ -6,6 +6,7 @@ import psycopg
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.world_catalog.purge import PurgeBinding
+from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
 
 def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation_id: UUID) -> None:
@@ -49,6 +50,8 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
     ).fetchone()[0]
     if crossed:
         raise ApplicationStateConflictError("A saved work dependency crosses World boundaries.")
+
+    _remove_sessions(conn, world)
 
     # These document links have no FK to stop an accidental orphan.
     # The coordinator must exclude new publication and Play writes first.
@@ -97,3 +100,27 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
         {"world": world},
     ).fetchone():
         raise ApplicationStateConflictError("Saved World work remains after cleanup.")
+
+
+def _remove_sessions(conn, world: str) -> None:
+    """Only called inside the checked saved-work transaction, before releasing its sources."""
+    # The source pins and active scope have no ownership FK. Exclude changes
+    # from foreign sessions until commit, without waiting on busy writers.
+    conn.execute("""LOCK TABLE play.run, play.run_manifest, play.run_edition, play.active_run
+                    IN SHARE MODE NOWAIT""")
+    if conn.execute("SELECT EXISTS (" + SESSION_CONFLICT + ")", {"world": world}).fetchone()[0]:
+        raise ApplicationStateConflictError("A session or encounter crosses World boundaries.")
+    for table in ("run_scene_encounter", "run_scene_cancellation", "mechanics_adoption", "scene_template_cancellation"):
+        conn.execute(f"DELETE FROM combat.{table} WHERE world_id=%s", (world,))
+    for table in ("scene_roster_receipt", "scene_template_version"):
+        conn.execute(f"""DELETE FROM combat.{table} h USING combat.scene_template t
+                         WHERE h.encounter_id=t.encounter_id AND t.world_id=%s""", (world,))
+    for table in ("scene_template", "encounter"):
+        conn.execute(f"DELETE FROM combat.{table} WHERE world_id=%s", (world,))
+    for table in ("active_run", "prepared_table_receipt", "session_review_revision", "run_edition_revision",
+                  "run_manifest"):
+        conn.execute(f"""DELETE FROM play.{table} h USING play.run r
+                         WHERE h.run_id=r.run_id AND r.world_id=%s""", (world,))
+    # The edition head FK is deferred until both ends have been removed.
+    for table in ("scene_edit_proposal", "session_preparation", "session_creation_cancellation", "run_edition", "run"):
+        conn.execute(f"DELETE FROM play.{table} WHERE world_id=%s", (world,))

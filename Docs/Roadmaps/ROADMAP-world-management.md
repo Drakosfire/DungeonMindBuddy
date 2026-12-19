@@ -168,3 +168,12 @@ publication journals. APP 0267 covers private statement proposals, which
 have no document foreign key. A rollback restores proposals and saved work
 together. These local guards do not cancel native work already dispatched.
 Keep the provider and production holds above.
+
+### D4 Adventure and Combat
+
+#7864 guards session and encounter writes, including history through both
+session and edition owners. APP 0269 keeps physical rolls immutable except
+for deletion in the verified World cleanup transaction. Preview and final
+cleanup reject cross-World pins. The final transaction briefly excludes
+writes to session tables with non-FK pins and fails immediately on contention.
+Retry local cleanup with the durable receipt. Never redispatch native removal.
