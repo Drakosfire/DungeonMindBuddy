@@ -1307,3 +1307,21 @@ send. Use the existing World statement transaction for the binding when
 no explicit source reader is active. Check schema on the dialogue read
 connection. Preserve both fresh reads and the existing history validation.
 Compare connection counts and both spans against end-to-end delivery.
+
+### Warm Build dialogue on idle composer focus
+
+On #7729 three signed-in sends cited the correct saved page. Binding took
+23/24/52 ms and dialogue 301/90/56. Neither opened connections. Each
+turn opened three measured connections overall. Preparation cleared at
+2096/1578/1611 ms, context arrived at 2658/2089/2279, usable at
+4735/3269/3586 and saved at 6039/4436/4768. Jev 1.14.0 used 5838 input
+and 708 output tokens ($0.000246 estimate), gpt-6-luna 5973 and 531
+(price unavailable). No overall gain established.
+
+First dialogue validation took 275 ms in a retained Build tab. Extend
+Adventure's two-minute focus throttle to signed-in Build. Select the
+six-slot Build reader once per worker and pointer, separate from both
+Adventure and normal history refresh keys. Keep Send independent. Verify
+a zero-body response, surface choice, repeated focus and saved citations.
+A normal reload already warms history, so separate that result from a
+retained tab after a worker replacement.

@@ -3405,7 +3405,7 @@ export function WorldPlanAgentConversation({
   const [traceVisible, setTraceVisible] = useState(false);
   const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
   const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean>>({});
-  const lastHistoryRead = useRef(performance.now());
+  const lastHistoryRead = useRef({build: performance.now(), adventure: performance.now()});
   const [historyLoading, setHistoryLoading] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -4088,7 +4088,7 @@ export function WorldPlanAgentConversation({
           if (!isWorldConversationHistory(metadata) || metadata.world_id !== verifiedWorldId) throw new Error('The World conversation response did not match the selected World or contained invalid saved-message metadata.');
         } finally { finishProjection?.(); }
         if (!active || generation !== historyGenerationRef.current) return null;
-        lastHistoryRead.current = performance.now();
+        lastHistoryRead.current = {build: performance.now(), adventure: performance.now()};
         if (backgroundRecovery && cachedPointer && !sameHistoryPointer(cachedPointer, metadata)) {
           backgroundRecovery = false;
           setHistoryLoading(true);
@@ -8908,10 +8908,10 @@ export function WorldPlanAgentConversation({
         <textarea
           id="world-plan-agent-message"
           onFocus={() => {
-            if (visible && !isBuild && !guestBuildActive() && verifiedWorldId === worldId
+            if (visible && !guestBuildActive() && verifiedWorldId === worldId
                 && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
                 && !activityBusy && !historyLoading && !historyError && !historyReadBusy.current) {
-              warmIdleConversation(messagePage, lastHistoryRead);
+              warmIdleConversation(messagePage, lastHistoryRead.current, isBuild ? "build" : "adventure");
             }
           }}
           data-guided-control={visible && agent.paneState.isOpen ? "memory" : undefined}

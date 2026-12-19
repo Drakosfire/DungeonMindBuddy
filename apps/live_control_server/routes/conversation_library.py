@@ -175,19 +175,23 @@ def active_messages(
     retry_lineage: bool = Query(False),
     warm_conversation: UUID | None = Query(None),
     warm_revision: int | None = Query(None, ge=0),
+    warm_surface: Literal["build", "adventure"] | None = Query(None),
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     # Separate transactions on one session. Release before background work.
     with _turn_connection(request, history=True):
         with measure("route_scope"):
-            if warm_conversation is not None or warm_revision is not None:
-                world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision"})
+            if warm_conversation is not None or warm_revision is not None or warm_surface is not None:
+                world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision", "warm_surface"})
                 if warm_conversation is None or warm_revision is None:
                     raise HTTPException(422, detail="Conversation warming requires the exact selection")
+                # An empty slot tuple primes Build once per selection. Normal
+                # history refreshes retain their exact nonempty slot keys.
+                slots = () if warm_surface == "build" else None
                 background_tasks.add_task(
                     _warm_measured_dialogue, _conversation_service(request), world,
-                    warm_conversation, warm_revision, None, timing,
+                    warm_conversation, warm_revision, slots, timing,
                 )
                 return Response(status_code=204, headers={"Cache-Control": "no-store"})
             world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
