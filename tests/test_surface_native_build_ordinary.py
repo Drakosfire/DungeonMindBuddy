@@ -121,7 +121,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
         assert case.response.status_code == 409, case.response.text
         assert case.response.json()["detail"]["code"] == "build_discussion_source_uncertain"
         assert [set(call["questions"]) for call in calls] == [{"requested_work", "source_need"}]
-        assert tuple(calls[0]["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
+        assert tuple(calls[0]["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup", "current_page_only")
         intent, = [e for e in case.turn.graph_context_execution.events if type(e) is t.BuildOpeningIntentSelectedV1]
         assert intent.discussion_scope == "unresolved"
         assert not any(type(e) is t.BuildRequestedWorkResolutionV1 for e in case.turn.graph_context_execution.events)
@@ -1568,7 +1568,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if read_optional_page:
                 selected.update(i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
-                    and candidate['label'] in optional_contents)
+                    and (source_need == 'current_page_only' or candidate['label'] in optional_contents))
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -1698,7 +1698,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     continue
                 if name == "source_need" and failure == "discussion_source_tie":
                     answers[name] = dict(type="choice", choice="source_lookup", confidence=0,
-                                         probabilities={"anchored": .5, "source_lookup": .5})
+                                         probabilities={key: .5 if key in {"anchored", "source_lookup"} else 0 for key in choices})
                     continue
                 if name.startswith("image_move_"):
                     assert image_move and "Harbour map" in str(body["state"]["interaction"]["image_move"])
@@ -7895,3 +7895,56 @@ def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monke
     assert isinstance(source.native_query, NativePlanQueryUnavailableV1)
     assert case.writer.evidence_status == "partial"
     assert "partial retrieval" in case.turn.assistant_text
+
+
+@pytest.mark.parametrize("mutation", [None, "content", "revision"])
+def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp_path, monkeypatch, mutation):
+    from apps.live_control_server.services import build_related_pages, build_pending_source
+    from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Current page discussion attempted World discovery")
+
+    def send(client, _world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(build_related_pages, "discover", unexpected)
+    monkeypatch.setattr(build_pending_source.PendingBuildSourcePreparation, "prepare", unexpected)
+    materialize = build_related_pages.materialize
+
+    def changed_page(pointer):
+        from hashlib import sha256
+        page = materialize(pointer)
+        if mutation == "content":
+            page.update(markdown="Substitute", content_sha256=sha256(b"Substitute").hexdigest())
+        elif mutation == "revision":
+            page["registry_revision"] += 1
+        return page
+
+    monkeypatch.setattr(build_related_pages, "materialize", changed_page)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        message="What is proposed on this Build page?", requested_work="discuss",
+        source_need="current_page_only", dispatch=send, capture_pending=True, read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=True)
+    events = case.turn.graph_context_execution.events
+    if mutation:
+        assert case.response.status_code >= 400
+        assert not case.writer.calls and not any(type(e) is t.RelatedPageRead for e in events)
+        return
+    assert case.response.status_code == 200, case.response.text
+    catalog, = [e for e in events if type(e) is BuildAppPageCatalogObservedV1]
+    read, = [e for e in events if type(e) is t.RelatedPageRead]
+    basis = case.turn.graph_context_receipt.work_context.source_basis
+    assert len(catalog.pages) == 1 and str(read.page.document_id) == basis.document_id
+    assert read.page.content_sha256 == basis.content_sha256
+    assert len(case.decisions.calls) == 2
+    assert "The current saved Build page only." in json.loads(case.writer.calls[0].content)["input"][0]["content"]
+    claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
+    assert claim.read_id == read.read_id
+    opened = case.client.get(
+        f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}")
+    assert opened.status_code == 200 and opened.json()["markdown"] == read.markdown
+    replay = case.client.post("/api/live/agent/turn", json=case.request)
+    assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
+    assert len(case.decisions.calls) == 2 and len(case.writer.calls) == 1

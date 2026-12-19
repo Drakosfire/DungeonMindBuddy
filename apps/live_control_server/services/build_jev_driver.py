@@ -619,10 +619,13 @@ class BuildJevDriver:
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
-                opening_discussion_source_question, read_only_source_need_question, source_need_question,
+                current_page_discussion_question, opening_discussion_source_question, read_only_source_need_question, source_need_question,
             )
 
-            if opening_discussion_scope:
+            if (opening_discussion_scope and pending and a.request.build_draft_context is not None
+                    and not shared_explicit and a.request.build_authored_references is None):
+                source_question = current_page_discussion_question()
+            elif opening_discussion_scope:
                 source_question = opening_discussion_source_question(
                     saved_page_scope=mounted_draft_scope, menu_digest=menu)
             elif mounted_draft_scope and a.request.build_write_capability is None and capture is None:

@@ -178,7 +178,8 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
         work['related_page_availability'] = [{'title': row['page']['title'],
             'visibility': row['page']['visibility'], 'acquisition': row['acquisition']}
             for row in related['availability']]
-        work['related_page_scope'] = 'Saved active worldbuilding pages in this World, excluding the current page.'
+        work['related_page_scope'] = ('The current saved Build page only.' if related.get('catalog_scope') == 'current_saved_page'
+                                      else 'Saved active worldbuilding pages in this World, excluding the current page.')
         work['related_page_absence'] = 'This catalog does not prove that other pages do not exist.'
     if 'saved_statblocks' in host:
         mechanics_fields = (
