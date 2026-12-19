@@ -81,6 +81,11 @@ export class BrowserReplyTiming {
   private historyRefreshCount = 0;
   private activeMessageRequests = 0;
   private savedPublication: (Omit<HistoryPublicationTiming, "owner"> & { committedMs: number }) | null = null;
+  private readonly pendingFrames = new WeakMap<HTMLElement, {
+    conversationId: string | null;
+    turn: WorldAgentConversationHistoryTurn & {idempotency_key: string};
+    at: number;
+  }>();
   private reloadCheckpoint?: ReplySendCheckpoint;
   private recoveryNavigation?: PerformanceNavigationTiming;
   private readonly recoveryPoints: [string, number][] = [];
@@ -114,7 +119,56 @@ export class BrowserReplyTiming {
     return `dmb:reply-timing:v1:${this.surface}`;
   }
 
-  /** Save diagnostics for a pending Send in this tab's navigation session. */
+  // React can reattach this row with a fresh object while the correlation
+  // digest resolves. Keep the first frame, but never authorize a match here.
+  sampleSavedFrame(node: HTMLElement, turn: WorldAgentConversationHistoryTurn, conversationId: string | null, matched: boolean) {
+    const now = performance.now();
+    if (!("idempotency_key" in turn)) return now;
+    const prior = this.pendingFrames.get(node);
+    if (prior && prior.conversationId === conversationId && prior.turn.turn_id === turn.turn_id
+      && prior.turn.idempotency_key === turn.idempotency_key && prior.turn.lifecycle_status === turn.lifecycle_status
+      && prior.turn.assistant_text === turn.assistant_text) return prior.at;
+    if (!matched) this.pendingFrames.set(node, {conversationId, turn, at: now});
+    else this.pendingFrames.delete(node);
+    return now;
+  }
+
+  private completed?: {conversationId: string; savedTurnId: string};
+
+  markSaved(renderedAt: number, savedTurnId: string, conversationId: string | null) {
+    if (!this.needs("saved-reply-render")) return;
+    if (conversationId) this.completed = {conversationId, savedTurnId};
+    this.mark("saved-reply-render", renderedAt, savedTurnId);
+  }
+
+  private retainCompleted({conversationId, savedTurnId}: {conversationId: string; savedTurnId: string}) {
+    // A surface switch or the next send can discard this timing before pagehide.
+    try {
+      const values = this.elapsedFromSend()?.map(mark => mark.elapsedMs);
+      if (values) window.sessionStorage.setItem(`dmb:completed-reply:v1:${this.surface}`,
+        JSON.stringify({conversationId, savedTurnId, values}));
+    } catch {
+      // Diagnostics are optional when tab storage is unavailable.
+    }
+  }
+
+  static completedMarks(surface: string | null, conversationId: string | null, savedTurnId: string) {
+    if (!surface || !conversationId || !savedTurnId || !["plan", "play", "build"].includes(surface)) return null;
+    try {
+      const raw = window.sessionStorage.getItem(`dmb:completed-reply:v1:${surface}`);
+      if (!raw || raw.length > maxReloadTimingLength) return null;
+      const record: unknown = JSON.parse(raw);
+      if (!isRecord(record) || record.conversationId !== conversationId || record.savedTurnId !== savedTurnId) return null;
+      const values = record.values;
+      if (!Array.isArray(values) || values.length !== phases.length || values[0] !== 0
+        || values[phases.indexOf("saved-reply-render")] === null
+        || !values.every(value => value === null || isElapsed(value, Number.MAX_SAFE_INTEGER))) return null;
+      return phases.map((phase, i) => ({phase, elapsedMs: values[i] as number | null}));
+    } catch {
+      return null;
+    }
+  }
+
   retainBeforePageHide() {
     if (!this.reloadCheckpoint || !this.needs("saved-reply-render") || !this.needs("failure-render")) return;
     try {
@@ -295,6 +349,7 @@ export class BrowserReplyTiming {
       startTime,
       detail: { turnId: this.turnId, ...(savedTurnId ? { savedTurnId } : {}) },
     });
+    if (this.completed) this.retainCompleted(this.completed);
   }
 
   elapsedFromSend() {
