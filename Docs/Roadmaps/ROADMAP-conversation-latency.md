@@ -563,3 +563,20 @@ message dictionaries and prior graph-save digest leave that boundary.
 Full history callers and retained graph navigation still get independent
 turn copies. Preserve before-sequence recovery. Compare validation and
 total Send times against the 20-send sample, including slow runs.
+
+### Cover larger native turns in the existing opening cache
+
+On e988d22, seven signed-in Adventure sends in the same growing chat
+returned both correct facts as two sentences and loaded all traces.
+Median visible wait / context / usable / saved was approximately
+1125 / 1459 / 2549 / 3083 ms. First context after reopening was 1969 ms.
+This small sample does not establish a tail improvement.
+
+Of 50 fresh native inputs, 44 fit 32 KiB, 49 fit 64 KiB and all fit
+80 KiB (14,313–75,912 bytes, 914,639 combined). In an isolated process
+replaying the same read-only rows, 32 KiB took 441.5 ms cold and 93 ms
+on repeat. Raising the limit to 80 KiB took 87.2 ms filling six misses,
+then 7.7 ms with all 50 hits. This measures decode and row checks only.
+Keep 64 entries, at most 5 MiB of wire keys plus decoded models per
+process. Retain fresh provenance, summary checks and uncached validation
+above the bound. Compare live opening validation and full reply times.
