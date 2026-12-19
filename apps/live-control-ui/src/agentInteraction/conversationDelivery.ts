@@ -66,6 +66,8 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
       || !validQuestion(question,saved.turn_id)))
     throw new Error("Invalid saved question.");
+  if (baseline.question_answer && (graph || question || passage) && previous === undefined)
+    throw new Error("Missing question transition.");
   if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
       || !uuid(previous) || previous === saved.turn_id
       || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
