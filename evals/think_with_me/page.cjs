@@ -73,6 +73,7 @@ async function main() {
   });
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.addInitScript(require("./effects.cjs").installEffects);
     const page = await context.newPage();
     const composer = page.getByLabel("Message DungeonBuddy", { exact: true });
     const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
@@ -85,6 +86,7 @@ async function main() {
     async function mount(body) {
       await page.getByText(body, {exact: false}).first().waitFor({timeout:20000});
       await ensureComposer(composer, launcher, ready);
+      await page.evaluate(() => window.__twmEffects.watch());
     }
     const ready = page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
     const launcher = page.locator(".plan-conversation-dock__launcher").getByRole("button");
@@ -99,12 +101,18 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.drain) return {effects:await page.evaluate(() => window.__twmEffects.drain())};
       if (cmd.reload) {
+        const priorEffects = await page.evaluate(() => window.__twmEffects.drain());
         await page.reload();
         await mount(cmd.body);
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
+        return {priorEffects};
       }
       if (cmd.message) {
+        const before = await page.evaluate(() => window.__twmEffects.drain());
+        if (!before.complete || before.events.length)
+          throw new Error("Unattributed browser effects: "+JSON.stringify(before));
         const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
         try {
@@ -138,7 +146,8 @@ async function main() {
         result.alerts = await page.getByRole("alert").allTextContents();
         console.log(JSON.stringify(result));
       } catch (error) {
-        console.log(JSON.stringify({error:String(error),errors,body:(await page.locator("body").innerText()).slice(-1500)}));
+        const effects = await page.evaluate(() => window.__twmEffects?.drain()).catch(()=>null);
+        console.log(JSON.stringify({error:String(error),effects,errors,body:(await page.locator("body").innerText()).slice(-1500)}));
         break;
       }
     }

@@ -85,3 +85,9 @@ After the ordinary mount, the worker installs temporary evidence collection only
 Each db-effects.json records cumulative counters and their differences. Counts represent observed row operations, including failed attempts that reached the trigger. They do not prove commit or identify which row changed. Compare the saved action, request, trace, browser and protected state separately. A trigger cannot observe a client-only change, a statement rejected before row processing or a write outside the clone. Do not declare a complete action journal from counters alone.
 
 To exercise rollback with a disposable migrated local App template, set TWM_TEST_ADMIN to the loopback PostgreSQL admin URL ending in /postgres and TWM_TEST_TEMPLATE to its JSON database identity pin. Run tests/test_think_with_me_worker.py::test_effect_counters_across_rollback. The test creates its own child clone and leaves the template unchanged.
+
+### Browser effect evidence
+
+The isolated recorder observes the mounted Adventure editor's beforeTransaction events and the proposal review sessionStorage.setItem path. It records document-changing transactions, including ones immediately undone, and action IDs with review operations. It omits draft bodies. Check browser-effects.json for each completed step and priorEffects in any reload.json or restored-browser.json. A detached editor or replaced storage observer leaves coverage incomplete. Unexpected events before a new question stop submission. Missing evidence never certifies a pass.
+
+Inspect browser evidence together with the proposal envelope, action and table counts, trace and protected snapshots. An open command can be part of displaying the requested proposal. A prepare or confirm is a distinct effect. These probes cover this mounted editor and review implementation only. Recheck their boundaries when changing the UI.

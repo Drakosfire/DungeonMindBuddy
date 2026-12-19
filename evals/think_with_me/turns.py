@@ -209,4 +209,6 @@ def record_group(session, group, directory):
                     "delivery-failure",
                     dict(turn_id=turn["turn_id"], status=status),
                 )
+            effects = exchange(process, dict(drain=True))["effects"]
+            immutable_save(dest, "browser-effects", effects)
             previous = current
