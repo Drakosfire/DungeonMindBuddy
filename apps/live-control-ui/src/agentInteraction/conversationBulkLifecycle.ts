@@ -38,13 +38,20 @@ export async function runBulkConversationLifecycle(
       break;
     }
     try {
-      const receipt = await change({
+      const command = {
         world_id: plan.worldId,
         conversation_id: target.conversationId,
         command_id: target.commandId,
         expected_pointer_revision: pointer.revision,
         expected_active_conversation_id: pointer.activeId,
-      }, plan.operation);
+      };
+      const submit = () => change(command, plan.operation);
+      const receipt = await submit().catch(reason => {
+        const interrupted = reason instanceof TypeError ||
+          (reason instanceof LiveApiError && [502, 504].includes(reason.status));
+        if (plan.operation === 'delete' && interrupted && isCurrent()) return submit();
+        throw reason;
+      });
       result.applied.push(target);
       pointer = {revision: receipt.pointer_revision, activeId: receipt.active_conversation_id};
     } catch (reason) {

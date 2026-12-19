@@ -124,8 +124,12 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }
+ catch (error) {
+  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status);
+  throw error;
+ }
  finally { finishJson?.(); }
- if(!response.ok)throw new LiveApiError(typeof value.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
+ if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
  return value;
 }
 function summary(value:any,world:string):ConversationSummary{

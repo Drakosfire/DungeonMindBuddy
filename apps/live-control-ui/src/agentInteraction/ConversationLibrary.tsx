@@ -213,7 +213,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const {visible:visibleItems, hidden:hiddenSelectionCount, toggle:toggleBulkSelection, actions}=useLibrarySelection(
   listOwner===worldId?items:[],titleFilter,conversationRows,bulkSelection,setBulkSelection,
  );
- const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
+ const bulkDeleteBlocker=batchBlocker??(!bulkRetry&&hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
 
  return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}

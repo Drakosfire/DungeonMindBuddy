@@ -222,6 +222,26 @@ const batch:BulkConversationPlan={
   {conversationId:old,title:'Old piece',commandId:'command-two'},
  ],
 };
+it.each([new TypeError('offline'),new LiveApiError('gateway',502),new LiveApiError('timeout',504)])('recovers a lost delete receipt before advancing the pointer (%s)',async error=>{
+ const change=vi.fn().mockRejectedValueOnce(error)
+  .mockResolvedValueOnce({pointer_revision:9,active_conversation_id:null})
+  .mockResolvedValueOnce({pointer_revision:10,active_conversation_id:null});
+ const result=await runBulkConversationLifecycle({...batch,operation:'delete'},()=>true,change);
+ expect(result.applied).toEqual(batch.targets);
+ expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+ expect(change.mock.calls[2][0]).toMatchObject({command_id:'command-two',expected_pointer_revision:9,expected_active_conversation_id:null});
+});
+
+it('limits delete recovery to one replay in the same World',async()=>{
+ const change=vi.fn().mockRejectedValue(new TypeError('offline'));
+ const plan={...batch,operation:'delete' as const};
+ expect((await runBulkConversationLifecycle(plan,()=>true,change)).retry).toEqual(plan);
+ expect(change).toHaveBeenCalledTimes(2);
+ change.mockClear();
+ await runBulkConversationLifecycle(plan,()=>change.mock.calls.length===0,change);
+ expect(change).toHaveBeenCalledTimes(1);
+});
+
 it('replays only an unconfirmed command with its original ID and expected pointer',async()=>{
  const change=vi.fn()
   .mockResolvedValueOnce({pointer_revision:9,active_conversation_id:null})
@@ -401,6 +421,7 @@ it('deletes selected cross-page Trash targets and retries unconfirmed deletion w
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
  await screen.findByText('1 permanently deleted. 0 failed. 1 unconfirmed or waiting.');
+ expect(screen.queryByText(/Show all selected conversations/)).not.toBeInTheDocument();
  expect(screen.getByRole('checkbox',{name:'Show archived'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'Retry unconfirmed action'}));
  await screen.findByText('2 permanently deleted. 0 failed. 0 skipped.');
