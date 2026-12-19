@@ -1106,3 +1106,113 @@ def test_world_content_stamp_blocks_cascade_to_campaign_only_parent(stamp_dsn):
     with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
         with pytest.raises(ApplicationStateConflictError, match="crosses World boundaries"):
             world_content_stamp(conn, binding)
+
+
+@pytest.fixture
+def saved_work(application_state_dsn):
+    from application_state.world_catalog.purge import PurgeBinding
+
+    with psycopg.connect(application_state_dsn) as conn:
+        for world in ("w", "other", None):
+            conn.execute("""
+                WITH doc AS (
+                    INSERT INTO content.work_object
+                        (work_object_id, kind, campaign_id, world_id, title, status, object_revision, created_at, updated_at)
+                    VALUES (gen_random_uuid(),'plan',%s,%s,'Test','active',1,now(),now()) RETURNING work_object_id
+                )
+                INSERT INTO content.working_copy
+                    (work_object_id, markdown, content_sha256, working_copy_revision, updated_at)
+                SELECT work_object_id,'draft',repeat('a',64),1,now() FROM doc""", (None if world else 'campaign', world))
+    return application_state_dsn, PurgeBinding("owner", "w", "s", 1, 1)
+
+
+def test_saved_work_fence_writer_first(saved_work):
+    from application_state.world_catalog.purge_content import lock_world_confirmation
+    from tests.application_state.test_purge_journal import _insert
+
+    dsn, binding = saved_work
+    with psycopg.connect(dsn) as writer, psycopg.connect(dsn) as claim:
+        writer.execute("UPDATE content.work_object SET title='changed' WHERE world_id='w'")
+        with pytest.raises(ApplicationStateConflictError, match="concurrent writer"):
+            lock_world_confirmation(claim, binding)
+        with pytest.raises(psycopg.errors.LockNotAvailable), claim.transaction():
+            _insert(claim, target_kind="world")
+        writer.commit()
+        lock_world_confirmation(claim, binding)
+        _insert(claim, target_kind="world")
+
+
+def test_saved_work_fence_claim_first_and_after_disconnect(saved_work):
+    from application_state.world_catalog.purge_content import lock_world_confirmation
+    from tests.application_state.test_purge_journal import _insert
+
+    dsn, binding = saved_work
+    change = """UPDATE content.working_copy SET markdown='edited'
+                FROM content.work_object w WHERE w.work_object_id=working_copy.work_object_id
+                AND w.world_id IS NOT DISTINCT FROM %s"""
+    with psycopg.connect(dsn) as claim, psycopg.connect(dsn, autocommit=True) as writer:
+        lock_world_confirmation(claim, binding)
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            writer.execute(change, ("w",))
+        assert writer.execute(change, ("other",)).rowcount == 1
+        assert writer.execute(change, (None,)).rowcount == 1
+        _insert(claim, target_kind="world")
+    with psycopg.connect(dsn, autocommit=True) as writer:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            writer.execute(change, ("w",))
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            writer.execute("UPDATE content.work_object SET title='late' WHERE world_id='w'")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            writer.execute("""DELETE FROM content.working_copy WHERE work_object_id IN
+                              (SELECT work_object_id FROM content.work_object WHERE world_id='w')""")
+        assert writer.execute(change, ("other",)).rowcount == 1
+
+
+def test_saved_work_fence_cleanup_is_transaction_bound(saved_work):
+    from tests.application_state.test_purge_journal import _insert
+
+    dsn, _ = saved_work
+    remove = """DELETE FROM content.working_copy WHERE work_object_id IN
+                (SELECT work_object_id FROM content.work_object WHERE world_id='w')"""
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        _insert(conn, target_kind="world")
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)""")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(remove)
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            assert conn.execute(remove).rowcount == 1
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(remove)
+        with conn.transaction():
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            assert conn.execute(remove).rowcount == 1
+            assert conn.execute("DELETE FROM content.work_object WHERE world_id='w'").rowcount == 1
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("""INSERT INTO content.work_object
+                (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                VALUES (gen_random_uuid(),'plan','w','late','active',1,now(),now())""")
+        assert conn.execute("SELECT count(*) FROM content.work_object").fetchone() == (2,)
+
+
+def test_saved_work_fence_does_not_freeze_world_for_pdf_claim(saved_work):
+    from tests.application_state.test_purge_journal import _insert
+
+    dsn, _ = saved_work
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        _insert(conn, target_kind="pdf_revision")
+        assert conn.execute("UPDATE content.work_object SET title='ok' WHERE world_id='w'").rowcount == 1
+
+
+def test_saved_work_fence_rejects_stale_snapshot(saved_work):
+    from application_state.world_catalog.purge_content import lock_world_confirmation
+
+    dsn, binding = saved_work
+    with psycopg.connect(dsn) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        with pytest.raises(ApplicationStateConflictError):
+            lock_world_confirmation(conn, binding)
+        with pytest.raises(psycopg.errors.LockNotAvailable), conn.transaction():
+            conn.execute("UPDATE content.work_object SET title='late' WHERE world_id='w'")

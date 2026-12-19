@@ -132,3 +132,13 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
         if size:
             digest.update(fingerprint)
     return digest.hexdigest()
+
+
+def lock_world_confirmation(conn: psycopg.Connection, binding: PurgeBinding) -> None:
+    """Take before the fresh content stamp and hold through the committed claim."""
+    if conn.autocommit or conn.execute(
+        """SELECT current_setting('transaction_isolation')='read committed'
+                  AND pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))""",
+        (binding.managed_world_id,),
+    ).fetchone() != (True,):
+        raise ApplicationStateConflictError("World has a concurrent writer. Review it again.")

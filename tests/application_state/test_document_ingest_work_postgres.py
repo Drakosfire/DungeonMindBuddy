@@ -502,7 +502,7 @@ def _exercise_support_work_as_runtime(dsn):
     with psycopg.connect(dsn) as conn:
         # Establish only the existing permissions needed to reach the trigger.
         # All grants on document_support_work come from the migration.
-        conn.execute("GRANT USAGE ON SCHEMA content, ingest TO dmb_app_runtime")
+        conn.execute("GRANT USAGE ON SCHEMA content, ingest, workspace TO dmb_app_runtime")
         conn.execute("GRANT SELECT ON content.work_object, content.page_metadata TO dmb_app_runtime")
         conn.execute("GRANT UPDATE (visibility_state) ON content.page_metadata TO dmb_app_runtime")
         conn.execute("DELETE FROM ingest.document_support_work WHERE source_id = %s", (document_id,))
