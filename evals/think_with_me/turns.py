@@ -145,14 +145,14 @@ def record_group(session, group, directory):
             or len(after["turns"]) != len(history["turns"]) + 1
         ):
             raise ValueError("Incomplete turn")
-        if interrupted:
-            immutable_save(
-                dest, "delivery-failure", dict(turn_id=turn["turn_id"], status=status)
-            )
         current = pin(after)
         if (
             current["prior_turns"][:-1] != pin(history)["prior_turns"]
             or current["prior_turns"][-1]["turn_id"] != turn["turn_id"]
         ):
             raise ValueError("Unexpected history extension")
+        if interrupted:
+            immutable_save(
+                dest, "delivery-failure", dict(turn_id=turn["turn_id"], status=status)
+            )
         previous = current

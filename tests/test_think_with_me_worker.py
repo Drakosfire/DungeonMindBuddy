@@ -96,9 +96,13 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
         (False, None),
         (False, "plan_jev_delivery_failure"),
         (False, "unknown"),
+        (False, "drift"),
     ],
 )
 def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
+    drift = interruption == "drift"
+    if drift:
+        interruption = "plan_jev_delivery_failure"
     mount = SimpleNamespace(record=dict(world="test"))
     history = dict(active_conversation_id="thread", turns=[])
     (tmp_path / "thread.json").write_text(json.dumps(history))
@@ -118,6 +122,8 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         assert command == dict(message=question)
         key = dest.name
         failed = key == "A05" and interruption
+        if failed and drift:
+            history["turns"][0]["assistant_text"] = "different"
         request = dict(turn_id=key, message=question)
         (dest / "request.json").write_text(json.dumps(request))
         (dest / "plan-wire-response.json").write_text(
@@ -179,6 +185,11 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
             "history-after",
         ):
             assert (tmp_path / "A01" / (name + ".json")).exists()
+        return
+    if drift:
+        with pytest.raises(ValueError, match="Unexpected history extension"):
+            turns.record_group(*args)
+        assert not (tmp_path / "A05/delivery-failure.json").exists()
         return
     if interruption == "unknown":
         with pytest.raises(ValueError, match="Incomplete turn"):
