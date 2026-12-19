@@ -1525,6 +1525,18 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     from tests.test_jev_retrieval_contract import result as typed_result
     from application_state.agent_conversation.jev_retrieval_contract import selected_draft_origin
     offered = parent.model_copy(update={"draft_origin": "plan"})
+    older = focus.model_copy(update={"correction": "private-old" * 150 + focus.correction,
+                                     "detail_replies": ("earlier-private" * 140,)})
+    bounded = prepare_decision(offered.model_copy(update={"revision_objective": older}))
+    assert bounded.state == dict(surface="world", user_utterance="Do it.", pending_revision={
+        "offer": "Earlier revision offer outside the visible dialogue", "awaiting": "wording_detail"})
+    assert "private" not in bounded.model_dump_json() and focus.proposal.text not in bounded.model_dump_json()
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalDialogue
+    dialogue = (RetrievalDialogue(role="user", content=focus.correction),
+                RetrievalDialogue(role="assistant", content=focus.proposal.text))
+    visible = prepare_decision(offered.model_copy(update={"dialogue": dialogue}))
+    assert visible.state["pending_revision"] == {"offer": "Revision offer in exchange 1 of prior_dialogue"}
+    assert visible.model_dump_json().count(focus.proposal.text) == 1
     for relation in ("accept", "unclear", "new_topic"):
         vote = typed_result(answers=dict(
             requested_work=ChoiceDecisionAnswer(selected="read_current_draft"),

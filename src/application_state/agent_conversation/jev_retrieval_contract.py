@@ -300,6 +300,20 @@ def _recent_pairs(dialogue):
     return [{"role": row.role, "content": row.content[:1200]} for pair in pairs[-3:] for row in pair]
 
 
+def _revision_reference(objective, history):
+    """Refer to the bounded exchange without reserializing an older private offer."""
+    pending = objective.pending_prompt()
+    reference = "Earlier revision offer outside the visible dialogue"
+    for number in range(len(history) // 2, 0, -1):
+        user, reply = history[2 * number - 2:2 * number]
+        if objective.correction in user["content"] and objective.proposal.text in reply["content"]:
+            reference = f"Revision offer in exchange {number} of prior_dialogue"
+            break
+    if isinstance(pending, str):
+        return reference
+    return {"offer": reference, **{k: pending[k] for k in ("status", "awaiting") if k in pending}}
+
+
 def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=None) -> DecisionRequest:
     """One typed batch, without Plan bodies, host metadata or writer instructions."""
     if type(request) is NativePlayIntentDecisionInputV1:
@@ -323,7 +337,11 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             state["prior_dialogue"] = history
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin)
-        return with_revision_questions(decision, request.revision_objective)
+        decision = with_revision_questions(decision, request.revision_objective)
+        if request.draft_origin and request.revision_objective:
+            decision = decision.model_copy(update={"state": dict(
+                state, pending_revision=_revision_reference(request.revision_objective, history))})
+        return decision
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
     questions = [ChoiceDecisionQuestion(
