@@ -1,6 +1,6 @@
 import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
-import {useWorldHandoff} from "./ConversationWorldAccess";
+import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
@@ -50,6 +50,7 @@ export function WorldConversationSession(props:Props) {
   const {account,world} = props;
   const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
   const [unsent,setUnsent] = useState<string[]>([]);
+  const retain=useRetainUnsent();
   const [active,setActive] = useState<{owner:Session;selection?:Selection}>();
   const sessions = useRef(new Set<Session>()).current;
   function start(selection?:Selection) {
@@ -61,10 +62,17 @@ export function WorldConversationSession(props:Props) {
   useLayoutEffect(() => {
     start();
     return () => {
-      for (const session of sessions) session.dispose();
+      for (const session of sessions) {
+        // Only queued messages are known never to have reached the server.
+        // Retain their text in the original World, never as a new submission.
+        retain?.(world,session.snapshot()
+          .filter(row=>row.observation==="queued" || row.observation==="held")
+          .map(row=>row.text));
+        session.dispose();
+      }
       sessions.clear();
     };
-  },[account,world]);
+  },[account,world,retain]);
 
   const handoff=useWorldHandoff();
   useLayoutEffect(()=>{
@@ -87,7 +95,8 @@ export function WorldConversationSession(props:Props) {
     // in this World, without sending to either side of the pointer change.
     const held = previous.snapshot().filter(row => previous.cancel(row.key));
     const retained = [...held.map(row => row.text),...staged.filter(Boolean)];
-    if (retained.length) setUnsent(old => [...old,...retained]);
+    if (retain) retain(world,retained);
+    else if (retained.length) setUnsent(old => [...old,...retained]);
     // A switch retires the view. Finish observing dispatched requests against
     // their captured thread until they settle or exhaust the recovery budget.
     const release = () => {

@@ -1205,6 +1205,29 @@ it.each(["list","verification"])("offers recovery after a stalled %s and ignores
   expect(requests.every(r=>r.owner_scope.world_id==="world")).toBe(true);
 });
 
+it("retains undispatched Home messages only in their verified World during a thread lookup",async()=>{
+  worldAccess(false);
+  history.mockImplementation(()=>new Promise(()=>{}));
+  const view=render(app("/"));
+  send("Private question for the first World.");
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  send("And a follow-up.",true);
+  scope.world=sibling.world_id;
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(sibling);
+  view.rerender(app("/?world=elsewhere"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(screen.queryByText("Private question for the first World.")).toBeNull();
+  expect(screen.queryByText("And a follow-up.")).toBeNull();
+  expect(requests).toHaveLength(0);
+  scope.world=managedWorld.world_id;
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  view.rerender(app("/?world=world"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(screen.getByText("Private question for the first World.")).toBeInTheDocument();
+  expect(screen.getByText("And a follow-up.")).toBeInTheDocument();
+  expect(requests).toHaveLength(0);
+});
+
 it("never transfers a pending question to a later explicit World",async()=>{
   worldAccess(false);
   let finish!:()=>void;
