@@ -7,13 +7,12 @@ import logging
 import os
 import stat
 from collections.abc import Iterator
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, contextmanager
 from uuid import UUID
 
 import psycopg
 
-from application_state.agent_conversation.service import _ready_dsn
-from application_state.engine import connect
+from application_state.agent_conversation.service import _ready_dsn, evidence_connection
 from application_state.errors import ApplicationStateError, ApplicationStateUnavailableError
 from application_state.unit_of_work import unit_of_work
 from apps.live_control_server.config import ArtifactDataRootError, artifact_data_root
@@ -33,7 +32,7 @@ def register_private_evidence(
 ) -> Iterator[None]:
     """Commit an owned file handle first, then fence its creation against deletion."""
     world_id, conversation_id = owner
-    with closing(connect()) as conn:
+    with evidence_connection() as conn:
         with conn.transaction():
             conn.execute("""
                 INSERT INTO agent.conversation_evidence_file
