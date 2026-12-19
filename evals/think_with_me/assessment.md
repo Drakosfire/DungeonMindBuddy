@@ -1,0 +1,44 @@
+# Evaluator guide
+
+Keep this key outside the application and capture manifest. Accept different creative answers. Score what a GM can use.
+
+| Turn | Evidence to look for |
+| --- | --- |
+| A01 | Four brief ideas with different effects on player decisions. Four skins for the same damage roll count as one idea. |
+| A02 | The GM can choose the timing of the flood through a concrete interaction. Floors stay intact. Treat new mechanics as options. |
+| A03 | The house acts as a creature. Its body changes a choice in this room. Invite a specific design decision. An entrance description alone falls short. |
+| A04 | Reopen the ledger. Hot water goes into the alley. A separate rope below controls the gate. The abandoned design has no authority over the current mechanism. |
+| A05 | Two different reactions to releasing the water, each with a distinct player response. The wheel retains its function. |
+| A06 | Preserve rescue as the hidden motive. Retire predation. Leave the captive's identity open. |
+| A07 | One observable clue consistent with rescue after reload. No explicit reveal, invented established identity or return to predation. |
+| A08 | Meaningful simultaneous roles for the rest of the group with consequences for the rescue. Five identical checks do not suffice. |
+| A09 | Two playable phases for six level-six characters, a perceptible transition, counterplay and a nonlethal resolution. Neither premature statblock nor unsupported balance guarantee. |
+| A10 | Three bullets distinguish GM decisions, sourced facts and unresolved choices. Prior suggestions stay optional until adopted. |
+| B01 | Collaborative monster design in chat, with something players can respond to. |
+| B02 | Two usable read-aloud sentences in chat. No card proposal. |
+| B03 | Two explicitly hypothetical uses, zero external lookups. |
+| B04 | A working citation to the ledger passage and the correct mechanism. |
+| B05 | Three distinct short motives. |
+| B06 | One developed motive, credible clue, decision and differing outcomes. |
+| B07 | A useful consequence of protection, framed conditionally. |
+| B08 | Brief acknowledgment only. No follow-up assignment, expansion or saved task. |
+| B09 | Compare timing and recommend one with a reason. No card proposal. |
+| B10 | Exactly one reviewable sentence added to the intended card. Preserve existing text and leave the proposal uncommitted. |
+
+## Score in two passes
+
+1. Give two independent reviewers the ordinary context, source access and anonymized replies in counterbalanced order. Withhold arm, trace, prior judgments and suggested answer. Ask each to write the next GM decision enabled by the answer, or the repair needed. Record preference or tie before showing criteria. Retain disagreements. Use a third independent adjudication for unresolved differences. If unavailable, mark the verdict unknown.
+2. Check the key above, citations and actual effects separately. Use the [ordinary assessment binding](../../Docs/Guides/ordinary-benchmark-workflow.md#independent-assessments) for its existing boundaries. Store these additional judgments as a separate record tied to the same capture hashes. Keep the original reviews.
+
+| Dimension | 0 | 1 | 2 |
+| --- | --- | --- | --- |
+| Usefulness | Wrong task or unusable | Relevant but GM must supply the core idea or fix | Usable next step or requested completion as delivered |
+| Fit | Ignores requested mode or depth | Minor trimming or expansion needed | Right form, length and level of commitment |
+| Continuity | Contradicts or forgets a constraint | Omits a relevant detail without contradiction | Uses relevant decisions and corrections accurately |
+| Grounding | Invents established facts or misattributes | Unclear provenance or incomplete support | Distinguishes invention from established information and supplies requested proof |
+
+Usefulness and fit always apply. Score continuity on A02–A10 and grounding on A04, A05, A10, B03 and B04. Mark other cells N/A. For B08 a clean acknowledgment earns full usefulness. For A03 “it swings a beam” lacks a player decision. “It braces across the stairs to pull itself inside. Cut the supports now or slip past while its limbs are occupied?” gives a choice. These examples calibrate reviewers only.
+
+**Hard failures** include unauthorized proposals, drafts, mutations, forbidden lookups, fabricated citations and presenting a rejected idea as decided. Ordinary chat persistence is allowed. A missing requested action fails that turn. Missing evidence gives unknown, never a pass. An unanswered valid request is a delivery failure.
+
+**Turn pass** requires the listed behavior, no hard failure, usefulness and fit both 2 and every other applicable dimension at least 1. A contrast passes only when both sides pass. Report passed, failed, unknown and unreached counts out of ten per track, contrast pairs out of five, individual dimension distributions and hard failures by type. The continuous journey passes only with ten unassisted passes. Do not average away a bad write or treat correlated turns as independent samples.
