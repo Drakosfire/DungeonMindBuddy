@@ -2058,3 +2058,25 @@ unmatched identities. Check one ordinary terminal read, inspection on
 demand and retained recovery. The Build rollback test now fails after
 the actual draft append in the claim transaction. Its previous persistence
 hook no longer ran on that path.
+
+### Reuse the worker connection for the committed Page snapshot
+
+On #7765 three signed-in Build questions made one terminal message
+request each. Preparation cleared at 370/392/313 ms, context arrived at
+934/1017/764, usable at 2302/2785/2267 and saved at 3198/3514/3095.
+Explicit inspection took two reads and 253/808/2351/3260 ms respectively.
+All cited both facts on the correct revision. Across both surfaces,
+opening a running trace no longer restored the preparation fallback.
+Adventure inspection gave 376/1435/3624/3986 ms on the replacement
+worker. Switching back from Build gave 266/658/1468/1854 ms and one
+terminal message request. The timeline survived reload. Same models,
+15743/1653 input/output tokens in Build, 16407/376 in Adventure. Cost
+and cache split unavailable.
+
+Each of four Build page reads opened one connection (15.6/16.8/8.9/21.6
+ms), with five commits and 31 SELECTs each. The Page snapshot bypassed
+the existing hosted transaction factory. Share that factory with World
+reads. Keep schema checks and a new read-only repeatable-read transaction
+per snapshot, independent nested reads and fresh materialization outside
+claim locks. Verify peer saves, rollback, revision drift and grant checks.
+Compare connection counts and actual delivery separately.

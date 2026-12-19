@@ -1530,3 +1530,35 @@ def test_page_transaction_per_draft_snapshot_commit_and_revision(world):
             key, world_id=world, revision_n=1, expected_sha256=revision.content_sha256,
         ) == revision
     assert counters["connection"].count == 4
+
+
+def test_page_snapshot_borrows_idle_turn_connection_without_reusing_snapshot(world):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+    from application_state.storage_observation import observe_storage
+
+    page = pages.create_page(world_id=world, title="Read across a peer commit")
+    document_id = ident(page)
+    idle = IdleTurnConnection()
+    try:
+        with reuse_turn_connection(idle=idle):
+            with pages.page_read_snapshot() as first:
+                assert first.execute("SHOW transaction_read_only").fetchone() == ("on",)
+                assert first.execute("SHOW transaction_isolation").fetchone() == ("repeatable read",)
+                before = pages._find_page(first, document_id)
+                _, revision = pages.commit_page(document_id, "peer save", world_id=world,
+                    expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+                # Nested reads cannot inherit the older snapshot.
+                assert pages.workspace_committed_page(document_id).revision == revision
+                assert pages._find_page(first, document_id) == before
+
+            with observe_storage() as metrics:
+                assert pages.workspace_committed_page(document_id).revision == revision
+            assert "connection" not in metrics
+            with pytest.raises(RuntimeError, match="abort read"), pages.page_read_snapshot() as second:
+                assert second is first
+                raise RuntimeError("abort read")
+            with pages.page_read_snapshot() as third:
+                assert third is first
+                assert pages._find_page(third, document_id).page.current_revision_id == revision.work_revision_id
+    finally:
+        idle.close()
