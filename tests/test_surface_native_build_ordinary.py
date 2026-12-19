@@ -7995,3 +7995,31 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     replay = case.client.post("/api/live/agent/turn", json=case.request)
     assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
     assert len(case.decisions.calls) == 1 and len(case.writer.calls) == 1
+
+
+def test_current_page_only_respects_prior_retrieval_exclusion(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import build_pending_app_pages as pages
+    from application_state.agent_conversation.build_source_free import direct_page_work, shared_build_page_selection
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    def send(client, _world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    # Recreate the former second ballot by stopping direct acquisition after discovery.
+    with monkeypatch.context() as patch:
+        patch.setattr(pages, "acquire_selected_app_pages", lambda *_: ())
+        case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", True, False, False,
+            message="What is proposed on this Build page?", requested_work="discuss",
+            source_need="current_page_only", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    auth, = [e for e in events if type(e) is NativeRetrievalAuthorizedV1]
+    assert direct_page_work(events[:auth.sequence + 1]) is None
+    assert direct_page_work(events) is None
+    page, = pages.shared_build_page_catalog(events)
+    with pytest.raises(ValueError, match="exact acknowledged offer"):
+        shared_build_page_selection(events, page.document_id)
+    assert not any(type(e) is t.RelatedPageRead for e in events)
+    assert "not_read" in json.loads(case.writer.calls[0].content)["input"][0]["content"]
+    assert not any(row.kind == "related_page_claim" for row in case.turn.completion.answer_segments)
