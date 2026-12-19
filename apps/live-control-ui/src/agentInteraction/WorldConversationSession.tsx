@@ -184,8 +184,26 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
   },[earlier.messages,rows]);
-  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed"
-    && (item.row || !earlier.olderIds.has(id)) ? id : last,null);
+  // Only latest history and verified receipts can establish conversational
+  // context. Scrolling cannot add or suppress an independently observed reply.
+  const observedReply = useMemo(() => {
+    const latest = new Map(page?.messages.map(item => [item.turn_id,item]));
+    let sequence = 0;
+    let observed:string|null = null;
+    for (const item of latest.values()) {
+      if (item.status !== "completed") continue;
+      sequence = item.sequence;
+      observed = item.turn_id;
+    }
+    for (const {saved} of rows) {
+      if (saved?.status !== "completed" || saved.sequence <= sequence) continue;
+      const prior = latest.get(saved.turn);
+      if (prior && (terminal(prior.status) || prior.sequence !== saved.sequence || prior.user_text !== saved.text)) continue;
+      sequence = saved.sequence;
+      observed = saved.turn;
+    }
+    return observed;
+  },[page,rows]);
   const pointer = owner.pointer();
   const switching = !!selection && !page;
   function choose(command?:ResumeConversationCommand) {
@@ -220,7 +238,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
-            : (earlier.olderIds.has(id) ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
+            : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key}>

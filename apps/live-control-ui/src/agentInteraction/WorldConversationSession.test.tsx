@@ -596,3 +596,27 @@ it("refreshes unfinished earlier messages by their original identity without res
   expect(screen.getByText("The bell rings.")).toBeVisible();
   expect(post).not.toHaveBeenCalled();
 });
+
+it("keeps the exact recovered reply as the baseline after finding it again in scrollback",async () => {
+  post.mockImplementationOnce(() => new Promise(()=>{}));
+  const view = render(host("plan"));
+  send("Find the tower.");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  const receipt = response(post.mock.calls[0][0],1).saved_turn;
+  view.unmount();
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:receipt});
+  const first = {...saved("completed",receipt.assistant_text),user_text:receipt.user_text,revision:receipt.revision,
+    turn_id:receipt.turn_id,idempotency_key:receipt.idempotency_key,provenance:receipt.provenance};
+  history.mockImplementation(async url => payload(String(url).includes("before_sequence=")
+    ? {...page,messages:[first]} : {...page,messages:[{...saved("failed"),sequence:2}],next_before_sequence:2}));
+  render(host("play"));
+  fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+  await screen.findByText("Answer 1");
+  await loadPrevious();
+  await waitFor(() => expect(screen.queryByText("Loading earlier messages…")).toBeNull());
+  expect(screen.getAllByText("Answer 1")).toHaveLength(1);
+  post.mockImplementationOnce(async r => response(r,3));
+  send("What did we find?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBe(receipt.turn_id);
+});

@@ -15,7 +15,6 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
   const anchor = useRef<{element:Element;top:number} | undefined>(undefined);
   const cursor = (older[0] ?? page)?.next_before_sequence;
   const messages = useMemo(() => [...older.flatMap(p => p.messages),...page?.messages ?? []],[older,page]);
-  const olderIds = useMemo(() => new Set(older.flatMap(p => p.messages.map(m => m.turn_id))),[older]);
   const [paused,setPaused] = useState(false);
   const [retry,check] = useState(0);
   // Rotate one bounded read across pages with unfinished turns. Changes
@@ -103,5 +102,5 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
       }
     }
   }
-  return {messages,olderIds,paused:paused && !!cursors,check:()=>check(n=>n+1),more:!!cursor,load,error,loading,viewport,onScroll};
+  return {messages,paused:paused && !!cursors,check:()=>check(n=>n+1),more:!!cursor,load,error,loading,viewport,onScroll};
 }
