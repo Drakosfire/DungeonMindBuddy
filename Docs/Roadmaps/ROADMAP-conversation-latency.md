@@ -662,3 +662,23 @@ same connection before authorization and committing independently on
 each side of Rules work. A repeat profile measured 4 of 11 ms. These
 single local observations guide the change. Compare production packet
 composition and end-to-end reply latency separately.
+
+### Warm the remaining runtime imports on editor entry
+
+On 64cb832 the same five signed-in Adventure questions produced cited
+two-sentence excerpts. Writer packet composition median was 29.7 ms.
+Context ready / usable / saved medians were 1180 / 2234 / 2701 ms.
+Visible fallback disappeared by approximately 2627/1036/922/931 ms
+on four sends. The fifth visual transition was missed, with complete
+browser marks recovered from Diagnostics. Ten calls used 41565 input
+and 940 output tokens, price unavailable.
+
+The first send reached context at 3220 ms. HTTP start to trace was
+451 ms, trace to Jev dispatch 1692 ms and Jev dispatch to SDK result
+774 ms. Runtime creation within that path took 190 ms then rounded to
+zero on four repeats. A fresh local server import and SDK warmup left all
+four runtime imports cold (18.5 ms combined locally). Include them in
+the existing authorized background task without constructing a runtime,
+opening a connection or requesting inference. A local repeat found all
+four loaded before selection. Check actual production order and timing
+before attributing any first-send improvement to these imports.
