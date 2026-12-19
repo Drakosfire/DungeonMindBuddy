@@ -253,11 +253,16 @@ export function createConversation(
       return true;
     },
     reconcile,
-    confirmUnassigned(key:string, revision:number) {
+    confirmFirstDestination(key:string, revision:number, reservation:string|null) {
       if (disposed || thread?.expected_active_conversation_id !== null
         || thread.expected_pointer_revision !== revision
         || !rows.some(row=>row.key===key && row.observation==="uncertain" && !row.saved)) return false;
-      unassigned.add(key);
+      if (reservation===null) unassigned.add(key);
+      else {
+        // A reservation identifies the destination only. The turn stays
+        // uncertain until an exact saved outcome confirms its own status.
+        thread={expected_active_conversation_id:reservation,expected_pointer_revision:revision+1};
+      }
       queueMicrotask(pump);
       return true;
     },

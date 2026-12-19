@@ -285,6 +285,40 @@ it.each(["peer","revision","unavailable","retired"])("does not release a first f
   if(reason!=="retired") expect(screen.getByRole("button",{name:"Cancel send"})).toBeEnabled();
 });
 
+it.each(["reserved","other key","advanced","populated","peer"])("checks a first-send reservation before following up (%s)",async mode=>{
+  const lookup=vi.fn((_url:string)=>{
+    const key=post.mock.calls[0][0].turn_id;
+    return payload({...vacantSelection,active_conversation_id:id,
+      pointer_revision:mode==="advanced"?6:4,next_turn_sequence:mode==="populated"?2:1,
+      ...(mode!=="peer" && {reserved_by:mode==="other key"?crypto.randomUUID():key})});
+  });
+  history.mockImplementation(async url=>String(url).includes("view=selection") ? lookup(String(url)) : payload(vacant));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Connection lost after thread creation"));
+  const view=render(host("plan"));
+  send("Is the bridge safe?");
+  await screen.findByRole("button",{name:"Check reply"});
+  view.rerender(host("play"));
+  send("What about the river?",true);
+  await act(async()=>{fireEvent.focus(window);});
+  expect(lookup).toHaveBeenCalledOnce();
+  const path=new URL(lookup.mock.calls[0][0],"https://buddy.test");
+  expect(path.searchParams.get("first_turn_id")).toBe(post.mock.calls[0][0].turn_id);
+  if (mode!=="reserved") {
+    expect(post).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button",{name:"Cancel send"})).toBeEnabled();
+    return;
+  }
+  await screen.findByText("Answer 2");
+  expect(post).toHaveBeenCalledTimes(2);
+  const request=post.mock.calls[1][0];
+  expect(request.turn_id).not.toBe(post.mock.calls[0][0].turn_id);
+  expect(request.conversation_baseline).toMatchObject({expected_pointer_revision:4,
+    expected_active_conversation_id:id,observed_reply_id:null});
+  expect(request.surface.surface_id).toBe("play");
+  expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+});
+
 it("recovers a delayed first winner when a distinct send loses the empty pointer race",async()=>{
   let winner:ReturnType<typeof response>|undefined;
   history.mockImplementation(async url=>payload(String(url).includes("view=selection")

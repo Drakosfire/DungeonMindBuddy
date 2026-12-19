@@ -297,11 +297,17 @@ export function warmIdleConversation(page: ActiveConversationMessages, lastRead:
 }
 
 export type ActiveSelection = Pick<ActiveConversationMessages,"active_conversation_id"|"pointer_revision">
-  & {next_turn_sequence:number};
+  & {next_turn_sequence:number;reserved_by?:string};
 
-export async function readActiveSelection(world:string,signal:AbortSignal):Promise<ActiveSelection> {
-  const value = await read(path(world) + "/active/messages?view=selection",{signal});
-  if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence"])
+export async function readActiveSelection(world:string,signal:AbortSignal,firstTurn?:string):Promise<ActiveSelection> {
+  const query = new URLSearchParams({view:"selection"});
+  if (firstTurn) query.set("first_turn_id",firstTurn);
+  const value = await read(path(world) + "/active/messages?"+query,{signal});
+  const reserved = value && Object.hasOwn(value,"reserved_by");
+  if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence",
+        ...(reserved ? ["reserved_by"] : [])])
+      || (reserved && (!firstTurn || value.reserved_by!==firstTurn
+        || value.active_conversation_id===null || value.next_turn_sequence!==1))
       || value.schema !== "dmb_active_conversation_selection_v1" || value.world_id !== world
       || !Number.isSafeInteger(value.pointer_revision) || value.pointer_revision < 0
       || !Number.isSafeInteger(value.next_turn_sequence) || value.next_turn_sequence < 1
