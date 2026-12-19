@@ -1130,3 +1130,19 @@ Clarify citation priority when an offered saved source supports the same
 answer as the draft. Keep draft-only details separate. Repeat the same
 question before changing retrieval. Next investigate limiting the opening
 to current saved sections while retaining broader lookups for mixed requests.
+
+### Limit factual Build page questions to their saved revision
+
+On #7708 both signed-in repeats cited the saved page and returned the correct
+facts. Dispatch took 16.7/16.6 ms, preparation ended at 1891.1/1806.2,
+context arrived at 6932/6047.6, usable at 9325.1/7871.7 and saved at
+11006/9522.7. Three Jev calls each used 10187/1587 and 10220/1587 input/output
+($0.000427/$0.000429 list estimates). Writer used 2439/178 and 2447/175
+(price unavailable). Attribution improved in this pair. Speed did not.
+
+Add current_page_only to ordinary discussion with a mounted draft and no
+attached references. Preserve the opening decision through recovery. Offer
+only the captured revision via the shared saved page reader, with no World
+catalog discovery or native settlement. Require the same World, page,
+visibility, revision and content digest. Keep broader and draft-only work
+separate. Check the actual source, number of ballots and delivery times.

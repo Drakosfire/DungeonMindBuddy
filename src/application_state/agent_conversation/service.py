@@ -4744,7 +4744,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending App catalog was already observed')
             try:
-                work = (pending_source_work(before.graph_context_execution, allow_missing_target=True)
+                work = (pending_source_work(before.graph_context_execution, allow_missing_target=True, app_catalog=True)
                         if pending_owner else shared_explicit_page_work(before.graph_context_execution))
                 if work is None:
                     raise ValueError('App catalog requires admitted Build evidence-seeking work')
@@ -5606,7 +5606,7 @@ class AgentConversationService:
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
-            shared_build_page_selection, shared_explicit_page_work)
+            shared_build_page_selection, shared_explicit_page_work, current_page_only)
         from .native_execution import uses_build_source_observation
         from .native_reads import authorize_following_passages, saved_page_passage_handles
         from .native_retrieval import NativeRetrievalSelectedV2
@@ -5706,6 +5706,9 @@ class AgentConversationService:
                     page=PageReference.model_validate({key: value for key, value in materialized.items() if key != 'markdown'}))
                 if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
                     raise ValueError('Pending page materialization changed the selected saved pointer')
+                if (current_page_only(events)
+                        and read.page.content_sha256 != before.graph_context_receipt.work_context.source_basis.content_sha256):
+                    raise ValueError('Current-page read changed the captured content')
                 reads.append(read)
             except Exception as exc:
                 if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):

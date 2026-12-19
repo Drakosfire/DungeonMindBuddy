@@ -221,7 +221,18 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
         if type(event) is BuildAppPageCatalogObservedV1:
             if event.pending_context_receipt_sha256 != receipt.context_receipt_sha256:
                 raise ValueError("Pending App catalog differs from its captured receipt")
-            if any(page.world_id != policy.action.intent.world_id
+            if current_page_only(execution.events):
+                basis = work.source_basis
+                if (not event.shared_ballot or len(event.pages) != 1
+                        or event.pages[0].world_id != basis.world_id
+                        or str(event.pages[0].document_id) != basis.document_id
+                        or event.pages[0].registry_revision != basis.registry_revision
+                        or event.pages[0].visibility != basis.visibility):
+                    raise ValueError("Current-page catalog differs from the frozen Build page")
+                if any(type(row) is t.RelatedPageRead and row.page.content_sha256 != basis.content_sha256
+                       for row in execution.events):
+                    raise ValueError("Current-page evidence differs from the frozen Build content")
+            elif any(page.world_id != policy.action.intent.world_id
                    or str(page.document_id) == str(work.source_basis.document_id)
                    for page in event.pages):
                 raise ValueError("Pending App catalog contains a foreign World or current page")
@@ -393,11 +404,21 @@ def _join_build_request_identity(receipt, execution, turn, captured):
                 saved_basis=receipt.work_context.source_basis)
 
 
-def pending_source_work(execution, *, allow_missing_target=False):
+def current_page_only(events):
+    from . import types as t
+    from .build_intentional_response import CURRENT_PAGE_ONLY
+
+    return any(type(row) is t.BuildRequestedWorkResolutionV1 and row.requested_work == "discuss"
+               and row.resolution.get("source_scope") == CURRENT_PAGE_ONLY for row in events)
+
+
+def pending_source_work(execution, *, allow_missing_target=False, app_catalog=False):
     """Select acknowledged work only after App evidence requires further sources."""
     from . import types as t
     from .build_pending_app_coverage import BuildAppCoverageDecidedV1
     work = _pending_evidence_work(execution, allow_missing_target=allow_missing_target)
+    if current_page_only((work,)) and not app_catalog:
+        raise ValueError("Current-page discussion cannot prepare World sources")
     if any(type(event) is t.RelatedPageRead for event in execution.events):
         decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
         if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
@@ -410,7 +431,7 @@ def pending_work_requests_evidence(work, policy, *, allow_missing_target=False):
     from .build_intentional_response import OTHER_SOURCE_LOOKUP
 
     scope = work.resolution.get('source_scope')
-    if (scope not in {'source_lookup', OTHER_SOURCE_LOOKUP, 'uncertain'}
+    if ((not current_page_only((work,)) and scope not in {'source_lookup', OTHER_SOURCE_LOOKUP, 'uncertain'})
             or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
         return False
     barrier = work.resolution.get('barrier')

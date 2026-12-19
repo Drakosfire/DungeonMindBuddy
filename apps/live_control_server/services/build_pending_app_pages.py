@@ -52,6 +52,13 @@ def discover_pending_app_pages(adapter):
         raise ValueError('Pending App navigation requires its live claim and App access owner')
     if effective_pending_app_catalog(adapter._broker_receipt(), execution) is not None:
         return
+    from application_state.agent_conversation.build_source_free import current_page_only
+    if current_page_only(execution.events):
+        basis = adapter._broker_receipt().work_context.source_basis
+        pointer = basis.model_dump(mode="json", exclude={"content_sha256"}) | {"title": adapter.work.build_source.title}
+        _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
+                discover_pages=lambda turn: [pointer], authorize_current_access=adapter.pending_build_access)
+        return
     _discover(adapter, adapter.pending_build_access)
 
 

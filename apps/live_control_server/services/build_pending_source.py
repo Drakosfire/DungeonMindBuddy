@@ -207,7 +207,8 @@ def prepare_pending_native_source(adapter):
             raise ValueError('Pending preparation requires one admitted work decision')
         work, = work
         from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
-        if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
+        from application_state.agent_conversation.build_source_free import current_page_only
+        if current_page_only((work,)) or not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:

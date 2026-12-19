@@ -9,6 +9,8 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [Build page retrieval](right-action-intent.md#build-source-scope-after-intent) distinguishes saved-page facts, draft-only requests and World searches.
+
 - [Think with me](think_with_me/README.md) defines a creative Adventure conversation and five contrasts. Proposed protocol, awaiting registration and baseline.
 
 - [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests.

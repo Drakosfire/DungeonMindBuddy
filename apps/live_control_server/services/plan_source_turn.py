@@ -417,7 +417,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         if getattr(projection,'host_phase',None)!='select':
             raise ValueError('Fresh native Build requires semantic initial input')
         from application_state.agent_conversation.build_intentional_response import (
-            digest, opening_discussion_source_question, semantic_request_id, semantic_routing_state,
+            current_page_discussion_question, digest, opening_discussion_source_question, semantic_request_id, semantic_routing_state,
         )
         from .agent_turn_service import _turn_idempotency_key
         questions = body["questions"]
@@ -425,8 +425,11 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         opening_keys = set(questions) - {"revision_reply", "revision_source"}
         intent_opening = opening_keys == {"requested_work"} or (
             (pending or action.shared_saved_page_ballot) and opening_keys == {"requested_work", "source_need"}
-            and questions["source_need"] == opening_discussion_source_question(
+            and (questions["source_need"] == opening_discussion_source_question(
                 saved_page_scope=saved_page_scope, menu_digest=action.requested_work_menu_sha256)
+                or (pending and not action.shared_saved_page_ballot and request.build_authored_references is None
+                    and submitted_intent.build_draft_context_sha256 is not None
+                    and questions["source_need"] == current_page_discussion_question()))
         )
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
             write_capability=request.build_write_capability, include_paragraph_catalog=not intent_opening,

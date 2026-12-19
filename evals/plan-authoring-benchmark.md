@@ -45,6 +45,9 @@ Check exact selection and linked-page requests separately.
 
 [Revision responses](../src/application_state/agent_conversation/revision_objective.py) record the relation to the pending correction in the first World or saved Build decision. Reopen the saved offer and compare every supporting source revision. In Build, conflict an acceptance with an open-page edit vote and check that the editor stays untouched. Score acceptance, explanation, preview, amendment, redirection, cancellation, topic change and uncertainty separately. Check that earlier instructions, hypothetical replies and quoted acceptances cannot authorize an edit. Run the [revision reply contrasts](right-action-short-followup.md#revision-replies) and check the stored relation even when the answer looks right. A classification is never a pass for a DO-IT save.
 
+For ordinary Build with a mounted draft, contrast facts limited to this saved
+page (`current_page_only`) with a draft-only request (`anchored`) and a
+comparison with World sources (`source_lookup`). Check the actual read set.
 Repeat a factual question about the open Build page with identical saved evidence. Verify that
 both replies cite supporting saved text even when the draft or prior reply repeats it.
 Change only the draft and check that a draft-only detail never inherits a saved citation.

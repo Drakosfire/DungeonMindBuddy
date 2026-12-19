@@ -463,10 +463,11 @@ The provider responses in these tests are simulated.
   Paragraph candidates and placement questions appear only after Jev chooses
   an edit. Clarification from the same editor state completes with one intent
   ballot and creates no proposal.
-- The ordinary Build scope ballot offers `anchored` and `source_lookup`.
-  Verify a factual lookup without a search verb, a request limited to the
-  current Page and a tied scope vote. The Page-only control skips fresh
-  preparation. A tie returns the existing clarification error before
+- Ordinary Build discussion with a captured draft and no explicit references
+  also offers `current_page_only`. A request for facts from this page can open
+  its exact saved revision without World discovery. Draft-only discussion
+  remains `anchored`. Mixed questions and World facts use `source_lookup`.
+  Verify attribution, changed content refusal and exact citation replay. A tie returns the existing clarification error before
   acquisition or writer dispatch. An unclear task uses the opening
   clarification action.
 

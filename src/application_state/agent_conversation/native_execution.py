@@ -943,7 +943,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             from .build_source_free import pending_source_work
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True, app_catalog=True)
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")

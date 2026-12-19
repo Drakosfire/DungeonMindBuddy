@@ -206,6 +206,7 @@ def question(*, guidance=None, work_options=None):
 
 SOURCE_NEED_OPTIONS = ("anchored", "source_lookup")
 RECORDED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
+CURRENT_PAGE_ONLY = "current_page_only"
 OTHER_SOURCE_LOOKUP = "other_source_lookup"
 DISCUSSION_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
 _RETAINED_SOURCE_NEED_GUIDANCE = (
@@ -261,6 +262,21 @@ def source_need_question(*, contextual=False):
                      "explicit limits, including any ongoing no-new-search restriction. If the supported "
                      "interpretation asks for evidence beyond the draft, choose source_lookup.")
     return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
+
+
+def current_page_discussion_question():
+    return {
+        "type": "choice",
+        "criteria": dict.fromkeys((*SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY)),
+        "instructions": (
+            "For discuss, choose current_page_only for facts, quotations or citations requested "
+            "from this open Build page alone. Read its saved text. Choose anchored for discussion "
+            "of draft-only material, supplied premises, corrections, prior dialogue or requests "
+            "to avoid searches. Choose source_lookup for other factual questions, World research, "
+            "rules, another page or any comparison requiring additional sources. An open page "
+            "alone does not limit scope. For other work select anchored here and the host ignores it."
+        ),
+    }
 
 
 def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
@@ -350,7 +366,9 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
+    if question == current_page_discussion_question():
+        options = clarification_choices = (*SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY)
+    elif question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
         options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
     elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
                     opening_discussion_source_question(menu_digest=SCOPED_BUILD_MENU_DIGEST),
@@ -477,7 +495,9 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
             raise ValueError("A pending revision already identifies the contextual follow-up")
         for name, instructions, options in reply_questions(state["interaction"]["pending_revision"]):
             questions[name] = dict(type="choice", instructions=instructions, criteria=dict.fromkeys(options))
-    if "source_need" in offered:
+    if offered.get("source_need") == current_page_discussion_question():
+        questions["source_need"] = current_page_discussion_question()
+    elif "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(
             saved_page_scope=saved_page_scope, menu_digest=menu_digest)
@@ -518,7 +538,8 @@ def opening_discussion_scope(execution, request, response, requested_work):
         return None
     question = request["questions"].get("source_need")
     saved_page_scope = question == opening_discussion_source_question(saved_page_scope=True)
-    if requested_work != "discuss" or question != opening_discussion_source_question(
+    page_ballot = question == current_page_discussion_question()
+    if requested_work != "discuss" or not page_ballot and question != opening_discussion_source_question(
         saved_page_scope=saved_page_scope, menu_digest=execution.policy.action.requested_work_menu_sha256
     ):
         return None
@@ -528,6 +549,8 @@ def opening_discussion_scope(execution, request, response, requested_work):
     action = execution.policy.action
     explicit = getattr(action, "shared_saved_page_ballot", False)
     if (not (uses_build_source_observation(execution) or explicit)
+            or (page_ballot and (explicit or action.intent.build_draft_context_sha256 is None
+                                 or getattr(action.intent, "authored_references", None) is not None))
             or (saved_page_scope and (not explicit or action.intent.build_draft_context_sha256 is None))
             or action.image_move_capture is not None or action.related_page_catalog is not None
             or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
@@ -1166,8 +1189,8 @@ def resolution_for(policy, label, *, source_scope=None):
         raise ValueError("Unknown semantic menu or resolver")
     resolution = json.loads(canonical(resolve(label, caps, work_options=_menu_work(menu))))
     if source_scope is not None:
-        if (source_scope not in (*RECORDED_SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
-                or (source_scope == OTHER_SOURCE_LOOKUP and label != "discuss")):
+        if (source_scope not in (*RECORDED_SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP, CURRENT_PAGE_ONLY)
+                or (source_scope in {OTHER_SOURCE_LOOKUP, CURRENT_PAGE_ONLY} and label != "discuss")):
             raise ValueError("Invalid Build source scope")
         resolution["source_scope"] = source_scope
     return resolution
@@ -1456,7 +1479,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             source_scope = "anchored"
         else:
             source_scope = split.discussion_scope
-            if source_scope not in DISCUSSION_SOURCE_NEED_OPTIONS:
+            if source_scope not in (*DISCUSSION_SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY):
                 raise ValueError("Build resolution requires the separate source ballot")
     capture = getattr(getattr(policy, "action", None), "image_move_capture", None)
     from application_state.build_proposal.image_move_decision import (
