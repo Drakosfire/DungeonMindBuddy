@@ -99,3 +99,38 @@ def test_world_statblock_inventory_rejects_malformed_materialization(tmp_path):
     path.parent.mkdir(parents=True)
     write_json(path, {"schema": revision.REVISE_OPERATION_SCHEMA, "materialization": ["invalid"]})
     assert review_world_statblocks(tmp_path, {draft.world_id})[draft.world_id].blockers
+
+
+@pytest.mark.parametrize("mismatch", [None, "world", "statblock"])
+def test_world_statblock_inventory_checks_settled_acceptance(tmp_path, mismatch):
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from apps.live_control_server.services import threat_draft_store as store
+    from tests.test_statblock_acceptance_reconciliation import _locator, _operation_kwargs
+    from tests.test_threat_draft_store import _world_create_request
+
+    draft = store.create_threat_draft(tmp_path, _world_create_request())
+    locator = _locator()
+    store.attach_accepted_mechanics_ref(
+        tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+        locator=AcceptedMechanicsRefV1.from_locator(
+            locator, accepted_from_draft_version=draft.version, accepted_at="2026-01-01T00:00:00Z",
+            accepted_from_candidate_id=None,
+        ),
+    )
+    review = dict(world_id="other" if mismatch == "world" else draft.world_id,
+                  review_id=str(uuid4()), revision=1, regions=[dict(source_revision_id="one", page=1)])
+    fields = _operation_kwargs(
+        draft_id=draft.draft_id, authority_state="reconciled",
+        locator=locator.model_copy(update={"statblock_id": "sb_other"}) if mismatch == "statblock" else locator,
+        materialization=acceptance.AcceptanceMaterializationV1(draft_ref="attached"),
+    )
+    fields["request_body"]["accepted_through"] = {acceptance.PDF_REVIEW_PROVENANCE: review}
+    fields["create_request_digest"] = acceptance.create_request_digest_for_body(fields["request_body"])
+    with acceptance._draft_acceptance_lock(tmp_path, draft.draft_id):
+        acceptance._write_operation_unlocked(tmp_path, acceptance.AcceptanceOperationV1(**fields))
+
+    batch = review_world_statblocks(tmp_path, {draft.world_id, "other"})
+    assert not batch["other"].blockers
+    assert bool(batch[draft.world_id].blockers) == (mismatch is not None)
+    if mismatch is None:
+        assert batch[draft.world_id].jobs[0].state == "reconciled"
