@@ -1991,3 +1991,21 @@ despite its unchanged input. Extend the same exact 80 KiB decoder bound
 to failed and interrupted native executions without completions. Retain
 fresh reads, detached exports and uncached running state. Verify the
 failure stays outside dialogue and compare before it leaves the window.
+
+### Reuse default writer trust setup on the worker
+
+On #7761, 20 signed-in Adventure repeats gave median / p95 / maximum
+milliseconds from Send of 17/18/18 dispatch, 446/640/897 preparation
+cleared, 706/1090/1227 ready, 1544/2136/2287 usable and 1861/2617/2701
+saved. All cited both facts once with one routing call. History decoding
+fell from 20.5 to 14.7 ms median and history from 58 to 50. The median
+remained 9.55 ms above target. Same models as above, 163040 input and
+3760 output tokens, price and cache split unavailable.
+
+A repeat showed 10 ms writer setup before readiness. In four local
+groups of ten constructions (default, reused, reused, default), median
+transport setup was 1.86/0.001/0.001/1.75 ms and provider plus client
+under 0.06 ms. Reuse the verified default TLS context per thread while
+the certificate bundle is unchanged. Preserve custom HTTPX settings,
+fresh gates, transports and socket lifetime. Compare live setup and
+end-to-end timing separately.

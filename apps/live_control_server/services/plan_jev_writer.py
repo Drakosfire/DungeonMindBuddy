@@ -3,9 +3,12 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
+import os
+from threading import local
 from time import perf_counter
 from uuid import UUID, uuid4
 
+import certifi
 import httpx
 from generationengine.providers.openai_text import OpenAITextProvider
 from application_state.agent_conversation import types as t
@@ -147,6 +150,22 @@ class PlanWriterProvider(CapturedWriterProvider):
         options['input'] = messages
         options['service_tier'] = 'fast'
         return options
+
+
+_writer_tls = local()
+
+
+def _writer_transport():
+    # HTTPX configures ALPN on connect. Keep its context local to this
+    # synchronous worker thread and leave custom trust settings to HTTPX.
+    if os.getenv("SSL_CERT_FILE") or os.getenv("SSL_CERT_DIR") or os.getenv("SSLKEYLOGFILE"):
+        return httpx.AsyncHTTPTransport(retries=0)
+    bundle = os.stat(certifi.where())
+    key = (bundle.st_dev, bundle.st_ino, bundle.st_ctime_ns, bundle.st_size)
+    if getattr(_writer_tls, "key", None) != key:
+        _writer_tls.context = httpx.create_ssl_context()
+        _writer_tls.key = key
+    return httpx.AsyncHTTPTransport(verify=_writer_tls.context, retries=0)
 
 
 class _ObservedWriterTransport(httpx.AsyncBaseTransport):
@@ -1045,7 +1064,7 @@ class PlanJevWriter:
                 return self.authorize(prepared)
             async def record(event): return self.record(event)
             if trace is not None and self.shared:
-                transport = _ObservedWriterTransport(transport or httpx.AsyncHTTPTransport(retries=0), self._note_timing)
+                transport = _ObservedWriterTransport(transport or _writer_transport(), self._note_timing)
             options = {'dispatch_gate':TextDispatchGate(authorize,record),'transport':transport}
             if api_key is not None: options['api_key'] = api_key
             preview = None

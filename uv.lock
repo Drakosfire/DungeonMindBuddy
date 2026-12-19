@@ -415,6 +415,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "blake3" },
+    { name = "certifi" },
     { name = "dungeonmind", extra = ["postgres"] },
     { name = "fastapi" },
     { name = "generationengine", extra = ["fal", "openai", "openrouter", "typesafe", "vercel"] },
@@ -452,6 +453,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "blake3", specifier = ">=0.3.3" },
+    { name = "certifi" },
     { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=74ec4886a08c42865596f6accbf0622ba3a4a6e1" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=bd4abcdcb0271d2932ddcd9f6faec2e7533f468e" },
