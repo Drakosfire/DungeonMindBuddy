@@ -1561,3 +1561,10 @@ in the first native open frame, before React processed toggle. An
 immediate Diagnostics click still missed. Use the native open attribute
 to hide the adjacent shortcut immediately. Compare the first frame,
 loading and loaded positions and check the closed shortcut separately.
+
+On #7743 native open and loaded width held at 423 px and Diagnostics
+stayed at x=1014. Older replies still missed vertically. With scrollTop
+unchanged the cited answer grew from 88 to 135 px, moving the tabs
+from y=681 to 728. Preserve the visible tab strip position when the
+full receipt replaces the preview. Skip closed, offscreen, resized and
+manually scrolled readers. Measure before and after an immediate click.
