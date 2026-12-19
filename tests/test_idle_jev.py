@@ -186,3 +186,34 @@ def test_build_opening_releases_before_followup_on_turn_thread(monkeypatch):
         assert harness._opening_decision(None, None) == "finished"
     finally:
         slot.close()
+
+
+def test_plan_second_decision_borrows_after_scope_and_preserves_overrides():
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+
+    harness = PlanJevHarness()
+    slot = harness.idle_jev = IdleJev()
+    seen = []
+
+    async def run(*, transport, api_key, **options):
+        seen.append((transport, api_key, options))
+        return 'discuss', ()
+
+    first = SimpleNamespace(run=run, parent=SimpleNamespace(intent_opening=None),
+                            call=None, selection_event='clarify')
+    second = SimpleNamespace(run=run)
+    try:
+        assert harness._observe_author_scope(first, []) == 'clarify'
+        assert harness._run_decision(second) == ('discuss', ())
+        assert seen[0][0].handle_async_request == seen[1][0].handle_async_request
+        assert seen[0][2] == {'opening': None} and seen[1][2] == {}
+        harness.decision_api_key = 'test-only'
+        harness._run_decision(second)
+        assert seen[-1] == (None, 'test-only', {})
+        harness.decision_api_key = None
+        harness.decision_transport = object()
+        harness._run_decision(second)
+        assert seen[-1] == (harness.decision_transport, None, {})
+    finally:
+        slot.close()

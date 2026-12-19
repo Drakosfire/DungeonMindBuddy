@@ -45,17 +45,19 @@ class PlanJevHarness(GovernedConversationRuntime):
             raise ValueError('Plan Jev requires a governed Plan question')
         return request_budget()
 
+    def _run_decision(self, dispatch, **options):
+        def decide(transport):
+            return dispatch.run(transport=transport, api_key=self.decision_api_key, **options)
+
+        if self.idle_jev is not None and self.decision_transport is None and self.decision_api_key is None:
+            return self.idle_jev.run(decide)
+        return asyncio.run(decide(self.decision_transport))
+
     def _observe_author_scope(self, dispatch, calls):
         try:
             from .conversation_opening import Opening
             opening = Opening(dispatch.adapter, calls) if getattr(dispatch.parent.intent_opening, "capabilities", ()) else None
-            def decide(transport):
-                return dispatch.run(transport=transport, api_key=self.decision_api_key, opening=opening)
-
-            if self.idle_jev is not None and self.decision_transport is None and self.decision_api_key is None:
-                self.idle_jev.run(decide)
-            else:
-                asyncio.run(decide(self.decision_transport))
+            self._run_decision(dispatch, opening=opening)
         finally:
             if dispatch.call is not None:
                 calls.append(dispatch.call)
@@ -217,7 +219,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                     if type(semantic.parent) is NativePlanOpeningInputV1:
                         semantic.parent = semantic.parent.model_copy(
                             update={'work_choice_guidance_version': 'v1'})
-            selected, _ = asyncio.run(semantic.run(transport=self.decision_transport, api_key=self.decision_api_key))
+            selected, _ = self._run_decision(semantic)
             _require_guest_discussion_selection(adapter, selected)
             if selected == 'different_destination':
                 raise _destination_unavailable()
