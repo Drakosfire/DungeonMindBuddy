@@ -141,7 +141,7 @@ class Mounted:
 def exchange(process, command):
     process.stdin.write(json.dumps(command) + "\n")
     process.stdin.flush()
-    if not select.select([process.stdout], [], [], 210)[0]:
+    if not select.select([process.stdout], [], [], 360)[0]:
         raise TimeoutError("Browser command timed out")
     result = json.loads(process.stdout.readline())
     if "error" in result:

@@ -89,7 +89,8 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
     assert status[-1] == 409
 
 
-def test_reload_and_history(tmp_path, monkeypatch):
+@pytest.mark.parametrize("disconnect", [True, False])
+def test_reload_and_history(tmp_path, monkeypatch, disconnect):
     mount = SimpleNamespace(record=dict(world="test"))
     history = dict(active_conversation_id="thread", turns=[])
     (tmp_path / "thread.json").write_text(json.dumps(history))
@@ -130,6 +131,8 @@ def test_reload_and_history(tmp_path, monkeypatch):
                 assistant_text="done",
             )
         )
+        if disconnect:
+            raise RuntimeError("lost browser")
         return {}
 
     monkeypatch.setenv(turns.APP_DSN, "synthetic")
@@ -150,9 +153,21 @@ def test_reload_and_history(tmp_path, monkeypatch):
     monkeypatch.setattr(
         turns, "sleep", lambda seconds: pytest.fail("correlation missing")
     )
-    turns.record_group(
-        (mount, client, "route", None), admission.schedule()[-1], tmp_path
-    )
+    args = ((mount, client, "route", None), admission.schedule()[-1], tmp_path)
+    if disconnect:
+        with pytest.raises(RuntimeError, match="lost browser"):
+            turns.record_group(*args)
+        assert reopened == ["A01"]
+        assert len(history["turns"]) == 1
+        for name in (
+            "browser-failure",
+            "context-trace",
+            "answer-http",
+            "history-after",
+        ):
+            assert (tmp_path / "A01" / (name + ".json")).exists()
+        return
+    turns.record_group(*args)
     assert reloads == ["A06"]
     assert reopened == [key for key, _ in admission.schedule()[-1]]
     assert len(list(tmp_path.glob("A*/context-trace.json"))) == 10

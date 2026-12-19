@@ -76,13 +76,14 @@ def record_group(session, group, directory):
         immutable_save(
             dest, "app-before", row_inventory(os.environ[APP_DSN], readonly=readonly)
         )
+        failure = None
         mount.pending = dest, message, history
         try:
             visible = exchange(process, dict(message=message))
             immutable_save(dest, "browser", visible)
         except Exception as error:
             immutable_save(dest, "browser-failure", dict(error=str(error)))
-            raise
+            failure = error
         finally:
             mount.pending = None
             after = settled_history(client, route, dest, mount.record["world"])
@@ -90,6 +91,11 @@ def record_group(session, group, directory):
             immutable_save(
                 dest, "app-after", row_inventory(os.environ[APP_DSN], readonly=readonly)
             )
+        if failure and not all(
+            (dest / name).exists()
+            for name in ("request.json", "plan-wire-response.json")
+        ):
+            raise failure
         request = json.loads((dest / "request.json").read_bytes())
         wire = json.loads((dest / "plan-wire-response.json").read_bytes())
         answer, status = build_browser_terminal(
@@ -111,6 +117,8 @@ def record_group(session, group, directory):
             )
         trace = client.get(route + "/turns/" + turn["turn_id"] + "/context-trace")
         immutable_save(dest, "context-trace", workflow.response_envelope(trace))
+        if failure:
+            raise failure
         if (
             not wire["complete"]
             or status != 200
