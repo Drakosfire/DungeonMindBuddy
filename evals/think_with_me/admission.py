@@ -81,11 +81,24 @@ def initial_plan(gate):
     )
 
 
+def require_fresh_reason(gate, plan, actual, frozen):
+    history = gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen)
+    reason = gate.load(plan).get("repeat_reason", "").strip()
+    for path in history.glob("*.json"):
+        previous = gate.load(path)
+        if previous["status"] in {"verified", "completed", "failed"} and (
+            reason == previous["plan"].get("repeat_reason", "").strip()
+            or reason == initial_plan(gate)["repeat_reason"]
+        ):
+            raise ValueError("Review the previous run and supply a new repeat_reason")
+
+
 def check(plan):
     gate = policy()
     actual, frozen = inspect(gate)
     with gate.experiment(FAMILY, plan, EVIDENCE, actual, frozen, check=True):
         pass
+    require_fresh_reason(gate, plan, actual, frozen)
     gate.requirements(gate.load(gate.ROOT / "catalog.json")[FAMILY], actual)
 
 
@@ -109,6 +122,7 @@ def execute(plan, worker):
 
     def construct():
         stable()
+        require_fresh_reason(gate, plan, actual, frozen)
         measured = worker.construct()
         stable()
         return dict(

@@ -86,3 +86,21 @@ def test_capture_failure_keeps_receipt(isolated):
     with pytest.raises(RuntimeError, match="interrupted"):
         app.execute(plan, worker)
     assert gate.load(next(gate.ROOT.glob("receipts/*/*.json")))["status"] == "failed"
+
+
+def test_initial_reason_cannot_justify_another_run(isolated):
+    gate, plan, worker, _ = isolated
+    worker.run = lambda receipt, turns: receipt
+    first = app.execute(plan, worker)
+    with pytest.raises(ValueError, match="new repeat_reason"):
+        app.check(plan)
+    with pytest.raises(ValueError, match="new repeat_reason"):
+        app.execute(plan, worker)
+    updated = gate.load(plan)
+    updated["repeat_reason"] = (
+        "Verify the reported intermittent timeout under the same inputs."
+    )
+    plan.write_text(json.dumps(updated))
+    second = app.execute(plan, worker)
+    assert second != first
+    assert gate.load(first)["status"] == gate.load(second)["status"] == "completed"
