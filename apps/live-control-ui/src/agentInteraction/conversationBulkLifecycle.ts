@@ -13,6 +13,7 @@ export interface BulkConversationPlan {
   worldId: string;
   operation: BulkConversationOperation;
   pointer: { revision: number; activeId: string | null };
+  unconfirmedCommandId?: string;
   targets: readonly BulkConversationTarget[];
 }
 
@@ -37,25 +38,37 @@ export async function runBulkConversationLifecycle(
       result.stopped = plan.targets.slice(index);
       break;
     }
+    let replay = plan.unconfirmedCommandId === target.commandId;
     try {
-      const receipt = await change({
+      const command = {
         world_id: plan.worldId,
         conversation_id: target.conversationId,
         command_id: target.commandId,
         expected_pointer_revision: pointer.revision,
         expected_active_conversation_id: pointer.activeId,
-      }, plan.operation);
+      };
+      const submit = () => change(command, plan.operation);
+      const receipt = await submit().catch(reason => {
+        const interrupted = reason instanceof TypeError ||
+          (reason instanceof LiveApiError && [502, 504].includes(reason.status));
+        if (!replay && plan.operation === 'delete' && interrupted && isCurrent()) {
+          replay = true;
+          return submit();
+        }
+        throw reason;
+      });
       result.applied.push(target);
       pointer = {revision: receipt.pointer_revision, activeId: receipt.active_conversation_id};
     } catch (reason) {
       const remaining = plan.targets.slice(index + 1);
-      if (reason instanceof LiveApiError && [401, 403, 404, 409, 422].includes(reason.status)) {
+      if (!replay && reason instanceof LiveApiError && [401, 403, 404, 409, 422].includes(reason.status)) {
         result.failed.push({target, reason: reason.message});
         if (reason.status === 404) continue;
         result.stopped = remaining;
       } else {
         result.stopped = [target, ...remaining];
-        result.retry = {...plan, pointer, targets: result.stopped};
+        result.retry = {...plan, pointer, targets: result.stopped,
+          unconfirmedCommandId: plan.operation === 'delete' ? target.commandId : undefined};
       }
       break;
     }

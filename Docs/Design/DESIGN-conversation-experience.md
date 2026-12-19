@@ -24,7 +24,7 @@ The composer has one primary Send action. The surface supplies the active work o
 
 See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), and [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts).
 
-In Conversation history, select a conversation and choose **Delete permanently** from its actions. For multiple conversations, select them and choose **Delete selected permanently**. Each action immediately submits deletion of the selected conversations and their chat-owned content. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
+In Conversation history, select a conversation and choose **Delete permanently** from its actions. For multiple conversations, select them and choose **Delete selected permanently**. Each action immediately submits deletion of the selected conversations and their chat-owned content. After a network interruption or HTTP 502/504, the library retries deletion once in the same World with the original command and pointer. Only a validated receipt counts as success. If the result remains unconfirmed, use **Retry unconfirmed action**. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
 
 Adventure Prep and Build own their [document dock](../../apps/live-control-ui/src/planSurface/components/PlanConversationDockAdapter.tsx). The app supplies its launcher. The dock keeps drafts mounted and handles resizing, placement, and focus. Run uses the app host for its companion dock.
 
