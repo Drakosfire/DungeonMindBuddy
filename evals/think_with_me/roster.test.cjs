@@ -53,3 +53,45 @@ test('compare the rendered Tracker with the bound record on open and reload', as
   await page.locator('tr').last().evaluate(row => row.style.opacity = '0');
   await assert.rejects(observeRoster(page, fresh), /hidden roster control/);
 });
+
+test('counted link belongs to Adventure card tools before the GM opens Tracker', async t => {
+  const {observeCardLink, checkCardLink} = require('./roster.cjs');
+  const browser = await chromium.launch({executablePath: process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const origin = 'https://example.org';
+  const pin = {document_id: randomUUID(), scene_id: 'scene:gate', revision_n: 1,
+    work_revision_id: randomUUID(), content_sha256: 'a'.repeat(64)};
+  const ids = {world_id: 'pool', encounter_id: randomUUID()};
+  const view = {scene_present: true, binding: {...ids, origin: pin},
+    encounter: {...ids, draft: {entities: [{}, {}]}}};
+  const href = '/combat?world=pool&encounter=' + ids.encounter_id;
+  const link = '<a class="card-combat-link" href="' + href + '">Open combat (2)</a>';
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html',
+    body: '<aside>' + link + '</aside><section class="plan-scene-encounter-entry">' + link + '</section>'}));
+  await page.goto(origin + '/adventure?world=pool&documentId=' + pin.document_id);
+  const check = observed => checkCardLink(origin, 'pool', pin, view, observed);
+  const first = await observeCardLink(page);
+  check(first);
+  assert.throws(() => checkCardLink(origin, 'pool', {...pin, scene_id: 'scene:sibling'}, view, first));
+  assert.throws(() => check({...first, url: first.url + '&documentId=other'}));
+  const anchor = page.locator('section a');
+  for (const bad of [href + '&card=other', href + '#unrelated',
+    'https://user@example.org' + href, href + '&world=other', href + '&encounter=other',
+    'https://other.example.org' + href, href.replace(ids.encounter_id, randomUUID())]) {
+    await anchor.evaluate((a, url) => { a.href = url; }, bad);
+    const observed = await observeCardLink(page);
+    assert.throws(() => check(observed));
+  }
+  await anchor.evaluate((a, url) => { a.href = url; }, href);
+  view.encounter.draft.entities.push({});
+  assert.throws(() => check(first));
+  await anchor.evaluate(a => { a.textContent = 'Open combat (3)'; });
+  check(await observeCardLink(page));
+  await anchor.evaluate(a => { a.style.opacity = '0'; });
+  const hidden = await observeCardLink(page);
+  assert.throws(() => check(hidden));
+  await anchor.evaluate(a => a.remove());
+  const chatOnly = await observeCardLink(page);
+  assert.throws(() => check(chatOnly));
+});

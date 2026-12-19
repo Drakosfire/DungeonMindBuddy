@@ -82,4 +82,46 @@ function checkRoster(origin, world, view, observation) {
   })));
 }
 
-module.exports = {waitForEncounter, observeRoster, checkRoster};
+// Observe before navigation. The selected card and first saved pin come from
+// independent evidence of the GM's interaction, never from link text.
+async function observeCardLink(page) {
+  return page.evaluate(() => ({
+    url: location.href,
+    links: [...document.querySelectorAll('.plan-scene-encounter-entry a.card-combat-link[href]')]
+      .map(a => ({
+        href: a.href,
+        label: a.innerText.trim(),
+        visible: a.checkVisibility({opacityProperty: true, visibilityProperty: true})
+          && a.offsetWidth > 0 && a.offsetHeight > 0 && !a.closest('[inert]'),
+      })),
+  }));
+}
+
+function checkCardLink(origin, world, firstPin, view, observation) {
+  const url = new URL(observation.url);
+  assert.equal(url.origin, origin);
+  assert.equal(url.pathname, '/adventure');
+  assert.deepEqual(url.searchParams.getAll('world'), [world]);
+  assert.deepEqual(url.searchParams.getAll('documentId'), [firstPin.document_id]);
+  assert.equal(view.scene_present, true);
+  assert.deepEqual(view.binding.origin, firstPin);
+  assert.equal(view.binding.world_id, world);
+  const {encounter_id, world_id, draft} = view.encounter;
+  assert.equal(world_id, world);
+  assert.equal(view.binding.encounter_id, encounter_id);
+  assert.ok(Array.isArray(draft.entities) && draft.entities.length > 0);
+  assert.equal(observation.links.length, 1);
+  const [link] = observation.links;
+  assert.equal(link.visible, true);
+  assert.equal(link.label, 'Open combat (' + draft.entities.length + ')');
+  const target = new URL(link.href);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, '/combat');
+  assert.equal(target.hash, '');
+  assert.equal(target.username + target.password, '');
+  assert.deepEqual([...target.searchParams.keys()].sort(), ['encounter', 'world']);
+  assert.deepEqual(target.searchParams.getAll('world'), [world]);
+  assert.deepEqual(target.searchParams.getAll('encounter'), [encounter_id]);
+}
+
+module.exports = {observeCardLink, checkCardLink, waitForEncounter, observeRoster, checkRoster};
