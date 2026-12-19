@@ -227,12 +227,16 @@ class NativeGraphExplorerStore:
         )
 
     def mark_unknown(self, operation_id: str, *, updated_at: str) -> None:
-        self._execute(
+        cursor = self._execute(
             "UPDATE application_state.native_graph_explorer_operations "
             "SET status = 'unknown', updated_at = %s "
             "WHERE principal_subject = %s AND managed_world_id = %s AND operation_id = %s",
             (updated_at, self.principal_subject, self.managed_world_id, operation_id),
         )
+        # A World cleanup may have retired the row after get_operation.
+        # Never dispatch a native write without a durable recovery point.
+        if cursor.rowcount != 1:
+            raise NativeGraphExplorerStoreUnavailable("The graph operation is no longer available.")
 
     def mark_prepared(
         self,
