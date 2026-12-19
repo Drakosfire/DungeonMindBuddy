@@ -95,6 +95,19 @@ and compare the result with the saved encounter and card binding.
    nine opponents in the same encounter, preserving unrelated manual edits.
    Verify the sibling card and unrelated combat remain unchanged.
 
+**Offline readback check.** Run `node --test evals/old_bath_house/*.test.cjs`
+for synthetic controls. [checkHandoff](old_bath_house/card_handoff.cjs) accepts
+trusted fixture pins and five independent captures after preparation, retry,
+a new request, a manual actor note and the revised request. For each, retain
+the saved request card pin, template view, card href and Tracker encounter
+readback. Use validated owner records and independently saved sheet locators,
+snapshot digests and numeric stats. The original binding pin stays fixed.
+This stricter control expects unchanged retries and appending the ninth
+actor without rewriting existing rows. See the adjacent test for input shape.
+It cannot establish capture provenance, actual clicks, visible counts,
+agent behavior, absence of transient writes or unchanged unrelated records.
+Those still require independent observation. No live capture is wired here.
+
 **Boundary cases.** With two plausible Golem sheets, ask which one to use.
 With a missing sheet, name the gap and offer to design it. Retain the other
 matches through clarification. Never silently invent mechanics or claim a
