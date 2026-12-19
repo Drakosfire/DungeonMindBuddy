@@ -336,7 +336,7 @@ it("keeps an unknown first assignment off unrelated transcripts until its thread
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
 
-it.each(["read","skipped","retired","changed","throws","wrong instance","wrong world","aborted","late","denied","edit","oversize"] as const)(
+it.each(["read","skipped","retired","changed","throws","wrong instance","wrong world","aborted","late","denied","edit","oversize","out of order","ready"] as const)(
   "keeps draft capability separate from delivery when %s", async scenario => {
     let mounted = scenario !== "retired";
     const snapshot = {title:"Private",text:"Never on intake",selection:"",truncated:false};
@@ -365,7 +365,9 @@ it.each(["read","skipped","retired","changed","throws","wrong instance","wrong w
       expect(String(init?.body)).not.toContain("Private");
       onDispatch!();
       const request = {...binding,world_id:scenario === "wrong world" ? "other" : "w",kind:"draft_requested"};
-      const frames = [...(scenario === "skipped" ? [] : [request,request]),{kind:"result",response:fixture()}];
+      const before = scenario === "out of order" ? [{kind:"reply_text",text:"early",sequence:1},{kind:"reply_context_ready"}]
+        : scenario === "ready" ? [{kind:"reply_context_ready"}] : [];
+      const frames = [...before,...(scenario === "skipped" ? [] : [request,request]),{kind:"result",response:fixture()}];
       const data = frames.map(frame=>"data: "+JSON.stringify({schema:"dmb_build_turn_stream_v1",
         client_turn_id:key,...frame})+"\n\n").join("");
       if (scenario === "aborted") abort.abort();
@@ -374,7 +376,7 @@ it.each(["read","skipped","retired","changed","throws","wrong instance","wrong w
     const response = discussionTransport(current)({...delivery,draftReader:reader},abort.signal,vi.fn());
     if (scenario === "aborted") await expect(response).rejects.toThrow();
     else expect((await response).answer).toBe(fixture().saved_turn.assistant_text);
-    const skipped = ["skipped","wrong instance","wrong world","aborted"].includes(scenario);
+    const skipped = ["skipped","wrong instance","wrong world","aborted","out of order","ready"].includes(scenario);
     expect(reader.read).toHaveBeenCalledTimes(skipped || scenario === "retired" ? 0 : 1);
     expect(sent).toEqual(skipped || scenario === "late" ? [] : [{...binding,client_turn_id:key,
       draft:["read","denied"].includes(scenario) ? snapshot : null}]);

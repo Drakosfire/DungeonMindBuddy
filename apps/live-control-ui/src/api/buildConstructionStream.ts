@@ -222,8 +222,10 @@ export async function readBuildConstructionStream(response:Response, request:Str
         const event=JSON.parse(data) as Record<string,unknown>;
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
+        // Even malformed reply output closes the earlier private read window.
+        if (event.kind === "reply_context_ready" || event.kind === "reply_text") onDraft = undefined;
         if(event.kind==='draft_requested'){
-          if (!replyReady && onDraft) {
+          if (onDraft) {
             const read = onDraft;
             onDraft = undefined;
             read(event);
