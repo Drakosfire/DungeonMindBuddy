@@ -138,19 +138,67 @@ class WorldLibraryImpact:
     turns: int
 
 
-def world_library_impact(*, actor_subject: str, world_id: str) -> WorldLibraryImpact:
-    """Count retained APP content in a single snapshot after checking ownership."""
-    with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
-        row = conn.execute(
-            """SELECT count(*) FILTER (WHERE kind='worldbuilding_source'),
-                      count(*) FILTER (WHERE kind='plan'),
-                      count(*) FILTER (WHERE kind='runbook'),
-                      (SELECT count(*) FROM content.work_revision WHERE world_id=%(world)s),
-                      (SELECT count(*) FROM play.run WHERE world_id=%(world)s),
-                      (SELECT count(*) FROM combat.encounter WHERE world_id=%(world)s),
-                      (SELECT count(*) FROM agent.conversation WHERE world_id=%(world)s),
-                      (SELECT count(*) FROM agent.turn WHERE world_id=%(world)s)
-               FROM content.work_object WHERE world_id=%(world)s""",
-            {"world": binding.managed_world_id},
-        ).fetchone()
-        return WorldLibraryImpact(*row)
+def world_library_impacts(
+    *, actor_subject: str, world_ids: list[str],
+) -> dict[str, WorldLibraryImpact]:
+    """Read display counts only. Missing or blocked IDs never mean zero impact.
+
+    The caller must intersect the requested IDs with hosted access first.
+    This snapshot does not fence writers. Use locked_purge_binding again for
+    every native operation, even when the displayed counts have not changed.
+    """
+    try:
+        if not _validate_subject(actor_subject) or not isinstance(world_ids, list):
+            raise ValueError
+        if any(not isinstance(key, str) or not key or key.strip() != key or "\x00" in key
+               for key in world_ids) or len(set(world_ids)) != len(world_ids):
+            raise ValueError
+    except ValueError as exc:
+        raise ApplicationStateValidationError("Expected distinct exact World identities.") from exc
+    if not world_ids:
+        return {}
+
+    with checked_unit_of_work() as conn:
+        rows = conn.execute(
+            """WITH eligible AS MATERIALIZED (
+                SELECT w.world_id
+                FROM workspace.managed_world w
+                JOIN workspace.world_native_binding b USING (world_id)
+                LEFT JOIN workspace.hosted_world_admission a USING (world_id)
+                WHERE w.world_id = ANY(%(ids)s) AND w.owner_subject = %(actor)s
+                  AND (a.world_id IS NULL OR (a.creator_subject = %(actor)s AND a.revoked_at IS NULL
+                       AND EXISTS (SELECT FROM workspace.hosted_world_creation_policy WHERE singleton AND enabled)))
+                  AND b.status = 'active' AND b.native_world_id <> ''
+                  AND b.native_world_id = btrim(b.native_world_id, %(trim)s)
+                  AND NOT EXISTS (SELECT FROM workspace.world_access_grant WHERE world_id=w.world_id)
+                  AND NOT EXISTS (SELECT FROM workspace.guest_release_pointer WHERE world_id=w.world_id)
+                  AND NOT EXISTS (SELECT FROM workspace.world_native_binding other
+                                  WHERE other.world_id<>w.world_id
+                                    AND btrim(other.native_world_id,%(trim)s)=b.native_world_id)
+                  AND NOT EXISTS (SELECT FROM workspace.guest_release g
+                                  WHERE g.world_id=w.world_id OR btrim(g.native_world_id,%(trim)s)=b.native_world_id)
+                  AND NOT EXISTS (SELECT FROM workspace.guest_release_publication_receipt r
+                                  WHERE r.world_id=w.world_id OR btrim(r.native_world_id,%(trim)s)=b.native_world_id)
+            ), work AS (
+                SELECT world_id, count(*) FILTER (WHERE kind='worldbuilding_source') pages,
+                       count(*) FILTER (WHERE kind='plan') adventures,
+                       count(*) FILTER (WHERE kind='runbook') runbooks
+                FROM content.work_object JOIN eligible USING (world_id) GROUP BY world_id
+            )
+            SELECT world_id, coalesce(pages,0), coalesce(adventures,0), coalesce(runbooks,0),
+                   coalesce(versions,0), coalesce(sessions,0), coalesce(encounters,0),
+                   coalesce(conversations,0), coalesce(turns,0)
+            FROM eligible LEFT JOIN work USING (world_id)
+            LEFT JOIN (SELECT world_id, count(*) versions FROM content.work_revision
+                       JOIN eligible USING (world_id) GROUP BY world_id) v USING (world_id)
+            LEFT JOIN (SELECT world_id, count(*) sessions FROM play.run
+                       JOIN eligible USING (world_id) GROUP BY world_id) s USING (world_id)
+            LEFT JOIN (SELECT world_id, count(*) encounters FROM combat.encounter
+                       JOIN eligible USING (world_id) GROUP BY world_id) e USING (world_id)
+            LEFT JOIN (SELECT world_id, count(*) conversations FROM agent.conversation
+                       JOIN eligible USING (world_id) GROUP BY world_id) c USING (world_id)
+            LEFT JOIN (SELECT world_id, count(*) turns FROM agent.turn
+                       JOIN eligible USING (world_id) GROUP BY world_id) t USING (world_id)""",
+            {"ids": world_ids, "actor": actor_subject, "trim": _TRIM},
+        ).fetchall()
+    return {key: WorldLibraryImpact(*counts) for key, *counts in rows}

@@ -748,15 +748,13 @@ def test_catalog_identity_after_purge_cleanup(application_state_dsn, target):
 
 
 def test_world_library_impact_scopes_retained_content(application_state_dsn):
-    from application_state.errors import ApplicationStateNotFoundError
-    from application_state.world_catalog.purge import WorldLibraryImpact, world_library_impact
+    from application_state.world_catalog.purge import WorldLibraryImpact, world_library_impacts
 
     world = _catalog().records[-1].model_copy(update={"access_grants": []})
     service.save_world(world, expected_revision=0)
-    keys = dict(actor_subject="subject:owner", world_id="reviewed")
-    with pytest.raises(ApplicationStateNotFoundError):
-        world_library_impact(actor_subject="subject:other", world_id="reviewed")
-    assert world_library_impact(**keys) == WorldLibraryImpact(0, 0, 0, 0, 0, 0, 0, 0)
+    keys = dict(actor_subject="subject:owner", world_ids=["reviewed"])
+    assert world_library_impacts(actor_subject="subject:other", world_ids=["reviewed"]) == {}
+    assert world_library_impacts(**keys) == {"reviewed": WorldLibraryImpact(0, 0, 0, 0, 0, 0, 0, 0)}
     from uuid import uuid4
     from application_state.agent_conversation import AgentConversationService
     from application_state.combat_encounters.service import create_encounter
@@ -794,4 +792,46 @@ def test_world_library_impact_scopes_retained_content(application_state_dsn):
                 FROM content.work_object CROSS JOIN generate_series(1,2) n
                 WHERE world_id=%s AND kind='plan'
             """, (scope,))
-    assert world_library_impact(**keys) == WorldLibraryImpact(5, 6, 4, 16, 3, 7, 2, 1)
+    assert world_library_impacts(**keys) == {"reviewed": WorldLibraryImpact(5, 6, 4, 16, 3, 7, 2, 1)}
+
+
+def test_world_library_impact_batch_excludes_unavailable_targets(application_state_dsn):
+    from application_state.world_catalog.purge import WorldLibraryImpact, world_library_impacts
+
+    def read(ids):
+        return world_library_impacts(actor_subject="subject:owner", world_ids=ids)
+
+    assert read([]) == {}
+    for invalid in (["a", "a"], [""], [" a"], [None], "world"):
+        with pytest.raises(ApplicationStateValidationError):
+            read(invalid)
+
+    template = _catalog().records[0].native_graph_binding
+    ids = [f"world-{i}" for i in range(20)]
+    for key in [*ids, "shared", "foreign", "dynamic", "alias"]:
+        row = _world(key, owner="subject:other" if key == "foreign" else "subject:owner",
+                     binding=template.model_copy(update={"native_world_id": f"native:{key}"}))
+        service.save_world(row if key == "shared" else row.model_copy(update={"access_grants": []}), expected_revision=0)
+    service.save_world(_world("inactive", binding=template.model_copy(update={
+        "status": "inactive", "native_world_id": "native:alias",
+    })), expected_revision=0)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO workspace.hosted_world_admission(world_id,creator_subject)
+                        VALUES ('dynamic','subject:owner')""")
+        conn.execute("""INSERT INTO content.work_object
+                        (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                        VALUES (gen_random_uuid(),'plan','world-5','Test','active',1,now(),now())""")
+    with observe_storage() as counts:
+        result = read([*ids, "shared", "foreign", "dynamic", "alias", "missing"])
+    assert set(result) == set(ids)
+    assert result.pop("world-5") == WorldLibraryImpact(0, 1, 0, 0, 0, 0, 0, 0)
+    assert set(result.values()) == {WorldLibraryImpact(0, 0, 0, 0, 0, 0, 0, 0)}
+    assert counts["sql_select"].count == 2  # Schema and inventory, independent of batch size.
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""UPDATE workspace.hosted_world_creation_policy SET enabled=true,
+                        owner_world_limit=5, global_world_limit=10, owner_rate_limit=1,
+                        global_rate_limit=2, rate_window_seconds=60""")
+        conn.execute("""INSERT INTO workspace.hosted_world_admission(world_id,creator_subject,revoked_at)
+                        VALUES ('world-0','subject:owner',now()), ('world-1','subject:other',NULL)""")
+    assert set(read(["dynamic", "world-0", "world-1"])) == {"dynamic"}
