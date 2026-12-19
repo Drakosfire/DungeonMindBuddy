@@ -167,3 +167,188 @@ def test_recheck_access_after_mechanics_read(selected):
         ),
     ):
         pytest.fail("stale authority admitted")
+
+
+def prepare(request):
+    return roster.prepare_scene_roster(
+        world_id=WORLD, request=request, authorize=lambda: None
+    )
+
+
+def followup(request, result, **changes):
+    return request.model_copy(
+        update=dict(
+            operation_id=uuid4(),
+            expected=roster.ExpectedEncounter(
+                encounter_id=result.encounter_id, revision=result.revision
+            ),
+            **changes,
+        )
+    )
+
+
+def test_create_repeat_and_revise_after_manual_edit(selected, monkeypatch):
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+
+    req = selected.selection
+    first = prepare(req)
+    assert (first.outcome, first.revision, first.roster_count) == ("created", 1, 2)
+    assert prepare(req) == first
+    again = prepare(followup(req, first))
+    assert (again.outcome, again.revision) == ("reused", 1)
+    view = read(selected).json()
+    assert len(view["versions"]) == 1
+    draft = view["encounter"]["draft"]
+    assert draft["round"] == 1 and draft["active_turn_entity_id"] is None
+    for actor in draft["entities"]:
+        assert actor["init"] is None and actor["team"] == "enemy"
+        assert (actor["ac"], actor["hp"], actor["max_hp"]) == (20, 28, 28)
+        assert actor["mechanics_snapshot"]["locator"] == req.rows[0].locator.model_dump(
+            mode="json"
+        )
+    draft["entities"][0].update(notes="Keep the key", hp=16)
+    edited = save_encounter(
+        world_id=WORLD,
+        encounter_id=first.encounter_id,
+        request=SaveCombatEncounterRequest(expected_revision=1, draft=draft),
+    )
+    with pytest.raises(ApplicationStateConflictError):
+        prepare(followup(req, first))
+    text = selected.rev.markdown.replace(
+        "Two stronger keepers", "Three stronger keepers"
+    )
+    _, rev = commit_plan(
+        str(selected.obj.work_object_id),
+        text,
+        expected_world_id=WORLD,
+        expected_revision=selected.obj.object_revision,
+    )
+    pin = req.pin.model_copy(
+        update=dict(
+            work_revision_id=rev.work_revision_id,
+            revision_n=rev.revision_n,
+            content_sha256=rev.content_sha256,
+        )
+    )
+    row = req.rows[0].model_copy(
+        update=dict(count=3, quote="Three stronger keepers", end=req.rows[0].end + 2)
+    )
+    next_req = followup(
+        req,
+        edited,
+        rows=(row,),
+        pin=pin,
+        body_sha256=sha256(roster.roster_body(text, pin.scene_id).encode()).hexdigest(),
+    )
+    from application_state.combat_encounters import scene_roster_store as store
+
+    def unavailable(*args):
+        raise RuntimeError("update receipt unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_receipt", unavailable)
+        with pytest.raises(RuntimeError, match="update receipt unavailable"):
+            prepare(next_req)
+    assert read(selected).json()["encounter"]["draft"] == draft
+    updated = prepare(next_req)
+    assert (
+        updated.outcome == "updated"
+        and updated.roster_count == 3
+        and updated.revision == 3
+    )
+    assert (
+        updated.binding == first.binding and updated.encounter_id == first.encounter_id
+    )
+    assert prepare(req) == first and prepare(next_req) == updated
+    latest = read(selected).json()
+    assert len(latest["versions"]) == 3
+    assert latest["encounter"]["draft"]["entities"][:2] == draft["entities"]
+
+
+def test_receipt_failure_rolls_back_entire_preparation(selected, monkeypatch):
+    from application_state.combat_encounters import scene_roster_store as store
+
+    def fail(*args):
+        raise RuntimeError("missing receipt")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_receipt", fail)
+        with pytest.raises(RuntimeError, match="missing receipt"):
+            prepare(selected.selection)
+    assert read(selected).json() is None
+    assert prepare(selected.selection).revision == 1
+
+
+def test_conflicting_operation_and_unauthorized_replay(selected):
+    req = selected.selection
+    first = prepare(req)
+    with pytest.raises(ApplicationStateConflictError, match="different request"):
+        prepare(req.model_copy(update={"title": "Different"}))
+    with pytest.raises(ApplicationStateConflictError, match="Card encounter changed"):
+        prepare(req.model_copy(update={"operation_id": uuid4()}))
+
+    def deny():
+        raise PermissionError
+
+    with pytest.raises(PermissionError):
+        roster.prepare_scene_roster(world_id=WORLD, request=req, authorize=deny)
+    assert prepare(req) == first
+
+
+def test_concurrent_retry_creates_one_binding_and_version(selected):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        a, b = workers.map(prepare, [selected.selection] * 2)
+    assert a == b
+    assert len(read(selected).json()["versions"]) == 1
+
+
+def test_reductions_keep_edits_and_do_not_duplicate_names(selected):
+    from application_state.combat_encounters import scene_roster_store as store
+    from application_state.combat_encounters.types import CombatEncounterDraft
+
+    req = selected.selection
+    with roster.verified_sources(
+        world_id=WORLD, request=req, authorize=lambda: None
+    ) as rows:
+        draft, generated = store._assemble(
+            CombatEncounterDraft(title="Guard"), rows, {}
+        )
+        draft.entities[1].notes = "Keep the second"
+        from dataclasses import replace
+
+        one = [replace(rows[0], count=1)]
+        reduced, kept = store._assemble(draft, one, generated)
+        assert reduced.entities == [draft.entities[1]]
+        restored, _ = store._assemble(reduced, rows, kept)
+        assert len({a.name for a in restored.entities}) == 2
+        draft.entities[0].notes = "Keep both"
+        with pytest.raises(ApplicationStateConflictError, match="manually edited"):
+            store._assemble(draft, one, generated)
+
+
+def test_receipts_prevent_lossy_downgrade(selected):
+    from importlib import import_module
+    from sqlalchemy import create_engine
+    from alembic.operations import Operations
+    from alembic.migration import MigrationContext
+
+    prepare(selected.selection)
+    engine = create_engine(
+        selected.dsn.replace("postgresql://", "postgresql+psycopg://")
+    )
+    try:
+        with (
+            engine.begin() as conn,
+            Operations.context(MigrationContext.configure(conn)),
+        ):
+            with pytest.raises(
+                RuntimeError, match="Cannot discard retained roster receipts"
+            ):
+                import_module(
+                    "application_state.migrations.versions.20261219_0259_scene_roster"
+                ).downgrade()
+    finally:
+        engine.dispose()

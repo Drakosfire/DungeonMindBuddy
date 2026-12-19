@@ -4,12 +4,16 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
+from typing import Literal
 from hashlib import sha256
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from application_state.combat_encounters import adoption, scene_templates
-from application_state.combat_encounters.scene_template_types import PlanScenePin
+from application_state.combat_encounters.scene_template_types import (
+    PlanScenePin,
+    SceneTemplateBinding,
+)
 from application_state.combat_encounters.service import _world_id
 from application_state.combat_encounters.types import SavedCombatMechanicsSnapshot
 from application_state.content.playable_admission import admit_playable_revision
@@ -160,3 +164,23 @@ def verified_sources(
     with combat_mechanics.accepted_drafts_guard(drafts):
         authorize()
         yield tuple(resolved)
+
+
+class PrepareSceneRosterResult(_Frozen):
+    binding: SceneTemplateBinding
+    encounter_id: UUID
+    revision: int = Field(gt=0)
+    roster_count: int = Field(ge=1, le=100)
+    outcome: Literal["created", "updated", "reused"]
+
+
+def prepare_scene_roster(
+    *, world_id: str, request: PrepareSceneRosterRequest, authorize: Callable[[], None]
+) -> PrepareSceneRosterResult:
+    """Commit a server-selected roster, or replay its original receipt."""
+    from .scene_roster_store import prepare
+
+    checked = PrepareSceneRosterRequest.model_validate(
+        request.model_dump(mode="python")
+    )
+    return prepare(_world_id(world_id), checked, authorize)
