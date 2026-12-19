@@ -420,8 +420,12 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
         and (candidate.state in {"published", "rejected"} or candidate.payload.get("pin"))
         for kind, identifier, _, _ in records
     ):
-        head, _ = native.access_context(repository, space)
-        pin = [head["revision_id"], head["source_epoch"]]
+        # This poll can only defer work. Admission and writes below still
+        # verify their own authority when either version changes.
+        head = repository.get_head(space)
+        if head is None:
+            raise ValueError("native World has no head")
+        pin = [head.head_revision_id, repository.open_native_source_view(space).epoch]
         if all(row.state in {"published", "rejected"} or row.payload.get("pin") == pin for row in prior.values()):
             return False
 
