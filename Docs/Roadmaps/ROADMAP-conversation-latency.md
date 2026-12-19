@@ -1014,3 +1014,20 @@ and both bindings in one read-only repeatable-read transaction. Verify
 each payload digest against its exact binding. Single-output reads also
 check schema on their own transaction. Keep source ownership separate.
 Compare full idle scans, retry warnings and signed-in replies after release.
+
+### Separate writer connection setup from waiting for response headers
+
+On #7698 three complete windows each had 78 work scans, 84 run scans
+and 124 database sessions. No reader deferral warnings. Three signed-in
+Adventure sends cleared preparation at 1167/538/549 ms, reached context
+at 1734/824/824, usable at 4385/1917/1667 and saved at 5168/2267/2017.
+All traces opened with both facts cited. Three calls per model used
+the same per-turn counts as #7695. Price unavailable.
+
+Writer dispatch through response headers took 1069/472/275 ms. Headers
+through SDK result took 1157/375/375 ms. Only the first interval includes
+connection setup. Measure TCP completion, TLS completion and request
+body sent on the existing admitted transport before deciding whether
+connection reuse warrants a longer-lived transport. Retain only offsets
+on the exact attempt. Preserve existing trace hooks, never record event
+details and leave absent marks unknown. No speculative network calls.
