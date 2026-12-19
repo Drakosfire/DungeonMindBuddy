@@ -216,7 +216,7 @@ function RosterRow({
           value={entity.notes} onChange={event => update({notes: event.target.value})}/>
       </td>
       <td role="cell" className="combat-roster-row-actions">
-        <button type="button" className="combat-icon" aria-label={`Defeated: ${entity.name}`} aria-pressed={entity.defeated}
+        <button type="button" className="combat-icon" aria-label={entity.defeated ? `Restore ${entity.name}` : `Defeated: ${entity.name}`} aria-pressed={entity.defeated}
           title={entity.defeated ? "Return to action" : "Mark defeated"} disabled={disabled}
           onClick={() => update({defeated: !entity.defeated})}>{entity.defeated ? 'Restore' : '☠︎'}</button>
         <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
@@ -302,7 +302,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const [manualRecord,setManualRecord]=useState<ManualCombatRecord|null>(null);
   const [manualBlocked,setManualBlocked]=useState(false);
   const [draft, setDraft] = useState<CombatEncounterDraft | null>(null);
-  const [defeatUndo, setDefeatUndo] = useState<{before: CombatEncounterDraft; after: CombatEncounterDraft; name: string} | null>(null);
+  const [defeatUndo, setDefeatUndo] = useState<{before: CombatEncounterDraft; after: CombatEncounterDraft; name: string; trigger: Element | null} | null>(null);
   const [sampleWorld, setSampleWorld] = useState<string | null>(null);
   const sampleTarget = useRef<CombatEncounterRecord | null>(null);
   const [setupSystem, setSetupSystem] = useState<"dnd5e" | "custom">("dnd5e");
@@ -461,10 +461,11 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       }
       if (!entities.some(isCombatantInAction)) return {...current, entities, active_turn_entity_id: null};
       // Step with the original round anchor before removing the current actor.
-      return {...stepCombatTurn(current, 'next'), entities};
+      const next = stepCombatTurn(current, 'next');
+      return {...next, round: defeated ? next.round : current.round, entities};
     });
     if (applied && before && defeated && draftRef.current) {
-      setDefeatUndo({before, after:draftRef.current, name:replacement.name});
+      setDefeatUndo({before, after:draftRef.current, name:replacement.name, trigger:document.activeElement});
     }
     return applied;
   }
@@ -913,7 +914,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   undo={defeatUndo?.after === visibleDraft && <button type="button" disabled={replacingDraft}
-                    onClick={() => updateDraft(current => current === defeatUndo.after ? defeatUndo.before : current)}>
+                    autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
+                    onClick={() => {
+                      const trigger = defeatUndo.trigger;
+                      if (updateDraft(current => current === defeatUndo.after ? defeatUndo.before : current)
+                          && trigger instanceof HTMLButtonElement) requestAnimationFrame(() => trigger.focus());
+                    }}>
                     Undo defeat of {defeatUndo.name}
                   </button>}
                   footer={<button ref={addTrigger} className="combat-add-row" type="button" disabled={replacingDraft}
