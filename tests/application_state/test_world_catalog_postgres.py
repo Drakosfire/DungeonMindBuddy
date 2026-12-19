@@ -835,3 +835,21 @@ def test_world_library_impact_batch_excludes_unavailable_targets(application_sta
         conn.execute("""INSERT INTO workspace.hosted_world_admission(world_id,creator_subject,revoked_at)
                         VALUES ('world-0','subject:owner',now()), ('world-1','subject:other',NULL)""")
     assert set(read(["dynamic", "world-0", "world-1"])) == {"dynamic"}
+
+
+def test_world_library_impact_during_provisioning_never_authorizes_purge(application_state_dsn):
+    from application_state.world_catalog.purge import WorldLibraryImpact, locked_purge_binding, world_library_impacts
+
+    service.adopt_world_catalog(_catalog(), dry_run=False)
+    keys = dict(actor_subject="subject:owner", world_ids=["provisioning", "inactive"])
+    assert world_library_impacts(**keys) == {}  # Shared Worlds remain unavailable.
+    service.update_world_grants("provisioning", lambda _: [])
+    service.update_world_grants("inactive", lambda _: [])
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO content.work_object
+                        (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                        VALUES (gen_random_uuid(),'plan','provisioning','Test','active',1,now(),now())""")
+    assert world_library_impacts(**keys) == {"provisioning": WorldLibraryImpact(0, 1, 0, 0, 0, 0, 0, 0)}
+    with pytest.raises(ApplicationStateConflictError, match="active native World binding"):
+        with locked_purge_binding(actor_subject="subject:owner", world_id="provisioning"):
+            pytest.fail("Provisioning was mistaken for an active binding")

@@ -182,7 +182,7 @@ Encounters without PDF sources need no additional database reads.
 
 Use `world_library_impacts` after hosted authentication and access filtering.
 Pass distinct exact IDs. A single unlocked statement checks ownership,
-admission, active binding exclusivity and guest dependencies and counts
+admission, active or provisioning binding exclusivity and guest dependencies and counts
 retained content for all eligible Worlds. Treat every omitted ID as
 unavailable. Never turn an omission into a zero count or a deletion success.
 Only the separate locked guard may precede a native operation.
