@@ -82,6 +82,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   const transcript=useRef<HTMLDivElement>(null);
   const active=useRef<AbortController|null>(null);
   const following=useRef(true);
+  const anchor=useRef(0);
   useLayoutEffect(()=>()=>{active.current?.abort()},[]);
   useLayoutEffect(()=>{
     try { sessionStorage.setItem(storageKey,JSON.stringify({turns,draft})); }
@@ -89,7 +90,14 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   },[storageKey,turns,draft]);
   useLayoutEffect(()=>{
     const node=transcript.current;
-    if(node&&following.current)node.scrollTop=node.scrollHeight;
+    const latest=node?.lastElementChild;
+    if(node&&latest&&following.current){
+      const top=latest.getBoundingClientRect().top;
+      const reply=latest.querySelector('.lawyer-question + *');
+      const start=reply?.getBoundingClientRect().top??top;
+      node.scrollTop+=Math.max(top,start-node.clientHeight/4)-node.getBoundingClientRect().top;
+      anchor.current=node.scrollTop;
+    }
   },[turns,pending,prose,writing]);
 
   async function send(){
@@ -128,7 +136,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     </details>
     {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="lawyer-log" ref={transcript} onScroll={({currentTarget:n})=>{
-      following.current=n.scrollHeight-n.clientHeight-n.scrollTop<40;
+      if(Math.abs(n.scrollTop-anchor.current)>2)following.current=false;
     }}>
       {turns.map((turn,i)=>{
         const kept=saved.has(turn);
@@ -139,15 +147,15 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
           {kept?'★ Saved':'☆ Save rule'}
         </button>}
       </div>})}
-      {pending && <>
+      {pending && <div>
         <p className="lawyer-question">{pending}</p>
         <div role="status" className="lawyer-progress">
           <picture><source media="(prefers-reduced-motion: reduce)" srcSet="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="/>
           <img alt="" referrerPolicy="no-referrer" src={gavel} width="52" height="52" onError={e=>e.currentTarget.hidden=true}/></picture>
           {writing?'Writing a cited answer…':'Searching '+book.title+'…'}
         </div>
-        {prose&&<p className="lawyer-prose">{prose}</p>}
-      </>}
+        {prose&&<p className="lawyer-prose">{displayText(prose)}</p>}
+      </div>}
     </div>
     {!pending&&!turns.length&&<div className="rules-examples">
       <h3>Try a question</h3>
@@ -185,7 +193,7 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
   }}>
     {!saved&&<p className="lawyer-question">{turn.question}</p>}
     {!segments.length&&<p>I couldn’t verify that in {book.title}. Try naming the specific rule or choose another book.</p>}
-    {segments.map((s,i)=><p key={i} className="lawyer-prose">{s.text}{s.sources.map(id=>{
+    {segments.map((s,i)=><p key={i} className="lawyer-prose">{displayText(s.text)}{s.sources.map(id=>{
       const n=passages.findIndex(p=>p.id===id)+1;
       const page=passages[n-1].page;
       return <button className="lawyer-cite" key={id} aria-expanded={citation===id}
@@ -200,4 +208,9 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
       <blockquote>{passage.text}</blockquote>
     </div>}
   </article>;
+}
+
+// Display the verified citation controls in place of echoed writer handles.
+function displayText(text:string){
+  return text.replace(/[ \t]*(?:\(R\d+(?:\s*[,;]\s*R\d+)*\)|\[R\d+(?:\s*[,;]\s*R\d+)*\])/g,'');
 }
