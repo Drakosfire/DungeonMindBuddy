@@ -1,3 +1,4 @@
+import {changeBonus, displayedBonus} from "../homebrew";
 import {WorldMechanicsAssociationPanel} from '../WorldMechanicsAssociationPanel';
 import {interceptPrimaryNavigationClick} from '../../chrome/appNavigation';
 import {savedStatblockHref} from '../savedStatblockLocation';
@@ -241,13 +242,11 @@ export function SavedMechanicsRevisionEditor({worldId,draftId,autoLoad=false,ini
           </select>
         </label>}
         {opened.resource.definition.challenge.proficiency_bonus === null && <label>Proficiency bonus
-          <input type="number" min="0" step="1" value={editor.workingCopy.challenge.proficiency_bonus ?? ""}
+          <input type="number" min="0" step="1" value={displayedBonus(editor.workingCopy) ?? ""}
             onChange={event => {
               const value = event.currentTarget.value === "" ? null : event.currentTarget.valueAsNumber;
               if (value !== null && (!Number.isSafeInteger(value) || value < 0)) return;
-              applyEdit(updateWorkingCopy(editor, current => ({
-                ...current, challenge: {...current.challenge, proficiency_bonus: value},
-              })));
+              applyEdit(updateWorkingCopy(editor, current => changeBonus(current, value)));
             }}/>
         </label>}
         {opened.resource.definition.movement === null && <label>Walking speed (feet)

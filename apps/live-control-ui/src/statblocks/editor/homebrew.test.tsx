@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { baseCandidateDefinition } from "../../test/statblockEditorFixtures";
-import { homebrewTrait, toggleHomebrew, suggestedRating } from "../homebrew";
+import { changeBonus, displayedBonus, homebrewTrait, toggleHomebrew, suggestedRating } from "../homebrew";
 import { buildDraftStatblockViewModel } from "../render/statblockViewModel";
 import { StatblockDefinitionEditor } from "./StatblockDefinitionEditor";
 import { createEditorStateFromOutput, markValidationAssociated } from "./statblockEditorState";
@@ -60,6 +60,11 @@ it("shows the authored CR and manual bonus when reopened, including after editin
   original.challenge.proficiency_bonus = 11;
   const d = toggleHomebrew(original);
   expect(d.challenge.proficiency_bonus).toBeNull();
+  expect(displayedBonus(d)).toBe(11);
+  const changed = changeBonus(d, 5);
+  expect(changed.challenge).toMatchObject({rating:"16", proficiency_bonus:5});
+  expect(displayedBonus(changed)).toBe(5);
+  expect(displayedBonus(changeBonus(changed, 12))).toBe(12);
   expect(buildDraftStatblockViewModel(d).challengeSummary).toBe("CR 37 · Homebrew (PB +11)");
   expect(toggleHomebrew(d)).toEqual(original);
   render(<StatblockDefinitionEditor output={d} />);

@@ -499,6 +499,7 @@
       "apps/live-control-ui/src/statblocks/WorldMechanicsAssociationPanel.test.tsx",
       "apps/live-control-ui/src/statblocks/editor/StatblockDefinitionEditor.test.tsx",
       "apps/live-control-ui/src/statblocks/editor/definitionOutputToInput.test.ts",
+      "apps/live-control-ui/src/statblocks/editor/homebrew.test.tsx",
       "apps/live-control-ui/src/statblocks/editor/statblockEditorState.test.ts",
       "apps/live-control-ui/src/statblocks/editor/statblockValidationIssues.test.ts",
       "apps/live-control-ui/src/statblocks/projection/ThreatHoverMechanics.test.tsx",

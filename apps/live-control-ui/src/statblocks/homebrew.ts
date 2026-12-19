@@ -122,3 +122,27 @@ export function toggleHomebrew<D extends Definition>(d: D): D {
     rule_elements: [...d.rule_elements.map((e) => (nested.has(e) ? manual(e) : e)), cr],
   };
 }
+
+export function displayedBonus(d: Definition) {
+  return d.challenge.proficiency_bonus ?? manualBonus(d);
+}
+
+// An explicitly supplied off-table bonus is resolved for review, even though
+// V1 cannot use it for automatic derivations.
+export function changeBonus<D extends Definition>(d: D, bonus: number | null): D {
+  const trait = homebrewTrait(d);
+  const challenge = { ...d.challenge, proficiency_bonus: bonus };
+  if (!trait) return { ...d, challenge };
+  const manualPB = bonus != null && (bonus < 2 || bonus > 9);
+  return {
+    ...d,
+    challenge: {
+      ...challenge,
+      rating: suggestedRating(challenge),
+      proficiency_bonus: manualPB ? null : bonus,
+    },
+    rule_elements: d.rule_elements.map((e) =>
+      e === trait ? { ...e, summary: manualPB ? `Homebrew PB +${bonus}` : null } : e,
+    ),
+  };
+}

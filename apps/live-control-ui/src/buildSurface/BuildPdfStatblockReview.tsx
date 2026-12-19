@@ -1,3 +1,4 @@
+import {changeBonus, displayedBonus} from "../statblocks/homebrew";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { createPortal } from "react-dom";
@@ -54,7 +55,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const [versions, setVersions] = useState<SavedMechanicsVersionList>();
   const [parentId, setParentId] = useState("");
   const mechanicsResolved = Boolean(editor?.workingCopy.movement && editor.workingCopy.ruleset)
-    && editor?.workingCopy.challenge.proficiency_bonus != null;
+    && editor != null && displayedBonus(editor.workingCopy) != null;
   const selectedDraft = drafts.find(item => item.draft_id === draftId);
   const savedParents = versions ? [
     ...versions.operations.flatMap(operation => operation.state === "committed" && operation.result ? [operation.result] : []),
@@ -705,13 +706,11 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
           <label>Proficiency bonus
             <input id="pdf-review-proficiency" type="number" min="0" step="1" placeholder="0"
               aria-invalid={issues.some(issue => issue.field_path === "challenge.proficiency_bonus" && issue.severity === "error")}
-              value={editor.workingCopy.challenge.proficiency_bonus ?? ""}
+              value={displayedBonus(editor.workingCopy) ?? ""}
               onChange={event => {
                 const value = event.currentTarget.valueAsNumber;
                 if (event.currentTarget.value !== "" && (!Number.isSafeInteger(value) || value < 0)) return;
-                setEditor(updateWorkingCopy(editor, current => ({
-                  ...current, challenge: { ...current.challenge, proficiency_bonus: Number.isNaN(value) ? null : value },
-                })));
+                setEditor(updateWorkingCopy(editor, current => changeBonus(current, Number.isNaN(value) ? null : value)));
                 setSaved(false);
                 setValidation("");
                 setIssues([]);

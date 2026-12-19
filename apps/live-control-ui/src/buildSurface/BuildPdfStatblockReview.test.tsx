@@ -305,3 +305,22 @@ it("retries Publish with a fresh draft version without opening the manual picker
   expect(listWorldThreatDrafts).not.toHaveBeenCalled();
   expect(fetch.mock.calls.some(([path]) => path.includes("/threat-drafts?"))).toBe(false);
 });
+
+it("keeps manual homebrew proficiency resolved through saving and reopening a PDF review", async () => {
+  let definition = baseCandidateDefinition();
+  definition.challenge = {rating:"37", proficiency_bonus:11};
+  vi.mocked(authenticatedApiFetch).mockImplementation(async (path,init) => {
+    if(init?.method==="PUT")definition=JSON.parse(String(init.body)).definition;
+    return {response:Response.json({revision:init?.method==="PUT"?5:4,definition,regions:[]})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  });
+  const page=render(<BuildPdfStatblockReview worldId="elderwyld" reviewId="review"/>);
+  fireEvent.click(await screen.findByRole("switch",{name:"Homebrew"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Developer tools"}));
+  expect(screen.getByRole("button",{name:"Validate mechanics"})).toBeEnabled();
+  fireEvent.click(screen.getByRole("button",{name:"Save review draft"}));
+  await screen.findByText("Draft saved");
+  page.unmount();
+  render(<BuildPdfStatblockReview worldId="elderwyld" reviewId="review"/>);
+  expect(await screen.findByLabelText("Homebrew CR")).toHaveValue("37");
+  expect(screen.getByLabelText("Proficiency bonus")).toHaveValue(11);
+});
