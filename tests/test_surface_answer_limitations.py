@@ -139,3 +139,12 @@ def test_single_repeated_detail_retains_declared_generic_notice_only():
             project_gap(*phrases)
     with pytest.raises(ValueError):
         project_gap("the gate", declared=False)
+
+
+def test_repeated_detail_can_overlap_itself():
+    result = project_surface_limitations(
+        ["missing_requested_details"], [{"question_phrase": "ha ha"}],
+        user_question="What does ha ha ha mean?", derive_missing=True, host_partial=False,
+        empty_answer=False, strict_gap_array=True, allow_repeated_gap=True,
+    )
+    assert [(row.code, row.question_phrase) for row in result] == [("missing_requested_details", None)]

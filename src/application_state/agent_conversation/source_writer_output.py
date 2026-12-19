@@ -193,7 +193,7 @@ def project_surface_limitations(codes, raw_gaps, *, user_question,
             if not (
                 allow_repeated_gap and len(gaps) == 1
                 and 'missing_requested_details' in codes
-                and user_question.count(gaps[0].question_phrase) > 1
+                and user_question.find(gaps[0].question_phrase) != user_question.rfind(gaps[0].question_phrase)
             ):
                 raise
         specific_gaps = []
