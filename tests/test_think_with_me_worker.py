@@ -394,6 +394,24 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
             "public.effect_probe/delete": 1,
             "public.effect_probe/truncate": 1,
         }
+        with journal.capture(tmp_path / "savepoint"), psycopg.connect(dsn) as conn:
+            with conn.transaction():
+                with conn.transaction(force_rollback=True):
+                    conn.execute("INSERT INTO public.effect_probe VALUES (3)")
+                assert conn.execute(
+                    "SELECT count(*) FROM public.effect_probe"
+                ).fetchone() == (0,)
+        with (
+            pytest.raises(RuntimeError, match="simulated disconnect"),
+            journal.capture(tmp_path / "exception"),
+            psycopg.connect(dsn) as conn,
+        ):
+            conn.execute("INSERT INTO public.effect_probe VALUES (4)")
+            raise RuntimeError("simulated disconnect")
+        for case in ("savepoint", "exception"):
+            assert json.loads((tmp_path / case / "db-effects.json").read_bytes())[
+                "changes"
+            ] == {"public.effect_probe/insert": 1}
         with journal.capture(tmp_path / "failure"), psycopg.connect(dsn) as conn:
             with pytest.raises(psycopg.errors.NotNullViolation), conn.transaction():
                 conn.execute("INSERT INTO plan_action.action DEFAULT VALUES")
