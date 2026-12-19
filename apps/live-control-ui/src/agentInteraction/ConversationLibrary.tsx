@@ -6,7 +6,8 @@ import {ConversationExport} from './ConversationExport';
 import {LiveApiError} from '../api/liveApi';
 import {groupRetryLineage} from './conversationAttemptGroups';
 import {ConversationRetryAttempts} from './ConversationRetryAttempts';
-import {memo,useMemo,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {LibrarySelectionActions,useLibrarySelection} from '../shared/LibrarySelection';
+import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {listConversations,readConversationName,readConversationTurns,readConversationMessages,renameConversation,type ConversationSummary,type LibraryTurn,type ResumeConversationCommand,type ConversationLifecycleOperation,type ConversationLibraryFilter} from '../api/conversationLibraryApi';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
@@ -167,15 +168,6 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   }}
   finally{if(alive(owner)){continueInFlight.current=false;setContinuing(false);}}
  }
- function toggleBulkSelection(item:ConversationSummary){
-  setBulkSelection(previous=>{
-   const selection=new Map(previous);
-   if(selection.has(item.conversation_id))selection.delete(item.conversation_id);
-   else selection.set(item.conversation_id,item.title);
-   return selection;
-  });
- }
-
  function makePlan(operation:BulkConversationOperation,selection:ReadonlyMap<string,string>):BulkConversationPlan|null{
   if(!pointer||!selection.size)return null;
   const loadedTitles=new Map(items.map(item=>[item.conversation_id,item.title]));
@@ -218,18 +210,11 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
- const query=titleFilter.trim().toLocaleLowerCase();
- const visibleItems=useMemo(()=>{
-  if(listOwner!==worldId)return [];
-  return query?items.filter(item=>item.title.toLocaleLowerCase().includes(query)):items;
- },[items,listOwner,worldId,query]);
- let shownSelected=0;
- if(bulkSelection.size){
-  for(const item of visibleItems)if(bulkSelection.has(item.conversation_id))shownSelected++;
- }
- const hiddenSelectionCount=bulkSelection.size-shownSelected;
+ const {visible:visibleItems, hidden:hiddenSelectionCount, toggle:toggleBulkSelection, actions}=useLibrarySelection(
+  listOwner===worldId?items:[],titleFilter,conversationRows,bulkSelection,setBulkSelection,
+ );
  const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
- const allShownSelected=visibleItems.length>0&&shownSelected===visibleItems.length;
+
  return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
@@ -265,15 +250,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    </div>
    {onBulkLifecycle&&<div className="conversation-library__bulk">
     <div className="conversation-library__batch-actions">
-     <button type="button" disabled={!visibleItems.length||libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(previous=>{
-      const selection=new Map(previous);
-      for(const item of visibleItems){
-       if(allShownSelected)selection.delete(item.conversation_id);
-       else selection.set(item.conversation_id,item.title);
-      }
-      return selection;
-     })}>{allShownSelected?'Deselect shown':'Select shown'}</button>
-     {bulkSelection.size>0&&<button type="button" disabled={libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(new Map())}>Clear selection</button>}
+     <LibrarySelectionActions actions={actions} disabled={libraryBusy||Boolean(bulkRetry)} />
     </div>
     {bulkSelection.size>0&&<>
      <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}{hiddenSelectionCount>0&&` (${hiddenSelectionCount} outside this view)`}</p>
@@ -377,3 +354,9 @@ function SavedTurnTrace({worldId,conversationId,turnId,status}:{worldId:string;c
  </details>;
  return lifecycle?<BuddyTurnInspection worldId={worldId} conversationId={conversationId} turnId={turnId} lifecycle={lifecycle}>{view}{lifecycle!=='accepted'&&lifecycle!=='running'&&<BuddyInlineRetrieval worldId={worldId} conversationId={conversationId} turnId={turnId}/>}</BuddyTurnInspection>:view;
 }
+
+
+const conversationRows = {
+ id: (item:ConversationSummary) => item.conversation_id,
+ label: (item:ConversationSummary) => item.title,
+};
