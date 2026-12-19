@@ -234,7 +234,8 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
 
 /** Replacement slot for the shared World layout. Guest access remains separate. */
-export function RegisteredWorldConversation({surface,worldId,pendingRoute,workspace}:{
+export function RegisteredWorldConversation({surface,worldId,pendingRoute,workspace,workspaceRoute}:{
+  workspaceRoute?:string;
   workspace?:WorkspaceBinding;
   pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;worldId:string|null;
@@ -244,11 +245,13 @@ export function RegisteredWorldConversation({surface,worldId,pendingRoute,worksp
   if (!account || !worldId || guestBuildActive()) return null;
   return <ScopedRegistration key={JSON.stringify([account,worldId])}
     account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}
+    workspaceRoute={workspaceRoute}
     workspace={workspace?.world === worldId && workspace.account === account
       && workspace.origin.surface === "workspace" ? workspace : undefined}/>;
 }
 
-function ScopedRegistration({surface,account,worldId,pendingRoute,workspace}:{
+function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,workspaceRoute}:{
+  workspaceRoute?:string;
   workspace?:WorkspaceBinding;
   pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;account:string;worldId:string;
@@ -274,12 +277,12 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace}:{
         read: () => active ? reader.read() : null,
       },
     };
-  },[reader,instance]);
+  },[reader,instance,workspaceRoute]);
   useLayoutEffect(() => lease?.activate(),[lease]);
   const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
   const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId,empty.draftKey);
   if (!started && !visible) return null;
-  const current = registered ? {...registered,draftKey:"registered:"+registered.draftKey,draftReader:lease?.draftReader}
+  const current = registered ? {...registered,draftKey:JSON.stringify(["registered",workspaceRoute,registered.draftKey]),draftReader:lease?.draftReader}
     : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.

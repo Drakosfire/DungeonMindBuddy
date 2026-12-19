@@ -137,8 +137,8 @@ function send(text:string,enter=false) {
 
 
 const atlas = registerWorkspace("user:gm","world","atlas");
-function fourth(binding=atlas, admitted=true) {
-  return <StrictMode><WorldWorkspaceLayout route="combat" pageAdmitted={admitted}
+function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat") {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted={admitted}
     workspace={binding} Conversation={RegisteredWorldConversation}>
     <div>Atlas fixture</div>
   </WorldWorkspaceLayout></StrictMode>;
@@ -162,7 +162,7 @@ it.each([true,false])("accepts a fourth workspace through the World layout and r
   expect(requests[2].conversation_baseline.observed_reply_id).toBe(saved[1].turn_id);
 });
 
-it.each(["throws","retired","current"])("bounds a fourth workspace reader when %s",async mode=>{
+it.each(["throws","retired","changed route","current"])("bounds a fourth workspace reader when %s",async mode=>{
   const excerpt={title:"Map",text:"Secret island",selection:"island",truncated:false};
   const read=vi.fn(()=>{
     if(mode==="throws") throw Error("Reader unavailable");
@@ -178,13 +178,14 @@ it.each(["throws","retired","current"])("bounds a fourth workspace reader when %
   requestDraft=new Promise(resolve=>{release=resolve;});
   send("Read the map.",true);
   await waitFor(()=>expect(requests).toHaveLength(2));
+  if(mode==="changed route") view.rerender(fourth(binding,true,"players"));
   if(mode==="retired") {
     view.rerender(shell("plan"));
     view.rerender(fourth(binding));
   }
   await act(async()=>release());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
-  expect(read).toHaveBeenCalledTimes(mode==="retired"?0:1);
+  expect(read).toHaveBeenCalledTimes(mode==="retired" || mode==="changed route"?0:1);
   expect(drafts).toEqual([mode==="current"?excerpt:null]);
   requestDraft=undefined;
   send("Another option?");

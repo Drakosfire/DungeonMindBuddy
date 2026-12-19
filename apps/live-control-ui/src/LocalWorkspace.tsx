@@ -31,7 +31,7 @@ export function LocalWorkspace(props:WorkspaceProps) {
 
 // The World shell owns this single slot across route and page admission changes.
 export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
-  Conversation:ComponentType<{workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
+  Conversation:ComponentType<{workspaceRoute?:AppRouteKey;workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
   const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
   const selectedWorld = useSelectedWorld();
@@ -63,7 +63,7 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
                   {buddyAvailable && <Conversation surface={pageAdmitted && origin ? origin : "other"}
-                    workspace={pageAdmitted && !origin ? workspace : undefined}
+                    workspaceRoute={route} workspace={pageAdmitted && !origin ? workspace : undefined}
                     pendingRoute={pageAdmitted ? undefined : origin}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
