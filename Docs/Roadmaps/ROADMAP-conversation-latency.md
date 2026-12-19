@@ -580,3 +580,44 @@ then 7.7 ms with all 50 hits. This measures decode and row checks only.
 Keep 64 entries, at most 5 MiB of wire keys plus decoded models per
 process. Retain fresh provenance, summary checks and uncached validation
 above the bound. Compare live opening validation and full reply times.
+
+### Production after larger history entries (#7672)
+
+On bcaed96, repeat the same scene question in the growing chat for
+20 signed-in desktop sends (seven after release, 13 after reopening).
+All browser diagnostics loaded. Nearest-rank p95 is the second slowest.
+These successive samples differ in history and server load.
+
+| From Send, ms | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Dispatch | 14.75 | 15.9 | 16 |
+| Context ready | 1174 | 2439 | 3792 |
+| First usable DOM | 2216 | 4699 | 4734 |
+| Terminal | 2481 | 4869 | 5867 |
+| Saved DOM | 2874 | 5185 | 6791 |
+
+Against the previous 20, median readiness improved by 219 ms but p95
+worsened by 594 ms. First usable p95 also worsened. 18/20 reached
+context within two seconds. Visible fallback disappeared by about
+1025 ms median in the first seven. Exclude the second batch's visual
+stopwatch because the helper reused a stale reading. Browser Send
+marks were independent. One slow send opened Trace before settlement,
+so its later delivery may include diagnostic work.
+
+All 20 displayed both facts. Nineteen displayed a citation with an
+exact two-sentence excerpt despite the one-sentence instruction. The
+remaining answer was one sentence stored as discussion without an
+excerpt. The screen reader label grouped discussion with limitations.
+Do not attach a citation without an evidence binding. The 40 model
+calls used 165280 input and 3828 output tokens. Price unavailable.
+
+Median pre-dispatch maximum turn decode was 15 ms, maximum 53 ms,
+down from 156 and 814 ms. The slowest preparation included 164 ms
+before trace start, 2180 ms from trace start to Jev dispatch and
+642 ms to SDK result after dispatch. History SELECT took 212 ms.
+Admission took 435 ms including 293 ms mutation and 125 ms SELECT.
+Claim took 156 ms and trace start 254 ms. These nested timings must
+not be added twice. The slowest saved answer was another turn with
+892 ms writer packet composition and 320 ms trace append. Investigate
+shared database and worker contention before increasing cache size
+again. Measure fresh-chat sends separately from long-history repeats.
