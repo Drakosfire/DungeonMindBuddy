@@ -787,7 +787,7 @@ def _plan_context_resolver(
         else:
             world_id = work.world_id if work is not None else None
         if (not world_id or owner is None or owner.get("kind") != "world"
-                or owner.get("id") != world_id or body.surface.surface_id not in {"plan", "build", "play"}):
+                or owner.get("id") != world_id or (not body.world_question and body.surface.surface_id not in {"plan", "build", "play"})):
             raise AgentTurnServiceError("Native query scope differs from the verified World.",
                 code="plan_context_scope_rejected", status_code=403)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
@@ -2622,7 +2622,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         timing.trace_id = new_trace_id()
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
-        offer_draft = (body.world_question and body.working_text is None
+        offer_draft = (body.world_question and body.surface.surface_id != "workspace" and body.working_text is None
                        and request.headers.get("x-buddy-draft-stream") == "1"
                        and principal.role == "gm" and principal.auth_method != "hosted_guest")
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
