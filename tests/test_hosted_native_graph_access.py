@@ -471,6 +471,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/world-workspace/trash"): HOSTED_WORLD_SCOPE_RESOLVERS[("GET", "/api/live/world-workspace/trash")],
             ("GET", "/api/live/rules/catalog"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/books"): access.resolve_hosted_rules_lookup,
+            ("POST", "/api/live/rules/worlds/{world_id}/ask"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/rules/query"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/passages/{citation_id}"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/plan-view"): access.resolve_hosted_plan_world_context,
@@ -9076,3 +9077,14 @@ def test_published_rules_catalog_owner(hosted, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     assert response.json() == {"books": []}
+
+
+def test_published_rules_question_requires_world_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules as books
+    path = "/api/live/rules/worlds/managed/ask"
+    body = {"book":"new", "edition":"b"*64, "history":[], "question":"Hello?"}
+    monkeypatch.setattr(books, "retrieve", lambda *_: books.Packet(edition="b"*64, passages=[]))
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"kind":"answer", "passages":[], "segments":[]}
