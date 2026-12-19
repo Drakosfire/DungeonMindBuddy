@@ -38,3 +38,9 @@ After A10, evaluate requested card writing, battlemap revision, monster mechanic
 Inside a migrated, empty disposable benchmark clone use `fixture.seed(clone)` once. Keep the returned World, Plan and page pins private. Restore from that seed for each independent conversation and call `fixture.verify(clone, record)` before use. Discard a partially seeded clone on failure. The caller owns clone identity, migration and cleanup through the ordinary disposable database workflow.
 
 This checks the typed card, saved prose search and exact revision readback in App. Separately require native source admission and retrieval under the actual worker authority before sending any prompts. Never supply the seed record or source key to the composer.
+
+## Native source qualification
+
+Use a second empty disposable clone migrated with the Core version pinned by Buddy. Supply both ordinary benchmark DSNs, a private managed World root and both database identity pins. With the setup login call `native.publish(app, core, record, root)` once after the App seed. Retain its returned admission receipts with the private fixture. Discard partial setups. Never publish to the existing read-only Core inventory.
+
+Switch Core to the benchmark's dedicated read-only login. For each restored App clone, call `native.verify(app, core, record, receipts, principal)` with the worker's GM principal. Retain its authority and catalog digests. This probe requires both native lexical matches for “brass wheel”, verifies their World, source labels and page revisions, then reopens the passages. It proves access under the supplied identity. Only the later ordinary turn trace can establish whether Buddy actually searched, selected or cited them. Keep probe data and receipts out of conversation history and model inputs.

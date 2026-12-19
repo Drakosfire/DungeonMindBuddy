@@ -29,8 +29,8 @@ SOURCES = {
 }
 
 
-def _database(clone):
-    dsn = os.environ[APP_DSN]
+def _database(clone, variable=APP_DSN):
+    dsn = os.environ[variable]
     if not clone["database"].startswith("benchmark_run_"):
         raise ValueError("Requires a disposable benchmark clone")
     parts = conninfo_to_dict(dsn)
@@ -41,7 +41,7 @@ def _database(clone):
         or os.getenv("PGHOSTADDR")
         or os.getenv("PGSERVICE")
     ):
-        raise ValueError("Requires an unambiguous loopback App endpoint")
+        raise ValueError("Requires an unambiguous loopback endpoint")
     _endpoint(dsn, clone)
     return dsn
 
