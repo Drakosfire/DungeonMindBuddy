@@ -3,7 +3,7 @@ import {clientKey, type DraftReader, type Origin} from "./conversationController
 import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
 import { useConversationRequestOwner } from './useConversationRequestOwner';
-import { useConversationComposerDrafts } from "./conversationComposerDrafts";
+import { registeredDraftKey, useConversationComposerDrafts } from "./conversationComposerDrafts";
 import type { PlaySceneEditBridge } from "../playSurface/agentEdit/playSceneEditBridge";
 import type { BuildComposeBridge } from "../buildSurface/buildComposeBridge";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -282,7 +282,7 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
   const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
   const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId,empty.draftKey);
   if (!started && !visible) return null;
-  const current = registered ? {...registered,draftKey:JSON.stringify(["registered",workspaceRoute,registered.draftKey]),draftReader:lease?.draftReader}
+  const current = registered ? {...registered,draftKey:registeredDraftKey(workspaceRoute,registered.draftKey),draftReader:lease?.draftReader}
     : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.

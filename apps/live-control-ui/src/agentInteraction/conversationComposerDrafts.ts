@@ -7,6 +7,21 @@ export const composerDraftStorageKey = (worldId:string) => `dmb:conversation-com
 type Drafts = Record<string,string>;
 interface Snapshot {worldId:string|null;drafts:Drafts;warning:string|null;readBlocked:boolean}
 
+export function registeredDraftKey(route:string|null|undefined, workspace:string) {
+  return JSON.stringify(["registered",route,workspace]);
+}
+
+function validDraftKey(key:string) {
+  if (/^(build|plan|play|workspace):.+$/.test(key)) return true;
+  if (!key.startsWith('["registered",')) return false;
+  const parts:unknown=JSON.parse(key);
+  if (!Array.isArray(parts) || parts.length!==3) return false;
+  const [,route,workspace]=parts;
+  return (route===null || (typeof route==="string" && !!route.trim()))
+    && typeof workspace==="string" && /^workspace:[a-zA-Z0-9._:-]{1,128}$/.test(workspace)
+    && registeredDraftKey(route,workspace)===key;
+}
+
 function load(worldId:string|null):Snapshot {
   const empty:Snapshot={worldId,drafts:{},warning:null,readBlocked:false};
   if(!worldId)return empty;
@@ -16,7 +31,7 @@ function load(worldId:string|null):Snapshot {
     const value=JSON.parse(raw);
     if(!value||Object.keys(value).sort().join(',')!=='drafts,schema,world_id'||value.schema!==schema||value.world_id!==worldId||!value.drafts
       ||typeof value.drafts!=='object'||Array.isArray(value.drafts)
-      ||!Object.entries(value.drafts).every(([key,text])=>/^(build|plan|play|workspace):.+$/.test(key)&&typeof text==='string'))
+      ||!Object.entries(value.drafts).every(([key,text])=>validDraftKey(key)&&typeof text==='string'))
       throw new Error('Invalid composer recovery scope or shape');
     return {...empty,drafts:value.drafts};
   } catch {

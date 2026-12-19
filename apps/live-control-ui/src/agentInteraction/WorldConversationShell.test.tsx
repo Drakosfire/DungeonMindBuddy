@@ -474,6 +474,26 @@ it.each(["throws","retired","changed route","current"])("bounds a fourth workspa
   await screen.findByText("Reply 3");
 });
 
+it("restores separate Prep and registered drafts after a healthy reload",async()=>{
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const view=render(shell("plan"));
+  fireEvent.change(input(),{target:{value:"Unsent Prep."}});
+  view.rerender(fourth());
+  fireEvent.change(input(),{target:{value:"Unsent Atlas."}});
+  view.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Same instance, other route."}});
+  view.unmount();
+  const restored=render(fourth());
+  expect(input()).toHaveValue("Unsent Atlas.");
+  restored.rerender(shell("plan"));
+  expect(input()).toHaveValue("Unsent Prep.");
+  restored.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("Same instance, other route.");
+  await act(async()=>{});
+  expect(requests).toHaveLength(0);
+});
+
 it("isolates workspace drafts from route admission even for identical instance names",()=>{
   const view=render(shell("plan",false));
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
