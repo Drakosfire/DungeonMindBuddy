@@ -112,7 +112,7 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     const verify = () => check(delivery, current, signal);
     verify();
     let text = "";
-    const onDraft = stream && delivery.draftReader ? (event:Record<string,unknown>,open:()=>boolean) => {
+    const onDraft = stream && delivery.message.origin.surface !== 'workspace' && delivery.draftReader ? (event:Record<string,unknown>,open:()=>boolean) => {
       void replyToDraft(delivery,event,signal,() => {
         if (!open()) throw new Error("Draft read expired.");
         verify();

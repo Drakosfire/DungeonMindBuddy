@@ -16,7 +16,7 @@ function load(worldId:string|null):Snapshot {
     const value=JSON.parse(raw);
     if(!value||Object.keys(value).sort().join(',')!=='drafts,schema,world_id'||value.schema!==schema||value.world_id!==worldId||!value.drafts
       ||typeof value.drafts!=='object'||Array.isArray(value.drafts)
-      ||!Object.entries(value.drafts).every(([key,text])=>/^(build|plan|play):.+$/.test(key)&&typeof text==='string'))
+      ||!Object.entries(value.drafts).every(([key,text])=>/^(build|plan|play|workspace):.+$/.test(key)&&typeof text==='string'))
       throw new Error('Invalid composer recovery scope or shape');
     return {...empty,drafts:value.drafts};
   } catch {

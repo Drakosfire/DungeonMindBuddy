@@ -2,6 +2,7 @@ import {getWorldAgentConversationHistory} from "../api/liveApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
 import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
 import {saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
+import {discussionSurfaces} from "../api/types";
 import {observeRecovery} from "./recoverySchedule";
 
 type Pending = {
@@ -136,7 +137,7 @@ export function createRecoveringConversation(account:string, world:string, curre
             || (conversation === null
               ? data.conversation !== null || revision !== thread.expected_pointer_revision
               : data.conversation !== conversation && !(data.conversation === null && revision < thread.expected_pointer_revision))
-            || !["build","plan","play"].includes(origin.surface)
+            || !discussionSurfaces.includes(origin.surface)
             || typeof origin.instance !== "string" || !origin.instance.trim()) continue;
         // A lost first acknowledgement may belong to another thread. Probe
         // off transcript until the server identifies its conversation.

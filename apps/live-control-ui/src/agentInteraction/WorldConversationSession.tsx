@@ -15,6 +15,11 @@ export type WorkspaceBinding = Readonly<{
   draftReader?: DraftReader;
 }>;
 
+/** A workspace with no domain bindings needs only an opaque instance. */
+export function registerWorkspace(account:string, world:string, instance:string):WorkspaceBinding {
+  return {account,world,origin:{surface:"workspace",instance},draftKey:"workspace:" + instance};
+}
+
 type RowStatus = ActiveConversationMessages["messages"][number]["status"];
 type Session = ReturnType<typeof createRecoveringConversation>;
 type Props = {account:string; world:string; workspace:WorkspaceBinding};

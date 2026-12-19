@@ -2,7 +2,7 @@ import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from
 
 type Baseline = WorldConversationSubmission["conversation_baseline"];
 export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" | "expected_pointer_revision">>;
-export type Origin = Readonly<{surface: "build" | "plan" | "play"; instance: string}>;
+export type Origin = Readonly<{surface: import("../api/types").DiscussionSurface; instance: string}>;
 export type Message = Readonly<{
   key: string;
   text: string;

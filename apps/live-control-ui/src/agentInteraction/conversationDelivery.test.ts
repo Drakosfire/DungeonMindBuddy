@@ -30,7 +30,7 @@ function fixture({message:m,world}: Delivery = delivery) {
 const current = (account:string,world:string) => account === "a" && world === "w";
 beforeEach(() => vi.resetAllMocks());
 
-it.each(["build","plan","play"] as const)("streams %s and settles from the single POST", async surface => {
+it.each(["build","plan","play","workspace"] as const)("streams %s and settles from the single POST", async surface => {
   const d = {...delivery,message:{...message,origin:{surface, instance:"work"}}};
   const preview = vi.fn();
   const expected = fixture(d);
@@ -177,7 +177,7 @@ function found(key:string) {
   return {status:"found",saved_turn:fixture({...delivery,message:{...message,key}}).saved_turn};
 }
 
-it.each(["build","plan","play"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
+it.each(["build","plan","play","workspace"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
   lostSend();
   vi.stubGlobal("localStorage",undefined);
   const owner = session();

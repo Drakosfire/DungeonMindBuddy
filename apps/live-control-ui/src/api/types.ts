@@ -766,6 +766,9 @@ export type QuestionAnswer = {question_turn:string} & (
   {action:"select"; key:string} | {action:"cancel" | "text" | "search" | "reject" | "apply"}
 );
 
+export const discussionSurfaces = ["build","plan","play","workspace"] as const;
+export type DiscussionSurface = typeof discussionSurfaces[number];
+
 export interface WorldConversationSubmission {
   conversation_baseline: {
     expected_active_conversation_id: string | null;
@@ -1223,7 +1226,7 @@ export interface AgentPlanSourceContextResponseV1 extends Omit<LegacyWorldPlanAg
 }
 /** Shared native wire records; Core and APP retain admission/acceptance authority. */
 export type SurfaceNativeWorkContextV1 =
-  | {surface_id:"world"; origin_surface_id:"build" | "plan" | "play"; world_id:string}
+  | {surface_id:"world"; origin_surface_id:DiscussionSurface; world_id:string}
   | {surface_id:'build';source_basis:WorldBuildGraphReceiptV1['source_basis']}
   | {surface_id:'plan';plan_basis:WorldPlanGraphContextReceiptV1['plan_basis'];plan_context_policy:WorldPlanContextPolicyV2;playable_target:WorldPlanGraphContextReceiptV1['playable_target']}
   | {surface_id:'play';play_basis:WorldPlayRunContextReceiptV2;play_sources:WorldPlayGraphContextReceiptV1['play_sources'];play_source_frame_sha256:string};
@@ -1305,7 +1308,7 @@ export interface ConversationLorePageDraft {
 }
 export interface SurfaceNativeCompletionV1 {
   contextual_choice_requests?: string[];
-  schema:'dmb_surface_native_completion_v1';surface_id:'build'|'plan'|'play';context_receipt_sha256:string;
+  schema:'dmb_surface_native_completion_v1';surface_id:DiscussionSurface;context_receipt_sha256:string;
   producing_provider_attempt_id:string;answer_basis:'mixed_evidence';
   answer_context_status:SurfaceEvidenceCompletionV1['answer_context_status']|'discussion';
   answer_segments:(Exclude<SurfaceEvidenceCompletionV7['answer_segments'][number],{kind:'graph_claim'|'authored_quote'}>
