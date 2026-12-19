@@ -1631,3 +1631,55 @@ with the open World and turn. Infer inspection from a closed to open
 transition or explicit tab choice. Keep active progress polling and fresh
 authorization. Check selection during the next Send, direct reopening
 and the same twenty-send comparison.
+
+### Signed-in desktop comparison · #7747 · 2026-12-19
+
+Production 8f3b817eac8, activation 50479119809. Same Adventure scene
+and question, first send after release plus 19 repeats in the mixed
+conversation, now starting at 532 turns. Six prior traces expanded.
+Every preparation indicator cleared before context. The final reply
+retained all nine timing marks and both usage records after reload.
+All 26 open panels kept Diagnostics selected, including after manually
+closing and reopening the previous reply before Send. Returning to the
+oldest panel loaded its capture. Twenty sends made 59 trace reads across
+21 turns versus 74 on #7746. These include live progress, deliberate
+inspection and replacement of authorized visible observations.
+
+| From Send, ms | Median | Nearest-rank p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Dispatch | 17.1 | 17.5 | 17.5 |
+| Preparation cleared | 444.05 | 624.3 | 907.4 |
+| Context ready | 684.5 | 1114.5 | 1232.8 |
+| First usable DOM | 1544.75 | 2519.2 | 3085.6 |
+| Saved DOM | 1873.35 | 2871.3 | 3475.7 |
+
+Against #7669 (20 turns, 1393/1845 ms median/p95 context), median
+fell 50.9% and p95 fell 39.6%. Median usable and saved times fell 35.6%
+and 37.4%. This meets the numerical targets in this run. The median
+is only 12 ms inside the half-time threshold. Host load varied and
+this is not a guarantee for other scenes, requests or deployments.
+DOM observations precede paint. The original 7969 ms interval lacks
+a matching server receipt. The #7744 outlier above demonstrates a
+mechanism for a similar delay without establishing its original cause.
+
+Measured server medians in ms, with nested spans kept separate:
+
+- HTTP entry to trace 24, then 254 to controller dispatch. Committed
+  Plan resolution took 18, durable acceptance 34, claim 32 and controller
+  authorization 35. Keep the live revision, durable recovery and owner
+  boundaries. The browser no longer waits on a separate revision GET.
+- Controller dispatch to SDK result 259. Subtracting HTTP entry through
+  this result from each browser dispatch-to-context interval leaves
+  147 median and 182 p95. This includes transport and work to publish
+  context. Controller lifecycle and selection acknowledgements took
+  44 and 33. Writer packet composition took 28. The later writer
+  dispatch is not the browser readiness event.
+- Controller result to writer dispatch 203, then 704 to first preview
+  and 72 from preview to writer completion. Writer generation remains
+  the largest measured cost after routing. Do not sum medians.
+
+All answers cited both facts once. The literal excerpt spans two
+sentences despite the one-sentence request. Requested and returned
+models matched for all calls. Twenty jev-1.14.0 calls used 88800 input
+and 2720 output tokens. Twenty gpt-6-luna calls used 74340 input and
+1040 output tokens. Cache split and cost unavailable in aggregate logs.
