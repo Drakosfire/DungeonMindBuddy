@@ -1,3 +1,4 @@
+import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
@@ -6,7 +7,7 @@ import {RegisteredWorldConversation,WorldPlanConversationRegistration,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
-import {apiFetch,authenticatedApiFetch,getWorldTurnOutcome} from "../api/liveApi";
+import {apiFetch,authenticatedApiFetch,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world"}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -19,7 +20,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original => ({
 }));
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getWorldTurnOutcome:vi.fn(),
+  apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
@@ -63,9 +64,17 @@ beforeEach(()=>{
   scope.subject="gm";
   barrier=requestDraft=undefined;
   drafts.length=0;
+  let active=thread, revision=3;
+  vi.mocked(postWorldAgentNewConversation).mockImplementation(async ()=>{
+    active=crypto.randomUUID();
+    revision++;
+    saved.length=0;
+    return {schema:"dmb_agent_new_conversation_response_v1",world_id:scope.world,conversation_id:active,
+      active_conversation_id:active,pointer_revision:revision};
+  });
   history.mockImplementation(async () => ({response:Response.json({
     schema:"dmb_active_conversation_messages_v5",world_id:scope.world,conversation_state:"active",
-    active_conversation_id:thread,conversation_id:thread,pointer_revision:3,messages:saved,next_before_sequence:null,
+    active_conversation_id:active,conversation_id:active,pointer_revision:revision,messages:saved,next_before_sequence:null,
   })}) as Awaited<ReturnType<typeof authenticatedApiFetch>>);
   vi.mocked(apiFetch).mockImplementation(async (url,init,decode,dispatch)=>{
     if (String(url).endsWith("/conversation/draft-reply")) {
@@ -78,6 +87,7 @@ beforeEach(()=>{
     requests.push(request);
     dispatch!();
     const {turn_id:key,surface,message} = request;
+    const thread = active;
     const turn_id = crypto.randomUUID();
     const answer = "Reply " + requests.length;
     const row = {turn_id,user_text:message,assistant_text:answer,sequence:requests.length,
@@ -124,6 +134,83 @@ function send(text:string,enter=false) {
   expect(input).toHaveValue("");
   expect(screen.getByText(text)).toBeVisible();
 }
+
+
+const atlas = registerWorkspace("user:gm","world","atlas");
+function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat") {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted={admitted}
+    workspace={binding} Conversation={RegisteredWorldConversation}>
+    <div>Atlas fixture</div>
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+it.each([true,false])("accepts a fourth workspace through the World layout and restores the thread (Enter %s)",async enter=>{
+  const view=render(fourth());
+  send("A house on stilts.",enter);
+  await screen.findByText("Reply saved.");
+  view.rerender(shell("plan"));
+  send("Correction. It floats.",!enter);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  view.unmount();
+  render(fourth());
+  expect(await screen.findByText("Reply 2")).toBeVisible();
+  send("Where could it land?",enter);
+  await waitFor(()=>expect(requests).toHaveLength(3));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","plan","workspace"]);
+  expect(requests[0].surface.instance_id).toBe("atlas");
+  expect(new Headers(vi.mocked(apiFetch).mock.calls[0][1]?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  expect(requests[2].conversation_baseline.observed_reply_id).toBe(saved[1].turn_id);
+});
+
+it.each(["throws","retired","changed route","current"])("bounds a fourth workspace reader when %s",async mode=>{
+  const excerpt={title:"Map",text:"Secret island",selection:"island",truncated:false};
+  const read=vi.fn(()=>{
+    if(mode==="throws") throw Error("Reader unavailable");
+    return excerpt;
+  });
+  const binding={...atlas,draftReader:{current:()=>true,read}};
+  const view=render(fourth(binding));
+  send("A name for a ship?");
+  await screen.findByText("Reply saved.");
+  expect(read).not.toHaveBeenCalled();
+  expect(new Headers(vi.mocked(apiFetch).mock.calls[0][1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
+  let release!:()=>void;
+  requestDraft=new Promise(resolve=>{release=resolve;});
+  send("Read the map.",true);
+  await waitFor(()=>expect(requests).toHaveLength(2));
+  if(mode==="changed route") view.rerender(fourth(binding,true,"players"));
+  if(mode==="retired") {
+    view.rerender(shell("plan"));
+    view.rerender(fourth(binding));
+  }
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(read).toHaveBeenCalledTimes(mode==="retired" || mode==="changed route"?0:1);
+  expect(drafts).toEqual([mode==="current"?excerpt:null]);
+  requestDraft=undefined;
+  send("Another option?");
+  await screen.findByText("Reply 3");
+});
+
+it("isolates workspace drafts from route admission even for identical instance names",()=>{
+  const view=render(shell("plan",false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"An unsent Prep thought."}});
+  view.rerender(fourth(registerWorkspace("user:gm","world","admission-plan")));
+  expect(input()).toHaveValue("");
+  view.rerender(shell("plan"));
+  expect(input()).toHaveValue("An unsent Prep thought.");
+});
+
+it("ignores unadmitted, foreign and mislabelled registrations",async()=>{
+  const view=render(fourth(atlas,false));
+  for(const binding of [{...atlas,account:"user:other"},{...atlas,world:"elsewhere"},
+    {...atlas,origin:{surface:"plan" as const,instance:"wrong"}}]) {
+    view.rerender(fourth(binding));
+    expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  }
+  expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
+});
 
 it("uses one World owner across Build, pending navigation, locked Prep, Run and reload",async()=>{
   let release!:()=>void;
@@ -217,15 +304,29 @@ it("keeps conversation available without an admitted page and uses no editor",as
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-it.each([true,false])("recovers one dropped stream and takes the next question with page admission %s",async admitted=>{
+it.each([true,false])("starts a fresh thread from the layout with a fourth registration %s",async registered=>{
+  render(registered ? fourth() : shell("plan",false));
+  send("Previous idea.",registered);
+  await screen.findByText("Reply saved.");
+  fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+  await waitFor(()=>expect(screen.queryByText("Previous idea.")).toBeNull());
+  send("A lighthouse disappears.",!registered);
+  await screen.findByText("Reply 2");
+  expect(postWorldAgentNewConversation).toHaveBeenCalledOnce();
+  const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0].value;
+  expect(requests[1].conversation_baseline).toMatchObject({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+});
+
+it.each([true,false,"atlas"] as const)("recovers one dropped stream and takes the next question with page admission %s",async admitted=>{
   loseTerminal=true;
-  const view=render(shell("plan",admitted,false));
+  const view=render(admitted==="atlas"?fourth():shell("plan",admitted,false));
   send("A door swings open.",!admitted);
   await screen.findByText("Reply saved.");
   expect(getWorldTurnOutcome).toHaveBeenCalledExactlyOnceWith("world",requests[0].turn_id,thread,expect.anything());
   expect(screen.getAllByText("Reply 1")).toHaveLength(1);
   view.rerender(shell("play"));
-  send("What could be behind it?",admitted);
+  send("What could be behind it?",!!admitted);
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests).toHaveLength(2);
   expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
