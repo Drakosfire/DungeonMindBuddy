@@ -2456,9 +2456,22 @@ def test_fresh_service_instance_reads_committed_world_conversation(
 
 @pytest.mark.parametrize("existing", [False, True])
 def test_distinct_concurrent_new_commands_are_fenced_by_pointer_revision(
-    application_state_dsn: str, existing,
+    application_state_dsn: str, existing, monkeypatch,
 ) -> None:
     service = AgentConversationService()
+    if not existing:
+        import psycopg
+
+        ready = Barrier(2, timeout=10)
+        execute = psycopg.Cursor.execute
+        arrivals = []
+
+        def synchronize_insert(cursor, query, *args, **kwargs):
+            if "INSERT INTO agent.world_state" in str(query):
+                arrivals.append(ready.wait())
+            return execute(cursor, query, *args, **kwargs)
+
+        monkeypatch.setattr(psycopg.Cursor, "execute", synchronize_insert)
     first = _new(service, "concurrent-new-world") if existing else None
     pointer = service.get_world_pointer("concurrent-new-world")
     requests = [
@@ -2487,6 +2500,9 @@ def test_distinct_concurrent_new_commands_are_fenced_by_pointer_revision(
     assert active is not None
     if first is not None:
         assert active.conversation_id != first.conversation_id
+    else:
+        assert sorted(arrivals) == [0, 1]
+        assert active.conversation_id == next(r.conversation_id for r in outcomes if not isinstance(r, Exception))
     assert len(service.list_conversations("concurrent-new-world")) == (2 if existing else 1)
 
 
