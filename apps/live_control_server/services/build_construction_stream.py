@@ -18,6 +18,7 @@ construction_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('const
 deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
     'deferred_construction_sink', default=None,
 )
+activity_sink: ContextVar[Callable[[], None] | None] = ContextVar("activity_sink", default=None)
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
 retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
 retrieval_names_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
@@ -248,7 +249,7 @@ class MarkdownStringProgress:
 
 def turn_stream(
     execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
-    include_construction=True, timing: AgentTurnHttpTiming | None = None,
+    include_construction=True, include_activity=False, timing: AgentTurnHttpTiming | None = None,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -259,6 +260,7 @@ def turn_stream(
         terminal = None
         retired = False
         wake_pending = False
+        activity_pending = False
         reply_ready = False
         reply_deltas: list[str] = []
         reply_sequence = 0
@@ -284,6 +286,16 @@ def turn_stream(
                     return
                 wake_pending = True
                 loop.call_soon_threadsafe(wake.set)
+
+        def publish_activity():
+            nonlocal activity_pending, wake_pending
+            with lock:
+                if retired or terminal is not None or loop.is_closed():
+                    return
+                activity_pending = True
+                if not wake_pending:
+                    wake_pending = True
+                    loop.call_soon_threadsafe(wake.set)
 
         def publish_reply(text: str | None) -> None:
             nonlocal reply_ready, wake_pending
@@ -339,6 +351,7 @@ def turn_stream(
                 _name_slot.release()
 
         def work():
+            activity_token = activity_sink.set(publish_activity if include_activity else None)
             reply_token = reply_sink.set(publish_reply if include_reply else None)
             retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
             names_token = retrieval_names_sink.set(publish_names if include_retrieval else None)
@@ -355,6 +368,7 @@ def turn_stream(
             finally:
                 retrieval_names_sink.reset(names_token)
                 retrieval_sink.reset(retrieval_token)
+                activity_sink.reset(activity_token)
                 reply_sink.reset(reply_token)
                 deferred_construction_sink.reset(deferred_token)
                 construction_sink.reset(token)
@@ -382,6 +396,7 @@ def turn_stream(
                 with lock:
                     value, latest = latest, None
                     end = terminal
+                    activity, activity_pending = activity_pending, False
                     ready, reply_ready = reply_ready, False
                     deltas, reply_deltas = reply_deltas, []
                     retrieval, retrieval_frames = retrieval_frames, []
@@ -394,6 +409,9 @@ def turn_stream(
                 if value is not None:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'construction', 'progress': value}) + '\n\n'
+                if activity:
+                    yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                        'client_turn_id': client_turn_id, 'kind': 'activity_available'}) + '\n\n'
                 if ready:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'reply_context_ready'}) + '\n\n'

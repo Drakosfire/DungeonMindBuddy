@@ -34,7 +34,7 @@ function normalized(value:unknown):unknown{
 }
 const stable=(value:unknown):string=>JSON.stringify(normalized(value));
 
-export type BuildReplyEvent = {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
+export type BuildReplyEvent = {kind: "activity_available"} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
 
 export type RetrievalFrame =
   | { sequence: number; stage: 'intent'; options: string[]; selected: string }
@@ -109,6 +109,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
   const dataLines: string[] = [];
   let sequence=0;let identity:string|null=null;
   let retrievalSequence = 0;
+  let activityAvailable = false;
   let replyReady = false;
   let replySequence = 0;
   let replyLength = 0;
@@ -116,6 +117,12 @@ export async function readBuildConstructionStream(response:Response, request:Str
 
   function reply(event: Record<string, unknown>) {
     if (!onReply || replyInvalid) return;
+    if (event.kind === "activity_available") {
+      if (activityAvailable || replyReady) return;
+      activityAvailable = true;
+      try { onReply({kind: "activity_available"}); } catch { /* Observation only. */ }
+      return;
+    }
     if (event.kind === "reply_context_ready") {
       if (replyReady) return;
       replyReady = true;
@@ -200,7 +207,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
         if(event.kind==='construction'){progress(event.progress);continue;}
-        if(event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
+        if(event.kind==='activity_available'||event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
         if (event.kind === 'retrieval_trail') {
           const frames: RetrievalFrame[] = [];
           if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 41) {

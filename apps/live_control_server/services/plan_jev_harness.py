@@ -163,6 +163,14 @@ class PlanJevHarness(GovernedConversationRuntime):
                 if type(adapter.request.plan_context_policy) is not t.PlanContextPolicyV2:
                     raise ValueError('Current Plan orchestration requires the governed native request protocol')
                 adapter.claim_native_plan_request(dialogue=dialogue)
+                # The claim has established both the durable row and its trace.
+                from .build_construction_stream import activity_sink
+                activity = activity_sink.get()
+                if activity is not None:
+                    try:
+                        activity()
+                    except Exception:
+                        pass  # A disconnected observer cannot abort the claim.
                 prepare_graph = getattr(adapter, 'prepare_deferred_plan_query', None)
                 if prepare_graph is not None:
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch

@@ -1923,8 +1923,9 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
 
   await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
     method: "POST", body: JSON.stringify({managed_world_id: "managed-a"}),
-    headers: {"X-Buddy-Reply-Stream": "1", "X-Buddy-Retrieval-Stream": "1"},
+    headers: {"X-Buddy-Activity-Stream": "1", "X-Buddy-Reply-Stream": "1", "X-Buddy-Retrieval-Stream": "1"},
   });
+  expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Activity-Stream")).toBe(false);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Reply-Stream")).toBe(false);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Retrieval-Stream")).toBe(false);
 });
@@ -1960,7 +1961,15 @@ it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the exi
   expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).has('X-Buddy-Reply-Stream')).toBe(false);
   await expect(send()).resolves.toEqual(result);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has('X-Buddy-Retrieval-Stream')).toBe(false);
-  expect(fetch).toHaveBeenCalledTimes(2);
+  if (surface === 'plan') {
+    fetch.mockResolvedValueOnce(new Response(emit('activity_available', {}) + emit('result', {response: result}),
+      {headers: {'content-type': 'text/event-stream'}}));
+    const reply = vi.fn();
+    await turns.postWorldPlanAgentTurn(request as Parameters<typeof turns.postWorldPlanAgentTurn>[0], observe, undefined, reply);
+    expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get('X-Buddy-Activity-Stream')).toBe('1');
+    expect(reply).toHaveBeenCalledExactlyOnceWith({kind: 'activity_available'});
+  }
+  expect(fetch).toHaveBeenCalledTimes(surface === 'plan' ? 3 : 2);
 });
 
 it("reads World library sessions with cookies and rejects mismatched deletion targets", async () => {

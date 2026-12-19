@@ -432,3 +432,28 @@ selecting this exact block reproduces both. Keep the source wording
 and attribution intact. Use the normalizer's resolved text for the
 preview. Skip mixed Rules, pending source authorization, revision and
 authoring paths. The preview has no authority to settle a turn.
+
+### Overlap Adventure activity with controller work
+
+On #7664 the signed-in first/reload/repeat sends reached context in
+1546/1222/1243 ms. Visible preparation ended by approximately
+2025/1620/1607 ms. Usable excerpts appeared at 3502/2717/2290 ms,
+before terminal delivery at 3936/2894/2419 ms and saved rendering at
+4366/3161/2831 ms. All three traces loaded. Both facts survived in
+two sentences despite the one-sentence request.
+
+The 303 ms first-to-repeat context difference included 202 ms more
+Jev transport (463/332/261 ms) and 95 ms more acceptance mutation
+(224/121/129 ms). These measurements do not establish a warmable 303 ms.
+Never submit a speculative question or persist an unrequested turn.
+
+For Adventure discussion, opt into a request-correlated activity signal
+after the claim and trace exist. Overlap the existing message page read
+with Jev. Retain the same message, work, World and request checks before
+inspection. Context-ready remains independently measured and starts the
+read if no earlier signal arrived. Verify one pending read, real activity,
+context, usable prose and saved rendering separately. Watch for added
+contention or premature history changes on first use.
+
+An unreserved first send keeps its original observer until terminal
+reconciliation. Discovering the pointer earlier would retire its preview.
