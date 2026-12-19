@@ -1160,6 +1160,51 @@ it("keeps pending requests through a failed list, an empty list and a mismatched
   expect(requests.map(r=>r.message)).toEqual(["Which threats remain?","Include the one from the docks."]);
 });
 
+it("requires a new choice if verification failed and only a different World remains",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[managedWorld,sibling]});
+  vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
+  render(app("/"));
+  send("A private question for Elsewhere.");
+  fireEvent.click(await screen.findByRole("button",{name:"Elsewhere"}));
+  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+  fireEvent.click(await screen.findByRole("button",{name:"Check Worlds again"}));
+  await act(async()=>{});
+  expect(requests).toHaveLength(0);
+  expect(history).not.toHaveBeenCalled();
+  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button",{name:"Test World"}));
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.owner_scope.world_id)).toEqual(["world"]);
+});
+
+it.each(["list","verification"])("offers recovery after a stalled %s and ignores the late result",async stage=>{
+  worldAccess(false);
+  let late!:()=>void;
+  vi.useFakeTimers();
+  try {
+    if (stage==="list") vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{
+      late=()=>resolve({...catalog,records:[sibling]});
+    }));
+    else vi.mocked(getHostedWorldContainer).mockImplementation(()=>new Promise(resolve=>{
+      late=()=>resolve(managedWorld);
+    }));
+    render(app("/"));
+    send("First question");
+    await act(async()=>vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByRole("button",{name:"Check Worlds again"})).toBeEnabled();
+  } finally {vi.useRealTimers();}
+  send("Follow-up",true);
+  worldAccess(false);
+  fireEvent.click(screen.getByRole("button",{name:"Check Worlds again"}));
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  const reads=history.mock.calls.length;
+  await act(async()=>late());
+  expect(history.mock.calls.length).toBe(reads);
+  expect(requests.map(r=>r.message)).toEqual(["First question","Follow-up"]);
+  expect(requests.every(r=>r.owner_scope.world_id==="world")).toBe(true);
+});
+
 it("never transfers a pending question to a later explicit World",async()=>{
   worldAccess(false);
   let finish!:()=>void;

@@ -1,4 +1,4 @@
-import {createContext,useContext,useEffect,useLayoutEffect,useState,type ReactNode} from "react";
+import {createContext,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {getHostedWorldContainer,listWorldContainers} from "../api/liveApi";
 import {useConversationWorld} from "../selectedWorld/SelectedWorldContext";
 import {ConversationComposer} from "./ConversationComposer";
@@ -30,6 +30,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
   const [held,setHeld]=useState<string[]>([]);
   const [choices,setChoices]=useState<Candidate[]>();
   const [chosen,choose]=useState<string>();
+  const intended=useRef<string|undefined>(undefined);
   const [failed,setFailed]=useState(false);
   const [attempt,retry]=useState(0);
   const destination=worldId ?? (implicit || checking===active ? active : null);
@@ -37,6 +38,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
 
   useLayoutEffect(()=>{
     if (implicit) return;
+    intended.current=undefined;
     setActive(destination);
     setChoices(undefined);
     choose(undefined);
@@ -53,6 +55,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
     if (!discovering) return;
     const request=new AbortController();
     const {signal}=request;
+    const deadline=setTimeout(()=>{request.abort();setFailed(true);},8_000);
     async function resolve() {
       let id=chosen;
       if (!id) {
@@ -60,16 +63,21 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
         if (signal.aborted) return;
         if (records.some(item=>!item.world_id.trim() || !item.name.trim())
           || new Set(records.map(item=>item.world_id)).size!==records.length) throw new Error("Invalid World list");
-        if (records.length!==1) {setChoices(records);return;}
+        // Losing access to the intended World cannot silently select another.
+        if (records.length!==1 || (intended.current && intended.current!==records[0]!.world_id)) {
+          setChoices(records);
+          return;
+        }
         id=records[0]!.world_id;
       }
+      intended.current=id;
       const verified=await getHostedWorldContainer(id,signal);
       if (signal.aborted) return;
       if (verified.world_id!==id) throw new Error("World identity changed");
       setActive(id);
     }
-    void resolve().catch(()=>{if (!signal.aborted) setFailed(true);});
-    return ()=>request.abort();
+    void resolve().catch(()=>{if (!signal.aborted) setFailed(true);}).finally(()=>clearTimeout(deadline));
+    return ()=>{clearTimeout(deadline);request.abort();};
   },[discovering,chosen,attempt]);
 
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
@@ -91,7 +99,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
           setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
         }}>Check Worlds again</button>
       </> : choices && !chosen ? <fieldset>
-        <legend>Which World do you mean?</legend>
+        <legend>{pending.messages.length ? "Which World should receive these messages?" : "Which World do you mean?"}</legend>
         {choices.map(item=><button type="button" key={item.world_id} onClick={()=>choose(item.world_id)}>
           {item.name}{choices.some(other=>other!==item && other.name===item.name) && " ("+item.world_id+")"}
         </button>)}
