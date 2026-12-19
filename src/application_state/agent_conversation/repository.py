@@ -1038,24 +1038,26 @@ def _draft_from_row(conn: psycopg.Connection, row: dict[str, Any]) -> Draft:
     )
 
 
-def ensure_world_state(conn: psycopg.Connection, world_id: str, now: datetime) -> None:
-    conn.execute(
-        """
-        INSERT INTO agent.world_state (world_id, active_conversation_id, pointer_revision, updated_at)
-        VALUES (%s, NULL, 0, %s)
-        ON CONFLICT (world_id) DO NOTHING
-        """,
-        (world_id, now),
-    )
-
-
-def lock_world_state(conn: psycopg.Connection, world_id: str) -> WorldPointer:
+def lock_world_state(
+    conn: psycopg.Connection, world_id: str, *, initialize_at: datetime | None = None,
+) -> WorldPointer:
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT {_WORLD_COLS} FROM agent.world_state WHERE world_id = %s FOR UPDATE",
-            (world_id,),
-        )
+        lock = f"SELECT {_WORLD_COLS} FROM agent.world_state WHERE world_id = %s FOR UPDATE"
+        cur.execute(lock, (world_id,))
         row = cur.fetchone()
+        if row is None and initialize_at is not None:
+            # Another first command can win the insert. Lock its committed
+            # pointer in a fresh statement before checking the revision.
+            cur.execute(
+                """
+                INSERT INTO agent.world_state (world_id, active_conversation_id, pointer_revision, updated_at)
+                VALUES (%s, NULL, 0, %s)
+                ON CONFLICT (world_id) DO NOTHING
+                """,
+                (world_id, initialize_at),
+            )
+            cur.execute(lock, (world_id,))
+            row = cur.fetchone()
     if row is None:
         raise ApplicationStateIntegrityError("World state lock row was not created")
     return WorldPointer.model_validate(row)
@@ -2217,10 +2219,7 @@ def insert_turn(
             (turn_id, root_turn_id),
         )
         row["graph_write_root_turn_id"] = root_turn_id
-    _insert_turn_reference(conn, turn_id, "primary", 0, provenance.primary_work)
-    for ordinal, reference in enumerate(provenance.supporting_work):
-        _insert_turn_reference(conn, turn_id, "supporting", ordinal, reference)
-    _insert_turn_reference(conn, turn_id, "selected", 0, provenance.selected_object)
+    _insert_turn_references(conn, turn_id, provenance)
     if row is None:
         raise ApplicationStateIntegrityError("turn insert did not persist")
     if native_ack:
@@ -2256,21 +2255,24 @@ def insert_turn(
     return _turn_from_row(conn, row)
 
 
-def _insert_turn_reference(
-    conn: psycopg.Connection,
-    turn_id: UUID,
-    role: str,
-    ordinal: int,
-    reference: HistoricalReference,
+def _insert_turn_references(
+    conn: psycopg.Connection, turn_id: UUID, provenance: TurnProvenance,
 ) -> None:
+    # Primary and selected are always present, even for absent resolutions.
+    # Supporting work is bounded at 32. Only placeholders enter the SQL.
+    rows = [(turn_id, "primary", 0, *_reference_values(provenance.primary_work))]
+    rows.extend((turn_id, "supporting", ordinal, *_reference_values(reference))
+                for ordinal, reference in enumerate(provenance.supporting_work))
+    rows.append((turn_id, "selected", 0, *_reference_values(provenance.selected_object)))
+    values = ", ".join(["(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"] * len(rows))
     conn.execute(
-        """
+        f"""
         INSERT INTO agent.turn_reference (
             turn_id, reference_role, ordinal, resolution, kind, object_id, revision,
             content_sha256, object_revision, work_revision_id, revision_n
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES {values}
         """,
-        (turn_id, role, ordinal, *_reference_values(reference)),
+        tuple(value for row in rows for value in row),
     )
 
 

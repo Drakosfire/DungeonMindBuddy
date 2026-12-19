@@ -2393,8 +2393,9 @@ def test_playable_target_receipt_persists_and_replays_immutable_plan_basis(
             fresh.reconcile_turn(world_id, submission.idempotency_key, changed_intent)
 
 
+@pytest.mark.parametrize("support_count", [0, 1, 32])
 def test_fresh_service_instance_reads_committed_world_conversation(
-    application_state_dsn: str,
+    application_state_dsn: str, monkeypatch, support_count,
 ) -> None:
     writer = AgentConversationService()
     receipt = _new(writer, "restart-recovery-world")
@@ -2417,7 +2418,31 @@ def test_fresh_service_instance_reads_committed_world_conversation(
             graph_selection=None,
         ),
     )
-    accepted = writer.accept_turn(submission)
+    from application_state.agent_conversation import repository as repo
+
+    submission.provenance.supporting_work[:] = [
+        _reference("source_artifact", f"source-{i}", "revision-12", "f" * 64)
+        for i in range(support_count)
+    ]
+    if support_count == 32:
+        insert = repo._insert_turn_references
+
+        def fail_after_batch(*args):
+            insert(*args)
+            raise RuntimeError("after references")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "_insert_turn_references", fail_after_batch)
+            with pytest.raises(RuntimeError, match="after references"):
+                writer.accept_turn(submission)
+        assert writer.list_turns(submission.world_id, receipt.conversation_id) == []
+    from application_state.storage_observation import observe_storage
+
+    with observe_storage() as metrics:
+        accepted = writer.accept_turn(submission)
+    # Advance conversation, insert turn, insert all references.
+    assert metrics["sql_mutation"].count == 3
+    assert accepted.sequence == 1
 
     recovered = AgentConversationService()
     assert (
@@ -2426,14 +2451,28 @@ def test_fresh_service_instance_reads_committed_world_conversation(
     )
     turns = recovered.list_turns("restart-recovery-world", receipt.conversation_id)
     assert len(turns) == 1 and turns[0].turn_id == accepted.turn_id
-    assert turns[0].provenance.supporting_work[0].content_sha256 == "f" * 64
+    assert turns[0].provenance == submission.provenance
 
 
+@pytest.mark.parametrize("existing", [False, True])
 def test_distinct_concurrent_new_commands_are_fenced_by_pointer_revision(
-    application_state_dsn: str,
+    application_state_dsn: str, existing, monkeypatch,
 ) -> None:
     service = AgentConversationService()
-    first = _new(service, "concurrent-new-world")
+    if not existing:
+        import psycopg
+
+        ready = Barrier(2, timeout=10)
+        execute = psycopg.Cursor.execute
+        arrivals = []
+
+        def synchronize_insert(cursor, query, *args, **kwargs):
+            if "INSERT INTO agent.world_state" in str(query):
+                arrivals.append(ready.wait())
+            return execute(cursor, query, *args, **kwargs)
+
+        monkeypatch.setattr(psycopg.Cursor, "execute", synchronize_insert)
+    first = _new(service, "concurrent-new-world") if existing else None
     pointer = service.get_world_pointer("concurrent-new-world")
     requests = [
         ConversationCommand(
@@ -2459,8 +2498,12 @@ def test_distinct_concurrent_new_commands_are_fenced_by_pointer_revision(
     )
     active = service.get_active_conversation("concurrent-new-world")
     assert active is not None
-    assert active.conversation_id != first.conversation_id
-    assert len(service.list_conversations("concurrent-new-world")) == 2
+    if first is not None:
+        assert active.conversation_id != first.conversation_id
+    else:
+        assert sorted(arrivals) == [0, 1]
+        assert active.conversation_id == next(r.conversation_id for r in outcomes if not isinstance(r, Exception))
+    assert len(service.list_conversations("concurrent-new-world")) == (2 if existing else 1)
 
 
 def test_duplicate_turn_submission_concurrent_replay_returns_one_turn(

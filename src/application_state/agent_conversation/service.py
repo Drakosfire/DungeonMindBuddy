@@ -247,8 +247,7 @@ def _receipt_replay(
 
 
 def _lock_pointer(conn, world_id: str) -> WorldPointer:
-    repo.ensure_world_state(conn, world_id, _now())
-    return repo.lock_world_state(conn, world_id)
+    return repo.lock_world_state(conn, world_id, initialize_at=_now())
 
 
 def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None:
