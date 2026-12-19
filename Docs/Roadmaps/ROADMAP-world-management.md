@@ -177,3 +177,12 @@ for deletion in the verified World cleanup transaction. Preview and final
 cleanup reject cross-World pins. The final transaction briefly excludes
 writes to session tables with non-FK pins and fails immediately on contention.
 Retry local cleanup with the durable receipt. Never redispatch native removal.
+
+### D4 conversation activity
+
+#7867 protects conversation writes and evidence creation through the file
+write transaction. #7869 restored forward rehearsal coverage. APP 0271
+rejects a World claim under the exclusive lock while a reply or save is
+in progress. A rejected claim leaves the writer free to finish. Refresh
+the preview before retrying. Keep the admission check aligned with
+`agent.erase_trashed_conversation` and cover new blockers in both paths.
