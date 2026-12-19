@@ -223,17 +223,17 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     }}>
     <summary>Trace</summary>
     <TraceFold>
-    <div ref={strip} onClickCapture={() => sending && setInspectDuringSend(true)}
-      onKeyDownCapture={() => sending && setInspectDuringSend(true)} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
+    <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
-        tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
+        tabIndex={tab === key ? 0 : -1} onClick={() => { if (sending) setInspectDuringSend(true); setTab(key); }}
         onKeyDown={event => {
           const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
             : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
               : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
           if (next >= 0) {
             event.preventDefault();
+            if (sending) setInspectDuringSend(true);
             setTab(tabs[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }
