@@ -530,7 +530,7 @@ def test_author_edits_do_not_change_staged_or_published_excerpt(application_stat
 
 
 def test_purge_counts_retained_guest_copies_without_disclosing_other_worlds(application_state_dsn):
-    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding
+    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding, world_library_impacts
 
     world = create_world(name="Release inventory", owner_subject="owner").record.world_id
     graph = _bind(application_state_dsn, world)
@@ -552,6 +552,7 @@ def test_purge_counts_retained_guest_copies_without_disclosing_other_worlds(appl
     )
 
     def counts():
+        assert world_library_impacts(actor_subject="owner", world_ids=[world]) == {}
         with pytest.raises(GuestReleaseConflict) as caught, locked_purge_binding(**keys):
             pytest.fail("retained publication admitted")
         error = caught.value
@@ -569,6 +570,7 @@ def test_purge_counts_retained_guest_copies_without_disclosing_other_worlds(appl
         pass
 
     def denied_without_counts():
+        assert world_library_impacts(actor_subject="other", world_ids=[other]) == {}
         with pytest.raises(ApplicationStateConflictError, match="shared") as denied, locked_purge_binding(
             world_id=other, actor_subject="other"
         ):
@@ -589,7 +591,7 @@ def test_purge_counts_retained_guest_copies_without_disclosing_other_worlds(appl
 
 
 def test_purge_rejects_even_a_detached_guest_pointer(application_state_dsn):
-    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding
+    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding, world_library_impacts
 
     world = create_world(name="Detached pointer", owner_subject="owner").record.world_id
     _bind(application_state_dsn, world)
@@ -599,6 +601,7 @@ def test_purge_rejects_even_a_detached_guest_pointer(application_state_dsn):
     with pytest.raises(GuestReleaseConflict) as caught, locked_purge_binding(world_id=world, actor_subject="owner"):
         pytest.fail("protected pointer ignored")
     assert caught.value.pointers == 1
+    assert world_library_impacts(actor_subject="owner", world_ids=[world]) == {}
     assert caught.value.releases == caught.value.assets == caught.value.receipts == 0
 
 

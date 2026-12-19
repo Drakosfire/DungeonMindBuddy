@@ -180,9 +180,12 @@ Encounters without PDF sources need no additional database reads.
 
 ### World library impact
 
-Use `world_library_impact` only after hosted authentication. The catalog
-guard checks the owner, admission, exclusive active binding and guest
-dependencies before a single SQL snapshot counts retained World content.
+Use `world_library_impacts` after hosted authentication and access filtering.
+Pass distinct exact IDs. A single unlocked statement checks ownership,
+admission, active binding exclusivity and guest dependencies and counts
+retained content for all eligible Worlds. Treat every omitted ID as
+unavailable. Never turn an omission into a zero count or a deletion success.
+Only the separate locked guard may precede a native operation.
 Versions include all three work kinds. Archived conversations count too.
 Campaign-only work has no World owner and is outside these counts.
 This display summary excludes native graph objects, files, and indirect
