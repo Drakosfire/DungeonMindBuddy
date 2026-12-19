@@ -2030,3 +2030,20 @@ inspection. Keep the pending read for unavailable or mismatched evidence,
 terminal reconciliation for every result and independent failure recovery.
 Unreserved sends still wait for terminal history. Compare active message
 request counts and actual readiness separately from activity onset.
+
+### Keep preparation separate from explicit trace inspection
+
+On #7763 all 20 signed-in Adventure repeats issued one active message
+request each. Median / p95 / max ms were 17/18/19 dispatch, 307/405/617
+preparation cleared, 673/1197/1295 ready, 1493/2152/2902 usable and
+1793/2543/3218 saved. Live activity appeared earlier. Median readiness
+and delivery were similar to #7762. One routing call per send, both
+facts cited once in the same two-sentence excerpt. Same models, 164060
+input and 3760 output tokens plus 16406/376 for two shortcut probes.
+Cache split and cost unavailable.
+
+Explicit inspection fetched a running row and opened the correct trace.
+The timeline survived reload. Opening the trace hid its shortcut and
+incorrectly redisplayed preparation. Only show that fallback without a
+bound activity turn. Confirm closing restores the shortcut without
+another transcript read. No change to readiness or delivery timing.

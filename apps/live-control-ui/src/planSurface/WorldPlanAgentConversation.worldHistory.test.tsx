@@ -6797,6 +6797,10 @@ it.each(['ready','claimed','foreign','disconnect','unreserved','stream','wrong-k
       fireEvent.click(screen.getByText('Getting the notes together…'));
       await waitFor(() => expect(document.getElementById('buddy-details-'+durable)).toHaveAttribute('open'));
       expect(api.getMessages).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Getting things ready…')).toBeNull();
+      fireEvent.click(screen.getByText('Trace'));
+      expect(await screen.findByText('Getting the notes together…')).toBeInTheDocument();
+      expect(api.getMessages).toHaveBeenCalledTimes(1);
       return;
     }
     expect(api.getHistory).not.toHaveBeenCalled();
