@@ -21,7 +21,7 @@ function fixture() {
   function stage(revision) {
     const entities = Array.from({ length: revision === 3 ? 9 : 8 }, (_, i) => {
       const { ac, hp, locator, digest } = i < 4 ? seed.burrower : i < 6 ? seed.golem : seed.stalker;
-      return { id: String(i), team: 'enemy', init: null, defeated: false, ac, hp, max_hp: hp,
+      return { id: String(i), order: 2 * (i + 1), team: 'enemy', init: null, defeated: false, ac, hp, max_hp: hp,
         notes: revision > 1 && !i ? seed.note : '', mechanics_snapshot: { locator, snapshot_digest: digest } };
     });
     const draft = { round: 1, active_turn_entity_id: null, round_start_entity_id: null, entities };
@@ -54,6 +54,8 @@ for (const [label, change] of Object.entries({
 }
 
 for (const [label, change] of Object.entries({
+  prepended: rows => { rows.unshift(rows.pop()); },
+  earlier: rows => { rows[8].order = 1; },
   rolled: rows => { rows[8].init = 14; },
   armor: rows => { rows[8].ac++; },
   mechanics: rows => { rows[8].mechanics_snapshot.locator.revision_id = 'rev_wrong'; },

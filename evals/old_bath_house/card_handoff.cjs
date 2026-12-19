@@ -89,6 +89,12 @@ function checkHandoff(seed, { prepared, retry, repeat, manual, updated }) {
   }
   const edited = checkStage(seed, manual, first, false);
   const final = checkStage(seed, updated, later, true);
+  assert.deepEqual([...edited.keys()], [...initial.keys()]);
+  assert.deepEqual([...final.keys()].slice(0, edited.size), [...edited.keys()]);
+  const orders = [...final.values()].map(actor => actor.order);
+  assert.ok(orders.every(order => Number.isSafeInteger(order) && order > 0));
+  assert.equal(new Set(orders).size, orders.length);
+  assert.equal(orders.at(-1), Math.max(...orders));
   assert.ok(manual.view.encounter.revision > prepared.view.encounter.revision);
   assert.ok(updated.view.encounter.revision > manual.view.encounter.revision);
   assert.match(seed.note, /\S/);
