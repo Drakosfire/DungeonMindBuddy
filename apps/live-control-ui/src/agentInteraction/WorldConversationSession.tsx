@@ -7,6 +7,7 @@ import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {selectThread,type Selection} from "./conversationSelection";
 import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
+import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
 
 const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
@@ -165,11 +166,12 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     return () => { live = false; stop?.(); pending?.abort(); };
   },[world,owner,attempt,selection]);
 
+  const earlier = useEarlierMessages(world,rows,page);
   const transcript = useMemo(() => {
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
     }>();
-    for (const turn of page?.messages ?? []) {
+    for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         answer:turn.assistant_text,status:turn.status});
     }
@@ -181,8 +183,27 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         answer:row.saved.answer,status:row.saved.status,row});
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
+  },[earlier.messages,rows]);
+  // Only latest history and verified receipts can establish conversational
+  // context. Scrolling cannot add or suppress an independently observed reply.
+  const observedReply = useMemo(() => {
+    const latest = new Map(page?.messages.map(item => [item.turn_id,item]));
+    let sequence = 0;
+    let observed:string|null = null;
+    for (const item of latest.values()) {
+      if (item.status !== "completed") continue;
+      sequence = item.sequence;
+      observed = item.turn_id;
+    }
+    for (const {saved} of rows) {
+      if (saved?.status !== "completed" || saved.sequence <= sequence) continue;
+      const prior = latest.get(saved.turn);
+      if (prior && (terminal(prior.status) || prior.sequence !== saved.sequence || prior.user_text !== saved.text)) continue;
+      sequence = saved.sequence;
+      observed = saved.turn;
+    }
+    return observed;
   },[page,rows]);
-  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
   const pointer = owner.pointer();
   const switching = !!selection && !page;
   function choose(command?:ResumeConversationCommand) {
@@ -204,6 +225,11 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}
     {switching && unconfirmed && <button type="button" onClick={() => select(undefined,Object.values(staged))}>Show active conversation</button>}
+    <div ref={earlier.viewport} onScroll={earlier.onScroll} tabIndex={0} role="region" aria-label="Message history" style={{maxHeight:"60dvh",overflowY:"auto",overflowAnchor:"none"}}>
+    {earlier.error && <p role="status">Buddy couldn’t load earlier messages. Your current conversation is still here.</p>}
+    {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
+      {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
+    </button>}
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
@@ -212,7 +238,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
-            : paused ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
+            : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key}>
@@ -221,6 +247,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol>
+    </div>
+    {earlier.paused && <button type="button" onClick={earlier.check}>Check earlier replies</button>}
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}

@@ -463,3 +463,160 @@ it("never imports a failed switch's messages or draft into the active composer",
   expect(screen.getByText("Not for the previous thread.")).toBeVisible();
   expect(post).not.toHaveBeenCalled();
 });
+
+function paginated() {
+  const current = {...saved("completed","The bell rings."),sequence:2};
+  const first = {...saved("completed","The clock broke."),user_text:"Why is time frozen?"};
+  const latest = {...page,messages:[current],next_before_sequence:2};
+  const earlier = {...page,messages:[first]};
+  let resolve!:(value:unknown)=>void;
+  const waiting = new Promise<unknown>(ready=>{resolve=ready;});
+  history.mockImplementation(async path => payload(String(path).includes("before_sequence=2") ? await waiting : latest));
+  post.mockImplementationOnce(async request => response(request,3));
+  render(host("plan"));
+  return {current,first,earlier,resolve};
+}
+async function loadPrevious() {
+  const button = await screen.findByRole("button",{name:"Load earlier messages"});
+  fireEvent.click(button);
+  return button;
+}
+
+it("prepends earlier turns once and keeps the latest reply as the follow-up anchor",async () => {
+  const {earlier,resolve,current} = paginated();
+  const button = await loadPrevious();
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  send("The clock strikes.",true);
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBe(current.turn_id);
+  await act(async () => resolve(earlier));
+  expect(screen.getAllByRole("listitem").map(item=>item.querySelector("p")?.textContent))
+    .toEqual(["Why is time frozen?","Where does it land?","The clock strikes."]);
+  expect(history.mock.calls.filter(([url])=>String(url).includes("before_sequence="))).toHaveLength(1);
+  expect(screen.queryByText("Load earlier messages")).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveFocus();
+});
+
+it.each(["pointer","thread","duplicate","sequence"])("rejects an invalid earlier page (%s) and preserves intake",async mode => {
+  const {first,current,earlier,resolve} = paginated();
+  await loadPrevious();
+  resolve(mode === "pointer" ? {...earlier,pointer_revision:5}
+    : mode === "thread" ? {...earlier,conversation_id:nextId,active_conversation_id:nextId}
+    : {...earlier,messages:[mode === "duplicate" ? {...first,turn_id:current.turn_id} : {...first,sequence:2}]});
+  await screen.findByText(/couldn’t load earlier messages/);
+  expect(screen.queryByText("The clock broke.")).toBeNull();
+  send("What happens next?");
+  await screen.findByText("Answer 3");
+  history.mockImplementation(async () => payload(earlier));
+  await loadPrevious();
+  await screen.findByText("The clock broke.");
+  expect(screen.getByText("Answer 3")).toBeVisible();
+});
+
+it("retires an older-page request on selection and ignores late results",async () => {
+  const {earlier,resolve} = paginated();
+  await loadPrevious();
+  const request = history.mock.calls.at(-1)![1];
+  create.mockResolvedValue(created);
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(await ready());
+  await ready();
+  expect(request?.signal?.aborted).toBe(true);
+  await act(async () => resolve(earlier));
+  expect(screen.queryByText("The clock broke.")).toBeNull();
+  expect(screen.queryByText("The bell rings.")).toBeNull();
+  expect(screen.queryByText(/couldn’t load earlier messages/)).toBeNull();
+});
+
+it("keeps the previous first message in place when older rows arrive",async () => {
+  const {earlier,resolve} = paginated();
+  await loadPrevious();
+  const row = screen.getByRole("listitem");
+  const viewport = row.parentElement!.parentElement!;
+  vi.spyOn(row,"getBoundingClientRect").mockImplementation(() =>
+    new DOMRect(0,row.previousElementSibling ? 240 : 40,200,50));
+  await act(async () => resolve(earlier));
+  expect(viewport.scrollTop).toBe(200);
+});
+
+it("rejects contradictory retry links across page boundaries",async () => {
+  const {earlier,first,current,resolve} = paginated();
+  await loadPrevious();
+  const invalid = {...first,provenance:{...first.provenance,surface_id:"build",primary_work:{kind:"build"}},
+    retry_lineage:{root_id:first.turn_id,ordinal:0,predecessor_id:null,successor_id:current.turn_id}};
+  resolve({...earlier,messages:[invalid]});
+  await screen.findByText(/couldn’t load earlier messages/);
+  expect(screen.queryByText("The clock broke.")).toBeNull();
+});
+
+it("follows new replies until the reader scrolls back and resumes at the bottom",async () => {
+  render(host("build"));
+  await ready();
+  const viewport = screen.getByRole("region",{name:"Message history"});
+  let height = 400;
+  Object.defineProperties(viewport,{scrollHeight:{get:()=>height},clientHeight:{value:100}});
+  send("Show the moon.");
+  await screen.findByText("Answer 1");
+  expect(viewport.scrollTop).toBe(300);
+  fireEvent.scroll(viewport,{target:{scrollTop:50}});
+  height += 200;
+  send("And the stars.");
+  await screen.findByText("Answer 2");
+  expect(viewport.scrollTop).toBe(50);
+  fireEvent.scroll(viewport,{target:{scrollTop:500}});
+  height += 200;
+  send("And the sun.");
+  await screen.findByText("Answer 3");
+  expect(viewport.scrollTop).toBe(700);
+});
+
+it("does not make a historical reply the observed answer when the latest page has only failures",async () => {
+  const failed = {...saved("failed"),sequence:2};
+  const first = {...saved("completed","Older reply."),user_text:"Earlier question."};
+  history.mockImplementation(async url => payload(String(url).includes("before_sequence=")
+    ? {...page,messages:[first]} : {...page,messages:[failed],next_before_sequence:2}));
+  post.mockImplementationOnce(async r => response(r,3));
+  render(host("plan"));
+  await loadPrevious();
+  await screen.findByText("Older reply.");
+  send("What next?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBeNull();
+});
+
+it("refreshes unfinished earlier messages by their original identity without resending",async () => {
+  const {earlier,first,resolve} = paginated();
+  await loadPrevious();
+  resolve({...earlier,messages:[{...first,status:"running",assistant_text:null}]});
+  await screen.findByText("Checking for a saved reply…");
+  history.mockImplementation(async () => payload({...earlier,messages:[{...first,revision:2}]}));
+  fireEvent.focus(window);
+  await screen.findByText("The clock broke.");
+  expect(screen.getByText("The bell rings.")).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps the exact recovered reply as the baseline after finding it again in scrollback",async () => {
+  post.mockImplementationOnce(() => new Promise(()=>{}));
+  const view = render(host("plan"));
+  send("Find the tower.");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  const receipt = response(post.mock.calls[0][0],1).saved_turn;
+  view.unmount();
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:receipt});
+  const first = {...saved("completed",receipt.assistant_text),user_text:receipt.user_text,revision:receipt.revision,
+    turn_id:receipt.turn_id,idempotency_key:receipt.idempotency_key,provenance:receipt.provenance};
+  history.mockImplementation(async url => payload(String(url).includes("before_sequence=")
+    ? {...page,messages:[first]} : {...page,messages:[{...saved("failed"),sequence:2}],next_before_sequence:2}));
+  render(host("play"));
+  fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+  await screen.findByText("Answer 1");
+  await loadPrevious();
+  await waitFor(() => expect(screen.queryByText("Loading earlier messages…")).toBeNull());
+  expect(screen.getAllByText("Answer 1")).toHaveLength(1);
+  post.mockImplementationOnce(async r => response(r,3));
+  send("What did we find?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBe(receipt.turn_id);
+});
