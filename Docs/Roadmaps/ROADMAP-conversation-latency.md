@@ -908,3 +908,22 @@ warmup. Use the measured wrapper on both paths and record a map of
 outcomes by surface so a later Build task cannot hide the Adventure
 result. No scheduled task yields an empty map. Check the retained tab
 against a replacement worker before opening history or sending.
+
+### Use the refresh session for an independent transcript snapshot
+
+On #7692 after worker replacement, the existing signed-in tab primed
+50 turns in 622 ms before Send with a zero-byte response and no change
+to the rendered transcript. History validation then took 5/13/15 ms.
+Three sends cleared preparation at 887/548/555 ms, reached context at
+1313/801/819 ms, usable text at 2667/1833/2051 ms and saved text at
+3166/2166/2432 ms. All traces loaded with both facts cited. Six calls
+used 24252 input and 564 output tokens. Price unavailable.
+
+Six 50-message refreshes each opened an additional snapshot connection
+(11–18 ms). Median snapshot time was 68 ms and HTTP response start
+125 ms. Both pending and terminal reads verify the active pointer,
+retry lineage and mutable presentation metadata. Keep those reads.
+Use the dedicated refresh session across authorization and the separate
+repeatable-read, read-only transaction. Restore the Python row factory
+before releasing the session. Verify snapshot consistency, connection
+counts and delivery timing. No change to worker or background leases.

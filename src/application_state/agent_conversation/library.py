@@ -7,7 +7,7 @@ from uuid import UUID
 import unicodedata
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from application_state.agent_conversation.service import AgentConversationService
+from application_state.agent_conversation.service import AgentConversationService, _turn_write
 from application_state.cli import assert_connection_at_head
 from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.storage_observation import storage_phase
@@ -464,13 +464,17 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
 
 
 @contextmanager
-def _history_snapshot():
-    with unit_of_work() as conn:
+def _history_snapshot(*, active=False):
+    with (_turn_write() if active else unit_of_work()) as conn:
         # Set isolation before the first query, including schema validation.
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         with storage_phase("history_schema_readiness"):
             assert_connection_at_head(conn)
-        yield conn
+        previous_factory = conn.row_factory
+        try:
+            yield conn
+        finally:
+            conn.row_factory = previous_factory
 
 
 def _message_selector(limit, before_sequence):
@@ -516,7 +520,7 @@ def read_active_messages(
     from application_state.errors import ApplicationStateIntegrityError
 
     _message_selector(limit, before_sequence)
-    with _history_snapshot() as conn:
+    with _history_snapshot(active=True) as conn:
         conn.row_factory = dict_row
         with storage_phase("history_active_pointer"):
             pointer, active = repo.get_active_conversation_snapshot(conn, world)
