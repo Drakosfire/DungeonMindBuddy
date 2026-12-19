@@ -1,7 +1,10 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useMemo} from 'react';
 import {validAnswer,type Turn} from './lawyerApi';
 
 export type SavedRule = {key:string; turn:Turn; saved:number};
+
+// Passage IDs already bind the complete text, locator and edition.
+const identity=(turn:Turn)=>JSON.stringify([turn.question,turn.answer.segments]);
 
 function list(prefix:string) {
   const rows:SavedRule[]=[];
@@ -31,11 +34,11 @@ export function useSavedRules(scope:string) {
     window.addEventListener('storage',refresh);
     return ()=>window.removeEventListener('storage',refresh);
   },[prefix]);
-  function same(a:Turn,b:Turn){return JSON.stringify(a)===JSON.stringify(b)}
+  const identities=useMemo(()=>new Set(rows.map(r=>identity(r.turn))),[rows]);
   function save(turn:Turn){
     try{
       const current=list(prefix);
-      if(!current.some(r=>same(r.turn,turn))){
+      if(!current.some(r=>identity(r.turn)===identity(turn))){
         localStorage.setItem(prefix+crypto.randomUUID(),JSON.stringify({saved:Date.now(),turn}));
       }
       setRows(list(prefix));setError('');
@@ -46,5 +49,5 @@ export function useSavedRules(scope:string) {
     try{localStorage.removeItem(key);setRows(list(prefix));setError('')}
     catch{setError('Couldn’t remove this rule. Check browser storage.')}
   }
-  return {rows,save,remove,error,has:(turn:Turn)=>rows.some(r=>same(r.turn,turn))};
+  return {rows,save,remove,error,has:(turn:Turn)=>identities.has(identity(turn))};
 }

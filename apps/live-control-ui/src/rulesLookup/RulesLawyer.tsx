@@ -130,13 +130,15 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     <div className="lawyer-log" ref={transcript} onScroll={({currentTarget:n})=>{
       following.current=n.scrollHeight-n.clientHeight-n.scrollTop<40;
     }}>
-      {turns.map((turn,i)=><div key={turn.question+':'+i}>
+      {turns.map((turn,i)=>{
+        const kept=saved.has(turn);
+        return <div key={turn.question+':'+i}>
         <Ruling turn={turn} book={book}/>
         {!!turn.answer.segments.length&&<button className="lawyer-save" type="button"
-          disabled={saved.has(turn)} onClick={()=>saved.save(turn)}>
-          {saved.has(turn)?'★ Saved':'☆ Save rule'}
+          disabled={kept} onClick={()=>saved.save(turn)}>
+          {kept?'★ Saved':'☆ Save rule'}
         </button>}
-      </div>)}
+      </div>})}
       {pending && <>
         <p className="lawyer-question">{pending}</p>
         <div role="status" className="lawyer-progress">
