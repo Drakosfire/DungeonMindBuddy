@@ -786,3 +786,59 @@ c39364cdc0b124ae11d9602397c91876850dbf0270ea442a6d5c9604f4b50cfe
 abdf29665fac10379b7d33a59131eb196bf43543e661f320763e948934235f77
 a6115212cfae898c2bb5fd868d229012df040cadad01ba47876243fb2c72148b
 ```
+
+### Can an explicit search reopen the right source?
+
+**Only naming the ledger succeeded.** On v8, neither the original
+question nor the writer's search topics recovered the mechanics.
+The saved-page selector saw titles and a generic page description.
+It excluded both the ledger and the abandoned design on every topic
+trial. Investigate discovery by passage content before changing the
+writer again. Source discovery must still respect the current scope.
+
+[Registration 4bdabc7d](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+used 5e208ef7161 with the shared history reader. Use the original
+Worker construction, fresh clone, record_group and journal on a separate
+one-question schedule. Run the five rows below then reverse them. Use
+the exact A04 question for the first row. In rows two and three prepend
+“Search my campaign records for this topic: ”, the first or second
+writer topic from the preceding diagnostic and a period and space.
+Use B04 and the preceding card-only P1 for the last rows. Each submission
+is a new synthetic GM instruction. This tests read-path reachability.
+It does not demonstrate writer-initiated retrieval, authorization from a
+quote or success in the original continuous arc.
+
+| Question | First and reverse | Visible ms | Total tokens |
+| --- | --- | ---: | ---: |
+| A04 alone | Local then saved catalog, neither read a page | 2,914 / 1,958 | 1,958 / 3,936 |
+| Topic naming the stair gate | Two interrupted replies, HTTP 503 | Missing / missing | 4,193 / 4,100 |
+| Topic naming wheel and gate | Two partial replies without the ledger | 2,550 / 1,916 | 3,991 / 3,991 |
+| Named ledger | Two correct wheel claims and verified readbacks | 2,234 / 1,618 | 5,515 / 4,065 |
+| Card only | No lookup either time | 1,305 / 1,185 | 1,818 / 1,818 |
+
+Both named-ledger turns acquired the saved page once and reopened the
+cited wheel sentence through the saved turn, segment and read ID. The
+readbacks matched the pinned revision, passage bytes and digest. Neither
+verified the gate. The first also entered graph discovery. Both card-only
+traces had no source starts. Ten clone removals, zero assisted turns, no
+write reservations, proposals or changed content in the captured journals.
+
+Both interruptions followed completed provider responses. The writer
+selected a valid card excerpt and a missing-detail phrase occurring twice
+in the question. The [separate draft fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806)
+reproduced HTTP 503 in the current Plan HTTP harness and retained the
+generic limitation on replay. These browser numbers predate that change.
+
+All requested and returned models matched. Jev-1.14.0 used 18 calls,
+22,142 input tokens and 2,561 output, cache split unknown. gpt-6-luna
+used 10 calls, 9,548 input including 1,326 cached and 1,134 output.
+Billed costs unavailable. Against A04 alone the topic prompts added a
+second decision on the first pass. The trace includes both saved-page
+options and the placement contract. In reverse A04 also reached that
+decision. Named-ledger first-pass time and tokens exceeded reverse by
+over 20% with an additional graph decision. On the two-topic trial
+writer time varied from 1,630 to 992 ms with equal total tokens.
+These are independent observations, not an estimate of deployment cost.
+
+Completed receipt SHA-256
+`9d65ef5dfa22df504fdf05cd27339d97900a1ecda08fd16bdd30a7b73bb7f91b`.
