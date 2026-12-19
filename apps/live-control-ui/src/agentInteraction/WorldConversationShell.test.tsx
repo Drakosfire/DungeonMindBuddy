@@ -749,20 +749,26 @@ function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
 }
 
 it("requires a fresh workspace registration after an account switch in the same World",async()=>{
-  const host=(key:string)=><WorldAgentConversationProvider worldId={scope.world}>
-    <SavedBuild key={key} revision={3}/>
+  const host=(key:string,documentId="bridge")=><WorldAgentConversationProvider worldId={scope.world}>
+    <SavedBuild key={key} revision={3} documentId={documentId}/>
     <RegisteredWorldConversation worldId={scope.world} surface="build"/>
   </WorldAgentConversationProvider>;
   const view=render(host("first"));
   scope.subject="next-gm";
-  view.rerender(host("first"));
+  view.rerender(host("first","other-page"));
   send("Where could we go?");
   await screen.findByText("Reply 1");
   expect(requests[0].origin_work).toBeUndefined();
+  scope.subject="gm";
+  saved.length=0;
+  view.rerender(host("first","other-page"));
+  send("Which way?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].origin_work).toBeUndefined();
   view.rerender(host("second"));
   send("What is here?");
-  await screen.findByText("Reply 2");
-  expect(requests[1].origin_work?.work.object_id).toBe("bridge");
+  await screen.findByText("Reply 3");
+  expect(requests[2].origin_work?.work.object_id).toBe("bridge");
 });
 
 it.each(["bad\u0000id","bad\ud800id"])("omits malformed saved IDs without losing Send (%#)",async documentId=>{

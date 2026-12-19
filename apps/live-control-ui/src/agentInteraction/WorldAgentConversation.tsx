@@ -112,8 +112,12 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
 // The World shell mounts a fresh workspace on account admission.
 function useRegistrationAccount() {
   const auth=useHostedAuthStatus();
-  const [account]=useState(()=>conversationAccount(auth.status,auth.subject));
-  return account;
+  const current=conversationAccount(auth.status,auth.subject);
+  const [account,retire]=useState(current);
+  useLayoutEffect(()=>{
+    if(account!==null && account!==current)retire(null);
+  },[account,current]);
+  return account===current ? account : null;
 }
 
 /** Optional because isolated Plan tests mount the component without the App shell. */
