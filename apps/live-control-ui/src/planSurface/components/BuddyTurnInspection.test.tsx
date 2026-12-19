@@ -318,7 +318,7 @@ it('distinguishes a restored open Diagnostics panel from a new open during Send'
   const remember = vi.fn()
   const view = (key: string, open: boolean, sending: boolean) =>
     <BuddyTurnInspection key={key} {...binding} load={load}>
-      <ConversationReplyDetails id="trace" open={open} sending={sending} onOpenChange={() => {}}
+      <ConversationReplyDetails id="trace" open={open} sending={sending} onOpenChange={(next, tab) => remember(next ? tab : undefined)}
         initialTab={remember.mock.lastCall?.[0]} onTabChange={remember} loaded load={async () => {}}>
         <Probe name="Debug" enabled={open} />
       </ConversationReplyDetails>
@@ -326,6 +326,15 @@ it('distinguishes a restored open Diagnostics panel from a new open during Send'
   const reader = render(view('preview', true, false))
   await screen.findByText('Debug: fresh')
   fireEvent.keyDown(screen.getByRole('tab', {name: 'Evidence'}), {key: 'End'})
+  const details = screen.getByText('Trace').closest('details')!
+  details.open = false
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBeUndefined()
+  reader.rerender(view('preview', false, false))
+  details.open = true
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBe('diagnostics')
+  reader.rerender(view('preview', true, false))
   reader.rerender(view('saved', true, true))
   fireEvent(screen.getByText('Trace').closest('details')!, new Event('toggle'))
   await act(async () => { startReadWave() })

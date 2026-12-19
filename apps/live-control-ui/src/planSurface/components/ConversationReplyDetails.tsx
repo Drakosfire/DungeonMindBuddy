@@ -144,7 +144,7 @@ export function TraceFold({ children }: { children: ReactNode }) {
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
 export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
-  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
+  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; loaded: boolean;
   load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
 }) {
   // Send retires observations several times. Wait for settlement unless
@@ -225,7 +225,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {!open && error && <p role="alert">{error}</p>}
     <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
-      onOpenChange(next);
+      onOpenChange(next, tab);
       if (next && !loaded && !busy && !error) inspect();
     }}>
     <summary>Trace</summary>

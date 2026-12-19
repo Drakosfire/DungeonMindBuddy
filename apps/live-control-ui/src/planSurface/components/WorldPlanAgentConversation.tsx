@@ -7611,7 +7611,7 @@ export function WorldPlanAgentConversation({
     const selection = openedTraceTurns[key];
     const open = Boolean(selection);
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
-      sending={sending || buildCompose.busy || playCompose.busy} open={open} onOpenChange={next => setOpenedTraceTurns(current => Boolean(current[key]) === next ? current : {...current, [key]: next})}
+      sending={sending || buildCompose.busy || playCompose.busy} open={open} onOpenChange={(next, tab) => setOpenedTraceTurns(current => Boolean(current[key]) === next ? current : {...current, [key]: next ? tab : false})}
       onTabChange={tab => setOpenedTraceTurns(current => current[key] === tab ? current : {...current, [key]: tab})}
       initialTab={typeof selection === 'string' ? selection : deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
       loaded={loaded} load={(signal, disclose) => inspectSavedMessage(turn, signal, disclose)} reviewLabel={savedReview ? 'Review new page' : undefined}
