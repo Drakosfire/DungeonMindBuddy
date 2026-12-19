@@ -270,3 +270,16 @@ it("does not read conversation history on an unrelated first route",async()=>{
   send("Ready?");
   await screen.findByText("Reply saved.");
 });
+
+it.each(["build","plan","play"] as const)("preserves text entered before the admitted %s route publishes work",async route=>{
+  const view=render(<StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    <div>Loading editor</div>
+  </WorldWorkspaceLayout></StrictMode>);
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"A thought before the editor appears."}});
+  view.rerender(shell(route));
+  expect(input).toHaveValue("A thought before the editor appears.");
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["A thought before the editor appears."]);
+});
