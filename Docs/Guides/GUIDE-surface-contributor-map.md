@@ -11,6 +11,8 @@ intended experience. For setup and commands use the [frontend guide](../../apps/
 
 A generic `workspace` may offer a reader with `X-Buddy-Draft-Stream` on a World discussion. Omit the header when there is no reader. The offer carries no text or edit permission. Only an authorized initial decision can request the excerpt. Match the one-shot reply to the account, World, client key, turn, attempt, origin and instance. Return unavailable if the reader has retired.
 
+For the replacement host, pass `registerWorkspace(account, world, instance)` as the `workspace` prop of `WorldWorkspaceLayout`. Use a stable opaque instance per context. An optional `draftReader` must be specific to the current revision. Replace it when the revision changes. The layout retires it on navigation. The Atlas example lives entirely in `WorldConversationShell.test.tsx` and uses the same slot as Build, Prep and Run. Production switches slots at C4.
+
 ## What Buddy brings together
 
 Buddy is a campaign workspace for tabletop GMs: a place to create and organize

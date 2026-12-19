@@ -234,7 +234,8 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
 
 /** Replacement slot for the shared World layout. Guest access remains separate. */
-export function RegisteredWorldConversation({surface,worldId,pendingRoute}:{
+export function RegisteredWorldConversation({surface,worldId,pendingRoute,workspace}:{
+  workspace?:WorkspaceBinding;
   pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;worldId:string|null;
 }) {
@@ -242,23 +243,48 @@ export function RegisteredWorldConversation({surface,worldId,pendingRoute}:{
   const account = conversationAccount(auth.status,auth.subject);
   if (!account || !worldId || guestBuildActive()) return null;
   return <ScopedRegistration key={JSON.stringify([account,worldId])}
-    account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}/>;
+    account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}
+    workspace={workspace?.world === worldId && workspace.account === account
+      && workspace.origin.surface === "workspace" ? workspace : undefined}/>;
 }
 
-function ScopedRegistration({surface,account,worldId,pendingRoute}:{
+function ScopedRegistration({surface,account,worldId,pendingRoute,workspace}:{
+  workspace?:WorkspaceBinding;
   pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;account:string;worldId:string;
 }) {
   const route = pendingRoute ?? surface;
-  const [started,setStarted] = useState(route !== "other");
-  useLayoutEffect(() => { if (route !== "other") setStarted(true); },[route]);
+  const visible = route !== "other" || !!workspace;
+  const [started,setStarted] = useState(visible);
+  useLayoutEffect(() => { if (visible) setStarted(true); },[visible]);
+  // Each mounted generation owns its reader, even if the same workspace
+  // object is reused after a switch. A delayed request cannot revive it.
+  const reader = workspace?.draftReader;
+  const instance = workspace?.origin.instance;
+  const registered = useMemo(() => instance === undefined ? undefined
+    : registerWorkspace(account,worldId,instance),[account,worldId,instance]);
+  const lease = useMemo(() => {
+    if (!reader) return;
+    let active = false;
+    return {
+      activate() { active = true; return () => { active = false; }; },
+      draftReader: {
+        current: (bound:Origin) => active && bound.surface === "workspace"
+          && bound.instance === instance && reader.current(bound),
+        read: () => active ? reader.read() : null,
+      },
+    };
+  },[reader,instance]);
+  useLayoutEffect(() => lease?.activate(),[lease]);
   const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
   const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId,empty.draftKey);
-  if (!started && route === "other") return null;
+  if (!started && !visible) return null;
+  const current = registered ? {...registered,draftKey:"registered:"+registered.draftKey,draftReader:lease?.draftReader}
+    : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.
-  return <div hidden={route === "other"}>
-    <WorldAgentConversation surface={{...registration,admissionDraftKey:empty.draftKey}} worldId={worldId}/>
+  return <div hidden={!visible}>
+    <WorldAgentConversation surface={current} worldId={worldId}/>
   </div>;
 }
 

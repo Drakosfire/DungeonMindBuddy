@@ -15,7 +15,10 @@ import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProj
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 
+import type { WorkspaceBinding } from "./agentInteraction/WorldConversationSession";
+
 type WorkspaceProps = {
+  workspace?: WorkspaceBinding;
   route: AppRouteKey;
   pageAdmitted: boolean;
   projectionReuse?: GraphProjectionReuse;
@@ -27,8 +30,8 @@ export function LocalWorkspace(props:WorkspaceProps) {
 }
 
 // The World shell owns this single slot across route and page admission changes.
-export function WorldWorkspaceLayout({route,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
-  Conversation:ComponentType<{surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
+export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
+  Conversation:ComponentType<{workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
   const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
   const selectedWorld = useSelectedWorld();
@@ -60,6 +63,7 @@ export function WorldWorkspaceLayout({route,pageAdmitted,projectionReuse,childre
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
                   {buddyAvailable && <Conversation surface={pageAdmitted && origin ? origin : "other"}
+                    workspace={pageAdmitted && !origin ? workspace : undefined}
                     pendingRoute={pageAdmitted ? undefined : origin}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
