@@ -628,7 +628,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             )
 
             support_reconciliation = asyncio.create_task(reconcile_document_support_until_stopped(stop_cleanup))
-    sdk_warmup = None
+    worker_warmup = None
     if dms_http_client is not None:
         from apps.live_control_server.services import conversation_warmup
         from application_state.agent_conversation.service import IdleTurnConnection
@@ -636,7 +636,9 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         # An in-flight refresh must not replace the worker's warmed SQL session.
         _application.state.idle_history_connection = IdleTurnConnection()
         # Tabs can survive cutover without another authorized page read.
-        sdk_warmup = asyncio.create_task(conversation_warmup.warm_hosted_worker())
+        worker_warmup = asyncio.create_task(
+            conversation_warmup.warm_hosted_worker(_application.state.idle_turn_connection)
+        )
     try:
         yield
     finally:
@@ -646,8 +648,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             _application.state.idle_history_connection.close()
             _application.state.idle_history_connection = None
         stop_cleanup.set()
-        if sdk_warmup is not None:
-            await sdk_warmup
+        if worker_warmup is not None:
+            await worker_warmup
         if evidence_cleanup is not None:
             await evidence_cleanup
         if document_reconciliation is not None:

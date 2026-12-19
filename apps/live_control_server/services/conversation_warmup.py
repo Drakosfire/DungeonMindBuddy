@@ -1,4 +1,4 @@
-"""Import shared SDK and runtime code on hosted startup or surface entry, without constructing a client."""
+"""Warm process imports and the hosted admission session without model calls."""
 
 import asyncio
 from importlib import import_module
@@ -22,11 +22,18 @@ _lock = Lock()
 _log = logging.getLogger("uvicorn.error")
 
 
-async def warm_hosted_worker():
+async def warm_hosted_worker(idle):
     try:
         await asyncio.to_thread(_load)
     except Exception as exc:
         _log.warning("buddy_sdk_warmup error_type=%s", type(exc).__name__)
+    started = monotonic()
+    try:
+        await asyncio.to_thread(idle.warm_admission)
+    except Exception as exc:
+        _log.warning("buddy_admission_warmup error_type=%s", type(exc).__name__)
+    else:
+        _log.info("buddy_admission_warmup elapsed_ms=%.1f", (monotonic() - started) * 1000)
 
 
 def schedule(background_tasks: BackgroundTasks):

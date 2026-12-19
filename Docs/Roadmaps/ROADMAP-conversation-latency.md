@@ -1031,3 +1031,30 @@ body sent on the existing admitted transport before deciding whether
 connection reuse warrants a longer-lived transport. Retain only offsets
 on the exact attempt. Preserve existing trace hooks, never record event
 details and leave absent marks unknown. No speculative network calls.
+
+### Warm the admission validator on the hosted worker session
+
+On #7699 five signed-in Adventure sends gave 1023/565/557/709/589 ms
+to preparation cleared, 1459/876/763/1230/891 to context, 3083/2234/
+2000/2151/1802 to usable and 3568/2567/2334/2553/2167 to saved. All
+traces opened with both facts cited. Five calls per model used the
+same per-turn counts as #7695. Price unavailable. Writer TCP plus TLS
+took 22/11/13/14/13 ms, upload 1–2 ms, waiting for headers after upload
+711/777/563/247/456 and headers through SDK result 625/354/407/282/194.
+Keep the current transport lifetime. Retaining a socket addresses little
+of this wait and cannot improve preparation before writer dispatch.
+
+First acceptance spent 207 ms in seven mutations versus 20 on repeat.
+On disposable PostgreSQL compare fresh sessions in ABBAABBA order with
+identical native Plan admissions rolled back before commit. Apply the
+normal session reset in both arms. Cold A took 60.72/52.40/56.82/55.71
+ms. B first called the shared validator with typed null rows in a
+read-only transaction (47–53 ms), then admission took 12.07/12.30/11.98/
+12.26 ms. These are local measurements across four samples per arm.
+
+Run the probe once after hosted imports in the background. Set connect
+and statement timeouts, check schema and reuse the normal reset and
+single idle slot. No model call, user input, new turn, or readiness wait.
+A competing send can proceed cold. Failure must leave normal cold startup
+available. Verify production probe timing and the first actual mutation
+cost separately from repeated turns and end-to-end delivery.
