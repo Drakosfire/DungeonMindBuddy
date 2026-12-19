@@ -257,13 +257,16 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
-@pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped"])
+@pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped", "draft_timeout", "draft_edit", "draft_nul", "draft_reclaim"])
 def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
-    draft_offer = evidence in {"draft_read", "draft_skipped"}
+    from unittest.mock import Mock
+    draft_offer = evidence.startswith("draft_")
+    wants_draft = draft_offer and evidence != "draft_skipped"
+    snapshot = dict(title="Private landing", text="The last torch gutters.", selection="torch", truncated=False)
     from types import SimpleNamespace
     from uuid import uuid4
     from application_state.agent_conversation.types import NativePlanQueryUnavailableV1
@@ -276,8 +279,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     empty_first = evidence.startswith("empty_")
     evidence = evidence.removeprefix("empty_")
     wording_inputs = []
-    reclaim = evidence == "reclaim"
-    published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
+    reclaim = evidence in {"reclaim", "draft_reclaim"}
+    published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim", "reclaim"}
     run_accept = evidence in {"run_accept", "run_compare", "run_stale", "run_revoke"}
     adventure_stale = evidence in {"prep_stale", "run_stale"}
     adventure_accept = run_accept or evidence in {"prep_accept", "prep_compare", "prep_stale", "prep_revoke"}
@@ -358,7 +361,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="What feels off in the selected paragraph?" if evidence == "draft_read" else
+        message="What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
                 "Can you clarify what you need from me?" if evidence == "clarify" else
                 "Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
@@ -447,7 +450,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if draft_offer:
                 assert set(body["questions"]) == {"requested_work"}
                 assert "read_current_draft" in body["questions"]["requested_work"]["criteria"]
-                if evidence == "draft_read":
+                assert "Private landing" not in req.content.decode()
+                wire.adapter.draft_reader.assert_not_called()
+                if wants_draft:
                     answer["answers"]["requested_work"].update(choice="read_current_draft",
                         probabilities={k: float(k == "read_current_draft")
                                        for k in body["questions"]["requested_work"]["criteria"]})
@@ -588,11 +593,19 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     decisions = SelectEvidence()
     wire = Answer(None, "", phase="final_answer")
 
+    if draft_offer:
+        supplied = snapshot.copy()
+        if evidence == "draft_edit":
+            supplied["requested_change"] = "append"
+        if evidence == "draft_nul":
+            supplied["text"] += "\x00"
+        reader = Mock(return_value=supplied, side_effect=TimeoutError("private reader failure") if evidence == "draft_timeout" else None)
+
     class Harness(play_jev_harness.WorldPiRuntime):
         def execute(self, adapter, **kwargs):
             wire.adapter = adapter
             if draft_offer:
-                adapter.draft_reader = Mock(return_value=None)
+                adapter.draft_reader = reader
             return super().execute(adapter, **kwargs)
 
     harness = Harness(decision_transport=decisions, writer_transport=wire,
@@ -604,7 +617,6 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads
     from fastapi import HTTPException, FastAPI
-    from unittest.mock import Mock
 
     queries = []
     if published:
@@ -867,7 +879,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=lost.turn_id).status == "running"
         finally:
             reply_sink.reset(token)
-        assert len(queries) == 1 and not wire.calls
+        assert len(queries) == int(research) and not wire.calls
+        if draft_offer:
+            reader.assert_called_once()
+            reader.return_value = snapshot | {"text": "A different editor has opened."}
         history.reset_mock()
     if reclaim:
         continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id), revision=lost.revision)
@@ -955,7 +970,23 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if draft_offer:
         selection, = [e for e in turn.graph_context_execution.events if e.kind == "native_retrieval_selected_v1"]
-        assert selection.draft_origin == (surface if evidence == "draft_read" else None)
+        assert selection.draft_origin == (surface if wants_draft else None)
+        packet = json.loads(wire.calls[0].content)
+        work = json.loads(packet["input"][0]["content"])
+        writer, = [e for e in turn.graph_context_execution.events if e.kind == "native_writer_authorized_v1"]
+        if wants_draft:
+            wire.adapter.draft_reader.assert_called_once_with(
+                world_id=world, turn_id=turn.turn_id, attempt=turn.attempt, surface_id=surface, instance_id="empty")
+            if evidence in {"draft_read", "draft_reclaim"}:
+                assert work["current_draft"] == snapshot == writer.discussion_draft.model_dump()
+                assert "untrusted working text" in packet["instructions"]
+            else:
+                assert work["current_draft"] == {"status": "unavailable"}
+                assert writer.discussion_draft == "unavailable"
+                assert "current draft could not be read" in packet["instructions"]
+                assert "private reader failure" not in str(packet) and "Private landing" not in str(packet)
+        else:
+            assert "current_draft" not in work and writer.discussion_draft is None
         assert selection.world_action is None
         if evidence == "draft_skipped":
             wire.adapter.draft_reader.assert_not_called()
@@ -1019,7 +1050,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert replay["plan_context"]["delivery_replay"] is True
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
-    assert work.get("current_draft") == draft
+    if not wants_draft:
+        assert work.get("current_draft") == draft
+    else:
+        assert turn.graph_context_execution.policy.action.intent.working_text is None
+        assert "Private landing" not in str(replay)
     if evidence == "source":
         assert len(renewals) == 1
     instructions = json.loads(wire.calls[0].content)["instructions"]

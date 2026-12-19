@@ -276,6 +276,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         build_text = proposal_packet_text(expected)
         work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
+        if policy.action.surface_id == "world":
+            work_commitment["discussion_draft"] = proof.get("discussion_draft")
         if composed_build_work is not None or (
                 type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view)):
             turn=adapter.fence.turn

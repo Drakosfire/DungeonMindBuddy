@@ -527,10 +527,43 @@ def _contains_text(value, text):
     return False
 
 
+def _discussion_draft(adapter, turn, origin):
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+    from application_state.agent_conversation.types import WorkingText
+
+    last = turn.graph_context_execution.events[-1]
+    if type(last) in NATIVE_WRITER_TYPES:
+        return last.discussion_draft
+    reader = getattr(adapter, "draft_reader", None)
+    instance = turn.provenance.surface_instance_id
+    if (reader is None or not instance or origin != turn.provenance.surface_id
+            or origin != adapter.request.surface.surface_id or instance != adapter.request.surface.instance_id):
+        return "unavailable"
+    try:
+        raw = reader(world_id=turn.world_id, turn_id=turn.turn_id, attempt=turn.attempt,
+                     surface_id=origin, instance_id=instance)
+        draft = WorkingText.model_validate(raw.model_dump() if isinstance(raw, WorkingText) else raw)
+        # PostgreSQL JSONB cannot retain NUL or isolated UTF-16 surrogates.
+        fields = (draft.title, draft.text, draft.selection)
+        if any(b"\x00" in field.encode("utf-8") for field in fields):
+            return "unavailable"
+    except Exception:
+        # The reader is an optional capability. Never send its errors to the writer.
+        return "unavailable"
+    if draft.requested_change or not any(item.strip() for item in fields):
+        return "unavailable"
+    return draft
+
+
 def native_writer_work_proof(adapter, dialogue):
     """Reconstruct the live work input without opening another retrieval round."""
     surface = adapter.fence.turn.graph_context_execution.policy.action.surface_id
     if surface == 'world':
+        from application_state.agent_conversation.native_execution import requested_draft_origin
+        turn = adapter.fence.turn
+        origin = requested_draft_origin(turn.graph_context_execution)
+        if origin:
+            return dict(dialogue=dialogue, discussion_draft=_discussion_draft(adapter, turn, origin))
         return dict(dialogue=dialogue)
     if surface == 'build':
         return {}  # Build's work is carried by its captured App records.
