@@ -420,7 +420,15 @@ preview. SDK result to writer completion took 322/215/210 ms. The live
 offsets do not identify the provider phase. The SDK can select a single
 unphased answer, while the delta observer correctly requires final_answer.
 Preserve that rule. For already eligible ordered discussion only, when no
-prose has been published, project the exact selected answer after reply
+prose has been published, project the normalized answer after reply
 capture while settlement continues. Never concatenate raw provider items.
 Check first preview timing, pre-terminal rendering, saved convergence and
 disconnected observers. This targets delivery after preparation.
+
+The saved scene fixture's writer schema offered factual prose as an
+authored excerpt selection without a text field. The source block has
+two sentences. The model received the one-sentence instruction, but
+selecting this exact block reproduces both. Keep the source wording
+and attribution intact. Use the normalizer's resolved text for the
+preview. Skip mixed Rules, pending source authorization, revision and
+authoring paths. The preview has no authority to settle a turn.

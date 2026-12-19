@@ -1075,8 +1075,6 @@ class PlanJevWriter:
             reassess = (self.shared and self.output_format["name"] == revision_output.FORMAT
                         and self.prior_empty_wording is None and revision_output.empty_wording(reply.text))
             if self.shared and not reassess:
-                if preview is not None:
-                    preview.accepted(reply.text)
                 with measure_storage("writer_draft_capture"):
                     from application_state.agent_conversation.native_execution import NativePlanActionV3
                     self.capture_draft(provider.actual_response, selected_text=(reply.text
@@ -1143,7 +1141,8 @@ class PlanJevWriter:
                         raise ValueError('Plan writer lost its current completion claim')
                 with measure("writer_rules_completion"):
                     completed = self.rules.complete(final_turn, reply,
-                        **({"work_proof": self.proof} if self.shared else {}))
+                        **({"work_proof": self.proof} if self.shared else {}),
+                        **({"preview": preview.normalized} if preview is not None and not preview.published else {}))
             self._note_timing("completion")
             return completed
         except BaseException:

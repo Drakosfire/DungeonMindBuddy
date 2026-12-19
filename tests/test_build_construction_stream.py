@@ -384,8 +384,8 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phase
                 assert result.text == "".join(chunks)
                 selected = provider.consume_completed_text(provider.actual_response, model)
                 assert selected == result.text
-                preview.accepted(selected)
-                preview.accepted(selected)
+                preview.normalized("The lantern lit the gate.")
+                preview.normalized("The lantern lit the gate.")
             assert len(requests) == 1 and lifecycle[:2] == ["authorized", "sending"]
             expected = [] if failed and not phased else ["The lantern lit the gate."]
             assert observed == (["The lantern", " lit the gate."] if phased else expected)
@@ -796,7 +796,7 @@ def test_quiet_stream_keeps_delivery_open_without_an_extra_turn(monkeypatch):
     asyncio.run(run())
 
 
-def test_accepted_preview_never_replays_partial_prose_or_breaks_delivery():
+def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():
     from types import SimpleNamespace
     from apps.live_control_server.services.build_reply_writer import BuildAnswerObserver
 
@@ -806,7 +806,7 @@ def test_accepted_preview_never_replays_partial_prose_or_breaks_delivery():
         item=SimpleNamespace(type="message", role="assistant", id="one", phase="final_answer")))
     observer(SimpleNamespace(type="response.output_text.delta", item_id="one", output_index=0,
         delta='{"answer_segments":[{"text":"Partial'))
-    observer.accepted('{"answer_segments":[{"text":"Partial answer"}]}')
+    observer.normalized("Partial answer")
     assert seen == ["Partial"]
 
     def disconnected(text):
@@ -814,7 +814,6 @@ def test_accepted_preview_never_replays_partial_prose_or_breaks_delivery():
         raise RuntimeError("closed")
 
     observer = BuildAnswerObserver(disconnected)
-    selected = '{"private":{"text":"never"},"answer_segments":[{"text":"Selected"}]}'
-    observer.accepted(selected)
-    observer.accepted(selected)
+    observer.normalized("Selected")
+    observer.normalized("Selected")
     assert seen == ["Partial", "Selected"]

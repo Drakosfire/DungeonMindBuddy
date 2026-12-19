@@ -36,12 +36,12 @@ class BuildAnswerObserver:
                 first_preview()
             self.emit(text)
 
-    def accepted(self, selected_text: str) -> None:
-        """Unphased items are eligible only after exact SDK selection and capture."""
+    def normalized(self, answer: str) -> None:
+        """Use the resolved answer only when the stream emitted no prose."""
         if self.published:
             return
         try:
-            self._publish(BuildReplyProjection().feed(selected_text))
+            self._publish(answer)
         except Exception:
             # A closed browser or failing observer cannot fail the saved turn.
             pass

@@ -589,7 +589,7 @@ def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledg
         writer, _ = staged("play")
     finally:
         reply_sink.reset(token)
-    selected = '{"answer_segments":[{"text":"Selected answer"}]}'
+    selected = '{"answer_segments":[{"kind":"authored_excerpt","selection_id":"work4"}]}'
 
     async def unphased(client, request):
         # No live deltas. Only the captured reply can supply a preview.
@@ -608,7 +608,12 @@ def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledg
     monkeypatch.setattr(writer, "observe", Mock())
     writer.adapter.context_capture = Mock()
     writer.adapter.stop = lambda: writer.adapter.fence.turn
-    writer.rules.complete = lambda *args, **kwargs: events.append("settled")
+    def complete(turn, reply, *, preview, work_proof):
+        assert reply.text == selected
+        preview("Selected answer")
+        events.append("settled")
+
+    writer.rules.complete = complete
     if acknowledged:
         asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
         assert events == [None, "captured", "Selected answer", "settled"]
