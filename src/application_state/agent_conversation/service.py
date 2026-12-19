@@ -1915,7 +1915,7 @@ class AgentConversationService:
                 and not is_anchored_discussion(prior_conversation_work(
                     guarded_prefix[0].graph_context_execution.events, allow_discussion=True))):
             guarded_prefix = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, scope.world_id, scope.conversation_id, scope.turn_id,
                 expected_revision=expected_turn_revision, expected_attempt=scope.product_attempt,
                 guarded_prefix=guarded_prefix)
@@ -4882,7 +4882,7 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         guarded_prefix = _pending_provider_checkpoint(owned, decision.controller_attempt_id,
             context_phase='select', prior_outcomes=('sdk_entered', 'response_received'))
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, allow_native_build_intent=True,
                 guarded_prefix=guarded_prefix)

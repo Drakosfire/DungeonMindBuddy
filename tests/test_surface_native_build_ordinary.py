@@ -249,9 +249,8 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
     (trace,) = [row for row in traces if row.get("jev_transport")]
     opening_steps = ("authorize_pending_build_opening_with_prompt", "enter_pending_app_page_sdk",
-                     "record_pending_app_controller_outcome")
-    for operation in (*opening_steps,
-                      "record_pending_build_opening_intent", "record_build_requested_work_resolution"):
+                     "record_pending_app_controller_outcome", "record_pending_build_opening_intent")
+    for operation in (*opening_steps, "record_build_requested_work_resolution"):
         step = next(row for row in trace["app_storage"] if row["operation"] == operation)
         if operation in opening_steps:
             assert "connection" not in step["metrics"]
@@ -4398,7 +4397,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         from application_state.agent_conversation import service as conversation_service
 
         reopened = []
-        original_uow = conversation_service.unit_of_work
+        original_uow = conversation_service._execution_append_transaction
         original_begin_rules = AgentConversationService.begin_pending_rules_execution
 
         def compare_rules_checkpoint(conn, turn, checkpoint, opened):
@@ -4413,9 +4412,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             return refreshed
 
         @contextmanager
-        def lose_rules_ack(dsn):
+        def lose_rules_ack(*args, **kwargs):
             before = len(reopened)
-            with original_uow(dsn) as conn:
+            with original_uow(*args, **kwargs) as conn:
                 yield conn
             if len(reopened) > before and reopened[-1][0] is conn:
                 raise RuntimeError("lost Rules open acknowledgement")
@@ -4444,7 +4443,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
         monkeypatch.setattr(repository, "capture_retrieval_checkpoint_after_rules_open", compare_rules_checkpoint)
         if interrupt_after == "rules_open_ack":
-            monkeypatch.setattr(conversation_service, "unit_of_work", lose_rules_ack)
+            monkeypatch.setattr(conversation_service, "_execution_append_transaction", lose_rules_ack)
             monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_rules_ack)
         else:
             monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_guarded_rules_reopen)
@@ -4793,6 +4792,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     [prepared_source] = [row for row in storage if row['operation'] == 'settle_pending_build_source']
     assert 'turn_decode_validation' not in prepared_source['metrics']
     [opened_rules] = [row for row in storage if row['operation'] == 'begin_pending_rules_execution']
+    assert 'connection' not in opened_rules['metrics']
+    assert opened_rules['metrics']['commit']['count'] == 2  # Open and deliberate recovery above.
     first_ballot = next(row for row in storage if row['operation'] == 'authorize_pending_native_retrieval')
     assert all('turn_decode_validation' not in row['metrics'] for row in (opened_rules, first_ballot))
     assert guarded_app_catalogs == [case.turn.turn_id] * 2
