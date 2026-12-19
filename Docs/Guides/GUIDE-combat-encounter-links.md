@@ -38,3 +38,11 @@ turn, including a round change when appropriate. Undo reverses that change
 until the next edit. Expand Defeated below the roster to inspect or restore a
 participant later without healing them or rewinding play. This browser remembers
 the expanded or collapsed view for the encounter.
+
+## Check a rule without leaving a turn
+
+Open Toolbox on Combat or choose Rules Lawyer from a Play encounter. While
+checking a rule in Play, Escape or the drawer close button returns to the
+encounter. The last question and matching passages stay in memory within
+the same surface and access session. Reopening checks source availability
+before showing them again.

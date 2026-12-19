@@ -54,3 +54,19 @@ it('does not infer a printed page label from the PDF index',()=>{expect(rulesPag
 it('allows explicit catalog reload after an unavailable source failure',async()=>{
  vi.mocked(api.getRulesCatalog).mockRejectedValueOnce(new Error('Unavailable'));render(<RulesLookupTool/>);fireEvent.click(await screen.findByRole('button',{name:'Reload rules sources'}));await screen.findByRole('combobox');expect(api.getRulesCatalog).toHaveBeenCalledTimes(2);
 });
+
+it('restores a ruling only after rechecking the source and access generation',async()=>{
+  const memory={current:null};
+  const first=render(<RulesLookupTool memory={memory}/>);
+  await search();
+  first.unmount();
+  const second=render(<RulesLookupTool memory={memory}/>);
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveFocus();
+  expect(api.queryRulesEvidence).toHaveBeenCalledTimes(1);
+  second.unmount();
+  state.epoch++;
+  render(<RulesLookupTool memory={memory}/>);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(screen.queryByText(text)).toBeNull();
+});

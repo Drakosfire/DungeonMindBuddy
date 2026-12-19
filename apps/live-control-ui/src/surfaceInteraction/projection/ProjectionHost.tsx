@@ -16,6 +16,7 @@ export interface ProjectionHostProps {
   labels: ProjectionHostLabels;
   theme?: ProjectionHostTheme | null;
   body: ReactNode;
+  retainedBody?: ReactNode;
   onNavigate: (itemId: string) => void;
   onClose: () => void;
   onExpand: () => void;
@@ -42,6 +43,7 @@ export function ProjectionHost({
   labels,
   theme,
   body,
+  retainedBody,
   onNavigate,
   onClose,
   onExpand,
@@ -163,7 +165,8 @@ export function ProjectionHost({
             </button>
           ))}
         </nav>
-        <div className="surface-projection-body">{body}</div>
+        <div className="surface-projection-body" hidden={retainedBody != null}>{retainedBody ?? body}</div>
+        {retainedBody != null && <div className="surface-projection-body">{body}</div>}
       </aside>
     </div>
   );

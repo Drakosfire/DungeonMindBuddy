@@ -1,3 +1,5 @@
+import {COMBAT_TOOL, COMBAT_PROJECTION} from '../combat/combatProjection';
+import {RULES_LAWYER_TOOL} from './rulesLookupProjection';
 import {fireEvent,render,screen} from '@testing-library/react';
 import {useEffect,useMemo} from 'react';
 import {expect,it,vi} from 'vitest';
@@ -18,7 +20,7 @@ function Publisher({id='A',surface='plan',enabled=true,registered=true}:{id?:str
  return <><input aria-label="Source draft" defaultValue="retain"/>{enabled && <button type="button" onClick={()=>openTool(RULES_LOOKUP_TOOL.id)}>Rules Lookup</button>}<LegacyProjectionHostAdapter/></>;
 }
 const fixture=(props:Parameters<typeof Publisher>[0])=><AgentInteractionProvider><Publisher {...props}/></AgentInteractionProvider>;
-it.each(['plan','play','build'])('uses the shared current published host for explicit %s Rules capability',async surface=>{
+it.each(['plan','play','build','combat'])('uses the shared current published host for explicit %s Rules capability',async surface=>{
  render(fixture({surface}));expect(screen.queryByRole('region',{name:'Rules body'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Rules Lookup',exact:true}));
  expect(await screen.findByRole('region',{name:'Rules body'})).toHaveTextContent('Current Rules renderer');
@@ -36,4 +38,34 @@ it('removing the published capability closes its renderer and launcher',async()=
 it('does not substitute a renderer when the current catalog is unregistered',async()=>{
  render(fixture({registered:false}));fireEvent.click(screen.getByRole('button',{name:'Rules Lookup',exact:true}));
  expect(await screen.findByText('Unknown tool: rules-lookup')).toBeInTheDocument();expect(screen.queryByRole('region',{name:'Rules body'})).not.toBeInTheDocument();
+});
+
+function EncounterPublisher() {
+  const publication = useMemo(() => ({
+    surfaceId:'play',label:'Play',identity:buildSurfaceInteractionIdentity({surfaceId:'play', instanceParts:['turn']}),
+    canvas:null,agentContext:null,tools:[COMBAT_TOOL,RULES_LAWYER_TOOL],
+    projections:[COMBAT_PROJECTION,RULES_LOOKUP_PROJECTION],projectionBindings:[],
+  }),[]);
+  usePublishSurfaceInteraction(publication);
+  useRulesLookupProjection('play', true, publication.identity.instanceKey);
+  const {registerProjectionCatalog,openTool} = useAgentInteraction();
+  useEffect(()=>registerProjectionCatalog({projectionId:'combat',surfaceId:'play',kind:'tool',preferredSize:'wide',
+    requiredBindingIds:[],render:()=> <input aria-label="Pending damage"/>}),[registerProjectionCatalog]);
+  return <><button onClick={()=>openTool('combat')}>Start combat</button><LegacyProjectionHostAdapter/></>;
+}
+
+it('returns to the same Play encounter and scroll container after a ruling',async()=>{
+  render(<AgentInteractionProvider><EncounterPublisher/></AgentInteractionProvider>);
+  fireEvent.click(screen.getByText('Start combat'));
+  const input = await screen.findByLabelText('Pending damage');
+  const panel = input.closest('.surface-projection-body')!;
+  panel.scrollTop = 174;
+  fireEvent.change(input,{target:{value:'28'}});
+  fireEvent.click(screen.getByRole('button',{name:'Rules Lawyer'}));
+  expect(await screen.findByRole('region',{name:'Rules body'})).toBeVisible();
+  expect(input).not.toBeVisible();
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(await screen.findByRole('textbox',{name:'Pending damage'})).toBe(input);
+  expect(input).toHaveValue('28');
+  expect(panel.scrollTop).toBe(174);
 });
