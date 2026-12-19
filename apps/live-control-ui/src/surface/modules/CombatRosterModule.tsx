@@ -2,7 +2,7 @@ import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../co
 import {CombatReference} from "../../players/CombatReference";
 import { createPortal } from "react-dom";
 import {useCombatAutosave} from '../../combat/useCombatAutosave';
-import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
+import {isCombatantInAction, rollEnemyInitiative, rollsEnemyInitiative, stepCombatTurn} from "../../combat/combatTurn";
 import {CombatSamplePreview} from "../../combat/CombatSamplePreview";
 import {combatEncounterHref} from "../../combat/combatEncounterLocation";
 import type {SavedConversationVariantTarget} from '../../statblocks/savedStatblockLocation';
@@ -632,10 +632,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     updateDraft(current => stepCombatTurn(current, direction));
   }
 
-  function sortInitiative() {
-    updateDraft((current) => ({
+  function sortInitiative(rollEnemies = false) {
+    return updateDraft((current) => ({
       ...current,
-      entities: [...current.entities]
+      entities: (rollEnemies ? rollEnemyInitiative(current.entities) : [...current.entities])
         .sort((left, right) => {
           const leftInit = numericValue(left.init);
           const rightInit = numericValue(right.init);
@@ -819,7 +819,16 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           <details className="combat-toolbar-more" name={disclosureGroup} open={adoptionBlocked ? true : undefined}>
             <summary aria-label="Encounter options" title="Encounter options">…</summary>
             <div className="combat-toolbar-panel">
-              <button type="button" onClick={sortInitiative} disabled={replacingDraft || visibleDraft.entities.length < 2}>Sort initiative</button>
+              <button type="button" disabled={replacingDraft || !visibleDraft.entities.some(rollsEnemyInitiative)}
+                title="Replace active enemy rolls and sort. Uses d20 plus initiative bonus or Dexterity modifier, +0 without a sheet."
+                onClick={event => {
+                  const panel = event.currentTarget.closest("details");
+                  if (sortInitiative(true) && panel) {
+                    panel.open = false;
+                    panel.querySelector("summary")?.focus();
+                  }
+                }}>Roll enemy initiative</button>
+              <button type="button" onClick={() => sortInitiative()} disabled={replacingDraft || visibleDraft.entities.length < 2}>Sort initiative</button>
               <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>
               {encounterSetup}
               {!scope && <>{dndSetup}{customSetup}</>}

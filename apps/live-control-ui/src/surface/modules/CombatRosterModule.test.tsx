@@ -1,3 +1,4 @@
+import {rollEnemyInitiative} from '../../combat/combatTurn';
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {testCombatLocks} from "../../combat/combatRecovery.testSupport";
@@ -1233,6 +1234,40 @@ describe("CombatRosterModule", () => {
     render(<CombatRosterModule scope={{worldId:'elderwyld',encounterId:record().encounter_id,label:'Wrong World'}}/>);
     await waitFor(()=>expect(get).not.toHaveBeenCalled());expect(list).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('HP for Geomantic Drake')).not.toBeInTheDocument();
+  });
+
+  it.each([[7,8],[16,13]])('applies the pinned Dexterity score %i to a d20 roll', (dexterity,total) => {
+    const snapshot = {resource:{definition:{abilities:{dexterity}}}} as CombatMechanicsSnapshot;
+    const [rolled] = rollEnemyInitiative([{...entity,mechanics_snapshot:snapshot}], () => 10);
+    expect(rolled.init).toBe(total);
+  });
+
+  it('rolls active enemies separately, sorts and autosaves once without advancing', async () => {
+    const others = [
+      {...entity, team:'pc' as const}, {...entity, team:'ally' as const}, {...entity, team:'neutral' as const},
+      {...entity, defeated:true}, {...entity, waiting_to_enter:true},
+    ].map((row,i)=>({...row,id:'other'+i,name:'Other '+i,order:i+3}));
+    const initial = record({draft:{...record().draft, entities:[
+      entity, {...entity,id:'guard',name:'Guard',order:2,init:null}, ...others,
+    ]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async (_w,_id,revision,draft)=>
+      record({revision:revision+1,draft}));
+    mount(undefined,true);
+    await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(await screen.findByLabelText('Encounter options'));
+    const roll = screen.getByRole('button',{name:'Roll enemy initiative'});
+    const rng = vi.spyOn(Math,'random').mockReturnValueOnce(0).mockReturnValueOnce(.999);
+    try { fireEvent.click(roll); } finally { rng.mockRestore(); }
+    await screen.findByText('Saved · rev 2', {}, {timeout:2500});
+    expect(save).toHaveBeenCalledTimes(1);
+    const result = save.mock.calls[0][3];
+    expect(result.entities.map(e=>[e.id,e.init])).toEqual([
+      ['guard',20], ...others.map(e=>[e.id,14]), [entity.id,1],
+    ]);
+    expect(result).toMatchObject({active_turn_entity_id:entity.id,round_start_entity_id:entity.id,round:1});
   });
 
   it('keeps the round boundary on its pinned actor when initiative order changes',async()=>{

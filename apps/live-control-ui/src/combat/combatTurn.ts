@@ -4,6 +4,21 @@ export function isCombatantInAction(entity: CombatEntity): boolean {
   return !entity.defeated && !entity.waiting_to_enter;
 }
 
+export function rollsEnemyInitiative(entity: CombatEntity): boolean {
+  return entity.team === "enemy" && isCombatantInAction(entity);
+}
+
+export function rollEnemyInitiative(entities: CombatEntity[], d20 = () => Math.floor(Math.random() * 20) + 1): CombatEntity[] {
+  return entities.map(entity => {
+    if (!rollsEnemyInitiative(entity)) return entity;
+    const dex = entity.mechanics_snapshot?.resource.definition.abilities.dexterity;
+    const bonus = entity.player_sheet?.initiative_bonus ?? (dex == null ? 0 : Math.floor((dex - 10) / 2));
+    const init = d20() + bonus;
+    if (Math.abs(init) > 999) throw new Error("Initiative exceeds the supported range for " + entity.name);
+    return {...entity, init};
+  });
+}
+
 export function stepCombatTurn(current: CombatEncounterDraft, direction: "next" | "previous"): CombatEncounterDraft {
   const living = current.entities.filter(isCombatantInAction);
   if (living.length === 0) return current;
