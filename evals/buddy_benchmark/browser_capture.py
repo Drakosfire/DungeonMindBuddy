@@ -73,15 +73,20 @@ def capture_clarification_owners(directory):
                 failure.add_note(f"Could not retain owner probes: {type(error).__name__}")
 
 
-def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
-    """Load the exact browser bundle inventory and retained Jev tapes before dispatch."""
-    spec = manifest["browser_capture"]
+def verified_bundle(spec, base):
     bundle = (base / spec["bundle"]).resolve()
     expected = json.loads(workflow.read_pin(spec["bundle_inventory"], base))
     actual = {str(path.relative_to(bundle)): sha256(path.read_bytes()).hexdigest()
               for path in bundle.rglob("*") if path.is_file()}
     if "index.html" not in actual or actual != expected or any(path.is_symlink() for path in bundle.rglob("*")):
         raise ValueError("Browser UI bundle differs from its pinned inventory")
+    return bundle
+
+
+def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
+    """Load the exact browser bundle inventory and retained Jev tapes before dispatch."""
+    spec = manifest["browser_capture"]
+    bundle = verified_bundle(spec, base)
     image_preview = spec.get("image_preview", False)
     if type(image_preview) is not bool or (image_preview and (
             not build_fixture or live_plan or any(
