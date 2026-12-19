@@ -79,7 +79,7 @@ Allow larger text and recovery messages to expand the rows when necessary.
 - In Build, open New page for Blank page or Import a document. The folder beside Toolbox in the main navbar opens the Build picker (Alt+Shift+O).
   Use this same folder on narrow screens. Choose a World first if needed.
   Outside Build, load the catalog on demand and navigate only on selection.
-  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
+  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lawyer, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
 - In compact Build, use a continuous chrome surface with a fine divider.
   Underline the active route and selected document type. Let the title
   share the document's serif character. Reserve the filled accent for
