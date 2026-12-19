@@ -354,15 +354,20 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
     import psycopg
     from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
     from evals.think_with_me.journal import install
+    from evals.think_with_me.fixture import _database
+    from urllib.parse import urlsplit
 
     admin = os.environ.get("TWM_TEST_ADMIN")
     if not admin:
         pytest.skip("Requires isolated App template")
+    if not urlsplit(admin).query:
+        admin += "?application_name=twm"
     with disposable_benchmark_database(
         admin, json.loads(os.environ["TWM_TEST_TEMPLATE"])
     ) as clone:
-        dsn = admin.removesuffix("/postgres") + "/" + clone["database"]
+        dsn = urlsplit(admin)._replace(path="/" + clone["database"]).geturl()
         monkeypatch.setenv(turns.APP_DSN, dsn)
+        _database(clone)
         with psycopg.connect(dsn) as conn:
             conn.execute("CREATE TABLE public.effect_probe (id int primary key)")
         journal = install(clone)
