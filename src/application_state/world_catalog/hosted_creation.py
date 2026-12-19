@@ -20,7 +20,6 @@ from application_state.errors import (
     ApplicationStateValidationError,
     ApplicationStateUnavailableError,
 )
-from application_state.storage_observation import connect_with_observation
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog import service as catalog
 from application_state.world_catalog.types import _validate_subject
@@ -39,7 +38,7 @@ def owner_admission(
     if not subject:
         raise ApplicationStateValidationError("invalid authenticated subject")
     try:
-        with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+        with catalog.world_read_statement() as conn:
             row = conn.execute(
                 """SELECT enabled, CASE WHEN enabled THEN ARRAY(
                        SELECT a.world_id FROM workspace.hosted_world_admission a

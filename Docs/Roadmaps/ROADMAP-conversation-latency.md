@@ -495,3 +495,23 @@ once-per-pointer warmup and exact bounded decoder for Build projection
 misses. Keep current database reads, verification and independent mutable
 copies. Skip speculative inference and extra reads for Build-only chats.
 Check first switch after release, repeated sends and stale data rejection.
+
+### Hosted worker catalog connection
+
+On #7668 Adventure warmup finished before the first Send even though
+Build was last. Opening validation took 154/225/168 ms for 45/46/47 turns.
+Visible fallback ended by about 1629/2234/1726 ms, context arrived at
+2098/2525/2024 ms, usable prose at 3967/3601/3000 ms and saved prose at
+4651/4234/3582 ms. Three correct scene answers and loaded traces. This
+sample cannot establish p95. Worker route authorization and World
+resolution cost 120/152 ms and 115/162 ms in the last two samples.
+
+The middleware, streaming preflight and delayed worker each independently
+check access. Preserve those checks. Within a hosted worker only, reuse
+the existing reset turn connection for current owner, dynamic grant and
+World metadata reads. Every operation opens a separate transaction with
+its existing schema check. Leave the native source lease untouched.
+On disposable PostgreSQL the grant, owner, World and write transactions
+committed independently on one connection. Test transfer inside an older
+snapshot, revocation and schema drift. Compare live worker auth and owner
+phases separately from preflight and delivery.
