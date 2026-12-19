@@ -1242,3 +1242,19 @@ reads took 132/104/168 with five. Move the four surrounding transactions
 to the existing worker session. Keep discovery and materialization outside
 locks and recheck storage, claim, World access and schema. Measure hosted
 connections and latency separately, including visible and saved delivery.
+
+### Reuse the worker session for the Build opening decision
+
+On #7724 three signed-in repeats cited the saved revision. Catalog took
+52/47/52 ms and page reads 103/63/66 ms. Together they opened five
+connections instead of nine each time. Preparation cleared at 2022/1435/1615
+ms, context arrived at 2878/2068/2347, usable at 4671/3686/3403 and saved at
+6688/4923/4638. Jev 1.14.0 used 5847 input and 708 output tokens
+($0.000246 estimate), gpt-6-luna 5985 and 628 (price unavailable).
+Provider times also varied.
+
+Prompt admission, SDK entry and controller outcome opened two connections
+each and together took 260/307/512 ms. Use the existing append transaction
+for each, retaining separate commits and schema checks. Preserve atomic
+prompt capture and one-shot dispatch. Compare hosted connection counts,
+phase times and full delivery separately.
