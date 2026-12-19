@@ -44,6 +44,29 @@ def test_frozen_exact_restoration_replay_and_conflict(application_state_dsn):
         assert conn.execute("SELECT count(*) FROM ingest.component_payload").fetchone()[0] == 1
 
 
+def test_bound_outputs_share_one_run_and_reject_a_stale_second_binding(monkeypatch):
+    payload = b"stored"
+    run = run_with(payload=payload, status=Status.REVIEWABLE)
+    kinds = (Kind.SOURCE_SPAN_INDEX, Kind.CANDIDATE_GRAPH)
+    for kind in kinds:
+        digest = components.persist_component_payload(
+            run_id=run.run_id, expected_revision=run.revision, kind=kind, payload=payload,
+        )
+    reads = []
+    original = components.repository.get_run
+
+    def observe(conn, run_id):
+        reads.append(conn.execute("SHOW transaction_isolation").fetchone())
+        return original(conn, run_id)
+
+    monkeypatch.setattr(components.repository, "get_run", observe)
+    bindings = tuple((kind, digest) for kind in kinds)
+    assert components.get_bound_outputs(run_id=run.run_id, bindings=bindings) == (payload, payload)
+    assert reads == [("repeatable read",)]
+    with pytest.raises(ApplicationStateConflictError, match="run binding"):
+        components.get_bound_outputs(run_id=run.run_id, bindings=(bindings[0], (kinds[1], "0" * 64)))
+
+
 def test_missing_payload_never_uses_locator(tmp_path):
     payload = b"valid file payload"
     (tmp_path / "candidate.json").write_bytes(payload)

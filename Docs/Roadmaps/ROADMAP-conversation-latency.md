@@ -997,3 +997,20 @@ snapshot before dispatch. Keep the advisory lease and fresh publication
 fences. Enrolled pages without a receipt must stay pending. Status reads
 do not need the operation. Compare database session counts over complete
 idle sweeps and check live Adventure delivery independently.
+
+### Verify paired extraction outputs in one snapshot
+
+On #7697, two full idle windows with 78 document work scans and 92 run
+scans each coincided with 156 and 161 new PostgreSQL sessions versus
+177 and 172 before. Mean reduction 16. CPU remained variable. Three
+signed-in Adventure sends cleared preparation at 1223/687/581 ms, reached
+context at 1877/1025/831, usable at 3334/2114/1633 and saved at
+3901/2448/1950. All traces opened with both facts cited. Three calls
+per model used the same per-turn counts as #7695. Price unavailable.
+
+Each review loads the span index and candidate graph separately, opening
+a schema connection and a run connection per output. Check the schema
+and both bindings in one read-only repeatable-read transaction. Verify
+each payload digest against its exact binding. Single-output reads also
+check schema on their own transaction. Keep source ownership separate.
+Compare full idle scans, retry warnings and signed-in replies after release.
