@@ -11,6 +11,7 @@ class BuildAnswerObserver:
         self.projection = BuildReplyProjection()
         self.item = None
         self.finished = False
+        self.published = False
 
     def __call__(self, event):
         if self.finished:
@@ -25,12 +26,25 @@ class BuildAnswerObserver:
         elif event.type == "response.output_item.done" and (event.item.id, event.output_index) == self.item:
             self.finished = True
         elif event.type == "response.output_text.delta" and (event.item_id, event.output_index) == self.item:
-            text = self.projection.feed(event.delta)
-            if text:
-                if self.first_preview is not None:
-                    first_preview, self.first_preview = self.first_preview, None
-                    first_preview()
-                self.emit(text)
+            self._publish(self.projection.feed(event.delta))
+
+    def _publish(self, text):
+        if text:
+            self.published = True
+            if self.first_preview is not None:
+                first_preview, self.first_preview = self.first_preview, None
+                first_preview()
+            self.emit(text)
+
+    def accepted(self, selected_text: str) -> None:
+        """Unphased items are eligible only after exact SDK selection and capture."""
+        if self.published:
+            return
+        try:
+            self._publish(BuildReplyProjection().feed(selected_text))
+        except Exception:
+            # A closed browser or failing observer cannot fail the saved turn.
+            pass
 
 
 class ObservedSdkStream:

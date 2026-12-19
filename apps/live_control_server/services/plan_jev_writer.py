@@ -1032,10 +1032,11 @@ class PlanJevWriter:
                 transport = _ObservedWriterTransport(transport or httpx.AsyncHTTPTransport(retries=0), self._note_timing)
             options = {'dispatch_gate':TextDispatchGate(authorize,record),'transport':transport}
             if api_key is not None: options['api_key'] = api_key
+            preview = None
             if self._reply_sink is not None:
                 from .build_reply_writer import BuildAnswerObserver
 
-                options["sdk_event_observer"] = BuildAnswerObserver(self._reply_sink,
+                options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
                     first_preview=lambda: self._note_timing("first_preview"))
             provider = PlanWriterProvider(**options)
             client = GenerationClient(text_providers={'openai':provider})
@@ -1074,6 +1075,8 @@ class PlanJevWriter:
             reassess = (self.shared and self.output_format["name"] == revision_output.FORMAT
                         and self.prior_empty_wording is None and revision_output.empty_wording(reply.text))
             if self.shared and not reassess:
+                if preview is not None:
+                    preview.accepted(reply.text)
                 with measure_storage("writer_draft_capture"):
                     from application_state.agent_conversation.native_execution import NativePlanActionV3
                     self.capture_draft(provider.actual_response, selected_text=(reply.text

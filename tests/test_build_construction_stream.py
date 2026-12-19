@@ -292,7 +292,8 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
 
 
 @pytest.mark.parametrize("failed", [False, True])
-def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
+@pytest.mark.parametrize("phased", [False, True])
+def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phased):
     import httpx
     from generationengine import GenerationClient, GenerationEngineError, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
@@ -306,11 +307,13 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
                   phase="final_answer", content=[])
     comment = dict(type="message", role="assistant", id="comment", status="in_progress",
                    phase="commentary", content=[])
+    if not phased:
+        answer.pop("phase")
     output = [
         {**item, "status": "completed", "content": [
             {"type": "output_text", "text": text, "annotations": []},
         ]}
-        for item, text in [(comment, commentary), (answer, "".join(chunks))]
+        for item, text in ([(comment, commentary)] if phased else []) + [(answer, "".join(chunks))]
     ]
 
     async def run():
@@ -329,11 +332,13 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
                     *[("response.output_text.delta", dict(item_id="answer", output_index=1,
                                                          content_index=0, delta=text)) for text in chunks],
                 ]
+                if not phased:
+                    frames = frames[2:]
                 for index, (kind, fields) in enumerate(frames):
                     yield ("data: " + json.dumps(dict(type=kind, sequence_number=index, **fields))
                            + "\n\n").encode()
-                assert observed == ["The lantern", " lit the gate."]  # Before provider completion.
-                assert previews == [0]  # Before the first usable preview is sent, exactly once.
+                assert observed == (["The lantern", " lit the gate."] if phased else [])
+                assert previews == ([0] if phased else [])
                 if not failed:
                     result = dict(id="rsp", object="response", created_at=1, status="completed",
                                   model=model, output=output)
@@ -354,9 +359,10 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             requests.append(request)
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Events())
 
+        preview = BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed)))
         provider = PlanWriterProvider(api_key="synthetic", transport=httpx.MockTransport(handle),
             dispatch_gate=TextDispatchGate(authorize, record),
-            sdk_event_observer=BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed))))
+            sdk_event_observer=preview)
         client = GenerationClient(text_providers={"openai": provider})
         schema = {
             "type": "object", "additionalProperties": False, "required": ["answer_segments"],
@@ -376,9 +382,14 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             else:
                 result = await generate_build_reply(client, request)
                 assert result.text == "".join(chunks)
-                assert provider.consume_completed_text(provider.actual_response, model) == result.text
+                selected = provider.consume_completed_text(provider.actual_response, model)
+                assert selected == result.text
+                preview.accepted(selected)
+                preview.accepted(selected)
             assert len(requests) == 1 and lifecycle[:2] == ["authorized", "sending"]
-            assert observed == ["The lantern", " lit the gate."]
+            expected = [] if failed and not phased else ["The lantern lit the gate."]
+            assert observed == (["The lantern", " lit the gate."] if phased else expected)
+            assert previews == ([0] if observed else [])
         finally:
             await client.aclose()
 
@@ -783,3 +794,27 @@ def test_quiet_stream_keeps_delivery_open_without_an_extra_turn(monkeypatch):
         assert executions == [True]
 
     asyncio.run(run())
+
+
+def test_accepted_preview_never_replays_partial_prose_or_breaks_delivery():
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_reply_writer import BuildAnswerObserver
+
+    seen = []
+    observer = BuildAnswerObserver(seen.append)
+    observer(SimpleNamespace(type="response.output_item.added", output_index=0,
+        item=SimpleNamespace(type="message", role="assistant", id="one", phase="final_answer")))
+    observer(SimpleNamespace(type="response.output_text.delta", item_id="one", output_index=0,
+        delta='{"answer_segments":[{"text":"Partial'))
+    observer.accepted('{"answer_segments":[{"text":"Partial answer"}]}')
+    assert seen == ["Partial"]
+
+    def disconnected(text):
+        seen.append(text)
+        raise RuntimeError("closed")
+
+    observer = BuildAnswerObserver(disconnected)
+    selected = '{"private":{"text":"never"},"answer_segments":[{"text":"Selected"}]}'
+    observer.accepted(selected)
+    observer.accepted(selected)
+    assert seen == ["Partial", "Selected"]
