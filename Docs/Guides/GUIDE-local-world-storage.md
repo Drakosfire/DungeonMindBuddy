@@ -229,3 +229,9 @@ foreign references, verify file bytes or determine native state. Preserve
 the journal, allocation keys and policy records. Check grants, guest
 copies, media sharing, index reservations and ingestion payloads separately.
 Never derive removal SQL from the inventory query.
+
+The same snapshot rejects cross-World cascades from ingest work to source
+objects or revisions, and from conversation claims or transitions to earlier
+turns. An unscoped parent also conflicts with a World-scoped child. Keep
+these checks under the write fence during final validation. They do not
+resolve non-cascading references or permit deleting another World's rows.
