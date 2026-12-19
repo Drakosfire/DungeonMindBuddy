@@ -365,3 +365,30 @@ def test_conversation_erases_files_without_an_acknowledged_trace(application_sta
         assert conn.execute("""
             SELECT count(*) FROM agent.conversation_evidence_file WHERE conversation_id=%s
         """, (cid,)).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_evidence_registration_commits_before_file_creation_and_locks_parent(application_state_dsn, nested):
+    from contextlib import nullcontext
+    from application_state.agent_conversation.service import reuse_turn_connection, _turn_write
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.services.conversation_erasure import register_private_evidence
+
+    cid = new(AgentConversationService())
+    evidence = uuid4()
+    with psycopg.connect(application_state_dsn, autocommit=True) as peer, reuse_turn_connection():
+        with _turn_write() as writer:
+            writer.execute("SELECT 1")
+        with (_turn_write() if nested else nullcontext()), observe_storage() as metrics:
+            with pytest.raises(RuntimeError, match="file failed"):
+                with register_private_evidence(("world-one", cid), kind="prompt", evidence_id=evidence):
+                    assert peer.execute("SELECT 1 FROM agent.conversation_evidence_file WHERE evidence_id=%s",
+                                        (evidence,)).fetchone() == (1,)
+                    with pytest.raises(psycopg.errors.LockNotAvailable):
+                        peer.execute("SELECT 1 FROM agent.conversation WHERE conversation_id=%s FOR UPDATE NOWAIT", (cid,))
+                    raise RuntimeError("file failed")
+        assert ("connection" in metrics) == nested
+        assert peer.execute("SELECT 1 FROM agent.conversation WHERE conversation_id=%s FOR UPDATE NOWAIT",
+                            (cid,)).fetchone() == (1,)
+        with _turn_write() as after:
+            assert after is writer and after.execute("SELECT 1").fetchone() == (1,)

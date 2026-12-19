@@ -1325,3 +1325,20 @@ Adventure and normal history refresh keys. Keep Send independent. Verify
 a zero-body response, surface choice, repeated focus and saved citations.
 A normal reload already warms history, so separate that result from a
 retained tab after a worker replacement.
+
+### Reuse an idle session for private conversation evidence registration
+
+On #7730 a normal reload primed both histories. Build focus after 133 s
+sent one hint (204, zero bytes, Build ready in 54 ms). Immediate refocus
+did not repeat it. One signed-in send took 12 ms for dialogue, cleared
+preparation at 757 ms, reached context at 1509, usable at 2901 and saved
+at 3835. The citation reopened correctly. Jev 1.14.0 used 1938 input and
+236 output ($0.000082 estimate), gpt-6-luna 1981 including 1273 cached
+and 223 output (price unavailable). Check the retained tab against the
+next replacement worker before sending.
+
+Three measured connections remained. Opening prompt and writer prompt
+capture included 11 and 10 ms of setup. Reuse only the idle connection
+from this thread, turn and database. Preserve the separate registration
+commit before file creation and the parent lock during creation. Test
+rollback, erasure and a busy worker. Compare counts and reply timings.

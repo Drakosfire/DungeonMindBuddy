@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Lock, get_ident
@@ -473,6 +473,17 @@ def reuse_source_append_connection():
     else:
         with reuse_turn_connection(source_only=True):
             yield
+
+
+def evidence_connection():
+    """Borrow only an idle turn connection so registration commits before file I/O."""
+    session = _session.get()
+    if (session is not None and session.active and session.thread == get_ident()
+            and not session.source_only and session.connection is not None
+            and session.dsn == load_runtime_dsn() and not session.connection.closed
+            and session.connection.info.transaction_status == TransactionStatus.IDLE):
+        return nullcontext(session.connection)
+    return closing(connect())
 
 
 @contextmanager
