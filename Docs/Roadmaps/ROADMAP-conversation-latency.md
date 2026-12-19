@@ -1683,3 +1683,34 @@ sentences despite the one-sentence request. Requested and returned
 models matched for all calls. Twenty jev-1.14.0 calls used 88800 input
 and 2720 output tokens. Twenty gpt-6-luna calls used 74340 input and
 1040 output tokens. Cache split and cost unavailable in aggregate logs.
+
+### Repeat verification · #7747 · 2026-12-19
+
+Repeat on the same deployment after reload with six traces open. The
+decision was whether the first median below 696.5 ms reproduced on the
+same scene. The worker was warm. Retain the first sample independently
+because only it included the first request after release.
+
+| From Send, ms | Repeat median / p95 / max (20) | Both runs median / p95 / max (40) |
+| --- | ---: | ---: |
+| Dispatch | 17.25 / 17.8 / 18.6 | 17.2 / 17.7 / 18.6 |
+| Preparation cleared | 445.5 / 522.9 / 597.3 | 444.05 / 597.3 / 907.4 |
+| Context ready | 671.5 / 813.6 / 880.8 | 680.8 / 880.8 / 1232.8 |
+| First usable DOM | 1534.2 / 1884.5 / 1952.4 | 1544.75 / 2171.3 / 3085.6 |
+| Saved DOM | 1835.9 / 2198.4 / 2251.9 | 1846.1 / 2559.5 / 3475.7 |
+
+Both runs independently cleared the half-time target. All 40 preparations
+cleared before context and all answers cited both facts once. The added
+20 calls per model used 88800/2720 input/output tokens for jev-1.14.0
+and 74340/1040 for gpt-6-luna. The alternate Build page in this World
+then returned its own two facts with the correct revision on both sends.
+Diagnostics selection survived close, reopen and Send. Build cleared at
+564/551 ms, reached context at 1034/943, usable at 2052/2069 and saved
+at 3003/3069. Two Build calls per model used 3870/472 and 3997/388 tokens
+respectively. Requested and returned models matched. Aggregate cost and
+cache splits unavailable. Build checks establish behavior only.
+
+The serving host retained only the current Buddy service container with
+Docker json-file logging. No matches for the four supplied browser receipt
+identifiers. Historical attribution remains limited to the browser timeline.
+The reproduced slow turn and paired measurements above are separate evidence.
