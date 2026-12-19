@@ -2080,3 +2080,25 @@ reads. Keep schema checks and a new read-only repeatable-read transaction
 per snapshot, independent nested reads and fresh materialization outside
 claim locks. Verify peer saves, rollback, revision drift and grant checks.
 Compare connection counts and actual delivery separately.
+
+### Reuse one independent grant connection across hosted sends
+
+On #7766 four signed-in Build sends opened zero new connections during
+page reads, down from one each. Each read retained five commits and 31
+SELECTs, taking 41/36/31/48 ms. Every answer cited both page facts and
+the final supporting passage reopened on revision 14. Browser ms from
+Send were 446/333/362/300 preparation cleared, 1945/859/808/947 ready,
+3236/1835/1837/1853 usable and 3875/2965/2816/2749 saved. Same two models,
+15770 input and 1593 output tokens, price and cache split unavailable.
+
+First routing dispatch through upload took 99 ms. Upload through response
+headers took 973 ms vs 191/177/157 ms. The trace cannot separate provider
+work from network delay. Do not make speculative calls. The remaining
+measured connection opened during Build prompt authorization on all four
+sends (19/12/13/10 ms). While the turn transaction holds locks, an
+independent transaction must see current grants. Retain at most one
+additional reset connection per hosted worker for this purpose. Use the
+existing nonblocking lease, target check, disconnect probe and reset.
+Discard both connections on failed turns. Keep history separate. Check
+revocation between turns, peer changes, nested reads and shutdown, then
+compare live connection counts separately from latency.

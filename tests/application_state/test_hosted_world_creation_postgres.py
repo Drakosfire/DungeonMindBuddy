@@ -373,7 +373,7 @@ def test_turn_catalog_reads_reuse_connection_but_recheck_grants_and_schema(appli
 def test_nested_catalog_session_closes_on_turn_failure(application_state_dsn):
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection, _turn_write
 
-    idle = IdleTurnConnection()
+    idle = IdleTurnConnection(retain_catalog=True)
     try:
         with pytest.raises(RuntimeError, match="end turn"), reuse_turn_connection(idle=idle):
             with _turn_write() as writer:
@@ -395,7 +395,7 @@ def test_nested_catalog_does_not_follow_a_replaced_writer_to_another_target(appl
     from psycopg.conninfo import make_conninfo
     from application_state.agent_conversation import service
 
-    idle = service.IdleTurnConnection()
+    idle = service.IdleTurnConnection(retain_catalog=True)
     target = make_conninfo(application_state_dsn, application_name="replacement")
     try:
         with service.reuse_turn_connection(idle=idle):
@@ -409,3 +409,31 @@ def test_nested_catalog_does_not_follow_a_replaced_writer_to_another_target(appl
         assert original.closed and changed.closed
     finally:
         idle.close()
+
+
+def test_nested_catalog_reuses_only_reset_session_across_turns(application_state_dsn):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection, _turn_write
+    from application_state.storage_observation import observe_storage
+
+    _enable(application_state_dsn)
+    world = create_owned_world(subject="alice", name="Mill", request_key="request_key_0001").record.world_id
+    idle = IdleTurnConnection(retain_catalog=True)
+    try:
+        with reuse_turn_connection(idle=idle), _turn_write() as writer:
+            with catalog.world_read_statement() as first:
+                assert first is not writer
+                first.execute("SET application_name = 'previous-grant'")
+            assert owner_admission("alice", requested_ids={world}) == (frozenset({world}), True)
+        with psycopg.connect(application_state_dsn, autocommit=True) as peer:
+            peer.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id=%s", (world,))
+        with observe_storage() as metrics, reuse_turn_connection(idle=idle), _turn_write() as second:
+            assert second is writer
+            with catalog.world_read_statement() as reused:
+                assert reused is first
+                assert reused.execute("SHOW application_name").fetchone() != ("previous-grant",)
+            assert owner_admission("alice", requested_ids={world}) == (frozenset(), True)
+        assert "connection" not in metrics
+        assert not first.closed
+    finally:
+        idle.close()
+    assert first.closed and writer.closed

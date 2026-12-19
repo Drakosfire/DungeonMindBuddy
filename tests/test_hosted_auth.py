@@ -1502,6 +1502,9 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
                 history = app.state.idle_history_connection
                 assert isinstance(history, service.IdleTurnConnection)
                 assert history is not slot
+                assert history.catalog is None
+                assert isinstance(slot.catalog, service.IdleTurnConnection)
+                assert slot.catalog is not history
                 history_close = Mock(wraps=history.close)
                 monkeypatch.setattr(history, "close", history_close)
                 close = Mock(wraps=slot.close)
