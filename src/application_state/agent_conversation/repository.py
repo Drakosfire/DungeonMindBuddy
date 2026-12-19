@@ -878,9 +878,13 @@ def _turn_from_row(
         try:
             with storage_phase("turn_decode_validation"):
                 wire = to_json(fields)
-                if (opening and row["status"] == "completed" and len(wire) <= _OPENING_MAX_BYTES
-                        and matched_codecs.get("completion") is SurfaceNativeCompletionV1
-                        and matched_codecs.get("graph_context_execution") is SurfaceNativeExecutionV1):
+                # A failed attempt can stay in every opening window until retried.
+                # Its exact wire includes status, attempt, revision and failure.
+                if (opening and len(wire) <= _OPENING_MAX_BYTES
+                        and matched_codecs.get("graph_context_execution") is SurfaceNativeExecutionV1
+                        and ((row["status"] == "completed"
+                              and matched_codecs.get("completion") is SurfaceNativeCompletionV1)
+                             or (row["status"] in {"failed", "interrupted"} and row["completion"] is None))):
                     shared_turn = _validated_opening_turn(wire)
                     if not project_only:
                         shared_turn = shared_turn.model_copy(deep=True)
