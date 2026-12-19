@@ -32,6 +32,7 @@ class PlanJevDriver:
             from .native_source_navigation import navigator
             self.native_sources = navigator(adapter)
             self.catalog = {}
+            self.page_matches = None
             self.native_statement_attempts = set()
             self.native_assertion_attempts = set()
             self.node_kinds = {}
@@ -190,8 +191,26 @@ class PlanJevDriver:
         kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
                 "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
                 "New connected-page review needs a relevant saved page origin.")
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+        pages = self.related_saved_pages
+        if (pages and not self.shared_build_pages and self.adapter.request.surface.surface_id == "plan"
+                and self.page_matches is None and any(
+                    type(event) is NativePlanAuthorScopeObservedV1
+                    and event.scope_observation.requested_work == "discuss"
+                    and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
+                    for event in self.adapter._broker_execution().events)):
+            from .build_related_pages import navigation_matches
+            self.page_matches = navigation_matches(self.adapter.request, pages.values())
+
+        def description(page):
+            hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
+            if not hits:
+                return kind
+            return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
+
         return tuple(RetrievalCandidate(handle=handle, label=page.title,
-            kind=kind)
+            kind=description(page))
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
     def offered(self, *, object_catalog=None, source_view=None):

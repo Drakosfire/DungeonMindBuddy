@@ -892,6 +892,11 @@ def _ordinary_native_case(
             candidates=body.get('state',{}).get('candidates',[])
             if saved_page_only:
                 assert all(row['kind'].startswith('Saved authored Worldbuilding page') for row in candidates)
+                if not different_saved_source and not two_saved_pages and not anchored:
+                    for edge in candidates:
+                        if edge['label'] == related_title:
+                            assert 'bath' in edge['kind'] and 'house' in edge['kind']
+                    assert 'east gate' not in json.dumps(candidates)
                 if different_saved_source and not page_reads:
                     assert set(saved_pages) <= {row['label'] for row in candidates}
                     if related_title == second['title']:
@@ -1983,6 +1988,62 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         assert full_frame_validation == [True]
     elif recovery is None:
         assert not full_frame_validation
+
+
+def test_plan_metadata_offer_does_not_search_until_source_request(monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import build_related_pages as service
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    driver = object.__new__(PlanJevDriver)
+    scope = SimpleNamespace(requested_work='discuss', source_use='conversation_only')
+    execution = SimpleNamespace(events=[NativePlanAuthorScopeObservedV1.model_construct(scope_observation=scope)])
+    driver.adapter = SimpleNamespace(request=SimpleNamespace(surface=SimpleNamespace(surface_id="plan")),
+                                     _broker_execution=lambda: execution)
+    driver.related_saved_pages = {"page": SimpleNamespace(title="Ledger", document_id="id", registry_revision=1)}
+    driver.shared_build_pages = False
+    driver.attempted_related_pages = set()
+    driver.page_matches = None
+    calls = []
+    monkeypatch.setattr(service, "navigation_matches",
+                        lambda *_: calls.append(scope.source_use) or {("id", 1): ["copper"]})
+    assert "copper" not in driver._related_saved_page_candidates()[0].kind
+    assert calls == []
+    scope.source_use = 'source_needed'
+    for _ in range(2):
+        assert "copper" in driver._related_saved_page_candidates()[0].kind
+    assert calls == ['source_needed']
+
+
+def test_saved_navigation_stays_on_offered_revision_and_survives_lookup_failure(lane, monkeypatch):
+    from types import SimpleNamespace
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateUnavailableError
+    from apps.live_control_server.services.build_related_pages import navigation_matches
+
+    world = lane.world.world_id
+    saved = pages.create_page(world_id=world, title="Ledger",
+                              metadata=pages.PageMetadata(document_class="location"))
+    key = saved.page.work_object_id
+    saved, _ = pages.commit_page(str(key), "Harbor.\n\nCopper Toll, Straße, private note.", world_id=world,
+                                  expected_revision=saved.page.object_revision, expected_working_copy_revision=None)
+    revision = saved.page.object_revision
+    request = SimpleNamespace(message="Harbor TOLL copper Straße", owner_scope=SimpleNamespace(world_id=world))
+    pointer = SimpleNamespace(world_id=world, document_id=key, registry_revision=revision)
+    assert navigation_matches(request, [pointer]) == {(key, revision): ["copper", "straße", "toll"]}
+    pointer.registry_revision -= 1
+    assert navigation_matches(request, [pointer]) == {}
+    pointer.registry_revision = revision
+    pointer.world_id = "elsewhere"
+    assert navigation_matches(request, [pointer]) == {}
+
+    def unavailable(*args, **kwargs):
+        raise ApplicationStateUnavailableError("offline")
+
+    pointer.world_id = world
+    monkeypatch.setattr(pages, "saved_paragraph_matches", unavailable)
+    assert navigation_matches(request, [pointer]) == {}
 
 
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
