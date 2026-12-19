@@ -185,3 +185,20 @@ def test_regression_checks():
         "tokens": None,
         "visible_ms": None,
     }
+
+
+def test_cross_turn_passage_fetches():
+    data = fixture()
+    key = ["ledger", "1", "paragraph"]
+    data["A04"]["passage_reads"] = [key]
+    assert report(data, {})["a05_repeat_fetches"] is None
+    data["A05"]["passage_reads"] = [
+        key,
+        key,
+        ["ledger", "2", "paragraph"],
+        ["ledger", "1", "other"],
+    ]
+    assert report(data, {})["a05_repeat_fetches"] == 2
+    data["A05"]["passage_reads"] = ["ledger"]
+    with pytest.raises(ValueError, match="passage_reads"):
+        report(data, {})

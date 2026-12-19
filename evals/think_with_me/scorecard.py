@@ -31,9 +31,31 @@ def measurements(capture):
     return values
 
 
+def repeat_count(captures):
+    """Count A05 fetches of a passage and revision already fetched at A04."""
+    previous, current = (
+        captures.get(case, {}).get("passage_reads") for case in ("A04", "A05")
+    )
+    for items in (previous, current):
+        if items is not None and (
+            not isinstance(items, list)
+            or any(
+                not isinstance(key, list)
+                or len(key) != 3
+                or not all(isinstance(x, str) and x.strip() for x in key)
+                for key in items
+            )
+        ):
+            raise ValueError("invalid passage_reads")
+    if previous is None or current is None:
+        return None
+    return sum(key in previous for key in current)
+
+
 def report(captures, reviews):
     """Preserve denominators, evidence and original grades, even on assisted turns."""
     result = score(captures, reviews)
+    result["a05_repeat_fetches"] = repeat_count(captures)
     result["input_sha256"] = binding([captures, reviews])
     result["first_observed_failure"] = {}
     for case, row in result["turns"].items():
@@ -53,6 +75,7 @@ def report(captures, reviews):
                     "conversation_id",
                     "destination",
                     "reads",
+                    "passage_reads",
                     "effects",
                     "assisted",
                     "reloaded",
