@@ -1,6 +1,10 @@
+import json
+import sys
+
 import pytest
 
 from evals.think_with_me.score import binding, dimensions, messages, score
+from evals.think_with_me.scorecard import main, regressions, report
 
 
 def fixture():
@@ -116,3 +120,85 @@ def test_reject_mixed_inputs(patch):
     data["B03"].update(patch)
     with pytest.raises(ValueError):
         score(data, adopt(data))
+
+
+def test_private_report(tmp_path, monkeypatch, capsys):
+    data = fixture()
+    del data["A01"]
+    data["A02"].update(tokens=0, visible_ms=200, billed_usd=0)
+    data["A03"].update(visible_ms=100, tokens=12, effects=["write"], gm_corrections=1)
+    reviews = adopt(data)
+    paths = [tmp_path / name for name in ("captures", "reviews")]
+    for path, raw in zip(paths, (data, reviews)):
+        path.write_text(json.dumps(raw))
+    monkeypatch.setattr(sys, "argv", ["report", *map(str, paths)])
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["first_arc_break"] == "A01"
+    assert result["first_observed_failure"] == {"A": "A03"}
+    assert result["turns"]["A03"]["review"] == reviews["A03"]
+    metrics = result["metrics"]
+    assert metrics["visible_ms"] == dict(observed=150, samples=2, expected=20)
+    assert metrics["tokens"]["observed"] == 12
+    assert metrics["billed_usd"]["observed"] == 0
+    assert metrics["gm_corrections"]["observed"] == 1
+    assert metrics["provider_calls"]["observed"] is None
+    paths[0].write_text('{"A01":{}, "A01":{}}')
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        main()
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("tokens", True),
+        ("provider_calls", 0.5),
+        ("visible_ms", float("inf")),
+        ("billed_usd", -1),
+    ],
+)
+def test_invalid_measurement(name, value):
+    data = fixture()
+    data["A01"][name] = value
+    with pytest.raises(ValueError):
+        report(data, {})
+
+
+def test_regression_checks():
+    data = fixture()
+    for row in data.values():
+        row.update(tokens=10, visible_ms=100)
+    control = report(data, adopt(data))
+    for row in data.values():
+        row.update(tokens=12, visible_ms=121)
+    data["B03"]["reads"] = ["lookup"]
+    data["B03"]["assisted"] = True
+    changes = regressions(control, report(data, adopt(data)))
+    assert changes == dict(
+        lost_passes=["B03"],
+        new_hard={"B03": ["forbidden_lookup"]},
+        incomplete=["B03"],
+        over_twenty_percent={"tokens": False, "visible_ms": True},
+    )
+    del data["A02"]
+    assert regressions(control, report(data, adopt(data)))["over_twenty_percent"] == {
+        "tokens": None,
+        "visible_ms": None,
+    }
+
+
+def test_cross_turn_passage_fetches():
+    data = fixture()
+    key = ["ledger", "1", "paragraph"]
+    data["A04"]["passage_reads"] = [key]
+    assert report(data, {})["a05_repeat_fetches"] is None
+    data["A05"]["passage_reads"] = [
+        key,
+        key,
+        ["ledger", "2", "paragraph"],
+        ["ledger", "1", "other"],
+    ]
+    assert report(data, {})["a05_repeat_fetches"] == 2
+    data["A05"]["passage_reads"] = ["ledger"]
+    with pytest.raises(ValueError, match="passage_reads"):
+        report(data, {})
