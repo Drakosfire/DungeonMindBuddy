@@ -62,8 +62,11 @@ def test_remove_saved_work_in_terminal_transaction(work):
         for table in ("page_layout_writer_profile", "page_metadata", "page_presentation"):
             assert not conn.execute(f"SELECT 1 FROM content.{table}").fetchone()
         assert not conn.execute("SELECT FROM ingest.document_revision_work WHERE world_id='reviewed'").fetchone()
-        assert conn.execute("""SELECT status, revision_id FROM ingest.document_support_work
-                               WHERE source_id=%s""", (doc,)).fetchone() == ("deleted", None)
+    with psycopg.connect(dsn) as conn:
+        assert not conn.execute("SELECT 1 FROM ingest.document_support_work WHERE source_id=%s", (doc,)).fetchone()
+    with _guard() as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, binding, operation)
 
 
 def test_remove_saved_work_rolls_back_with_outer_failure(work):
@@ -73,9 +76,13 @@ def test_remove_saved_work_rolls_back_with_outer_failure(work):
         with _guard() as (conn, binding):
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
             remove_saved_work(conn, binding, operation)
+            conn.execute("SET CONSTRAINTS workspace.finish_world_support IMMEDIATE")
+            assert not conn.execute("SELECT 1 FROM ingest.document_support_work WHERE world_id='reviewed'").fetchone()
             raise RuntimeError("later failure")
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+        assert conn.execute("SELECT status, revision_id FROM ingest.document_support_work WHERE source_id=%s",
+                            (doc,)).fetchone() == ("active", revision)
         assert conn.execute("SELECT current_revision_id FROM content.work_object WHERE work_object_id=%s",
                             (doc,)).fetchone() == (revision,)
         assert conn.execute("SELECT FROM content.page_presentation WHERE work_revision_id=%s", (revision,)).fetchone() is not None
@@ -85,7 +92,7 @@ def test_remove_saved_work_rolls_back_with_outer_failure(work):
 
 def test_remove_saved_work_requires_exact_final_phase(work):
     operation = _receipt(work[0])
-    with _guard() as (conn, binding):
+    with pytest.raises(psycopg.errors.CheckViolation, match="Saved World work remains"), _guard() as (conn, binding):
         with pytest.raises(ApplicationStateConflictError):
             remove_saved_work(conn, binding, operation)
         conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
@@ -168,3 +175,37 @@ def test_cleanup_blocks_cross_world_operation_id_even_when_page_ids_differ(work,
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT operation_id FROM content.connected_page_operation").fetchone() == (key,)
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+
+
+def test_claim_excludes_dispatched_and_queued_support_work(work):
+    from application_state.ingest.document_support_work import complete_document_support_work, pending_document_support_work
+
+    dsn, doc, _, _ = work
+    pending, = pending_document_support_work()
+    assert pending.source_id == doc
+    with psycopg.connect(dsn) as conn:
+        conn.execute("""INSERT INTO ingest.document_support_work(world_id,source_id,status)
+                        VALUES ('other',gen_random_uuid(),'deleted')""")
+    operation = _receipt(dsn)
+    assert not complete_document_support_work(pending, lambda *_: pytest.fail("late native callback"))
+    other, = pending_document_support_work()
+    assert other.world_id == "other"
+    with _guard() as (conn, binding):
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        remove_saved_work(conn, binding, operation)
+    assert pending_document_support_work() == [other]
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("""INSERT INTO ingest.document_support_work(world_id,source_id,status)
+                            VALUES ('reviewed',%s,'deleted')""", (doc,))
+        assert conn.execute("SELECT world_id FROM ingest.document_support_work").fetchall() == [("other",)]
+
+
+def test_partial_pdf_purge_keeps_page_support_available(work):
+    from application_state.ingest.document_support_work import complete_document_support_work, pending_document_support_work
+
+    _receipt(work[0], "pdf_revision")
+    pending, = pending_document_support_work()
+    calls = []
+    assert complete_document_support_work(pending, lambda _, item: calls.append(item.source_id))
+    assert calls == [work[1]]
