@@ -135,6 +135,7 @@ def record_group(session, group, directory):
                     mount.pending = dest, message, restored
                     visible = exchange(process, command)
                     if visible.get("blockedBeforeActivation"):
+                        immutable_save(dest, "blocked-after-reload", visible)
                         raise ValueError("Send remains unavailable")
                 immutable_save(dest, "browser", dict(visible, assisted=assisted))
             except Exception as error:
