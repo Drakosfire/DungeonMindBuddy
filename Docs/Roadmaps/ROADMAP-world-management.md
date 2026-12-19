@@ -254,3 +254,12 @@ on its dedicated connection through public copy removal. Claims fail fast
 during either action. Once claimed, both actions stop before adding a link
 or contacting storage. Direct media writes and background workers still
 need database protection before activation.
+
+### D4 · Media writers (APP 0277)
+
+Check the image owner and the linking World for direct media writes.
+Claims wait for resolution of uploads, unknown storage and active visual
+leases by rejecting the attempt before native deletion. Expired leases
+can be retired. Skip claimed Worlds during visual queue maintenance and
+dispatch. Serialize native map publication through its final APP write.
+The provider receipt and local cleanup path remain separate delivery work.

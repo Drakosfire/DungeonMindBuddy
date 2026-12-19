@@ -90,19 +90,6 @@ def _paths() -> dict[str, str]:
     return paths
 
 
-_MEDIA_BLOCKER = """
-    SELECT 1 FROM media.asset a
-    LEFT JOIN media.storage s USING (asset_id)
-    WHERE a.owner_id = 'hosted_world:' || %(world)s AND (
-        s.state IS NULL OR s.state NOT IN ('staged', 'ready')
-        OR EXISTS (SELECT FROM media.graph_depiction d
-                   WHERE d.asset_id=a.asset_id AND d.world_id<>%(world)s)
-        OR EXISTS (SELECT FROM media.map_publication p
-                   WHERE p.asset_id=a.asset_id AND p.world_id<>%(world)s)
-    )
-"""
-
-
 # These cascades do not include world_id in the foreign key. Check both
 # directions and treat a campaign-only parent as outside the selected World.
 _CASCADE_CONFLICT = """
@@ -149,7 +136,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     rows = conn.execute(
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
-        + "SELECT 'media', 1, NULL::bytea WHERE EXISTS (" + _MEDIA_BLOCKER + ") UNION ALL "
+        + "SELECT 'media', 1, NULL::bytea WHERE workspace.media_conflict(%(world)s) UNION ALL "
         + "SELECT 'extraction', 1, NULL::bytea WHERE workspace.extraction_conflict(%(world)s) UNION ALL "
         + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
         + "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
@@ -163,7 +150,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
         if table.startswith("mechanics:"):
             raise ApplicationStateConflictError(table.removeprefix("mechanics:"))
         if table == "media":
-            raise ApplicationStateConflictError("World image has unresolved storage or is linked from another World.")
+            raise ApplicationStateConflictError("World image is busy, has unresolved storage or is linked from another World.")
         if table == "extraction":
             raise ApplicationStateConflictError("Extraction history conflicts with World ownership.")
         if table == "foreign_draft":

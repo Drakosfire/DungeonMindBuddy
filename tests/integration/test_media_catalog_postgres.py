@@ -356,3 +356,72 @@ def test_world_claim_excludes_image_removal_and_link_writes(database):
         with remove(other):
             pass
         assert media.get_asset(row["asset_id"], row["owner_id"])["state"] == "staged"
+
+
+@pytest.mark.parametrize("attempts", [1, 3])
+def test_world_claim_media_workers_and_owner_boundaries(database, attempts):
+    from application_state.graph_depictions import GraphDepictionTarget
+    from application_state.map_publication import MapRegionWork, lock_map_publication
+    from application_state.visual_evidence import claim_visual_reading
+    from tests.application_state.test_purge_journal import _insert
+
+    row = media.stage_image(png(), "hosted_world:managed", {}, read_visual_evidence=True, map_original=True)
+    asset = row["asset_id"]
+    work = MapRegionWork(GraphDepictionTarget("managed", "native", 1, "tower"),
+                         asset, row["content_sha256"], "region", "Tower")
+    with psycopg.connect(database, autocommit=True) as conn:
+        with lock_map_publication(work) as granted:
+            assert granted
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _insert(conn, "managed", target_kind="world")
+        upload = media.claim_upload(asset, row["owner_id"])
+        with pytest.raises(psycopg.errors.CheckViolation, match="World image"):
+            _insert(conn, "managed", target_kind="world")
+        media.mark_upload_rejected(asset, row["owner_id"], upload)
+        assert claim_visual_reading().asset_id == asset
+        with pytest.raises(psycopg.errors.CheckViolation, match="World image"):
+            _insert(conn, "managed", target_kind="world")
+        conn.execute("""UPDATE media.visual_reading SET due_at=now()-interval '1 hour', attempts=%s
+                        WHERE asset_id=%s""", (attempts, asset))
+        _insert(conn, "managed", target_kind="world")
+        with lock_map_publication(work) as granted:
+            assert not granted
+        other = media.stage_image(png(), "hosted_world:other", {}, read_visual_evidence=True)
+        assert claim_visual_reading().asset_id == other["asset_id"]
+        assert conn.execute("SELECT state, attempts FROM media.visual_reading WHERE asset_id=%s",
+                            (asset,)).fetchone() == ("running", attempts)
+        for query in [
+            "UPDATE media.asset SET owner_id='other' WHERE asset_id=%s",
+            "UPDATE media.storage SET updated_at=now() WHERE asset_id=%s",
+            "DELETE FROM media.map_original WHERE asset_id=%s",
+            "DELETE FROM media.visual_reading WHERE asset_id=%s",
+        ]:
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(query, (asset,))
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("UPDATE media.asset SET owner_id='hosted_world:managed' WHERE asset_id=%s",
+                         (other["asset_id"],))
+
+
+def test_world_claim_blocks_map_links_from_either_side(database):
+    from tests.application_state.test_purge_journal import _insert
+
+    owned = media.stage_image(png(), "hosted_world:managed", {})["asset_id"]
+    account = media.stage_image(png(), "account", {})["asset_id"]
+    with psycopg.connect(database, autocommit=True) as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id, name, source_root_relpath, created_at, owner_subject, revision)
+            VALUES ('managed','Managed','corpus/managed','fixture','owner',1),
+                   ('other','Other','corpus/other','fixture','owner',1)""")
+        _insert(conn, "managed", target_kind="world")
+        for world, asset in [('managed', account), ('other', owned)]:
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute("""INSERT INTO media.graph_depiction
+                    (world_id,native_world_id,binding_version,entity_id,asset_id)
+                    VALUES (%s,'native',1,'tower',%s)""", (world, asset))
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute("""INSERT INTO media.map_publication
+                    (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+                     content_sha256,region_id,state,parent_revision_id)
+                    VALUES (%s,'native',1,'tower',%s,'origin',repeat('a',64),repeat('b',64),
+                            'held','parent')""", (world, asset))
