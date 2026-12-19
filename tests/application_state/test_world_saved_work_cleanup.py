@@ -317,3 +317,21 @@ def test_statement_proposals_follow_world_cleanup_and_rollback(work):
         remove_saved_work(conn, binding, operation)
     with psycopg.connect(dsn) as conn:
         assert conn.execute(query).fetchall() == [("other",)]
+
+
+def test_statement_proposal_alone_blocks_false_completion(application_state_dsn):
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""
+            INSERT INTO ingest.statement_proposal_operation(operation_id,owner,world_id,payload)
+            SELECT id,'owner','reviewed',jsonb_build_object('operation_id',id,'owner','owner',
+                'intent',jsonb_build_object('managed_world_id','reviewed'))
+            FROM (SELECT gen_random_uuid() AS id) p
+        """)
+    _receipt(application_state_dsn)
+    with pytest.raises(psycopg.errors.CheckViolation, match="Saved World work remains"):
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
