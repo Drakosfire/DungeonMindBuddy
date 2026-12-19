@@ -9,7 +9,8 @@ import WorldLibrary from "./WorldLibrary";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
 vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({children}: {children: React.ReactNode}) => children }));
-vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({status:"authenticated", subject:"owner"}) }));
+const account = vi.hoisted(() => ({subject: "owner"}));
+vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({status:"authenticated", subject:account.subject}) }));
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
@@ -32,6 +33,7 @@ beforeEach(() => {
   vi.mocked(api.listWorldThreatDrafts).mockResolvedValue([{ world_id:"w", name:"Owl", saved_revision_id:"s", draft_id:"d", version:4 }]);
 });
 afterEach(() => {
+  account.subject = "owner";
   localStorage.removeItem("buddy:home-continuation:owner");
   vi.resetAllMocks();
 });
@@ -447,4 +449,40 @@ it("reloads the affected folder after cancelling an uncertain statblock retry", 
   await click("Statblocks");
   expect(await screen.findByText("Empty folder")).toBeVisible();
   expect(api.listWorldThreatDrafts).toHaveBeenCalledTimes(2);
+});
+
+it("selects matching Worlds without opening folders and shows hidden selections", async () => {
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  const alpine = await screen.findByRole("checkbox", {name: "Select Alpine"});
+  fireEvent.click(alpine);
+  expect(screen.getByRole("button", {name: "Alpine"})).toHaveAttribute("aria-expanded", "false");
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, {target:{value:"Will"}});
+  expect(screen.getByText("1 selected · 1 outside this view")).toBeVisible();
+  await click("Select all matching");
+  expect(screen.getByText("2 selected · 1 outside this view")).toBeVisible();
+  await click("Deselect all matching");
+  fireEvent.change(search, {target:{value:""}});
+  expect(screen.getByRole("checkbox", {name:"Select Alpine"})).toBeChecked();
+  await click("Clear selection");
+  expect(screen.getByRole("checkbox", {name:"Select Alpine"})).not.toBeChecked();
+  expect(api.listWorldContainers).toHaveBeenCalledTimes(1);
+  expect(api.listWorkspacePageInventory).not.toHaveBeenCalled();
+  expect(api.listLibrarySessions).not.toHaveBeenCalled();
+});
+
+it("drops the old account's query and selection before replacement Worlds arrive", async () => {
+  const close = vi.fn();
+  const view = render(<WorldLibrary current="w" close={close} />);
+  fireEvent.click(await screen.findByRole("checkbox", {name: "Select Willow"}));
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"Will"}});
+  expect(screen.getByText("1 selected")).toBeVisible();
+  vi.mocked(api.listWorldContainers).mockReturnValueOnce(new Promise(() => {}));
+  account.subject = "replacement";
+  view.rerender(<WorldLibrary current="w" close={close} />);
+  expect(screen.getByText("Loading Worlds…")).toBeVisible();
+  expect(screen.queryByText(/Willow/)).toBeNull();
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(screen.queryByText("1 selected")).toBeNull();
+  expect(screen.queryByRole("button", {name:"Clear selection"})).toBeNull();
 });
