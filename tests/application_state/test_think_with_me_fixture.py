@@ -1,5 +1,7 @@
+import copy
 import json
 
+import psycopg
 import pytest
 
 from evals.think_with_me import fixture
@@ -21,6 +23,7 @@ def test_think_with_me_app_seed(
     fixture.verify(clone, json.loads(json.dumps(record)))
     with pytest.raises(ValueError, match="empty"):
         fixture.seed(clone)
+    original = copy.deepcopy(record)
     first, second = record["sources"].values()
     first["revision_id"] = second["revision_id"]
     with pytest.raises(ValueError, match="revision differs"):
@@ -28,3 +31,12 @@ def test_think_with_me_app_seed(
     first["document_id"] = second["document_id"]
     with pytest.raises(ValueError, match="discovery"):
         fixture.verify(clone, record)
+    with psycopg.connect(application_state_dsn) as conn:
+        fixture.pages.create_committed_lore_page(
+            conn,
+            world_id=record["world"],
+            title="Another",
+            markdown="Another brass wheel.",
+        )
+    with pytest.raises(ValueError, match="discovery"):
+        fixture.verify(clone, original)
