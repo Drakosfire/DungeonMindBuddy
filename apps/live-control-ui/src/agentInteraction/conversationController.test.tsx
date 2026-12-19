@@ -38,8 +38,8 @@ function saved(delivery: Delivery, sequence = 1): SavedReply {
 }
 
 function RegisteredComposer({controller,surface}: {controller:ReturnType<typeof owner>;surface:Origin["surface"]}) {
-  const {origin,draftReader} = useDiscussionOrigin(surface,"local","world");
-  return <Dock controller={controller} origin={origin} reader={draftReader}/>;
+  const {origin,draftReader,draftKey} = useDiscussionOrigin(surface,"local","world");
+  return <Dock controller={controller} origin={origin} reader={draftReader} draftKey={draftKey}/>;
 }
 
 function BuildHost({target,localId}:{target:ReturnType<typeof useWorkingTarget>;localId:string}) {
@@ -64,12 +64,12 @@ function deferred() {
   return {calls, controller};
 }
 
-function Dock({controller, origin, scope="test-thread", reader}: {
-  controller:ReturnType<typeof owner>; origin:Origin; scope?:string; reader?:Delivery["draftReader"];
+function Dock({controller, origin, scope="test-thread", reader, draftKey}: {
+  controller:ReturnType<typeof owner>; origin:Origin; scope?:string; reader?:Delivery["draftReader"];draftKey?:string;
 }) {
   const rows = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(scope);
-  const draft = origin.surface + ":" + origin.instance;
+  const draft = draftKey ?? origin.surface + ":" + origin.instance;
   const text = composerDrafts[draft] ?? "";
   const setText = (value:string) => setComposerDrafts(before => ({...before,[draft]:value}));
   return <>
@@ -164,6 +164,23 @@ it.each(["build","plan"] as const)("only reads the registered %s selection on de
   expect(textBetween).toHaveBeenCalledTimes(2);
   await act(async () => calls[2]!.resolve(saved(third,3)));
   expect(screen.getByText("Answer 3")).toBeVisible();
+});
+
+it.each(["build","plan","play"] as const)("restores unsent %s prose after navigation and remount", surface => {
+  const {controller} = deferred();
+  const host = (active:Origin["surface"]) => <WorldAgentConversationProvider worldId="world">
+    <RegisteredComposer controller={controller} surface={active}/>
+  </WorldAgentConversationProvider>;
+  const mounted = render(host(surface));
+  const input = () => screen.getByRole("textbox");
+  fireEvent.change(input(), {target:{value:"Unfinished idea"}});
+  mounted.rerender(host(surface === "play" ? "build" : "play"));
+  expect(input()).toHaveValue("");
+  mounted.rerender(host(surface));
+  expect(input()).toHaveValue("Unfinished idea");
+  mounted.unmount();
+  render(host(surface));
+  expect(input()).toHaveValue("Unfinished idea");
 });
 
 it("keeps repeated messages distinct and cancels only undispatched work", async () => {

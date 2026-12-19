@@ -7203,8 +7203,15 @@ it.each(["build","plan"] as const)("invalidates stale %s editor registrations an
     hook.rerender(initialProps);
     const last = hook.result.current;
     expect(last()).toBeTruthy();
-    hook.unmount();
+    auth.mockReturnValue({status:"authenticated",subject:"different",displayName:null});
+    hook.rerender(initialProps);
     expect(last()).toBeNull();
+    expect(hook.result.current.excerpt()).toBeUndefined();
+    hook.rerender({...initialProps,editor:{...initialProps.editor} as import("@tiptap/core").Editor});
+    expect(hook.result.current()?.account).toBe("user:different");
+    const replacement = hook.result.current;
+    hook.unmount();
+    expect(replacement()).toBeNull();
   } finally { guest.mockRestore(); auth.mockRestore(); }
 });
 

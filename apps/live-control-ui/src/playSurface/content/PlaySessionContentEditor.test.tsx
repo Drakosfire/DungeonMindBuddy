@@ -14,6 +14,7 @@ import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInterac
 import { useSurfaceContributions } from "../../surfaceInteraction/contextHost/useSurfaceContext";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
+import * as hostedAuth from "../../auth/HostedAuthGate";
 
 vi.mock("../../graphLens/NativeGraphInspection", () => ({
   NativeGraphInspection: ({ onChoose }: { onChoose: (pin: unknown, nodeId: string, label: string) => void }) => <>
@@ -156,10 +157,14 @@ describe("Inline Play card editor", () => {
 
   it("reads only the displayed unsaved scene and retires it when Run context disappears", async () => {
     let registration!:ReturnType<typeof useDiscussionOrigin>;
+    let account = "local";
+    const auth = vi.spyOn(hostedAuth,"useHostedAuthStatus").mockReturnValue({
+      status:"local_operator",subject:null,displayName:null,
+    });
     function Probe({admitted}:{admitted:boolean}) {
       usePublishWorldPlayConversation(admitted ? {worldId:"world",runId:identity.runId,runRevision:1,
         sceneId:"scene:gate",beatId:null,surfaceInstanceId:"run"} : null);
-      registration = useDiscussionOrigin("play","local","world");
+      registration = useDiscussionOrigin("play",account,"world");
       return null;
     }
     const markdown = content.markdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->\n### Hall\n\nOther scene.\n";
@@ -186,6 +191,14 @@ describe("Inline Play card editor", () => {
     expect(original.read()).toBeNull();
     host.rerender(view(true));
     expect(original.read()).toBeNull();
+    const restored = registration.draftReader!;
+    expect(restored.read()?.text).toContain("New clue.");
+    auth.mockReturnValue({status:"authenticated",subject:"other",displayName:null});
+    account = "user:other";
+    host.rerender(view(true));
+    expect(restored.read()).toBeNull();
+    expect(registration.draftReader).toBeUndefined();
+    expect(node).toBeInTheDocument();
   });
 
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {

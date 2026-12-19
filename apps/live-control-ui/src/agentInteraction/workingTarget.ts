@@ -140,10 +140,12 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
     editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,
   }, account), [account, editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty]);
   const current = useRef<typeof target>(null);
+  const owners = useRef(new WeakMap<Editor,string|null>());
   useLayoutEffect(() => {
-    current.current = target;
+    if (editor && !owners.current.has(editor)) owners.current.set(editor,account);
+    current.current = editor && owners.current.get(editor) === account ? target : null;
     return () => { current.current = null; };
-  }, [target]);
+  }, [target,editor,account]);
   const {titleInput, createBranch, emptyScene} = copy;
   return useMemo(() => {
     const read = () => current.current === target ? target : null;

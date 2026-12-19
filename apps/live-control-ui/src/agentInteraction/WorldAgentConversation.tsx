@@ -159,11 +159,15 @@ export function usePublishWorldBuildConversation(context: SavedWorldBuildConvers
 export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discussion?:SceneDraft): void {
   const registry = useContext(Registry);
   const token = useRef(Symbol("play-scene-editor"));
+  const auth = useHostedAuthStatus();
+  const account = guestBuildActive() ? null : conversationAccount(auth.status,auth.subject);
+  const owner = useRef(account);
+  const owned = account && account === owner.current ? discussion : undefined;
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerSceneEditor(token.current, bridge, discussion);
+    registry.registerSceneEditor(token.current, bridge, owned);
     return () => registry.unregisterSceneEditor(token.current);
-  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, discussion]);
+  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, owned]);
 }
 
 /** The composer binds a capability, never a snapshot, to the queued message. */
@@ -216,7 +220,13 @@ export function useDiscussionOrigin(surface:Origin["surface"], account:string, w
       try { stop?.(); } catch { /* An editor may already have been destroyed. */ }
     };
   }, [source,activeScene,draftReader]);
-  return {origin,draftReader};
+  // Unsent prose follows the document across remounts. Never persist the
+  // ephemeral transport instance as a draft key.
+  const draftKey = surface === "build"
+    ? "build:" + (build?.savedSource?.documentId ?? build?.localDraftKey ?? "unavailable")
+    : surface === "plan" ? "plan:" + (plan?.documentId ?? plan?.localPlanDraftKey ?? "unsaved")
+    : play?.parentPlanId ? "plan:" + play.parentPlanId : "play:" + (play?.runId ?? "unadmitted");
+  return {origin,draftReader,draftKey};
 }
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */
