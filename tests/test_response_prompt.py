@@ -69,6 +69,11 @@ def test_build_source_status_is_explicit_and_does_not_change_other_profiles():
     build = compose_response_prompt(build_source_status=True)
     assert 'next-session pickup or resume instruction' not in base.instructions
     assert build.components[-1].name == 'build_source_status'
+    assert build.components[-1].version == '2'
+    for guidance in ('cite the offered saved page evidence', 'Respect draft-only requests',
+                     'distinguish the versions', 'Never cite saved text for a draft-only detail'):
+        assert guidance in build.instructions
+        assert guidance not in base.instructions
     assert 'Report supported completed events as completed' in build.instructions.replace('\n', ' ')
     with pytest.raises(ValueError):
         compose_response_prompt(task='clarify', build_source_status=True)

@@ -1107,3 +1107,26 @@ at 903.5/605.4 ms, reached context at 4990.3/3855.2, usable at
 6769/5501.3 and saved at 8000.3/7585.5. Both answered correctly but
 only the first exposed the document source. Inspect the four and three
 Jev calls respectively before choosing which retrieval work to remove.
+
+### Separate Build page attribution from retrieval scope
+
+On #7704 the first signed-in Adventure turn reached dispatch at 18.2 ms,
+cleared preparation at 1080.7, reached context at 1536.1, usable at
+3336.4 and saved at 3719.2. All ten phase rows and both provider identities
+matched after reload. Both facts were cited in two sentences. Jev 1.14.0
+used 4382 input and 136 output ($0.000184 list estimate), gpt-6-luna
+3600 input and 52 output (price unavailable).
+
+The two #7701 Build openings advertised draft availability without its text.
+Both chose lookup (0.82 and 0.52). Both selected the same seven candidates
+and then one more. Only the cited turn had another ballot selecting none.
+The captured writer inputs showed matching draft and saved page facts in
+both turns. The visible difference was dialogue history. This does not prove
+history caused the citation difference. Controller jev-1.14.0 used 13864/2056
+and 10373/1587 input/output, cache unknown. Writer gpt-6-luna used 2434/176
+and 2442/196 with 0 and 1222 cached inputs respectively. Prices unavailable.
+
+Clarify citation priority when an offered saved source supports the same
+answer as the draft. Keep draft-only details separate. Repeat the same
+question before changing retrieval. Next investigate limiting the opening
+to current saved sections while retaining broader lookups for mixed requests.

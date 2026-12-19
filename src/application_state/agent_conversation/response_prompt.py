@@ -46,7 +46,10 @@ Explain the intended meaning in your own words without quotation marks. If exact
 wording is unavailable, say so when asked for it.""")
 
 
-BUILD_SOURCE_STATUS = ResponsePromptComponent("build_source_status", "1", """When a source mixes played events with preparation, preserve the status of each passage.
+BUILD_SOURCE_STATUS = ResponsePromptComponent("build_source_status", "2", """For factual questions about the open page, cite the offered saved page evidence that supports
+the answer even when the draft or a previous reply repeats it. Respect draft-only requests.
+If the draft differs, distinguish the versions. Never cite saved text for a draft-only detail.
+When a source mixes played events with preparation, preserve the status of each passage.
 A setup, next-session pickup or resume instruction describes a planned starting point; it does not
 by itself establish that the described event already occurred, even if its wording uses past tense.
 Treat conditional branches as possibilities unless the source separately records their outcome.
