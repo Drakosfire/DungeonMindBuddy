@@ -888,8 +888,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
         if type(event) in NATIVE_WRITER_TYPES and event.discussion_draft is not None:
-            if not requested_draft_origin(execution.model_copy(update={"events": execution.events[:event.sequence]})):
-                raise ValueError("Discussion draft requires a preceding World draft choice")
+            raise ValueError("Build writer cannot carry a World discussion draft")
         if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
             from .revision_output import producing_writer
             if producing_writer(execution) != event:
@@ -1197,6 +1196,9 @@ class SurfaceNativeExecutionV1(Strict):
                 if type(event) in NATIVE_WRITER_TYPES:
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
+                    prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    if bool(requested_draft_origin(prefix)) != (event.discussion_draft is not None):
+                        raise ValueError("Discussion draft must match the preceding World draft choice")
                     writer_role = roles.writer
                     if identity != writer_role.identity():
                         raise ValueError("Shared native inclusion belongs only to its exact writer role")

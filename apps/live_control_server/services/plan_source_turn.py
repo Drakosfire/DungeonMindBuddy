@@ -527,6 +527,9 @@ def _contains_text(value, text):
     return False
 
 
+_DRAFT_WAIT_SECONDS = 2.0
+
+
 def _discussion_draft(adapter, turn, origin):
     from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
     from application_state.agent_conversation.types import WorkingText
@@ -540,8 +543,15 @@ def _discussion_draft(adapter, turn, origin):
             or origin != adapter.request.surface.surface_id or instance != adapter.request.surface.instance_id):
         return "unavailable"
     try:
-        raw = reader(world_id=turn.world_id, turn_id=turn.turn_id, attempt=turn.attempt,
-                     surface_id=origin, instance_id=instance)
+        # Registration only posts to the stream loop. The worker owns the
+        # deadline and retires the single-use reply before continuing.
+        from concurrent.futures import Future
+        reply = Future()
+        try:
+            reader.call_soon_threadsafe(reply, turn.world_id, turn.turn_id, turn.attempt, origin, instance)
+            raw = reply.result(timeout=_DRAFT_WAIT_SECONDS)
+        finally:
+            reply.cancel()
         draft = WorkingText.model_validate(raw.model_dump() if isinstance(raw, WorkingText) else raw)
         # PostgreSQL JSONB cannot retain NUL or isolated UTF-16 surrogates.
         fields = (draft.title, draft.text, draft.selection)

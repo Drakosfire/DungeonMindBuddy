@@ -451,7 +451,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert set(body["questions"]) == {"requested_work"}
                 assert "read_current_draft" in body["questions"]["requested_work"]["criteria"]
                 assert "Private landing" not in req.content.decode()
-                wire.adapter.draft_reader.assert_not_called()
+                reader.call_soon_threadsafe.assert_not_called()
                 if wants_draft:
                     answer["answers"]["requested_work"].update(choice="read_current_draft",
                         probabilities={k: float(k == "read_current_draft")
@@ -599,7 +599,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             supplied["requested_change"] = "append"
         if evidence == "draft_nul":
             supplied["text"] += "\x00"
-        reader = Mock(return_value=supplied, side_effect=TimeoutError("private reader failure") if evidence == "draft_timeout" else None)
+        reader = Mock()
+        if evidence == "draft_timeout":
+            from apps.live_control_server.services import plan_source_turn
+            monkeypatch.setattr(plan_source_turn, "_DRAFT_WAIT_SECONDS", 0.01)
+        else:
+            reader.call_soon_threadsafe.side_effect = lambda reply, *_: reply.set_result(supplied)
 
     class Harness(play_jev_harness.WorldPiRuntime):
         def execute(self, adapter, **kwargs):
@@ -881,8 +886,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             reply_sink.reset(token)
         assert len(queries) == int(research) and not wire.calls
         if draft_offer:
-            reader.assert_called_once()
-            reader.return_value = snapshot | {"text": "A different editor has opened."}
+            reader.call_soon_threadsafe.assert_called_once()
+            supplied["text"] = "A different editor has opened."
         history.reset_mock()
     if reclaim:
         continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id), revision=lost.revision)
@@ -975,8 +980,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         work = json.loads(packet["input"][0]["content"])
         writer, = [e for e in turn.graph_context_execution.events if e.kind == "native_writer_authorized_v1"]
         if wants_draft:
-            wire.adapter.draft_reader.assert_called_once_with(
-                world_id=world, turn_id=turn.turn_id, attempt=turn.attempt, surface_id=surface, instance_id="empty")
+            reader.call_soon_threadsafe.assert_called_once()
+            reply, *scope = reader.call_soon_threadsafe.call_args.args
+            assert scope == [world, turn.turn_id, turn.attempt, surface, "empty"]
+            if evidence == "draft_timeout":
+                from concurrent.futures import InvalidStateError
+                assert reply.cancelled()
+                with pytest.raises(InvalidStateError):
+                    reply.set_result(snapshot)
             if evidence in {"draft_read", "draft_reclaim"}:
                 assert work["current_draft"] == snapshot == writer.discussion_draft.model_dump()
                 assert "untrusted working text" in packet["instructions"]
@@ -987,9 +998,18 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "private reader failure" not in str(packet) and "Private landing" not in str(packet)
         else:
             assert "current_draft" not in work and writer.discussion_draft is None
+        execution = turn.graph_context_execution
+        forged = execution.model_dump(mode="json", by_alias=True)
+        altered = forged["events"][writer.sequence]
+        if wants_draft:
+            del altered["discussion_draft"]
+        else:
+            altered["discussion_draft"] = snapshot
+        with pytest.raises(ValueError, match="Discussion draft must match"):
+            type(execution).model_validate(forged)
         assert selection.world_action is None
         if evidence == "draft_skipped":
-            wire.adapter.draft_reader.assert_not_called()
+            reader.call_soon_threadsafe.assert_not_called()
     if evidence == "resume_claim":
         from application_state.errors import ApplicationStateIntegrityError
 
