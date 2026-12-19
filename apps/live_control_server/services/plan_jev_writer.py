@@ -434,6 +434,19 @@ RELATED_PAGE_RESPONSE = (
     'exact nonblank quotes from that same saved page. Do not ask for a supplied page again.')
 
 
+def _page_response_guidance(provider_work):
+    if provider_work.get("build_work", {}).get("related_pages"):
+        return (
+            "For facts supported by build_work.related_pages, use related_page_claim even if "
+            "the draft or earlier dialogue repeats them. Set read_id to that page's selection "
+            "and copy exact nonblank supporting_quotes from its markdown. Keep draft-only "
+            "details separate. Saved pages establish authored text, not played events."
+        )
+    if provider_work.get("related_authored_pages", {}).get("pages"):
+        return RELATED_PAGE_RESPONSE
+    return None
+
+
 def _competing_directions(frame):
     """One participant occupies both roles for the same predicate."""
     sources, targets = set(), set()
@@ -692,8 +705,7 @@ class PlanJevWriter:
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
-                related_page_instructions=RELATED_PAGE_RESPONSE
-                    if self.provider_work.get('related_authored_pages', {}).get('pages') else None,
+                related_page_instructions=_page_response_guidance(self.provider_work),
                 single_variant_base=single_variant_base,
                 build_clarification_choices=(self.shared and task == 'clarify'
                                              and receipt.work_context.surface_id == 'build'),

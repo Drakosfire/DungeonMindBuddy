@@ -50,6 +50,8 @@ page (`current_page_only`) with a draft-only request (`anchored`) and a
 comparison with World sources (`source_lookup`). Check the actual read set.
 The saved-page choice must open that exact page with one controller decision.
 A second relevance vote must never discard the selected page.
+Check that Build's writer receives the saved-page selection and quote instructions
+only when the supplied page list contains a read. Reopen the cited text.
 Repeat a factual question about the open Build page with identical saved evidence. Verify that
 both replies cite supporting saved text even when the draft or prior reply repeats it.
 Change only the draft and check that a draft-only detail never inherits a saved citation.

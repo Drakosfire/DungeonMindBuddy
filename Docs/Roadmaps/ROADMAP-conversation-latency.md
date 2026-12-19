@@ -1161,3 +1161,19 @@ Use the recorded work resolution to select its only saved page. Keep the
 catalog and read checkpoints, access checks, digest and revision checks.
 Resume from either checkpoint. An existing retrieval authorization keeps
 its own selection semantics. Verify attribution and timing together.
+
+### Pass citation instructions with projected Build pages
+
+On #7713 two signed-in turns used one controller decision apiece. Preparation
+ended at 2683.5/1721.7 ms, context arrived at 3748.2/2686.1, usable at
+6036.9/4425 and saved at 7786.7/5837.5. First citation reopened correctly.
+The repeat answered from the draft despite an exact page read. Jev 1.14.0
+used 1909/236 and 1961/236 input/output ($0.000080/$0.000082 list estimates).
+Writer gpt-6-luna used 1899/182 and 1950/202, including 0/1215 cached inputs
+(price unavailable). Runtime to admission was 899/655 ms. Jev call durations
+were 1480/1352 ms including host authorization. Avoid adding nested spans.
+
+The discussion writer looked for related_authored_pages.pages on the model
+input. Build projects those reads to build_work.related_pages. Supply the
+claim and quote instructions for populated reads and check repeat attribution
+through the actual source control. No retrieval or permission change.
