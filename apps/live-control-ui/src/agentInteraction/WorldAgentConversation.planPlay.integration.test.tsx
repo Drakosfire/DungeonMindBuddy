@@ -1,4 +1,4 @@
-import {prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
+import {asksWorldOnly, prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries, pendingTurnSlotLock} from './pendingTurnSlot';
 import {warmIdleConversation, changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -196,11 +196,11 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
     },
   };
 }
-function PlanPublisher({ documentId, editBridge = null }: { documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
+function PlanPublisher({ documentId, editBridge = null, dirty = false }: { dirty?: boolean; documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
   const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
     sceneCitationTarget={{identity: "scene", label: "Opening", attach: () => true}}
     surfaceInstanceId={documentId ? "plan-instance" : "local-plan:" + "a".repeat(154)} revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
-    savedDirty={false} pageReady saveInFlight={false} />;
+    savedDirty={dirty} pageReady saveInFlight={false} />;
   return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
     {registration}
   </DocumentConversationDock>;
@@ -269,8 +269,8 @@ function SceneEditorFixture({ content, allowed, onUnsubmitted }: { content: Play
 }
 function OpenGuidance({repeatCorrelation}:{repeatCorrelation?:string}){const tour=useGuidedTour();return <><button onClick={()=>tour?.open()}>Open guidance</button>{repeatCorrelation?<button onClick={()=>tour?.recordConversationDispatch(repeatCorrelation,tour.captureScope())}>Repeat request registration</button>:null}</>;}
 function TourBoundary({enabled,world,children,repeatCorrelation}:{enabled:boolean;world:string;children:ReactNode;repeatCorrelation?:string}){return enabled?<WorldGuidedTour worldId={world}><OpenGuidance repeatCorrelation={repeatCorrelation}/>{children}</WorldGuidedTour>:children;}
-function Harness({ blank=false,guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, parentPlanId }: {
-  blank?:boolean;guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;
+function Harness({ planDirty=false,blank=false,guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, parentPlanId }: {
+  planDirty?:boolean;blank?:boolean;guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;
   parentPlanId?: string;
 }) {
   const [surface, setSurface] = useState(initial);
@@ -287,7 +287,7 @@ function Harness({ blank=false,guided=false,repeatCorrelation,initial = "plan", 
       <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
       <ProposalFixture /><NewerPendingFixture surface={surface} />
-      {surface === "plan" ? <PlanPublisher documentId={blank ? null : documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
+      {surface === "plan" ? <PlanPublisher dirty={planDirty} documentId={blank ? null : documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
       <WorldAgentConversation surface={surface} worldId={world} worldName="Test World" />
@@ -4668,12 +4668,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["Where is Greyford?", "Who is the mayor of Greyford?", "Tell me about him.", "What happens in this scene?"])(
-    "asks about saved Adventure without a writable editor: %s", async message => {
+  it.each([["Who is the mayor of Greyford?", false], ["Tell me about him.", true], ["What happens in this scene?", true]] as const)(
+    "asks about saved Adventure without a writable editor: %s", async (message, dirty) => {
       const bridge = {canCaptureAuthoring: () => false, capture:vi.fn(), sealAuthoring:vi.fn(),
         freezeComposedAuthoring:vi.fn(), apply:vi.fn(), restoreSelection:vi.fn()};
       vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce(() => new Promise(() => {}));
-      render(<Harness initial="plan" editBridge={bridge} />);
+      render(<Harness initial="plan" planDirty={dirty} editBridge={bridge} />);
       fireEvent.click(await screen.findByRole("button", {name:"Open"}));
       await screen.findByText("Original Plan answer");
       fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target:{value:message}});
@@ -4683,21 +4683,29 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(request).toMatchObject({message, primary_work:{kind:"plan",expected_revision:7}});
       expect(request).not.toHaveProperty("plan_authoring_capture");
       expect(request).not.toHaveProperty("plan_placement_catalog");
+      if (dirty) expect(screen.getByText(/Unsaved changes are unavailable/)).toBeVisible();
       expect(bridge.freezeComposedAuthoring).not.toHaveBeenCalled();
       expect(bridge.capture).not.toHaveBeenCalled();
       expect(bridge.apply).not.toHaveBeenCalled();
     });
 
-  it.each(["build","plan"] as const)(
-    "sends a World question from blank %s without editor work", async initial => {
+  it("keeps document questions and mixed edits on the saved path", () => {
+    for (const text of ["Where is it?", "Tell me about him", "What does this page say about session one?", "Where is the selected passage?",
+      "Who lives in the city? Add a section to my draft.", "What happened here last session?"]) {
+      expect(asksWorldOnly(text)).toBe(false);
+    }
+  });
+
+  it.each([["build",false],["plan",false],["build",true],["plan",true]] as const)(
+    "sends a World question from %s (saved %s) without editor work", async (initial, saved) => {
     const prior = {...turn("plan", 1, "Original Plan answer"), turn_id: "11111111-1111-4111-8111-222222222222"};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
     vi.mocked(postWorldQuestion).mockImplementationOnce(() => new Promise(() => {}));
     const bridge = retryBridge();
     const plan = {capture:vi.fn(), sealAuthoring:vi.fn(), freezeComposedAuthoring:vi.fn(),
       apply:vi.fn(), restoreSelection:vi.fn()};
-    render(<Harness initial={initial} admitted={false} blank buildBridge={bridge} editBridge={plan} />);
-    const question = "Who lives in Mirathorn?";
+    render(<Harness initial={initial} admitted={saved} blank={!saved} buildBridge={bridge} editBridge={plan} />);
+    const question = saved ? "What do we know about Mirathorn? Cite the session evidence." : "Who lives in Mirathorn?";
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const box = await screen.findByLabelText("Message DungeonBuddy");
     await screen.findByText("Original Plan answer");
@@ -4708,7 +4716,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
     await waitFor(() => expect(postWorldQuestion).toHaveBeenCalledTimes(1));
     const request = vi.mocked(postWorldQuestion).mock.calls[0]![0];
-    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:"new_unsaved",
+    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:saved ? "none" : "new_unsaved",
       owner_scope:{world_id:WORLD},message:question,graph_request:{mode:"world",world_id:WORLD}});
     expect(request.surface.instance_id).toBe(request.turn_id);
     expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);
