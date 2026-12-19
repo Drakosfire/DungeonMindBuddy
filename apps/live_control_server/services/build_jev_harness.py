@@ -60,6 +60,7 @@ _BUILD_GRAPH_PREPARATION = ThreadPoolExecutor(max_workers=4, thread_name_prefix=
 
 
 class BuildJevHarness:
+    idle_jev = None
     descriptor = AgentRuntimeDescriptor(
         "buddy-jev", "generationengine", "jev-one-writer", "graph"
     )
@@ -279,7 +280,7 @@ class BuildJevHarness:
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
             if driver._selection_intent is not None:
-                opening = asyncio.run(self._decide(adapter, driver))
+                opening = self._opening_decision(adapter, driver)
                 if opening is not None:
                     from application_state.agent_conversation.dialogue_projection import dialogue_messages
                     from .conversation_opening import dispatch as dispatch_capability
@@ -712,7 +713,12 @@ class BuildJevHarness:
             if adapter.fence is not None:
                 adapter.stop()
 
-    async def _decide(self, adapter, driver):
+    def _opening_decision(self, adapter, driver):
+        if self.idle_jev is None or self.decision_transport is not None:
+            return asyncio.run(self._decide(adapter, driver))
+        return self.idle_jev.run(lambda transport: self._decide(adapter, driver, transport=transport))
+
+    async def _decide(self, adapter, driver, *, transport=None):
         from .build_jev_writer_selection import WriterSelectionDriver
 
         self.failure_stage = "controller_prepare"
@@ -803,7 +809,7 @@ class BuildJevHarness:
         opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
         client = decision_client(
             authorize=authorize, record=record, select_context=select_context, opening=opening,
-            transport=self.decision_transport, trace=trace,
+            transport=self.decision_transport if transport is None else transport, trace=trace,
             on_dispatch=dispatch_started,
         )
         started = time.perf_counter()

@@ -1,4 +1,4 @@
-"""One hosted Adventure routing connection, owned by its event loop."""
+"""One hosted Build and Adventure routing connection, owned by its event loop."""
 import asyncio
 from contextvars import Context, copy_context
 import logging

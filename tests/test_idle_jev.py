@@ -153,3 +153,27 @@ def test_idle_jev_discards_runner_with_unfinished_work():
         assert slot.run(fresh) is not original
     finally:
         slot.close()
+
+
+def test_build_opening_borrows_only_for_default_transport(monkeypatch):
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    slot = IdleJev()
+    harness = BuildJevHarness()
+    harness.idle_jev = slot
+
+    async def decide(adapter, driver, *, transport=None):
+        assert (adapter, driver) == ("adapter", "driver")
+        return transport, asyncio.get_running_loop()
+
+    monkeypatch.setattr(harness, "_decide", decide)
+    try:
+        first, loop = harness._opening_decision("adapter", "driver")
+        second, reused = harness._opening_decision("adapter", "driver")
+        assert loop is reused and first.handle_async_request == second.handle_async_request
+        assert harness.decision_transport is None
+        harness.decision_transport = object()
+        borrowed, isolated = harness._opening_decision("adapter", "driver")
+        assert borrowed is None and isolated is not loop
+    finally:
+        slot.close()

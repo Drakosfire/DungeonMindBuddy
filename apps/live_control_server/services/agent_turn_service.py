@@ -9073,6 +9073,8 @@ def execute_agent_turn(
                     selected_runtime = default_discussion_runtime()
                 elif default_build_jev:
                     selected_runtime = (build_runtime_factory or PreparedBuildJevRuntime()).create()
+                    if isinstance(build_runtime_factory, PreparedBuildJevRuntime):
+                        selected_runtime.idle_jev = idle_jev
                 elif default_plan_jev:
                     selected_runtime = default_plan_jev_runtime()
                     selected_runtime.idle_jev = idle_jev
