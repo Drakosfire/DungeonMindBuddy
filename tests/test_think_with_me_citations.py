@@ -184,6 +184,7 @@ def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
     turn = dict(
         turn_id=turn_id,
         user_text=message,
+        assistant_text=excerpt,
         lifecycle_status="completed",
         plan_context=dict(completion=dict(answer_segments=[claim])),
     )
@@ -206,6 +207,7 @@ def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
         retain_related_pages(client, directory, "/conversation", record, turn)
     capture = dict(
         ledger_verified=True,
+        answer=excerpt,
         message=message,
         turn_id=turn_id,
         conversation_id="original",
@@ -218,6 +220,16 @@ def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
             "wheel": True,
             "gate": False,
         }
+        annotated = dict(
+            capture, answer=f"{excerpt}1\nOpened citation: {title} — {excerpt}"
+        )
+        assert audit_saved_pages(tmp_path, {case: annotated})[case]["coverage"]["wheel"]
+        with pytest.raises(ValueError, match="answer mismatch"):
+            audit_saved_pages(
+                tmp_path, {case: dict(annotated, answer=annotated["answer"] + " extra")}
+            )
+    with pytest.raises(ValueError, match="answer mismatch"):
+        audit_saved_pages(tmp_path, {case: dict(capture, answer="A different reply")})
     with pytest.raises(ValueError, match="conversation mismatch"):
         audit_saved_pages(tmp_path, {case: dict(capture, conversation_id="other")})
     path = directory / "related-citation-reopen.json"

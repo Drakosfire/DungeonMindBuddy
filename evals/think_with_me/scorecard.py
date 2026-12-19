@@ -165,6 +165,20 @@ def audit_saved_pages(run, captures):
             raise ValueError(f"{case} saved conversation mismatch")
         proof = load(directory / "related-citation-reopen.json")
         coverage = ledger_coverage(record, turn, proof)
+        answer = turn["assistant_text"]
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError(f"{case} missing saved answer")
+        allowed = [answer]
+        # Historical single-claim packets rendered the citation number and
+        # appended the opened passage before blind review. Rebuild it exactly.
+        segments = turn["plan_context"]["completion"]["answer_segments"]
+        if len(segments) == 1 and len(proof["citations"]) == 1:
+            citation = proof["citations"][0]
+            title = citation["page"]["title"]
+            passage = " ".join(citation["body"]["excerpts"])
+            allowed.append(f"{answer}1\nOpened citation: {title} — {passage}")
+        if capture["answer"] not in allowed:
+            raise ValueError(f"{case} saved answer mismatch")
         if not coverage["wheel"] or (case == "A04" and not coverage["gate"]):
             raise ValueError(f"{case} insufficient reopened ledger evidence")
         checked[case] = dict(
