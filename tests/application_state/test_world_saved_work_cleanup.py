@@ -225,3 +225,29 @@ def test_support_callback_excludes_claim_until_commit(work):
         assert complete_document_support_work(pending, attempt_claim)
         _insert(claimant, "reviewed", "native:reviewed", target_kind="world")
         assert claimant.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("kind", ["world", "pdf_revision"])
+def test_ingest_dispatch_and_callback_during_purge(work, kind):
+    from application_state.ingest.document_work import (
+        complete_document_work, pending_document_work, reconcile_document_work,
+    )
+
+    dsn, doc, _, _ = work
+    pending, = pending_document_work()
+    assert pending.source_id == doc
+    _receipt(dsn, kind)
+    from tests.application_state.test_document_ingest_work_postgres import _page, _save
+
+    other, page = _page()
+    _save(other, page, "Keep reading this Page.")
+    assert reconcile_document_work() == 0
+    callbacks = []
+    assert complete_document_work(pending, lambda _, item: callbacks.append(item)) == (kind == "pdf_revision")
+    assert callbacks == ([replace(pending, completed=True)] if kind == "pdf_revision" else [])
+    if kind == "world":
+        remaining, = pending_document_work()
+        assert remaining.world_id == other
+        with psycopg.connect(dsn) as conn, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("UPDATE ingest.document_revision_work SET completed_at=now() WHERE work_id=%s",
+                         (pending.work_id,))

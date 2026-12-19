@@ -152,3 +152,16 @@ passed nine focused PG checks on the serving schema and activated in
 After reload, signed-in review returned 21 of 21 summaries with no
 horizontal overflow. One provisioning World already held saved work.
 Clearing kept the current World. This verifies the read path only.
+
+### D4 saved work and background jobs
+
+Merged on main, awaiting production activation. #7850 fingerprints direct
+and indirect content. #7851 rejects cross-World cascades. #7853 serializes
+claims with saved work writes. #7855 removes saved work only in the final
+transaction after a durable native receipt. #7857 retires support work at
+commit and excludes pending Worlds from support callbacks.
+
+APP 0265 filters claimed Worlds from the shared current document input and
+guards queue mutations, including late completion. PDF-only requests leave
+Page processing available. Publication writes outside this queue still need
+separate verification. Keep the provider and production holds above.
