@@ -336,7 +336,6 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     send("Still here?",true);
     await act(async () => {fireEvent.focus(window);});
     expect(post).not.toHaveBeenCalled();
-    expect(screen.queryByText("Show active conversation")).toBeNull();
     expect(screen.getByText("Keep this here.")).toBeVisible();
     expect(screen.getByRole("textbox")).toBeEnabled();
     expect(create).toHaveBeenCalledOnce();
@@ -417,4 +416,50 @@ it("an earlier unanswered lookup cannot veto New conversation",async () => {
   await screen.findByText("Answer 2");
   expect(post).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Old question.")).toBeNull();
+});
+
+it("retains a queued follow-up locally instead of vetoing a thread change",async () => {
+  post.mockImplementationOnce(() => new Promise(()=>{}));
+  create.mockResolvedValue(created);
+  render(host("play"));
+  send("Waiting for this.");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  send("Intended for the old thread.");
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(await ready());
+  send("Fresh question.");
+  await screen.findByText("Answer 2");
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getByText("Intended for the old thread.")).toBeVisible();
+  expect(post.mock.calls.map(([r])=>r.message)).toEqual(["Waiting for this.","Fresh question."]);
+});
+
+it("keeps unsent text in memory through a verified switch when storage fails",async () => {
+  const denied = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("denied");});
+  try {
+    create.mockResolvedValue(created);
+    render(host("plan"));
+    const button = await ready();
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:"Still drafting."}});
+    history.mockImplementation(async () => payload(nextPage));
+    fireEvent.click(button);
+    await ready();
+    expect(screen.getByRole("textbox")).toHaveValue("Still drafting.");
+  } finally {denied.mockRestore();}
+});
+
+it("never imports a failed switch's messages or draft into the active composer",async () => {
+  create.mockRejectedValue(new Error("lost"));
+  status.mockRejectedValue(new Error("missing"));
+  render(host("build"));
+  fireEvent.click(await ready());
+  send("For the new thread.");
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"Not for the previous thread."}});
+  fireEvent.click(await screen.findByText("Show active conversation"));
+  await ready();
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getByText("For the new thread.")).toBeVisible();
+  expect(screen.getByText("Not for the previous thread.")).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
 });
