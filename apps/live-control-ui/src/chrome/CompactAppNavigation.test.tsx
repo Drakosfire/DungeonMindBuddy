@@ -355,3 +355,22 @@ describe('retained tour behavior through a test-only launcher',()=>{
     expect(labels[0]).toBe('Open tour');expect(screen.getByRole('button',{name:'Resume tour'})).toBeVisible();
   });
 });
+
+it.each(["index","players","graph"] as const)("opens the shared Rules Lawyer from %s and restores focus", async route => {
+  const host = vi.fn();
+  const view = render(<CompactAppNavigation activeRoute={route} toolboxActionsRef={host}/>);
+  const button = screen.getByRole("button",{name:"Toolbox"});
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.rules-toolbox")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event("close")); };
+  fireEvent.click(button);
+  expect(await within(dialog).findByRole("region",{name:"Rules lookup"})).toBeVisible();
+  fireEvent.click(within(dialog).getByRole("button",{name:"Close Toolbox"}));
+  expect(button).toHaveFocus();
+  fireEvent.click(button);
+  selection = {...managed, worldId:"another"};
+  view.rerender(<CompactAppNavigation activeRoute={route} toolboxActionsRef={host}/>);
+  expect(dialog).not.toBeInTheDocument();
+  view.rerender(<CompactAppNavigation activeRoute="combat" toolboxActionsRef={host}/>);
+  expect(screen.queryByRole("button",{name:"Toolbox"})).toBeNull();
+});

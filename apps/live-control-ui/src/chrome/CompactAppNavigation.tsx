@@ -1,3 +1,4 @@
+import { RulesToolbox } from "./RulesToolbox";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { requestImageLibrary } from "../media/useToolboxImages";
 import { WorkspaceDocumentButton } from "./DocumentButton";
@@ -206,7 +207,11 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
         ready={world.kind === "managed" && (!guestBuildActive() || import.meta.env.VITE_HOSTED_GUEST_MEDIA === "1")}
         chooseWorld={!localOnly && world.kind !== "managed" && (auth.status === "local_operator" || auth.status === "authenticated")
           ? () => switchRef.current?.click() : undefined} />
-      {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef} />}
+      {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef}>
+        {["index", "players", "graph", "surface", "ingest", "statblock"].includes(activeRoute) && !localOnly &&
+          (auth.status === "authenticated" || auth.status === "local_operator") &&
+          <RulesToolbox key={JSON.stringify([activeRoute, auth.status, auth.subject, world.kind === "managed" && world.worldId])} />}
+      </div>}
       {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef}>
         {(activeRoute !== "build" || world.kind === "legacy" && localOnly) &&
           (world.kind === "managed" || auth.status === "authenticated" && world.kind === "legacy") &&
