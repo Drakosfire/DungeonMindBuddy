@@ -44,7 +44,7 @@ async function observeRoster(page, response) {
         }),
       };
     });
-    return {url: location.href, title: scope.innerText, rows};
+    return {url: location.href, title: scope.textContent, rows};
   });
   return {...dom, requestUrl: response.url(), opened};
 }

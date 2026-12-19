@@ -16,7 +16,7 @@ test('compare the rendered Tracker with the bound record on open and reload', as
     conditions: ["Prone", "Slow"], notes: "Keep", temp_hp: 0, init: null, defeated: true, waiting_to_enter: true};
   const scout = {...guard, name: "Scout", waiting_to_enter: false, defeated: false, hp: 8, init: 0};
   const reserve = {...guard, name: "Reserve", hp: 12, defeated: false};
-  const draft = {title: 'Watch', entities: [guard, reserve, scout]};
+  const draft = {title: 'Gate  Watch', entities: [guard, reserve, scout]};
   const view = {scene_present: true, binding, encounter: {...binding, revision: 3, draft}};
   const check = observed => checkRoster(origin, 'pool', view, observed);
   function row(name, hp, init, defeated) {
@@ -28,7 +28,7 @@ test('compare the rendered Tracker with the bound record on open and reload', as
       <button aria-label="Defeated: ${name}" aria-pressed="${defeated}">X</button></td></tr>`;
   }
   await page.route(origin + '/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `
-    <div class="combat-roster-save-rail"><span class="combat-toolbar-scope">Watch</span></div>
+    <div class="combat-roster-save-rail"><span class="combat-toolbar-scope">Gate  Watch</span></div>
     <script>fetch('/api/live/combat/encounters/${binding.encounter_id}?world_id=pool')</script>
     <table class="combat-roster-table"><tbody>${row('Scout', 8, 0, false)}${row("Reserve", 12, "", false)}${row('Guard', 0, '', true)}</tbody></table>`}));
   await page.route(origin + '/api/**', route => route.fulfill({json: view.encounter}));
