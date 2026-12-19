@@ -245,3 +245,12 @@ Account images and identical uploads under other owners stay outside
 the removal set. Still required before activation are writer exclusion,
 document and session reference checks, and recoverable provider removal
 using the original Cloudflare account and asset-specific object receipt.
+
+### D4 · Image links and individual removal
+
+The existing link guard checks the hosted asset's World in the caller's
+write transaction. Individual deletion holds a shared World session lock
+on its dedicated connection through public copy removal. Claims fail fast
+during either action. Once claimed, both actions stop before adding a link
+or contacting storage. Direct media writes and background workers still
+need database protection before activation.

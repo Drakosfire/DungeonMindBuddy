@@ -320,3 +320,39 @@ def test_media_removal_blocks_current_card_and_concurrent_link(database):
         rebase()
     with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="removed"):
         guard_links(conn, markdown)
+
+
+def test_world_claim_excludes_image_removal_and_link_writes(database):
+    from application_state.media_deletion import guard_asset, removal
+    from tests.application_state.test_purge_journal import _insert
+
+    row = media.stage_image(png(), "hosted_world:managed", {})
+    other = media.stage_image(png(), "hosted_world:managed-other", {})
+
+    def remove(image):
+        return removal(image["asset_id"], image["owner_id"], image["created_at"], "staged")
+
+    with psycopg.connect(database, autocommit=True) as claim:
+        with psycopg.connect(database) as writer:
+            guard_asset(writer, row["asset_id"])
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _insert(claim, "managed", target_kind="world")
+        with pytest.raises(RuntimeError, match="cancel"):
+            with remove(row):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(claim, "managed", target_kind="world")
+                raise RuntimeError("cancel")
+        with claim.transaction():
+            _insert(claim, "managed", target_kind="world")
+            with pytest.raises(ApplicationStateConflictError, match="World"):
+                with remove(row):
+                    pytest.fail("must stop before external deletion")
+        with pytest.raises(ApplicationStateConflictError, match="World"):
+            with remove(row):
+                pytest.fail("must stop before external deletion")
+        with pytest.raises(ApplicationStateConflictError, match="World"):
+            with psycopg.connect(database) as writer:
+                guard_asset(writer, row["asset_id"])
+        with remove(other):
+            pass
+        assert media.get_asset(row["asset_id"], row["owner_id"])["state"] == "staged"
