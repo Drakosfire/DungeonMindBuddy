@@ -6705,8 +6705,8 @@ it('keeps a docked Adventure retry observable through a disconnect without strea
   }
 });
 
-it.each(['ready','claimed','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
-  const api=setupApi(history('00000000-0000-4000-8000-000000000228',4,[]),false);
+it.each(['ready','claimed','foreign','disconnect','unreserved'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
+  const api=setupApi(mode === 'unreserved' ? history(null,0,[]) : history('00000000-0000-4000-8000-000000000228',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
   const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
   const messages=document.createElement("div"),composer=document.createElement('div');
@@ -6736,6 +6736,14 @@ it.each(['ready','claimed','foreign','disconnect'])('reads streamed Adventure ac
     expect(api.getMessages).not.toHaveBeenCalled();
     if (mode !== 'ready') {
       await act(async()=>post.mock.calls[0][3]!({kind:'activity_available'}));
+      if (mode === 'unreserved') {
+        expect(api.getMessages).not.toHaveBeenCalled();
+        await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
+        await act(async()=>post.mock.calls[0][3]!({kind:'text',sequence:1,text:'A guard stands watch.'}));
+        expect(await screen.findByText('A guard stands watch.')).toBeInTheDocument();
+        expect(api.getMessages).not.toHaveBeenCalled();
+        return;
+      }
       await waitFor(()=>expect(api.getMessages).toHaveBeenCalledTimes(1));
     }
     await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));

@@ -454,3 +454,6 @@ inspection. Context-ready remains independently measured and starts the
 read if no earlier signal arrived. Verify one pending read, real activity,
 context, usable prose and saved rendering separately. Watch for added
 contention or premature history changes on first use.
+
+An unreserved first send keeps its original observer until terminal
+reconciliation. Discovering the pointer earlier would retire its preview.

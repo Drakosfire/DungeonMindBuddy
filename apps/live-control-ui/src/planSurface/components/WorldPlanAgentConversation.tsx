@@ -4792,7 +4792,9 @@ export function WorldPlanAgentConversation({
         if (!canPresentProse()) return;
         if (event.kind !== "text") {
           if (event.kind === "context_ready") timing?.mark("context-ready");
-          if (sharedConversation && !activityRequested) {
+          // A new pointer would retire this unreserved first send's prose observer.
+          // Let terminal reconciliation discover its conversation instead.
+          if (sharedConversation && originConversationId && !activityRequested) {
             activityRequested = true;
             refreshWorldHistory();
           }
