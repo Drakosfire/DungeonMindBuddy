@@ -641,7 +641,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False, repeated_gap=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -957,7 +957,8 @@ def _ordinary_native_case(
                 self.text = json.dumps({
                     'schema': NATIVE_ANSWER_POLICY,
                     'answer_segments': [{'kind': 'authored_excerpt', 'selection_id': excerpt[1]}],
-                    'limitations': [], 'requested_detail_gaps': [],
+                    'limitations': ['missing_requested_details'] if repeated_gap else [],
+                    'requested_detail_gaps': [{'question_phrase': 'the gate'}] if repeated_gap else [],
                 })
                 return await super().handle_async_request(req)
             messages = [item['content'] for item in body['input'] if item['content'] != 'Return JSON.']
@@ -1319,7 +1320,12 @@ def _ordinary_native_case(
         assert len(decision_requests) == len(wire.calls) == 1
         turn = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
         assert turn.status == 'completed'
-        segment, = turn.completion.answer_segments
+        if repeated_gap:
+            segment, notice = turn.completion.answer_segments
+            assert notice.code == 'missing_requested_details'
+            assert notice.question_phrase is None
+        else:
+            segment, = turn.completion.answer_segments
         assert segment.text.strip() == 'A proposed visit.'
         from application_state.agent_conversation.native_plan_opening import anchored_discussion
         execution = turn.graph_context_execution
@@ -2814,3 +2820,10 @@ def test_relationship_grounding_uses_exact_admitted_names_and_support():
         assert _ground_relationship(claimed, available, excerpts=[retained]) == expected
         assert _ground_relationship(claimed, available, excerpts=[prior]) == expected
         assert _ground_relationship(claimed, available, clauses=[clause]) == expected
+
+
+def test_plan_repeated_detail_keeps_excerpt_and_replays(lane, tmp_path, monkeypatch, native_read_admission_probes):
+    _ordinary_native_case(
+        lane, tmp_path, monkeypatch, False, False, None, None, False, native_read_admission_probes,
+        anchored='Check the gate. What does the open page say about the gate?', repeated_gap=True,
+    )

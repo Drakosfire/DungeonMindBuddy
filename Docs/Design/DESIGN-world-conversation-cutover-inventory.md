@@ -98,3 +98,7 @@ The original baseline participates in replay identity. A repeated send with the 
 ### C3 · Mixed creative history
 
 The [#7793 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) reproduced two failures on `bfc34f85ade`. The rich reader rejected an authored excerpt with discussion and a labeled idea. The mounted Plan host displayed zero saved articles for a mixed follow-up. Include proposals in the existing dialogue-bound Plan check and validate their labels as exact strings. The same eight focused cases now pass, including remount and a second Send. The [protocol suite](../../apps/live-control-ui/src/shared/surfaceNativeProtocol.test.ts) also rejects malformed labels, foreign fields and missing dialogue. Repeat the [mounted regression](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) at cutover. Live qualification remains open.
+
+### C3 · Repeated detail in a question
+
+The [#7806 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) reproduced a Plan delivery failure on `f7b62c9fd8b`. With one validated authored excerpt and no collaboration, a single repeated literal can retain the declared missing-detail notice without quoting an ambiguous span. The same response must replay. Invalid or absent literals remain subject to the existing validation.
