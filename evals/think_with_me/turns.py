@@ -85,9 +85,13 @@ def record_group(session, group, directory):
             dest, "app-before", row_inventory(os.environ[APP_DSN], readonly=readonly)
         )
         failure = None
+        command = dict(
+            message=message,
+            sequence=1 + max((t["sequence"] for t in history["turns"]), default=0),
+        )
         mount.pending = dest, message, history
         try:
-            visible = exchange(process, dict(message=message))
+            visible = exchange(process, command)
             if visible.get("blockedBeforeActivation"):
                 immutable_save(dest, "blocked", visible)
                 if (
@@ -118,7 +122,7 @@ def record_group(session, group, directory):
                 ):
                     raise ValueError("Conversation changed during recovery")
                 mount.pending = dest, message, restored
-                visible = exchange(process, dict(message=message))
+                visible = exchange(process, command)
                 if visible.get("blockedBeforeActivation"):
                     raise ValueError("Send remains unavailable")
             immutable_save(dest, "browser", dict(visible, assisted=assisted))
@@ -185,6 +189,12 @@ def record_group(session, group, directory):
             or current["prior_turns"][-1]["turn_id"] != turn["turn_id"]
         ):
             raise ValueError("Unexpected history extension")
+        if visible.get("visible_ms") is not None and (
+            not completed
+            or visible.get("visibleTurn") != turn["turn_id"]
+            or command["sequence"] != turn["sequence"]
+        ):
+            raise ValueError("Unmatched visible reply")
         if interrupted:
             immutable_save(
                 dest, "delivery-failure", dict(turn_id=turn["turn_id"], status=status)

@@ -71,3 +71,9 @@ Before each send the driver uses the ordinary launcher if the conversation has c
 A complete plan_jev_delivery_failure (503) with one matching interrupted history entry and no saved assistant answer is a failed turn. Preserve its null answer and lifecycle in the pinned prefix and continue with the next scheduled question. Never replay the failed question. Unrecognized errors, incomplete transport or history drift stop capture.
 
 If Send stays unavailable after filling a scripted follow-up, preserve blocked.json before any activation. With the request slot still unused and a pinned prior turn, allow one assisted reload for that question. Verify the same history and pointer and an empty composer before filling again. A second block or uncertain submission stops the run. Count assisted-reload.json as an intervention and propagate browser.json assisted=true through the remaining arc. The planned A07 reload alone does not count.
+
+### Visible reply timing
+
+Timing version 2 starts at keyboard Send and ends after transport retention when the expected completed transcript reply is visible. Check browser.json visibleTurn against the durable history ID. A mismatch fails capture. A missing or hidden reply has null visible_ms. Count reopenedForReply separately from reopened before composing. Opening the normal launcher to read the result contributes to measured time. Keep earlier measurements separate because they selected a reply by article count.
+
+Run `node --test evals/think_with_me/page.test.cjs` with the UI Playwright dependencies and Chromium installed. DMB_BENCHMARK_CHROMIUM can select the pinned binary.

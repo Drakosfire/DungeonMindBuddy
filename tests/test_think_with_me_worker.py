@@ -97,6 +97,7 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
         (False, "plan_jev_delivery_failure"),
         (False, "unknown"),
         (False, "drift"),
+        (False, "wrong_visible"),
         (False, "recover"),
         (False, "twice"),
         (False, "reload_error"),
@@ -110,6 +111,9 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         else None
     )
     if blocked:
+        interruption = None
+    wrong_visible = interruption == "wrong_visible"
+    if wrong_visible:
         interruption = None
     drift = interruption == "drift"
     if drift:
@@ -132,7 +136,7 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
                 raise RuntimeError("reload failed")
             return {}
         dest, question, _ = mount.pending
-        assert command == dict(message=question)
+        assert command == dict(message=question, sequence=len(history["turns"]) + 1)
         key = dest.name
         if key == "A04" and blocked and (not reloads or blocked == "twice"):
             if blocked == "uncertain":
@@ -169,7 +173,11 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         )
         if disconnect:
             raise RuntimeError("lost browser")
-        return {}
+        return (
+            {}
+            if failed
+            else dict(visible_ms=42, visibleTurn="wrong" if wrong_visible else key)
+        )
 
     monkeypatch.setenv(turns.APP_DSN, "synthetic")
     monkeypatch.setattr(turns, "exchange", exchange)
@@ -207,6 +215,11 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         with pytest.raises(ValueError, match="Unexpected history extension"):
             turns.record_group(*args)
         assert not (tmp_path / "A05/delivery-failure.json").exists()
+        return
+    if wrong_visible:
+        with pytest.raises(ValueError, match="Unmatched visible reply"):
+            turns.record_group(*args)
+        assert len(history["turns"]) == 1
         return
     if blocked == "reload_error":
         with pytest.raises(RuntimeError, match="reload failed"):
