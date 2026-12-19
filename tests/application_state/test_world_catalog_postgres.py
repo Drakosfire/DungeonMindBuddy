@@ -996,14 +996,58 @@ def test_world_content_stamp_private_scope_and_permissions(application_state_dsn
         conn.rollback()
 
 
-def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn):
+def test_world_content_stamp_reservation(stamp_dsn):
+    from dataclasses import replace
+    from application_state.world_catalog.purge import PurgeBinding, locked_world_review
+    from application_state.world_catalog.purge_content import lock_world_confirmation, world_content_stamp
+
+    service.save_world(_catalog().records[-2].model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def review():
+        return locked_world_review(actor_subject="subject:owner", world_id="provisioning")
+
+    with review() as (conn, reservation):
+        empty = world_content_stamp(conn, reservation)
+        with pytest.raises(ApplicationStateConflictError, match="active native"):
+            lock_world_confirmation(conn, reservation)
+        forged = PurgeBinding(reservation.owner_subject, reservation.managed_world_id,
+                              reservation.reserved_space_id, reservation.catalog_revision, reservation.binding_version)
+        for stale in (forged, replace(reservation, provisioning_id="provision:" + "f" * 32),
+                      replace(reservation, catalog_revision=99), replace(reservation, binding_version=99)):
+            with pytest.raises(ApplicationStateConflictError, match="unavailable"):
+                world_content_stamp(conn, stale)
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""INSERT INTO content.work_object
+                        (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                        VALUES (gen_random_uuid(),'plan','provisioning','Test','active',1,now(),now())""")
+    with review() as (conn, current):
+        populated = world_content_stamp(conn, current)
+        assert populated != empty
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("UPDATE content.work_object SET title='Edit' WHERE world_id='provisioning'")
+    with review() as (conn, current):
+        assert world_content_stamp(conn, current) != populated
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""UPDATE workspace.world_native_binding SET status='active',
+                        validated_at='2026-12-19', validated_head_revision_id='rev:first',
+                        initialization_revision_id='rev:first' WHERE world_id='provisioning'""")
+    with review() as (conn, active):
+        assert isinstance(active, PurgeBinding)
+        assert world_content_stamp(conn, active)
+        with pytest.raises(ApplicationStateConflictError, match="unavailable"):
+            world_content_stamp(conn, reservation)
+
+
+@pytest.mark.parametrize("index", [-1, -2])
+def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn, index):
     from uuid import uuid4
     from psycopg import sql
-    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge import locked_world_review
     from application_state.world_catalog.purge_content import _paths, world_content_stamp
 
-    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
-    with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+    record = _catalog().records[index]
+    service.save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+    with locked_world_review(actor_subject="subject:owner", world_id=record.world_id) as (conn, binding):
         expected = world_content_stamp(conn, binding)
         role = sql.Identifier(f"stamp_reader_{uuid4().hex}")
         tables = _paths()

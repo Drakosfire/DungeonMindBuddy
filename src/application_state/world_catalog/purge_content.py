@@ -6,7 +6,7 @@ import psycopg
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.media_deletion import check_foreign_image_links
-from application_state.world_catalog.purge import PurgeBinding
+from application_state.world_catalog.purge import ProvisioningReservation, PurgeBinding
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
 
@@ -128,13 +128,21 @@ _STAMP = " UNION ALL ".join(
 )
 
 
-def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
-    """Call inside locked_purge_binding, once per preview and again under writer exclusion.
+def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation) -> str:
+    """Call inside locked_world_review. Only active bindings can proceed to confirmation.
 
     Scoped to the current APP database. Does not prove exclusive ownership of
     media, native graph state or external files.
     """
+    reserved = isinstance(binding, ProvisioningReservation)
     rows = conn.execute(
+        """SELECT 'identity', 1, NULL::bytea WHERE NOT EXISTS (
+            SELECT FROM workspace.managed_world w JOIN workspace.world_native_binding b USING (world_id)
+            WHERE w.world_id=%(world)s AND w.owner_subject=%(actor)s AND w.revision=%(revision)s
+              AND b.native_world_id=%(space)s AND b.binding_version=%(version)s
+              AND b.status=%(status)s
+              AND (b.status='active' OR b.provisioning_id=%(reservation)s)
+        ) UNION ALL """
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
         + "SELECT 'guest_graph', 1, NULL::bytea WHERE workspace.guest_graph_blocked(%(actor)s,%(world)s,%(space)s) UNION ALL "
@@ -146,7 +154,13 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
         + "WHERE reason IS NOT NULL UNION ALL "
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
-        {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},
+        {
+            "actor": binding.owner_subject, "world": binding.managed_world_id,
+            "revision": binding.catalog_revision, "version": binding.binding_version,
+            "space": binding.reserved_space_id if reserved else binding.space_id,
+            "status": "provisioning" if reserved else "active",
+            "reservation": binding.provisioning_id if reserved else None,
+        },
     ).fetchall()
     digest = sha256(b"buddy-world-content-v1\0")
     for table, size, fingerprint in sorted(rows):
@@ -175,6 +189,8 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
 
 def lock_world_confirmation(conn: psycopg.Connection, binding: PurgeBinding) -> None:
     """Take before the fresh content stamp and hold through the committed claim."""
+    if not isinstance(binding, PurgeBinding):
+        raise ApplicationStateConflictError("An active native World binding is required.")
     if conn.autocommit or conn.execute(
         """SELECT current_setting('transaction_isolation')='read committed'
                   AND pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))""",
