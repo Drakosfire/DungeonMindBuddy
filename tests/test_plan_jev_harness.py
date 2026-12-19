@@ -248,6 +248,15 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 @pytest.mark.parametrize("surface", ["build", "plan"])
 @pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "empty_accept_offer", "empty_prep_accept", "empty_run_accept", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "run_owner", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
+
+
+@pytest.mark.parametrize("evidence", ["direct", "source"])
+def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_path, evidence, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "play", evidence, request)
+
+
+def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
     from application_state.agent_conversation.types import NativePlanQueryUnavailableV1
@@ -351,7 +360,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
-        client_work_state="none" if evidence == "replace_selection" else "new_unsaved",
+        client_work_state="none" if surface == "play" or evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
@@ -534,6 +543,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             segments = [segment]
+            if surface == "play" and evidence == "source":
+                segments.append(dict(kind="discussion", text="What if the bells call the players home?"))
             if evidence == "offer" and not reply_relation:
                 assert "revision_offer" in json.loads(req.content)["instructions"]
                 if quoted:
@@ -901,6 +912,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     saved = asyncio.run(recover(conversation)).json()["saved_turn"]
     assert saved["assistant_text"] == result["answer"]["text"]
     assert saved["provenance"]["surface_id"] == surface
+    if surface == "play" and evidence == "source":
+        assert "What if the bells call the players home?" in saved["assistant_text"].splitlines()
     assert saved["provenance"]["primary_work"]["resolution"] == "absent"
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
@@ -997,7 +1010,15 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             return conn.execute(f"SELECT {storage._FUNCTION}({fields}) FROM agent.turn WHERE turn_id=%s",
                                 (turn.turn_id,)).fetchone()[0]
         assert accepts()
-        assert not accepts(surface_id="'play'")
+        assert not accepts(surface_id="'plan'" if surface == "play" else "'play'")
+        if surface == "play":
+            assert not accepts(play_context_receipt="'{}'::jsonb")
+            assert not accepts(graph_context_execution=(
+                "jsonb_set(graph_context_execution, '{policy,action,intent,working_text}', '{}'::jsonb)"
+            ))
+            assert not accepts(graph_context_execution=(
+                "jsonb_set(graph_context_execution, '{policy,action,intent,client_work_state}', to_jsonb('new_unsaved'::text))"
+            ))
         assert not accepts(graph_context_receipt="graph_context_receipt #- '{work_context,origin_surface_id}'")
         assert not accepts(graph_context_execution="graph_context_execution #- '{policy,action,intent,primary_work}'")
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")

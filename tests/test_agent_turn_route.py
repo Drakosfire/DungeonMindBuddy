@@ -5133,7 +5133,7 @@ def test_pending_classic_graph_turn_without_frozen_reference_fails_closed(tmp_pa
     assert exc.value.code == "turn_receipt_unverifiable"
 
 
-@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
 def test_world_question_uses_verified_world_without_document(surface, monkeypatch):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads
@@ -5145,7 +5145,7 @@ def test_world_question_uses_verified_world_without_document(surface, monkeypatc
              "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
     payload = {**_payload(), "surface": {"surface_id": surface, "instance_id": "empty"},
                "owner_scope": {"kind": "world", "world_id": "world-a"},
-               "client_work_state": "new_unsaved", "graph_request": graph}
+               "client_work_state": "none" if surface == "play" else "new_unsaved", "graph_request": graph}
     for change in ({"owner_scope": None}, {"graph_request": {**graph, "world_id": "other"}},
                    {"graph_request": {**graph, "campaign_id": "other"}},
                    {"graph_request": {**graph, "revision_pin": "old"}},
@@ -5154,6 +5154,11 @@ def test_world_question_uses_verified_world_without_document(surface, monkeypatc
         with pytest.raises(ValueError):
             AgentTurnRequest.model_validate({**payload, **change})
     body = AgentTurnRequest.model_validate(payload)
+    if surface == "play":
+        for change in ({"client_work_state": "new_unsaved"},
+                       {"working_text": {"title": "Private", "text": "draft", "selection": "", "truncated": False}}):
+            with pytest.raises(ValueError):
+                AgentTurnRequest.model_validate({**payload, **change})
     calls = []
     def prepare(world_id, question, actor, **options):
         calls.append((world_id, question, actor, options["resolve_event_source_scope"]))

@@ -83,7 +83,7 @@ class PlayPiRuntime(_Discussion):
 
     def configured_budget(self, request):
         from .agent_turn_service import _governed_graph_turn
-        if request.surface.surface_id != "play" or not _governed_graph_turn(request):
+        if request.surface.surface_id != "play" or request.world_question or not _governed_graph_turn(request):
             raise ValueError("Play Pi requires the actual governed Run question")
         return request_budget()
 

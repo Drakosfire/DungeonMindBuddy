@@ -18,7 +18,7 @@ const text = (value: unknown): value is string => typeof value === 'string' && !
 const uuid = (value: unknown): value is string => text(value)
   && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value);
 
-export function worldDiscussionWork(world: string, surface: 'plan'|'build') {
+export function worldDiscussionWork(world: string, surface: 'plan'|'build'|'play') {
   return (work: unknown): work is Extract<SurfaceNativeWorkContextV1,{surface_id:'world'}> =>
     exact(work, ['surface_id','origin_surface_id','world_id']) && work.surface_id === 'world'
     && work.origin_surface_id === surface && work.world_id === world;

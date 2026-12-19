@@ -1628,7 +1628,7 @@ function isRulesUnclaimedContext(value: unknown, worldId: string,
   const receipt = value.receipt;
   if(receipt.schema==='dmb_surface_native_context_receipt_v1'||receipt.schema==='dmb_build_pending_context_receipt_v1') {
     if (!request && isRecord(provenance) && provenance.surface_resolution === "resolved"
-        && (provenance.surface_id === "build" || provenance.surface_id === "plan")
+        && (provenance.surface_id === "build" || provenance.surface_id === "plan" || provenance.surface_id === "play")
         && isRecord(provenance.primary_work) && provenance.primary_work.resolution === "absent"
         && isSurfaceNativeReceipt(receipt, worldDiscussionWork(worldId, provenance.surface_id))) {
       const query = receipt.native_query;
@@ -1850,7 +1850,7 @@ function isLoreSaveReviewReference(value: unknown): value is import("../../api/t
 function isWorldDiscussionHistory(context: unknown, owner: unknown, world: string, question: unknown):
   context is import("../../api/types").AgentSurfaceNativeContextResponseV1 {
   if (!isRecord(owner) || owner.world_id !== world || owner.surface_resolution !== "resolved"
-      || (owner.surface_id !== "build" && owner.surface_id !== "plan")
+      || (owner.surface_id !== "build" && owner.surface_id !== "plan" && owner.surface_id !== "play")
       || !isRecord(owner.primary_work) || owner.primary_work.resolution !== "absent"
       || !isSurfaceNativeContext(context, worldDiscussionWork(world, owner.surface_id), isWorldPlanGraphExecution, true)) return false;
   const query = context.receipt.native_query;

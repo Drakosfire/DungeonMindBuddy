@@ -897,6 +897,7 @@ class PlanJevDriver:
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
                         allowed_operations=("discover_more", "finish_retrieval"))
         if (self.adapter.request.surface.surface_id == "play"
+                and not self.adapter.request.world_question
                 and self.adapter.fence is None
                 and self.adapter.native_source_authority is not None):
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),

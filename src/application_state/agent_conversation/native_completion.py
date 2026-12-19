@@ -95,9 +95,6 @@ class SurfaceNativeCompletionV1(Strict):
         if self.collaboration is not None and self.surface_id != 'build' and not (
                 self.surface_id=='plan' and isinstance(self.collaboration,ProposedConnectedPage)):
             raise ValueError('This surface does not own the proposed collaboration')
-        if (self.surface_id == 'play' and any(isinstance(s, DraftDiscussionV1) for s in self.answer_segments)
-                and any(s.kind not in ('discussion', 'limitation', 'revision_offer') for s in self.answer_segments)):
-            raise ValueError("Play requires its own answer segments")
         if build and self.surface_id != 'build':
             raise ValueError('Build work discussion and saved claims require their actual surface owner')
         saved={i:s for i,s in enumerate(self.answer_segments) if isinstance(s,t.SavedSourceClaimV1)}
@@ -175,6 +172,10 @@ def _pending_graph_identity(receipt, execution):
 
 
 def _validate_citations(completion, receipt, execution, auth, evidence):
+    if (execution.policy.action.surface_id == "play"
+            and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)
+            and any(s.kind not in ("discussion", "limitation", "revision_offer") for s in completion.answer_segments)):
+        raise ValueError("Play requires its own answer segments")
     if completion.revision_offer is not None:
         action = execution.policy.action
         if ((action.surface_id == "play" and not run_discussion(execution))

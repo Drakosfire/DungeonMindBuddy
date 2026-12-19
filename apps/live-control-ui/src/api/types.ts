@@ -1223,7 +1223,7 @@ export interface AgentPlanSourceContextResponseV1 extends Omit<LegacyWorldPlanAg
 }
 /** Shared native wire records; Core and APP retain admission/acceptance authority. */
 export type SurfaceNativeWorkContextV1 =
-  | {surface_id:"world"; origin_surface_id:"build" | "plan"; world_id:string}
+  | {surface_id:"world"; origin_surface_id:"build" | "plan" | "play"; world_id:string}
   | {surface_id:'build';source_basis:WorldBuildGraphReceiptV1['source_basis']}
   | {surface_id:'plan';plan_basis:WorldPlanGraphContextReceiptV1['plan_basis'];plan_context_policy:WorldPlanContextPolicyV2;playable_target:WorldPlanGraphContextReceiptV1['playable_target']}
   | {surface_id:'play';play_basis:WorldPlayRunContextReceiptV2;play_sources:WorldPlayGraphContextReceiptV1['play_sources'];play_source_frame_sha256:string};

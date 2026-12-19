@@ -226,7 +226,7 @@ class PlanJevDispatch:
             fields.update(scope_sha256=self._pending_scope,
                 question=self._pending_prefix.policy.action.intent.message)
             self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins)
-        elif adapter.request.surface.surface_id=='play' and authority is not None:
+        elif adapter.request.surface.surface_id == 'play' and not adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
             )
@@ -504,7 +504,7 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             play_opening = type(self.parent) is NativePlayIntentDecisionInputV1
-            if not pending and a.request.surface.surface_id == "play" and not play_opening and not any(
+            if not pending and a.request.surface.surface_id == "play" and not a.request.world_question and not play_opening and not any(
                 isinstance(e, t.ProviderAttemptAuthorizedEventV1)
                 for e in a.fence.turn.graph_context_execution.events
             ):
