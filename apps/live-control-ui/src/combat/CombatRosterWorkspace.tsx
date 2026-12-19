@@ -1,3 +1,4 @@
+import {CombatSheetNavigation, type SheetPosition} from './CombatSheetNavigation';
 import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 import {CombatRosterTable} from './CombatRosterTable';
@@ -25,6 +26,7 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
   const workspace = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const regionId = useId();
+  const [positions] = useState(() => new Map<string, SheetPosition>());
   // Resolve live draft ownership; never retain a second copy of source mechanics.
   const selected = draft.entities.find(entity => entity.id === selection?.id);
   const snapshot = selected?.mechanics_snapshot;
@@ -73,6 +75,8 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
   }
 
   const sheet = hasSource && selected && <>
+    {snapshot && <CombatSheetNavigation key={JSON.stringify([selected.id, snapshot.resource.revision_id])}
+      actor={selected.id} positions={positions} />}
     <header>
       <div><strong>{selected.name}</strong><p>{snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
       <button type="button" onClick={() => {

@@ -484,3 +484,19 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
   text-align:center;
 }
 .combat-command-row > details > summary[aria-label="Encounter options"]::after { content:none; }
+
+:is(.combat-statblock-projection, .combat-mechanics-dialog):has(> .combat-sheet-nav:not([hidden])) { padding-top: 0; }
+.combat-sheet-nav:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  background: var(--ui-background-app);
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.combat-sheet-nav button { text-transform: capitalize; font-size: .82rem; }
+.combat-sheet-nav button[aria-current] { text-decoration: underline; text-underline-offset: .25em; }
+.combat-statblock-projection .statblock-renderer--campaign .statblock-campaign-grid { grid-template-columns: minmax(0, 1fr); }
