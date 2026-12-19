@@ -50,6 +50,7 @@ def _excerpt(world, origin, work):
             text = selected_playable_source_for_read(text, PlayableTarget(target.kind, target.id))
     # Resolve scope on the exact bytes first. Remove product-only locators
     # before taking a bounded excerpt so truncation cannot split a control.
+    title = project_retained_source_markdown(title)
     text = project_retained_source_markdown(text)
     if "dmb-playable-element:" in text:
         from markdown_it import MarkdownIt
