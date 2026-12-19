@@ -12,7 +12,7 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
     """Run under the reauthorized owner lock following verified native receipt recovery.
 
     The coordinator owns the transaction and must roll back on any failure.
-    APP 0263 checks saved work and retires support at transaction end.
+    APP 0264 checks saved work and retires support at transaction end.
     """
     world = binding.managed_world_id
     if conn.autocommit or not conn.execute(

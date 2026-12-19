@@ -274,7 +274,7 @@ Ordinary Page removal emits deleted support records. Whole-World cleanup
 uses the transaction boundary below. This helper alone cannot mark
 a World complete, remove native or shared data, or enable a browser action.
 
-### APP 0263 document support retirement
+### APP 0264 document support retirement
 
 A World claim stops polling and completion of individual document support
 jobs. Already dispatched jobs recheck after taking the catalog lock.

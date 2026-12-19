@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "20261219_0263"
-down_revision = "20261219_0262"
+revision = "20261219_0264"
+down_revision = "20261219_0263"
 branch_labels = None
 depends_on = None
 
