@@ -317,10 +317,7 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
   pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;account:string;worldId:string;
 }) {
-  const route = pendingRoute ?? surface;
-  const visible = route !== "other" || !!workspace;
-  const [started,setStarted] = useState(visible);
-  useLayoutEffect(() => { if (visible) setStarted(true); },[visible]);
+  const route = pendingRoute ?? workspaceRoute ?? surface;
   // Each mounted generation owns its reader, even if the same workspace
   // object is reused after a switch. A delayed request cannot revive it.
   const reader = workspace?.draftReader;
@@ -342,14 +339,12 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
   useLayoutEffect(() => lease?.activate(),[lease]);
   const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
   const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId,empty.draftKey);
-  if (!started && !visible) return null;
-  const current = registered ? {...registered,draftKey:registeredDraftKey(workspaceRoute,registered.draftKey),draftReader:lease?.draftReader}
+  const current = registered ? {...registered,draftKey:registeredDraftKey(workspaceRoute,registered.draftKey),
+      admissionDraftKey:empty.draftKey,draftReader:lease?.draftReader}
     : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.
-  return <div hidden={!visible}>
-    <WorldAgentConversation surface={current} worldId={worldId}/>
-  </div>;
+  return <WorldAgentConversation surface={current} worldId={worldId}/>;
 }
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {
