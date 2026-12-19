@@ -1481,3 +1481,20 @@ ran outside the session used by preflight and execution. Borrow the
 existing turn or history slot on the thread doing the first check.
 Keep each boundary independent and release before proceeding. Verify
 owner transfer, schema and grant changes, error disposal and live timing.
+
+### Share the idle routing connection with Build
+
+On #7738 five signed-in Adventure sends had median ms of 588 to clear
+preparation, 837 to context, 1886 to usable and 2202 to saved. All five
+cited both facts once and the latest trace survived reload. HTTP entry
+to trace took 37.4 ms median versus 44 previously. This small sample
+demonstrates no overall speedup. Jev 1.14.0 used 22554/680 tokens and
+gpt-6-luna 18881/260. Total cost unknown.
+
+Plan opening sends literal dialogue. Repeated fixture text may exaggerate
+the savings of deduplication. Defer prompt changes until varied history
+shows a benefit and exact replay is covered. Instead extend #7737 to the
+hosted Build opening decision. Borrow only for that decision, release
+before retrieval and writing, preserve injected transports and keep
+independent authorization per call. Check first and repeat sends, exact
+page answers, connection timing and retained receipts in production.

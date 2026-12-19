@@ -153,3 +153,36 @@ def test_idle_jev_discards_runner_with_unfinished_work():
         assert slot.run(fresh) is not original
     finally:
         slot.close()
+
+
+def test_build_opening_releases_before_followup_on_turn_thread(monkeypatch):
+    from contextlib import contextmanager
+    from threading import get_ident
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    owner = get_ident()
+    harness = BuildJevHarness()
+    slot = harness.idle_jev = IdleJev()
+
+    @contextmanager
+    def decision(adapter, driver):
+        async def dispatch(transport):
+            assert get_ident() == owner
+            return transport.handle_async_request
+
+        async def finish(first):
+            assert get_ident() == owner
+            async def borrow(transport):
+                return transport.handle_async_request
+
+            second = await asyncio.to_thread(slot.run, borrow)
+            assert first == second
+            return "finished"
+
+        yield dispatch, finish
+
+    monkeypatch.setattr(harness, "_decision", decision)
+    try:
+        assert harness._opening_decision(None, None) == "finished"
+    finally:
+        slot.close()

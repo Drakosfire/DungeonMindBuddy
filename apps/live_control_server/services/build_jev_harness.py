@@ -8,7 +8,7 @@ import json
 import logging
 import sys
 import time
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from uuid import UUID, uuid4
@@ -60,6 +60,7 @@ _BUILD_GRAPH_PREPARATION = ThreadPoolExecutor(max_workers=4, thread_name_prefix=
 
 
 class BuildJevHarness:
+    idle_jev = None
     descriptor = AgentRuntimeDescriptor(
         "buddy-jev", "generationengine", "jev-one-writer", "graph"
     )
@@ -279,7 +280,7 @@ class BuildJevHarness:
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
             if driver._selection_intent is not None:
-                opening = asyncio.run(self._decide(adapter, driver))
+                opening = self._opening_decision(adapter, driver)
                 if opening is not None:
                     from application_state.agent_conversation.dialogue_projection import dialogue_messages
                     from .conversation_opening import dispatch as dispatch_capability
@@ -712,7 +713,19 @@ class BuildJevHarness:
             if adapter.fence is not None:
                 adapter.stop()
 
+    def _opening_decision(self, adapter, driver):
+        if self.idle_jev is None or self.decision_transport is not None:
+            return asyncio.run(self._decide(adapter, driver))
+        with self._decision(adapter, driver) as (dispatch, finish):
+            result = self.idle_jev.run(dispatch)
+            return asyncio.run(finish(result))
+
     async def _decide(self, adapter, driver):
+        with self._decision(adapter, driver) as (dispatch, finish):
+            return await finish(await dispatch(self.decision_transport))
+
+    @contextmanager
+    def _decision(self, adapter, driver):
         from .build_jev_writer_selection import WriterSelectionDriver
 
         self.failure_stage = "controller_prepare"
@@ -801,35 +814,41 @@ class BuildJevHarness:
             driver.claim_opening(prepared, plan)
 
         opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
-        client = decision_client(
-            authorize=authorize, record=record, select_context=select_context, opening=opening,
-            transport=self.decision_transport, trace=trace,
-            on_dispatch=dispatch_started,
-        )
-        started = time.perf_counter()
-        try:
-            self.failure_stage = "controller_dispatch"
-            preparation.enter_context(measure(prefix + "request_preparation"))
-            result = await client.decide(
-                DecisionRequest(
-                    provider=decision_policy.PROVIDER,
-                    model=decision_policy.MODEL,
-                    state=plan.state(),
-                    questions=tuple(
-                        BinaryDecisionQuestion(name=q.name, question=q.question)
-                        if q.kind == "binary"
-                        else ChoiceDecisionQuestion(
-                            name=q.name, question=q.question, options=q.options
-                        )
-                        for q in intent.questions
-                    ),
-                    max_transport_retries=0,
-                )
+
+        from .conversation_opening import selected
+
+        async def decide(transport):
+            client = decision_client(
+                authorize=authorize, record=record, select_context=select_context, opening=opening,
+                transport=transport, trace=trace,
+                on_dispatch=dispatch_started,
             )
-            from .conversation_opening import selected
+            try:
+                result = await client.decide(
+                    DecisionRequest(
+                        provider=decision_policy.PROVIDER,
+                        model=decision_policy.MODEL,
+                        state=plan.state(),
+                        questions=tuple(
+                            BinaryDecisionQuestion(name=q.name, question=q.question)
+                            if q.kind == "binary"
+                            else ChoiceDecisionQuestion(
+                                name=q.name, question=q.question, options=q.options
+                            )
+                            for q in intent.questions
+                        ),
+                        max_transport_retries=0,
+                    )
+                )
+                if not selected(result):
+                    observe_jev_sdk_result(trace, decision_attempt_id)
+                return result
+            finally:
+                await client.aclose()
+
+        async def finish(result):
             if selected(result):
                 return result
-            observe_jev_sdk_result(trace, decision_attempt_id)
             with measure_storage("build_controller_usage"):
                 self._observe(result, started, "controller")
             # Retain actual received bytes before a host gate can reject them.
@@ -960,6 +979,12 @@ class BuildJevHarness:
                     adapter.context_capture.observe({"kind": "failure", "phase": "delivery",
                         "code": "build_controller_decision_rejected"})
                 raise
+
+        started = time.perf_counter()
+        try:
+            self.failure_stage = "controller_dispatch"
+            preparation.enter_context(measure(prefix + "request_preparation"))
+            yield decide, finish
         except Exception as exc:
             # The APP admission gate refused before a durable turn/provider authorization.
             # Preserve that disposition through the SDK's dispatch-gate wrapper.
@@ -977,7 +1002,6 @@ class BuildJevHarness:
             raise
         finally:
             preparation.__exit__(*sys.exc_info())
-            await client.aclose()
 
     def _observe_settled_retrieval_round(self, dispatch, *, finished):
         if not finished:
