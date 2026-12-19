@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application_state.agent_conversation.lore_page_confirmation import LorePageConfirmation
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.service import reuse_turn_connection
+from apps.live_control_server.services.conversation_connection import turn_connection
 from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
@@ -2598,7 +2598,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             # Release before handing off to the worker, which authorizes again.
-            with _turn_connection(request):
+            with turn_connection(request):
                 _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
@@ -2627,14 +2627,8 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
 
 
-def _turn_connection(request: Request, *, history=False):
-    app = request.scope.get("app") if isinstance(request, Request) else getattr(request, "app", None)
-    slot = "idle_history_connection" if history else "idle_turn_connection"
-    return reuse_turn_connection(idle=getattr(getattr(app, "state", None), slot, None))
-
-
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
-    with _turn_connection(request):
+    with turn_connection(request):
         return _execute_turn_in_session(body, request)
 
 

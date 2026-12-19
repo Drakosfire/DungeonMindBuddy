@@ -467,13 +467,26 @@ async def resolve_hosted_build_insertion_ack(request: Request) -> str:
     return world.world_id
 
 
+def _check_chat_owner(request, subject, world_id, *, history=False):
+    # Open and release on the same pool thread. Preflight and execution
+    # must each authorize again, even when they borrow the same session.
+    from .conversation_connection import turn_connection
+
+    with turn_connection(request, history=history):
+        _require_world_owner(subject, world_id)
+
+
 async def resolve_hosted_conversation_world(request: Request) -> str:
     world_id = getattr(request.state, "hosted_route_world_id", None)
     if not world_id or (request.method == "GET" and await request.body()):
         raise _denied()
     if request.method == "POST" and request.query_params:
         raise _denied()
-    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    if (isinstance(request, Request) and request.method == "GET"
+            and request.url.path.endswith("/conversations/active/messages")):
+        await run_in_threadpool(_check_chat_owner, request, _hosted_subject(request), world_id, history=True)
+    else:
+        await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
     request.state.hosted_conversation_world = world_id
     return world_id
 
@@ -494,7 +507,7 @@ async def resolve_hosted_chat_turn(request: Request) -> str:
     if not isinstance(body.owner_scope, AgentTurnWorldOwner):
         raise _denied()
     world_id = body.owner_scope.world_id
-    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    await run_in_threadpool(_check_chat_owner, request, _hosted_subject(request), world_id)
     request.state.hosted_conversation_world = world_id
     return world_id
 

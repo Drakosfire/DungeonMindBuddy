@@ -1466,3 +1466,18 @@ on contention. Discard the runner on failure or unfinished tasks and close
 it at shutdown. Leave injected clients and other surfaces unchanged.
 Check real socket reuse, per-call denial, cookies, shutdown and production
 timing. Missing connection events alone cannot establish a speedup.
+
+### Reuse hosted sessions for middleware World checks
+
+On #7737 twenty signed-in Adventure sends including first use and a
+33-second pause had median/p95 ms of 549/685 to preparation cleared,
+791/996 to context, 1685/2368 to usable and 2045/2719 to saved. All
+traces opened with both scene facts cited once. Dispatch through upload
+took 96 and 114 ms on new connections and 1.75 ms median on 18 reuses.
+Jev used 90541/2720 tokens and the writer 75391/1040. Total cost unknown.
+
+HTTP entry to turn trace still took 44 ms median. Middleware ownership
+ran outside the session used by preflight and execution. Borrow the
+existing turn or history slot on the thread doing the first check.
+Keep each boundary independent and release before proceeding. Verify
+owner transfer, schema and grant changes, error disposal and live timing.
