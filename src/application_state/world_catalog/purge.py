@@ -168,7 +168,7 @@ def world_library_impacts(
                 WHERE w.world_id = ANY(%(ids)s) AND w.owner_subject = %(actor)s
                   AND (a.world_id IS NULL OR (a.creator_subject = %(actor)s AND a.revoked_at IS NULL
                        AND EXISTS (SELECT FROM workspace.hosted_world_creation_policy WHERE singleton AND enabled)))
-                  AND b.status = 'active' AND b.native_world_id <> ''
+                  AND b.status IN ('active', 'provisioning') AND b.native_world_id <> ''
                   AND b.native_world_id = btrim(b.native_world_id, %(trim)s)
                   AND NOT EXISTS (SELECT FROM workspace.world_access_grant WHERE world_id=w.world_id)
                   AND NOT EXISTS (SELECT FROM workspace.guest_release_pointer WHERE world_id=w.world_id)
