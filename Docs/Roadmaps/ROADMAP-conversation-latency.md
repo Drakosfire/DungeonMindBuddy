@@ -971,3 +971,29 @@ before handing out the connection and retain reset and replacement on
 failure. Check actual probe mode and transaction state, disconnected
 sessions, reset failures and independent history snapshots. Verify live
 Send and saved delivery separately. Expect small savings per reuse.
+
+### Read processing intent with the scheduled document
+
+On #7696 the first three Adventure sends reached context in 2229/929/1074
+ms and saved DOM in 4385/2084/7455 ms. On the third, reply capture spent
+427 ms in commits and 470 ms in SELECTs. Completion included 478 ms in
+turn decoding. Host counters were unavailable for that interval.
+
+Twenty subsequent repeats gave median/p95/max milliseconds from Send of
+579/612/823 to preparation cleared, 871/995/1198 to context, 1768/2150/2150
+to usable and 2102/2533/2533 to saved. All traces loaded and both facts
+were cited. Each repeat used the same two models and token counts as the
+previous sample. The first three used 24252 input and 564 output tokens
+combined. No price available. The earlier stall did not recur.
+
+At 100 ms sampling resolution, the slowest preparation overlapped 559 ms
+of Buddy and 396 ms of PostgreSQL CPU before Jev dispatch versus medians
+185 and 166 ms. Host steal was 3%. These container totals include other
+work. No CPU throttling. Periodic reader work remains one source of load.
+
+The reader already has the allocation-time processing requirement on the
+verified saved page. Use it, and read the operation in that repeatable-read
+snapshot before dispatch. Keep the advisory lease and fresh publication
+fences. Enrolled pages without a receipt must stay pending. Status reads
+do not need the operation. Compare database session counts over complete
+idle sweeps and check live Adventure delivery independently.

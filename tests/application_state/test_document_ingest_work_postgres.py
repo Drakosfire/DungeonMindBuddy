@@ -622,6 +622,28 @@ def _process(saved, revision, **overrides):
     })
 
 
+def test_enrolled_reader_requires_operation_in_saved_snapshot(application_state_dsn, monkeypatch, tmp_path):
+    from application_state.ingest import processing_operation
+    from apps.live_control_server.services import automatic_markdown_reader as reader
+
+    world, page = _page(enrolled=True)
+    saved, revision = _save(world, page, "A lantern hangs here.\n")
+    work = _process(_classify_lore(saved), revision)
+    seen = []
+
+    def missing(work_id, conn):
+        assert conn.execute("SHOW transaction_isolation").fetchone() == ("repeatable read",)
+        assert conn.execute("SHOW transaction_read_only").fetchone() == ("on",)
+        seen.append(work_id)
+        return None
+
+    monkeypatch.setattr(processing_operation, "get_operation", missing)
+    monkeypatch.setattr(reader, "_recover", lambda *_: pytest.fail("Enrolled work ran automatically"))
+    assert not reader.read_markdown_import(tmp_path, work)
+    assert seen == [work.work_id]
+    assert pending_document_work(automatic_reader_only=True) == [work]
+
+
 def test_enrolled_saves_and_restarts_require_fresh_intent(application_state_dsn):
     from application_state.errors import ApplicationStateConflictError
 

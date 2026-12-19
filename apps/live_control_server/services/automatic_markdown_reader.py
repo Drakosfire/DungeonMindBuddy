@@ -72,7 +72,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
     reader_input = current_markdown_reader_input(world_id, document_id)
     if reader_input is None:
         return {"state": "none"}
-    work, saved = reader_input
+    work, saved, _ = reader_input
     revision = saved.revision
     if work.is_recap:
         if root is None:
@@ -246,15 +246,12 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
         current = current_markdown_reader_input(work.world_id, work.source_id, pending=work)
         if current is None:
             return False
-        _, saved = current
-        from application_state.ingest.processing_operation import get_operation
-        operation = get_operation(work.work_id)
+        _, saved, operation = current
         if operation is not None:
             from graph_memory.extraction.processing_timing import worker_attempt
             with worker_attempt(operation):
                 return _process_reserved(root, work, saved, operation)
-        from application_state.ingest.document_work import requires_processing_intent
-        if requires_processing_intent(work.world_id, work.source_id):
+        if saved.require_processing_intent:
             return False
         revision = saved.revision
         if work.is_recap:
