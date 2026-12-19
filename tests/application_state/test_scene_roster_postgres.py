@@ -352,3 +352,32 @@ def test_receipts_prevent_lossy_downgrade(selected):
                 ).downgrade()
     finally:
         engine.dispose()
+
+
+def test_manual_and_roster_operations_cannot_reuse_each_others_keys(selected):
+    from application_state.combat_encounters import scene_templates
+    from application_state.combat_encounters.scene_template_types import (
+        CreateSceneTemplateRequest,
+    )
+
+    req = selected.selection
+    first = prepare(req)
+    second = followup(req, first)
+    reused = prepare(second)
+    assert reused.outcome == "reused"
+    manual = CreateSceneTemplateRequest(
+        operation_id=second.operation_id,
+        pin=req.pin.model_copy(update={"scene_id": "scene:bridge"}),
+        encounter={"title": "Bridge"},
+    )
+    for operation in (scene_templates.create, scene_templates.cancel):
+        with pytest.raises(ApplicationStateConflictError, match="roster preparation"):
+            operation(world_id=WORLD, request=manual)
+    assert prepare(second) == reused
+    for operation in (scene_templates.cancel, scene_templates.create):
+        separate = manual.model_copy(update={"operation_id": uuid4()})
+        operation(world_id=WORLD, request=separate)
+        with pytest.raises(
+            ApplicationStateConflictError, match="another encounter request"
+        ):
+            prepare(second.model_copy(update={"operation_id": separate.operation_id}))
