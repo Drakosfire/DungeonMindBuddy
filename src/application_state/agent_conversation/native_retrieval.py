@@ -61,6 +61,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -354,6 +355,15 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         surface_id=execution.policy.action.surface_id)
     from .native_execution import uses_build_source_observation
     from .native_context import NativePlayWorldPendingV1
+    draft_origin = getattr(parent, "draft_origin", None)
+    if draft_origin and (
+        execution.policy.action.surface_id != "world"
+        or type(receipt.native_query) is not NativePlayWorldPendingV1
+        or draft_origin != turn.provenance.surface_id
+        or execution.policy.action.intent.working_text is not None
+        or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])
+    ):
+        raise ValueError("Only the initial World decision may request the original draft")
     objective = getattr(parent, "revision_objective", None)
     if objective is not None:
         objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
@@ -528,13 +538,15 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
             result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
-    from .jev_retrieval_contract import selected_world_action
+    from .jev_retrieval_contract import selected_draft_origin, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability
     work = result.answers.get("requested_work")
     if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
         raise ValueError("Preview differs from the World opening")
     if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
+    if event.draft_origin != selected_draft_origin(parent, result):
+        raise ValueError("Draft request differs from the controller choice")
     if event.world_action != selected_world_action(parent, result):
         raise ValueError("World action differs from the controller choice")
     if event.revision_response != revision_response(parent, result):

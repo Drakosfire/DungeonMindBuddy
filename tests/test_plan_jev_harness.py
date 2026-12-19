@@ -256,7 +256,14 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "play", evidence, request)
 
 
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+@pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped"])
+def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
+    draft_offer = evidence in {"draft_read", "draft_skipped"}
     from types import SimpleNamespace
     from uuid import uuid4
     from application_state.agent_conversation.types import NativePlanQueryUnavailableV1
@@ -351,7 +358,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="No lookup. Say hello." if evidence in {"direct", "abandon"} else
+        message="What feels off in the selected paragraph?" if evidence == "draft_read" else
+                "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
                 "Can you clarify what you need from me?" if evidence == "clarify" else
                 "Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
                 "Add a section about dusk to this page." if evidence == "section" else
@@ -436,6 +444,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
                     key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
                 return httpx2.Response(200, request=req, json=answer)
+            if draft_offer:
+                assert set(body["questions"]) == {"requested_work"}
+                assert "read_current_draft" in body["questions"]["requested_work"]["criteria"]
+                if evidence == "draft_read":
+                    answer["answers"]["requested_work"].update(choice="read_current_draft",
+                        probabilities={k: float(k == "read_current_draft")
+                                       for k in body["questions"]["requested_work"]["criteria"]})
             if source:
                 assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
             if research and len(wire.calls) == len(preparations):
@@ -576,6 +591,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class Harness(play_jev_harness.WorldPiRuntime):
         def execute(self, adapter, **kwargs):
             wire.adapter = adapter
+            if draft_offer:
+                adapter.draft_reader = Mock(return_value=None)
             return super().execute(adapter, **kwargs)
 
     harness = Harness(decision_transport=decisions, writer_transport=wire,
@@ -936,6 +953,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert len(queries) == int(research) and len(wire.calls) == 1
     assert len(decisions.calls) == int(research) + (2 if source else 1)
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    if draft_offer:
+        selection, = [e for e in turn.graph_context_execution.events if e.kind == "native_retrieval_selected_v1"]
+        assert selection.draft_origin == (surface if evidence == "draft_read" else None)
+        assert selection.world_action is None
+        if evidence == "draft_skipped":
+            wire.adapter.draft_reader.assert_not_called()
     if evidence == "resume_claim":
         from application_state.errors import ApplicationStateIntegrityError
 
@@ -1500,6 +1523,32 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     from application_state.agent_conversation.jev_retrieval_contract import decode_selection
     from generationengine.types import ChoiceDecisionAnswer
     from tests.test_jev_retrieval_contract import result as typed_result
+    from application_state.agent_conversation.jev_retrieval_contract import selected_draft_origin
+    offered = parent.model_copy(update={"draft_origin": "plan"})
+    older = focus.model_copy(update={"correction": "private-old" * 150 + focus.correction,
+                                     "detail_replies": ("earlier-private" * 140,)})
+    bounded = prepare_decision(offered.model_copy(update={"revision_objective": older}))
+    reference = "Earlier revision offer. Use prior dialogue only for context. Choose unclear if ambiguous."
+    assert bounded.state == dict(surface="world", user_utterance="Do it.", pending_revision={
+        "offer": reference, "awaiting": "wording_detail"})
+    assert "private" not in bounded.model_dump_json() and focus.proposal.text not in bounded.model_dump_json()
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalDialogue
+    dialogue = (RetrievalDialogue(role="user", content=focus.correction),
+                RetrievalDialogue(role="assistant", content=focus.proposal.text))
+    visible = prepare_decision(offered.model_copy(update={"dialogue": dialogue}))
+    assert visible.state["pending_revision"] == {"offer": reference}
+    quoted = tuple(RetrievalDialogue(role=row.role, content=f'Quoted: "{row.content}"') for row in dialogue)
+    later = prepare_decision(offered.model_copy(update={"dialogue": dialogue + quoted}))
+    assert later.state["pending_revision"] == visible.state["pending_revision"]
+    assert visible.model_dump_json().count(focus.proposal.text) == 1
+    for relation in ("accept", "unclear", "new_topic"):
+        vote = typed_result(answers=dict(
+            requested_work=ChoiceDecisionAnswer(selected="read_current_draft"),
+            revision_reply=ChoiceDecisionAnswer(selected=relation, probabilities={
+                key: float(key == relation) for key in OPTIONS}),
+            revision_source=ChoiceDecisionAnswer(selected="original_account",
+                probabilities={"original_account": 1., "other_or_unclear": 0.})))
+        assert selected_draft_origin(offered, vote) == ("plan" if relation == "new_topic" else None)
     with pytest.raises(ValueError, match="Unknown reply"):
         decode_selection(parent, typed_result(answers=dict(
             operation=ChoiceDecisionAnswer(selected="finish_retrieval"),

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Read the current draft on demand.** On Build, Prep and Run, pair a general creative question with a critique of selected prose and a comparison to saved evidence. Verify one opening decision, zero initial draft bytes, and separate records for the requested read, successful capture and any subsequent effect. A request for context grants no edit authority. The [server harness](../tests/test_plan_jev_harness.py) exercises the opening decision and replay with synthetic votes. Live capture and creative quality require separate proof.
+
 Exercise the same saved Adventure with a place question, a paraphrase, a pronoun follow-up and a scene question. With editing unavailable, verify one Plan dispatch against the same revision and no edit capture. Check explicit changes separately.
 
 **Source-free Adventure append.** [Verify placement and replay](../tests/test_plan_jev_authoring.py) with conversation-only intent, no offered reads and an explicit finish vote. Expect two controller calls, one writer, one unapplied proposal and no calls on replay. Keep mixed Rules retrieval independent.
