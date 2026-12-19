@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services import hosted_auth
 from apps.live_control_server.services import rules_lookup as service
+from apps.live_control_server.services.rules_lawyer import Ask
 
 def require_rules_access(request: Request, world_id: str | None = None):
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
@@ -54,3 +55,17 @@ def get_books(request: Request, response: Response):
     except published_rules.Unavailable:
         raise HTTPException(503, detail="Rulebooks unavailable. Please try again.",
                             headers={"Cache-Control": "no-store"}) from None
+
+
+@router.post("/worlds/{world_id}/ask")
+def ask_book(world_id: str, request: Request, body: Ask):
+    from fastapi.responses import StreamingResponse
+    from starlette.concurrency import run_in_threadpool
+    from apps.live_control_server.services.rules_lawyer import events
+
+    if getattr(request.state, "guest_conversation_world", None) is not None:
+        raise HTTPException(403)
+    async def check():
+        await run_in_threadpool(require_rules_access, request, world_id)
+    return StreamingResponse(events(body, check), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

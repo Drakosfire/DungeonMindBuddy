@@ -23,3 +23,9 @@ Ask what happens if someone is shoved. Keep the subject of the previous question
 [Server #58](https://github.com/Drakosfire/DungeonMindServer/pull/58) owns the published manifest and hybrid search. Buddy uses the already configured private DungeonMind API origin and service key on the server. GET `/api/live/rules/books?world_id=…` lists books for an admitted owner. Newly published editions get default starter questions until tailored ones are available. No raw search endpoint or service credential goes to the browser.
 
 Buddy verifies each returned passage against the selected edition, text, page label and section. No page is inferred where one is missing. A stale edition requires a catalog refresh. An upstream failure must remain distinguishable from an empty search. The two limited pilot bundles remain separate from the published catalog and existing historical citations.
+
+## Explicit question boundary
+
+Toolbox Send explicitly requests a rulebook search. This read-only operation has no World action choice. Keep the World composer, its selected conversation and its pending work intact. The panel supplies a selected edition and up to three prior exchanges as untrusted context. Retrieve again for each question, keeping the current question separate from a supplemental search for earlier topics. Only the current passages can support the ruling.
+
+POST `/api/live/rules/worlds/{world_id}/ask` uses the existing owner check, fast discussion writer, stream observer and final SDK response verification. It returns newline-delimited progress, provisional prose and one terminal answer or failure. The writer sees short passage aliases. Buddy attaches only verified source identities to the accepted segments. A missing match yields an empty answer. An interruption discards provisional prose and leaves the question for deliberate retry. Never apply edits or append these tool lookups to the GM's World transcript.
