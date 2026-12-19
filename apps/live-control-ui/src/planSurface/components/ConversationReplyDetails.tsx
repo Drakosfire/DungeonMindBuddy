@@ -143,10 +143,16 @@ export function TraceFold({ children }: { children: ReactNode }) {
 }
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
-export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
-  id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
+export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
+  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
   load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
+  // Send retires observations several times. Wait for settlement unless
+  // the reader explicitly asks to inspect this reply during the request.
+  const [inspectDuringSend, setInspectDuringSend] = useState(false);
+  useLayoutEffect(() => {
+    if (!sending || !open) setInspectDuringSend(false);
+  }, [sending, open]);
   const details = useRef<HTMLDetailsElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
   useLayoutEffect(() => {
@@ -211,12 +217,14 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {!open && error && <p role="alert">{error}</p>}
     <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
+      if (next && sending) setInspectDuringSend(true);
       onOpenChange(next);
       if (next && !loaded && !busy && !error) inspect();
     }}>
     <summary>Trace</summary>
     <TraceFold>
-    <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
+    <div ref={strip} onClickCapture={() => sending && setInspectDuringSend(true)}
+      onKeyDownCapture={() => sending && setInspectDuringSend(true)} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
         tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
@@ -233,7 +241,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     </div>
     <TraceTabContext.Provider value={tab}>
       <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
-        <TraceVisible.Provider value={visible}>{children}</TraceVisible.Provider>
+        <TraceVisible.Provider value={visible && (!sending || inspectDuringSend)}>{children}</TraceVisible.Provider>
       </div>
     </TraceTabContext.Provider>
     {open && busy && <p role="status">Loading reply details…</p>}

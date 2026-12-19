@@ -283,3 +283,27 @@ it('polls offscreen while running and defers invalidated terminal reads', async 
   await act(async () => {})
   expect(load).toHaveBeenCalledTimes(count + 1)
 })
+
+it.each([false, true])('coalesces reads during Send unless the reader selects a tab (%s)', async interact => {
+  const load = vi.fn().mockResolvedValueOnce(response('old')).mockResolvedValue(response('fresh'))
+  const view = (sending: boolean) =>
+    <BuddyTurnInspection {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open sending={sending} onOpenChange={() => {}} loaded load={async () => {}}>
+        <Probe name="Debug" enabled />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>
+  const reader = render(view(false))
+  await screen.findByText('Debug: old')
+  reader.rerender(view(true))
+  await act(async () => { startReadWave() })
+  await act(async () => { startReadWave() })
+  expect(screen.getByText('Debug: loading')).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(1)
+  if (interact) {
+    fireEvent.click(screen.getByRole('tab', {name: 'Diagnostics'}))
+    await screen.findByText('Debug: fresh')
+  }
+  reader.rerender(view(false))
+  await screen.findByText('Debug: fresh')
+  expect(load).toHaveBeenCalledTimes(2)
+})
