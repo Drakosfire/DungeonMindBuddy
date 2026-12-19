@@ -1226,9 +1226,11 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
 
     dsn, _ = saved_work
     migration = import_module("application_state.migrations.versions.20261219_0262_world_saved_work_fence")
+    ingest = import_module("application_state.migrations.versions.20261219_0265_world_ingest")
     engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
     try:
         with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            ingest.downgrade()
             migration.downgrade()
             if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
                 db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
@@ -1237,6 +1239,7 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             db.exec_driver_sql("GRANT SELECT ON workspace.purge_operation, content.work_object TO dmb_app_runtime")
             db.exec_driver_sql("GRANT UPDATE (title) ON content.work_object TO dmb_app_runtime")
             migration.upgrade()
+            ingest.upgrade()
             db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
             assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
             db.rollback()
