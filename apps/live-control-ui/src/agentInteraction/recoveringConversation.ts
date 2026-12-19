@@ -12,6 +12,7 @@ type Pending = {
   unassigned?: boolean;
   candidate?: string;
   stop?: () => void;
+  wake?: () => void;
   read?: AbortController;
 };
 
@@ -65,7 +66,9 @@ export function createRecoveringConversation(account:string, world:string, curre
           const found = await readDiscussion(record.lookup,current,abort.signal);
           if (!found && record.lookup.baseline.expected_active_conversation_id===null
               && owner.pointer()?.expected_active_conversation_id===null
-              && (!record.unassigned || owner.snapshot().some(row=>row.observation==="queued" || row.observation==="held"))) {
+              && (!record.unassigned || owner.snapshot().some(row=>
+                row.observation==="queued" || row.observation==="held"
+                || (row.observation==="uncertain" && !pending.get(row.key)?.unassigned)))) {
             // An unseen outcome says nothing about reservations. Check the
             // exact empty destination too. Admission still compares its revision
             // under lock if a delayed first send or another tab wins the race.
@@ -122,8 +125,10 @@ export function createRecoveringConversation(account:string, world:string, curre
     if (record.stop) return;
     // observeRecovery may announce offline synchronously.
     record.stop = () => {};
-    record.stop = observeRecovery(() => inspect(key,record),
+    const schedule = observeRecovery(() => inspect(key,record),
       paused => owner.note(key,{recovery:paused ? "paused" : undefined}));
+    record.stop=schedule;
+    record.wake=schedule.resume;
   }
 
   owner.subscribe(() => {
@@ -171,6 +176,17 @@ export function createRecoveringConversation(account:string, world:string, curre
 
   return {
     ...owner,
+    accept(...args:Parameters<typeof owner.accept>) {
+      const key=owner.accept(...args);
+      // A new send can need the first assignment after background checks
+      // stopped. Resume exact reads without waiting for focus or manual retry.
+      if (key && owner.pointer()?.expected_active_conversation_id===null && live()) {
+        for (const row of owner.snapshot()) {
+          if (row.observation==="uncertain" && row.recovery==="paused") pending.get(row.key)?.wake?.();
+        }
+      }
+      return key;
+    },
     bind(thread:Thread) {
       if (!owner.bind(thread)) return false;
       resume(thread);
