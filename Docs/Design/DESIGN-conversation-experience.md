@@ -16,7 +16,7 @@ If delivery fails, distinguish text held locally, an uncertain dispatch and a ve
 
 ## Where the conversation belongs
 
-The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.
+[The shared World dock](DESIGN-unified-world-conversation.md#conversation-on-every-page) belongs on every signed-in Buddy page. The composer has one primary Send action. The surface may supply an active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.
 
 **Target experience under [Pi delivery](../Roadmaps/ROADMAP-conversation-experience.md#pi-and-cross-document-editing).** A GM can ask for an edit directly or accept one specific outstanding offer with “Do it.” If the revision and authorized source are clear, Buddy saves it without a second review, identifies the changed page and links to the passage. A request to preview stays a preview. If a real choice remains, name the competing sources or interpretations and ask one question in the transcript. Accept a selection, free text, a correction or a question in return. Keep the current page, unsent work, scroll position and active Run in place. Opening the saved result is optional.
 
@@ -25,7 +25,7 @@ The composer has one primary Send action. The surface supplies the active work o
 | Build | A source, authored page, or draft | Eligible signed-in discussion requests can show both retrieval and incremental answer text. Construction events can separately update a proposed object. |
 | Plan | The session preparation document and relevant selection | A streamed Ask can show retrieval. Answer prose arrives with the completed result or saved history. |
 | Play | The admitted run and its session context | A streamed question can show retrieval. The completed answer becomes readable through the terminal or history path. |
-| Home and Graph playground | World selection or graph exploration | Neither mounts a chat composer. The Index turn endpoint remains available to authorized API callers. |
+| Home and Graph playground | World selection or graph exploration | Current gap. Neither mounts the World composer yet. The complete-response Index endpoint remains available to authorized API callers. |
 | Hosted guest | No AI access | AI conversation is unavailable in guest sessions. |
 
 See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), and [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts).
