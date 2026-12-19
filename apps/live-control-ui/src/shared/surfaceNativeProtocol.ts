@@ -160,7 +160,7 @@ export function isSurfaceNativeCompletion(
   const sceneDialogue=q?.schema==='dmb_native_plan_graph_query_pending_v1'
     && membership===undefined && 'dialogue_sha256' in r.assembled_input
     && hash(r.assembled_input.dialogue_sha256) && r.assembled_input.dialogue_sha256!==emptyDialogueDigest
-    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer'].includes(row?.kind));
+    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer','proposal'].includes(row?.kind));
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
     && (sceneDialogue || v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer'));
@@ -178,7 +178,7 @@ export function isSurfaceNativeCompletion(
           ||q.source_kind==='session'&&s.kind==='session_summary'&&q.checkpoint_content_sha256!==work.play_basis.content_sha256)return false;
       }
       if(s.kind==='authored_excerpt'){if(blocks.has(s.block_handle))return false;blocks.add(s.block_handle);}authored=true;
-    } else if(s.kind==='proposal') {if(!exact(s,['kind','text','label'])||!['invented_idea','image_prompt'].includes(String(s.label)))return false;proposal=true;}
+    } else if(s.kind==='proposal') {if(!exact(s,['kind','text','label'])||(s.label!=='invented_idea'&&s.label!=='image_prompt'))return false;proposal=true;}
     else if(s.kind==='limitation') {if(!exact(s,['kind','text','code','question_phrase'])||!['missing_requested_details','partial_retrieval','unresolved_conflict'].includes(String(s.code))||!(s.question_phrase===null||text(s.question_phrase)))return false;partial=true;}
     else if(work.surface_id==='build'&&s.kind==='statblock_pdf_claim') {
       if(!exact(s,['kind','text','scope','assertion_id','evidence_ref_id'])
