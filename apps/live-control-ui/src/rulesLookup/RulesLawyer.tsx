@@ -10,6 +10,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
   const preference=JSON.stringify(['lawyer-book',owner,world]);
   const [books,setBooks]=useState<Book[]>();
   const [edition,setEdition]=useState('');
+  const refresh=useRef<{book:string;draft:string}|null>(null);
   const [retry,setRetry]=useState(0);
   const [error,setError]=useState(false);
   const [expired,setExpired]=useState(false);
@@ -26,7 +27,14 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
       if(request.signal.aborted)return;
       let last=null;
       try {last=localStorage.getItem(preference)} catch { /* optional */ }
-      setEdition((rows.find(b=>b.edition===last)??rows[0])?.edition??'');
+      const replacement=rows.find(b=>b.book===refresh.current?.book);
+      if(replacement && refresh.current){
+        const key=preference+replacement.edition;
+        try {sessionStorage.setItem(key,JSON.stringify({...restore(key),draft:refresh.current.draft}))}
+        catch {setError(true);return}
+        refresh.current=null;
+      }
+      setEdition((replacement??rows.find(b=>b.edition===last)??rows[0])?.edition??'');
       setBooks(rows);
     }).catch(()=>{if(!request.signal.aborted)setError(true)});
     return ()=>request.abort();
@@ -46,7 +54,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
         }}>{books?.map(b=><option key={b.edition} value={b.edition}>{b.title}</option>)}</select>
       </label>
       <Discussion key={edition} world={world} book={selected} storageKey={preference+edition}
-        reload={()=>{setBooks(undefined);setRetry(r=>r+1)}}/>
+        reload={draft=>{refresh.current={book:selected.book,draft};setBooks(undefined);setRetry(r=>r+1)}}/>
     </>}
   </section>;
 }
@@ -60,7 +68,7 @@ function restore(key:string):{turns:Turn[];draft:string}{
   return {turns:[],draft:''};
 }
 
-function Discussion({world,book,storageKey,reload}:{world:string;book:Book;storageKey:string;reload:()=>void}) {
+function Discussion({world,book,storageKey,reload}:{world:string;book:Book;storageKey:string;reload:(draft:string)=>void}) {
   const [{turns,draft},setThread]=useState(()=>restore(storageKey));
   const [pending,setPending]=useState('');
   const [prose,setProse]=useState('');
@@ -83,7 +91,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
 
   async function send(){
     const question=draft.trim();
-    if(!question||active.current)return;
+    if(!question||active.current||error==='changed')return;
     const controller=new AbortController();
     active.current=controller;
     following.current=true;
@@ -125,7 +133,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
         setThread({turns,draft:q});input.current?.focus();
       }}>{q}</button>)}
     </div>}
-    {error&&<p role="alert">{error==='changed'?<>This edition changed. <button onClick={reload}>Reload books</button></>:
+    {error&&<p role="alert">{error==='changed'?<>This edition changed. <button onClick={()=>reload(draft)}>Reload books</button></>:
       'The answer couldn’t be verified. Your question is here to try again.'}</p>}
     {storageError&&<p role="alert">This browser couldn’t remember this conversation.</p>}
     <form onSubmit={e=>{e.preventDefault();void send()}}>
@@ -136,7 +144,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
       <button className="lawyer-send" aria-label="Send" title="Send" disabled={!!pending||!draft.trim()||error==='changed'}>↑</button>
     </form>
     <div className="lawyer-footer">
-      <span role="status">{pending?'':turns.length?'Answer ready':'Enter to send · Shift+Enter for a new line'}</span>
+      <span role="status">{pending||error?'':turns.length?(turns.at(-1)?.answer.segments.length?'Answer ready':'No matching evidence'):'Enter to send · Shift+Enter for a new line'}</span>
       {turns.length>0&&<button disabled={!!pending} onClick={()=>{setThread({turns:[],draft});input.current?.focus()}}>Clear chat</button>}
     </div>
   </>;

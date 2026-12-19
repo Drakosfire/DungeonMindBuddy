@@ -67,3 +67,17 @@ it('requires a bound final and rejects interrupted or changed editions',async()=
   await expect(read({...answer,passages:[]})).rejects.toThrow('Invalid');
   await expect(read({kind:'changed'})).rejects.toBeInstanceOf(StaleBook);
 });
+it('requires refresh on stale editions and carries the unsent question into the replacement only',async()=>{
+  vi.mocked(askBook).mockRejectedValueOnce(new StaleBook());
+  open();
+  fireEvent.click(await screen.findByText('Ask A'));
+  fireEvent.click(screen.getByLabelText('Send'));
+  await screen.findByRole('alert');
+  fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter'});
+  expect(askBook).toHaveBeenCalledOnce();
+  vi.mocked(booksFor).mockResolvedValue([books[1],{...books[0],edition:'e'.repeat(64)}]);
+  fireEvent.click(screen.getByText('Reload books'));
+  expect(await screen.findByRole('textbox')).toHaveValue('Ask A');
+  expect(screen.getByRole('combobox')).toHaveValue('e'.repeat(64));
+  expect(askBook).toHaveBeenCalledOnce();
+});
