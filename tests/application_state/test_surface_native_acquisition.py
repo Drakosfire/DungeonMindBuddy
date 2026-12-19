@@ -1557,7 +1557,8 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
     assert inherited.run(independent).closed
 
 
-def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("fail", [False, True])
+def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(application_state_dsn, monkeypatch, fail):
     from application_state.agent_conversation import service
 
     idle = service.IdleTurnConnection()
@@ -1574,6 +1575,8 @@ def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(applica
             if "validate_turn_row" in str(query):
                 probes.append(conn)
                 assert execute("SHOW transaction_read_only").fetchone() == ("on",)
+                if fail:
+                    raise RuntimeError("probe failed")
             return execute(query, *args, **kwargs)
 
         monkeypatch.setattr(conn, "execute", check)
@@ -1581,6 +1584,14 @@ def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(applica
 
     monkeypatch.setattr(service, "connect", track)
     try:
+        if fail:
+            with pytest.raises(RuntimeError, match="probe failed"):
+                idle.warm_admission()
+            assert opened[0].closed
+            with service.reuse_turn_connection(idle=idle), service._turn_write() as conn:
+                assert conn is opened[1]
+                assert conn.execute("SELECT 1").fetchone() == (1,)
+            return
         idle.warm_admission()
         idle.warm_admission()
         assert probes == opened and len(probes) == 2
