@@ -188,7 +188,7 @@ def _owner_resolver(body: AgentTurnRequest) -> Mapping[str, Any] | None:
 
 
 def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None) -> AgentTurnResolvedWork:
-    locator = body.primary_work
+    locator = body.origin_work.work if body.origin_work else body.primary_work
     if (locator is None or locator.kind != "build" or body.surface.surface_id != "build"
         or owner is None or owner.get("kind") != "world" or not owner.get("id")):
         raise AgentTurnServiceError("Build requires a verified World source", code="build_source_unavailable", status_code=403)
@@ -235,7 +235,8 @@ def _work_resolver(
     body: AgentTurnRequest,
     owner: Mapping[str, Any] | None,
 ) -> AgentTurnResolvedWork | None:
-    locator = body.primary_work
+    origin = body.origin_work
+    locator = origin.work if origin else body.primary_work
     if locator is None:
         return None
     if locator.kind == "build":
@@ -243,6 +244,7 @@ def _work_resolver(
     if locator.kind == "run" and body.surface.surface_id == "play":
         if owner is None or owner.get("kind") != "world" or not owner.get("id"):
             raise AgentTurnServiceError("A Play Run requires a verified World.", code="world_owner_unverified", status_code=403)
+        target = origin.play_target if origin else body.play_target
         try:
             if locator.play_content_basis is None:
                 raise WorldPlaySurfaceContextError("Refresh Play to bind the saved session content before asking Buddy")
@@ -250,7 +252,7 @@ def _work_resolver(
                 root=_managed_world_root(), world_id=str(owner["id"]),
                 run_id=locator.object_id, run_revision=locator.expected_revision,
                 content_basis=locator.play_content_basis,
-                inspected_scene_id=body.play_target.inspected_scene_id if body.play_target else None,
+                inspected_scene_id=target.inspected_scene_id if target else None,
             )
         except (WorldPlaySurfaceContextError, WorkspaceDocumentRegistryError, WorldContainerRegistryError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, WorldPlaySurfaceContextError) else "The exact saved Play session is unavailable"
@@ -260,7 +262,7 @@ def _work_resolver(
             changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
             world_id=str(owner["id"]), surface_context=context,
             play_context_receipt=receipt,
-            session_evidence=playing_session_evidence(str(owner["id"]),receipt),
+            session_evidence=None if origin else playing_session_evidence(str(owner["id"]),receipt),
         )
     if locator.kind != "plan":
         raise AgentTurnServiceError(
@@ -330,7 +332,7 @@ def _work_resolver(
             world_id=committed.world_id,
             content_basis=content_basis,
             plan_markdown=committed.markdown,
-            session_evidence=None if defer_plan_sources(body) else _planning_session_evidence(body, owner),
+            session_evidence=None if origin or defer_plan_sources(body) else _planning_session_evidence(body, owner),
         )
     try:
         record = get_workspace_document(repo_root(), locator.object_id)

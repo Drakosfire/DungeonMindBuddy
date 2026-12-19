@@ -113,7 +113,11 @@ The opening includes the current message and at most three complete recent pairs
 
 The replacement host copies optional `origin_work` coordinates at Send. Build supplies the saved page revision and digest. Prep supplies its verified snapshot and any matching playable focus. Run supplies its admitted edition and focus. A missing or stale registration may omit the coordinates. The discussion keeps `primary_work` absent and can proceed with a locked editor. The recovery key retains only the original surface and instance alongside the thread coordinates.
 
-The World intent fingerprint binds the coordinates to the original submission. They confer no access, evidence or permission to edit. The mounted queue test crosses four saved revisions during a reply. `test_world_discussion_pins_origin_without_reading_it` checks durable identity, changed-revision rejection, no work resolution, no source preparation and no exposure to either model. Selection and authorized reads of the pinned work remain a separate integration step.
+The World intent fingerprint binds these coordinates to the original submission. They confer no access, evidence or permission to edit. The mounted queue test crosses four saved revisions during a reply. Jev can select `read_saved_work` or `read_saved_work_and_source` on the same opening as discussion and draft use. That decision has no saved content, document IDs or revision data.
+
+The [reader](../../apps/live_control_server/services/discussion_origin_read.py) checks live World access around the original domain lookup. It validates the saved revision and digest, honors Plan focus and distinguishes a Run's inspected scene from its active scene. The writer gets up to 8,000 characters of projected prose and a truncation flag. A stale or unavailable read cannot substitute another target. The authorization record binds the excerpt or its absence to the original intent. Recovery of an interrupted writer rechecks access and reuses its frozen input.
+
+[Durable cases](../../tests/test_plan_jev_harness.py) cover direct answers, saved reads, stale work, combined source reads and interruption on all three registrations using controlled domain snapshots and simulated providers. Independent World evidence retains its citation path. This excerpt supplies discussion context only. Exact clickable passage citations for the focused work and live selection quality remain open.
 
 ### C3 · Mixed creative history
 

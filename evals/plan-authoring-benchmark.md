@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Read the saved work in focus.** Run the [World discussion cases](../tests/test_plan_jev_harness.py) from Build, Prep and Run. Contrast a creative question, a question about the focused saved passage, a critique of unsaved prose and a comparison with other World evidence. Inspect the single opening decision, actual reader calls, emitted writer context and effects. Require no editor read for saved-only questions, no additional session or corpus read for the focused passage, and no automatic edit. A stale revision must leave the independent part answerable. Replay after writer interruption must retain the originally authorized excerpt. Count live selection, answer quality and clickable passage evidence separately.
+
 **Read the current draft on demand.** On Build, Prep and Run, pair a general creative question with a critique of selected prose and a comparison to saved evidence. Verify one opening decision, zero initial draft bytes, and separate records for the requested read, successful capture and any subsequent effect. A request for context grants no edit authority. The [server harness](../tests/test_plan_jev_harness.py) exercises the opening decision and replay with synthetic votes. Live capture and creative quality require separate proof.
 
 Exercise the same saved Adventure with a place question, a paraphrase, a pronoun follow-up and a scene question. With editing unavailable, verify one Plan dispatch against the same revision and no edit capture. Check explicit changes separately.
