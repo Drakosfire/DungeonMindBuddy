@@ -7,6 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
+| [Conversation first](ROADMAP-conversation-first.md) | Proposed. One shared conversation module, uninterrupted intake and creative qualification across Build, Prep and Run. |
 | [Conversation latency](ROADMAP-conversation-latency.md) | Active. Restore trace inspection and measure desktop Send through visible preparation and reply delivery. |
 | [Adventure conversation parity](ROADMAP-adventure-conversation.md) | Start with composer and answer parity. Verify live before retrieval, authoring and session continuity. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |
@@ -30,7 +31,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Domain references
 
-[Think with me](ROADMAP-think-with-me.md) covers creative session preparation, paired experiments and transfer checks. Proposed design, no scores yet.
+[Think with me](ROADMAP-think-with-me.md) covers creative session preparation, paired experiments and transfer checks. See the [recorded results](../../evals/think_with_me/results-2026-12-19.md).
 
 - [World architecture](../Design/ARCHITECTURE-campaign-supergraph.md) defines World Supergraph authority. The [continuity spine record](../Design/STATUS-world-graph-continuity-spine.md) preserves the earlier read/write sequence.
 - [Application-state architecture](../Design/ARCHITECTURE-application-state-layer.md) defines recovery and storage boundaries. The [application-state roadmap](ROADMAP-application-state.md) records its initial delivery sequence.

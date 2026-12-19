@@ -2,6 +2,8 @@
 
 Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
 
+[Conversation first](ROADMAP-conversation-first.md) uses these assessments to qualify the shared conversation module.
+
 **Decision.** Can a GM explore ideas, check campaign facts and develop a playable encounter in one Buddy conversation without repeatedly correcting the assistant or leaving the workspace? A good answer should help the GM decide something. Sometimes a short acknowledgment is the entire job.
 
 [Benchmark](../../evals/think_with_me/README.md) · [Scoring](../../evals/think_with_me/assessment.md) · [Experiment record](../../evals/think_with_me/run.md)
