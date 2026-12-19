@@ -68,3 +68,41 @@ Eight shared gate tests and six admission tests passed. The authoring suite on s
 ## Stop and revisit the diagnosis
 
 Stop tuning edit intent wording after E1 and this experiment. Inspect how to express the requested destination once, separate from the content being discussed. Reuse that decision for placement without granting permission from the presence of a saved card. Preserve direct UI actions and the domain owner's authorization checks. Before another product experiment, verify the distinction between a GM correcting fictional facts, asking for text in chat and explicitly changing a card. Require the correction to survive reload without any reservation. Keep the missing ledger lookup and citation reopening as separate problems.
+
+## Opening choice diagnostic after the failed wording changes
+
+**Reject.** Adding explicit conversational choices corrected four of eight wrong writing selections in a fresh paired replay. Four remained. A connected-page check regressed. Both arms also classified A04 as conversation only despite the request to check notes. A single work selection still needs better evidence of destination before it can replace the current routing.
+
+### Why removing the second decision alone is unsafe
+
+The full control initially selected writing on seven chat turns. Placement corrected A01 and A05. The previous candidate initially selected writing on eight chat turns and corrected seven. These are observed choices, not proof that removing placement would commit changes. [The decision contract](../../Docs/Design/DESIGN-jev-first-pi.md#decision-contract) calls for one vote on established intent. The measurements rule out simply trusting the first choice as it stands.
+
+### Frozen test
+
+Use the full control above and [registration 612c816b](https://github.com/Drakosfire/DungeonOverMind/pull/150) under `buddy-think-work-options`. Take the first controller request from each turn's scope observation. Preserve the actual prefix including prior replies. Every control SDK body matched its retained digest. Add six independent destination checks using the same initial state with only a fresh user message. Keep these separate from the development denominator.
+
+Leave the original question, all five choices, source decision and state intact. Append only these three options in order. Count each as discussion when assessing destination. This diagnostic does not dispatch subsequent actions.
+
+| Option | Description |
+| --- | --- |
+| chat_ideas | Develop possibilities, compare alternatives or design an element of the fiction with the author in conversation. |
+| chat_draft | Compose usable text for the author to read in the conversation. |
+| chat_direction | The author is establishing or changing the creative direction in conversation, including what to keep, discard or leave undecided. |
+
+Prepare all 52 requests with denied dispatch. Pin the wire for each actual call. Interleave versions, alternating the first arm starting with control in B01–B10, A01–A10, P1–P6 order. Completed receipt SHA-256 `3acc610f26a0aa23c408bfcaa5d59f24b3c3d008a34aa983bb363e2fb8caec9e`.
+
+| Check | Initial control | Expanded choices |
+| --- | --- | --- |
+| A05, A06, A09, B02 | Write | Chat |
+| A01, A02, B01, B06 | Write | Write |
+| Other eleven discussion turns | Chat | Chat |
+| B10 | Write | Write |
+| P1–P4, insert before a note, qualified insertion, replace an opening sentence, conditional consultation | Write | Write |
+| P5, request a connected lighthouse page | Connected review | Clarification |
+| P6, change a different existing page | Different destination | Different destination |
+
+The fresh control also misrouted A09 compared with the saved control. Destination accuracy was 12/20 and 16/20, respectively. Extra destination checks were 6/6 and 5/6. Only P5 changed source choice, from saved page to conversation. Neither version proves that the right sources would be retrieved or the answer useful. No ordinary product replay, blind reply comparison, holdout or GM credit is warranted.
+
+Both arms requested and returned jev-1.14.0 on 26 calls without retries. Control used 27,748 input and 2,668 output tokens. Candidate used 30,114 input and 3,344 output tokens. Cache split and price unavailable. Median SDK latency moved from 259 to 245.5 ms. A01, B05, B09, B10 and P2 exceeded 20% latency growth. Each received 91 more input tokens and returned 26 or 27 more output tokens from the expanded choice set. B05 rose most, from 218 to 439 ms. Single samples cannot isolate service variability.
+
+Keep the original product. The recurrent errors include creating something fictional and altering the fictional situation. The next design question is whether the user wants an artifact changed at all. Avoid using a creative job label or available editor as permission. Separate that question from selecting placement. Investigate missing evidence acquisition before experimenting with evidence reuse.
