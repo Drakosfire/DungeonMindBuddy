@@ -3588,6 +3588,27 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_writer_proof=producer_proof,plan_authoring_reservation=authoring_reservation)
 
+    def authorize_plan_intent_with_prompt(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorization, producer_proof, trace_id, prompt, authorized):
+        from .context_trace_store import append_opening_prompt_locked
+        from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+        if (type(authorization) is not NativePlanAuthorScopeAuthorizedV1
+                or authorization.intent_opening is not True or authorization.sequence != 0
+                or authorization.provider_attempt_id != prompt.provider_attempt_id
+                or len(producer_proof["request_json"].encode()) != prompt.payload_utf8_bytes):
+            raise ApplicationStateValidationError("Plan intent prompt differs from its opening")
+        with _execution_append_transaction(lambda _: nullcontext(),
+                validate_transaction=self._validate_transaction) as conn:
+            turn, fresh = self._append_graph_execution_event(world_id, conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                event=authorization, duplicate_key="provider_attempt_id",
+                plan_jev_input_proof=producer_proof, _connection=conn)
+            if not fresh:
+                raise ApplicationStateConflictError("Plan intent authorization is already committed")
+            trace = append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized)
+        return turn, fresh, trace
+
     def authorize_plan_jev_provider(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorization, producer_proof):
         from .types import PlanJevProviderAuthorizedV1

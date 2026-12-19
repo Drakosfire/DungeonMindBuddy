@@ -1842,6 +1842,7 @@ class _ClaimFence:
                ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1 | RulesLedgerRecordV1]:
         phase_name = {
             "authorize_provider_attempt_v2": "first_jev_provider_authorization_append",
+            "authorize_plan_intent_with_prompt": "first_jev_provider_authorization_append",
             "authorize_build_opening_with_prompt": "first_jev_provider_authorization_append",
             "authorize_pending_build_opening_with_prompt": "first_jev_provider_authorization_append",
             "record_provider_outcome": "first_jev_provider_outcome_append",
@@ -2066,7 +2067,7 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"claim_capability", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"authorize_plan_intent_with_prompt", "claim_capability", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages", "read_plan_saved_pages_with_passages",
                                    "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result

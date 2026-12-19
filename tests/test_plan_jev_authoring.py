@@ -2082,6 +2082,31 @@ def _shared_plan_authoring_case(
     contextual = bool(author_scope_calls)
     requested_first = first_intent or semantic_intent or routing
     author_scope_calls = 1 if requested_first in {"discuss", "clarify"} else author_scope_calls + 1
+    if failure == "intent_trace":
+        from application_state.agent_conversation import context_trace_store
+        from application_state.errors import ApplicationStateConflictError
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+        original = context_trace_store.append_opening_prompt_locked
+        attempted = []
+
+        def fail_after_save(conn, turn, *args):
+            trace = original(conn, turn, *args)
+            assert [item.kind for item in trace.observations][-2:] == ["prompt_reference", "provider_call"]
+            attempted.append(turn.turn_id)
+            raise ApplicationStateConflictError("forced trace rollback")
+
+        monkeypatch.setattr(context_trace_store, "append_opening_prompt_locked", fail_after_save)
+        with pytest.raises(AgentTurnServiceError):
+            execute_agent_turn(plan_adapter.request, **kwargs)
+        assert not decisions.calls and not writer.calls
+        turn_id, = attempted
+        service = kwargs["conversation_service"]
+        turn = service.inspect_turn(world_id=capture.world_id, turn_id=turn_id)
+        assert not turn.graph_context_execution.events
+        trace, = service.list_context_trace_attempts(world_id=capture.world_id, turn_id=turn_id)
+        assert not any(item.kind == "prompt_reference" for item in trace.observations)
+        return
     if routing is not None:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         from application_state.plan_action_dialogue.repository import get_authoring_for_turn
@@ -2372,6 +2397,11 @@ def test_source_free_append_requires_empty_offer_and_retained_intent():
         assert not can_finish_source_free_edit(parent.model_copy(update=change), (event,))
     needed = observation.model_copy(update={"source_use": "source_needed"})
     assert not can_finish_source_free_edit(parent, (event.model_copy(update={"scope_observation": needed}),))
+
+
+def test_source_free_append_rolls_back_failed_intent_trace(plan_adapter, tmp_path, monkeypatch):
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
+                                failure="intent_trace", source_free_append=True)
 
 
 def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
