@@ -941,7 +941,8 @@ class DiscussionOriginWorkV1(StrictModel):
     def validate_origin(self, surface: str):
         if {"build": "build", "plan": "plan", "play": "run"}.get(surface) != self.work.kind:
             raise ValueError("Saved origin belongs to another surface")
-        if self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip():
+        if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
+                or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
         if self.playable_target is not None and self.work.kind != "plan":
             raise ValueError("Playable focus requires an Adventure")

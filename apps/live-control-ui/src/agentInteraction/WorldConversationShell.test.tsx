@@ -4,7 +4,7 @@ import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
-import {RegisteredWorldConversation,WorldPlanConversationRegistration,
+import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
@@ -719,10 +719,10 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   expect(requests).toHaveLength(2);
 });
 
-function SavedBuild({revision}:{revision:number}) {
+function SavedBuild({revision,documentId="bridge"}:{revision:number;documentId?:string}) {
   const worldId=scope.world;
-  const source=useMemo(()=>({worldId,documentId:"bridge",revision,contentSha256:"a".repeat(64),
-    surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,revision]);
+  const source=useMemo(()=>({worldId,documentId,revision,contentSha256:"a".repeat(64),
+    surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,documentId,revision]);
   usePublishWorldBuildConversation(source);
   return null;
 }
@@ -747,6 +747,33 @@ function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
         savedDirty pageReady={false} saveInFlight/>}
   </WorldWorkspaceLayout></StrictMode>;
 }
+
+it("requires a fresh workspace registration after an account switch in the same World",async()=>{
+  const host=(key:string)=><WorldAgentConversationProvider worldId={scope.world}>
+    <SavedBuild key={key} revision={3}/>
+    <RegisteredWorldConversation worldId={scope.world} surface="build"/>
+  </WorldAgentConversationProvider>;
+  const view=render(host("first"));
+  scope.subject="next-gm";
+  view.rerender(host("first"));
+  send("Where could we go?");
+  await screen.findByText("Reply 1");
+  expect(requests[0].origin_work).toBeUndefined();
+  view.rerender(host("second"));
+  send("What is here?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].origin_work?.work.object_id).toBe("bridge");
+});
+
+it.each(["bad\u0000id","bad\ud800id"])("omits malformed saved IDs without losing Send (%#)",async documentId=>{
+  render(<WorldAgentConversationProvider worldId={scope.world}>
+    <SavedBuild revision={3} documentId={documentId}/>
+    <RegisteredWorldConversation worldId={scope.world} surface="build"/>
+  </WorldAgentConversationProvider>);
+  send("Make up a traveler.");
+  await screen.findByText("Reply 1");
+  expect(requests[0].origin_work).toBeUndefined();
+});
 
 it("pins saved origins at Send across queued workspace and revision changes without reading content",async()=>{
   let release!:()=>void;

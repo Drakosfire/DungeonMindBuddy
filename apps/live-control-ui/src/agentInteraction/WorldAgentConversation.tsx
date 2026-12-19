@@ -49,7 +49,7 @@ type SceneDraft = {
   watchExcerpt:NonNullable<ReadWorkingTarget["watchExcerpt"]>;
 };
 type SceneRegistration = Registration<PlaySceneEditBridge> & {discussion?: SceneDraft};
-interface Registration<T> { token: symbol; value: T; unavailableReason?: string | null }
+interface Registration<T> { account?:string|null; token: symbol; value: T; unavailableReason?: string | null }
 
 interface WorldConversationRegistry {
   worldId: string | null;
@@ -60,12 +60,12 @@ interface WorldConversationRegistry {
   unregisterSceneEditor: (token: symbol) => void;
   plan: Registration<WorldPlanAgentConversationProps> | null;
   build: Registration<BuildConversationRegistration> | null;
-  registerBuild: (token: symbol, value: BuildConversationRegistration) => void;
+  registerBuild: (token: symbol, value: BuildConversationRegistration, account?:string|null) => void;
   unregisterBuild: (token: symbol) => void;
   play: Registration<AdmittedWorldPlayConversationContext | null> | null;
-  registerPlan: (token: symbol, value: WorldPlanAgentConversationProps) => void;
+  registerPlan: (token: symbol, value: WorldPlanAgentConversationProps, account?:string|null) => void;
   unregisterPlan: (token: symbol) => void;
-  registerPlay: (token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason?: string | null) => void;
+  registerPlay: (token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason?: string | null, account?:string|null) => void;
   unregisterPlay: (token: symbol) => void;
   composerDrafts: Record<string, string>;
   composerDraftWarning: string | null;
@@ -90,7 +90,7 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
   const [plan, setPlan] = useState<Registration<WorldPlanAgentConversationProps> | null>(null);
   const [build, setBuild] = useState<Registration<BuildConversationRegistration> | null>(null);
-  const registerBuild = useCallback((token: symbol, value: BuildConversationRegistration) => setBuild({ token, value }), []);
+  const registerBuild = useCallback((token: symbol, value: BuildConversationRegistration, account?:string|null) => setBuild({ token, value, account }), []);
   const unregisterBuild = useCallback((token: symbol) => setBuild(current => current?.token === token ? null : current), []);
   const [play, setPlay] = useState<Registration<AdmittedWorldPlayConversationContext | null> | null>(null);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(worldId);
@@ -98,14 +98,22 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const requestOwner = useConversationRequestOwner();
   const [pendingTurn, setPendingTurn] = useState<{ surface: "plan" | "play" | "build"; turnId: string } | null>(null);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
-  const registerPlan = useCallback((token: symbol, value: WorldPlanAgentConversationProps) => setPlan({ token, value }), []);
+  const registerPlan = useCallback((token: symbol, value: WorldPlanAgentConversationProps, account?:string|null) => setPlan({ token, value, account }), []);
   const unregisterPlan = useCallback((token: symbol) => setPlan((current) => current?.token === token ? null : current), []);
-  const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null) => setPlay({ token, value, unavailableReason }), []);
+  const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null, account?:string|null) => setPlay({ token, value, unavailableReason, account }), []);
   const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
   const value = useMemo(() => ({ worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay,
     composerDrafts, setComposerDrafts, composerDraftWarning, history, setHistory, requestOwner, pendingTurn, setPendingTurn, historyRefreshNonce, setHistoryRefreshNonce }),
   [worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
   return <Registry.Provider value={value}>{children}</Registry.Provider>;
+}
+
+// A surviving workspace must never acquire a different account's authority.
+// The World shell mounts a fresh workspace on account admission.
+function useRegistrationAccount() {
+  const auth=useHostedAuthStatus();
+  const [account]=useState(()=>conversationAccount(auth.status,auth.subject));
+  return account;
 }
 
 /** Optional because isolated Plan tests mount the component without the App shell. */
@@ -114,11 +122,12 @@ export function useWorldAgentConversationState(): WorldConversationRegistry | nu
 export function WorldPlanConversationRegistration(props: WorldPlanAgentConversationProps) {
   const registry = useContext(Registry);
   const token = useRef(Symbol("world-plan-conversation"));
+  const account=useRegistrationAccount();
   useLayoutEffect(() => {
     if (!registry || registry.worldId !== props.worldId) return;
-    registry.registerPlan(token.current, props);
+    registry.registerPlan(token.current, props, account);
     return () => registry.unregisterPlan(token.current);
-  }, [registry?.registerPlan, registry?.unregisterPlan, registry?.worldId, props]);
+  }, [registry?.registerPlan, registry?.unregisterPlan, account, registry?.worldId, props]);
   return registry ? null : <WorldPlanAgentConversation {...props} />;
 }
 
@@ -126,6 +135,7 @@ export function WorldPlanConversationRegistration(props: WorldPlanAgentConversat
 export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null): void {
   const registry = useContext(Registry);
   const token = useRef(Symbol("world-play-conversation"));
+  const account=useRegistrationAccount();
   const worldId = context?.worldId ?? null;
   const runId = context?.runId ?? null;
   const parentPlanId = context?.parentPlanId ?? null;
@@ -141,20 +151,21 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   const inspectedSceneId = context?.inspectedSceneId ?? null;
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerPlay(token.current, context, unavailableReason);
+    registry.registerPlay(token.current, context, unavailableReason, account);
     return () => registry.unregisterPlay(token.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, unavailableReason]);
+  }, [registry?.registerPlay, registry?.unregisterPlay, account, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, unavailableReason]);
 }
 
 export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null, readWorkingTarget?: ReadWorkingTarget, localDraftKey?: string) {
   const registry = useContext(Registry);
   const token = useRef(Symbol("world-build-conversation"));
+  const account=useRegistrationAccount();
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerBuild(token.current, { savedSource: context, presentationHosts, composeBridge, readWorkingTarget, localDraftKey });
+    registry.registerBuild(token.current, { savedSource: context, presentationHosts, composeBridge, readWorkingTarget, localDraftKey }, account);
     return () => registry.unregisterBuild(token.current);
-  }, [registry?.registerBuild, registry?.unregisterBuild, context, presentationHosts, composeBridge, readWorkingTarget, localDraftKey]);
+  }, [registry?.registerBuild, registry?.unregisterBuild, account, context, presentationHosts, composeBridge, readWorkingTarget, localDraftKey]);
 }
 
 export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discussion?:SceneDraft): void {
@@ -168,7 +179,8 @@ export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discu
 }
 
 const positiveRevision = (n:number) => Number.isSafeInteger(n) && n>0;
-const savedId = (id:string) => typeof id==="string" && id.length>0 && id.length<=128 && id.trim()===id;
+const savedId = (id:string) => typeof id==="string" && id.length>0 && id.length<=128 && id.trim()===id
+  && !/[\u0000\ud800-\udfff]/u.test(id);
 const digest = (value:string) => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
 const marker = (id:string,kind:string) => typeof id==="string" && id.startsWith(kind+":")
   && /^(beat|scene|choice|option):[a-z0-9][a-z0-9._-]{0,127}$/.test(id);
@@ -213,9 +225,9 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const registry = useContext(Registry);
   const auth = useHostedAuthStatus();
   const sameWorld = typeof binding === "string" && registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
-  const plan = sameWorld && surface === "plan" ? registry.plan?.value : undefined;
-  const build = sameWorld && surface === "build" ? registry.build?.value : undefined;
-  const play = sameWorld && surface === "play" ? registry.play?.value : undefined;
+  const plan = sameWorld && surface === "plan" && registry.plan?.account===account ? registry.plan.value : undefined;
+  const build = sameWorld && surface === "build" && registry.build?.account===account ? registry.build.value : undefined;
+  const play = sameWorld && surface === "play" && registry.play?.account===account ? registry.play.value : undefined;
   const scene = play && !registry?.play?.unavailableReason ? registry?.sceneEditor?.discussion : undefined;
   const source = plan?.worldId === world ? plan.readWorkingTarget : build?.readWorkingTarget;
   const activeScene = scene && scene.account === account && play && play.worldId === world && scene.worldId === world
