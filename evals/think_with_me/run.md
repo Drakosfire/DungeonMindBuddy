@@ -24,3 +24,11 @@ Keep raw traces, before/after state, source versions, individual blind reviews, 
 - Report wins, ties, losses, GM corrections, external transfers, provider calls, repeated reads, total tokens, billed cost if known and median visible latency with sample counts.
 - Explain the earliest difference, strongest counterexample and any regression.
 - Decide to reject, investigate, qualify for transfer or recommend promotion. Record reviewer, rollback reference, next question and evidence that would change the decision.
+
+## Private replay
+
+From the Buddy checkout run `python -m evals.think_with_me.scorecard captures.json reviews.json > private-report.json` in a private workspace. Each input maps case IDs to normalized observations or adopted reviews as consumed by score.py. Preserve the original evidence and its provenance separately. The input digest identifies the normalized data. It cannot authenticate a capture or establish reviewer independence.
+
+Include optional numeric measurements on each observation. Use visible_ms from send to rendered reply, provider_calls and tokens including retries, billed_usd only for known charges, repeated_reads for redundant reads of the same source version within the turn, gm_corrections for unscripted repairs and external_transfers for switches to another tool. Omit unknowns. Observed values sum available samples except visible_ms which reports their median. Check samples against expected before interpreting a total.
+
+Call regressions(control, candidate) on two reports after independently confirming matched settings and provenance. The token and latency flags require complete measurements for their respective metrics. Inspect every incomplete turn, including failures with evidence gaps. Apply the roadmap decision rule separately with the predeclared target and blind votes. Keep the JSON private because it includes review rationale and identifiers.
