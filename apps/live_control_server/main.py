@@ -149,6 +149,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     WORLD_LOOKUP_PATH,
     WORLD_INITIALIZE_GRAPH_PATH,
     hosted_owner_collection,
+    hosted_owner_inventory,
     hosted_owner_creation,
     resolve_hosted_build_pdf_world,
     resolve_hosted_saved_artwork,
@@ -247,6 +248,7 @@ def _load_graph_preview_router():
 
 HOSTED_WORLD_COLLECTION_AUTHORIZERS = {
     ("GET", WORLD_COLLECTION_PATH): hosted_owner_collection,
+    ("POST", f"{WORLD_COLLECTION_PATH}/inventory"): hosted_owner_inventory,
     ("POST", WORLD_COLLECTION_PATH): hosted_owner_creation,
 }
 

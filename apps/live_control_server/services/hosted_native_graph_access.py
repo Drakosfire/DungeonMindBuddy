@@ -1544,6 +1544,29 @@ async def hosted_owner_collection(request: Request) -> dict:
     return {"owner_listing": True}
 
 
+async def hosted_owner_inventory(request: Request) -> dict:
+    """Authenticate the collection. Only the scoped inventory query may resolve IDs."""
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/inventory" or request.query_params:
+        raise _denied()
+    return {"owner_inventory": True}
+
+
+def read_owner_inventory(request: Request, world_ids: list[str]):
+    from application_state.world_catalog.purge import world_library_impacts
+
+    if getattr(request.state, "hosted_world_collection", None) != {"owner_inventory": True}:
+        raise _denied()
+    subject = _hosted_subject(request)
+    try:
+        allowed = _owner_world_candidates(subject)
+        return world_library_impacts(
+            actor_subject=subject, world_ids=[key for key in world_ids if key in allowed],
+        )
+    except Exception:
+        raise _unavailable() from None
+
+
 async def hosted_owner_creation(request: Request) -> dict:
     """Authorize only the exact owner-create entry point, not a World selector."""
     _hosted_subject(request)
