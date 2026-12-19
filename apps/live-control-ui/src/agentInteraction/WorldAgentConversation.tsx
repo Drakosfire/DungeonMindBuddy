@@ -1,3 +1,4 @@
+import {WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
 import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
@@ -222,19 +223,26 @@ export function useDiscussionOrigin(surface:Origin["surface"], account:string, w
     ? "build:" + (build?.savedSource?.documentId ?? build?.localDraftKey ?? "unavailable")
     : surface === "plan" ? "plan:" + (plan?.documentId ?? plan?.localPlanDraftKey ?? "unsaved")
     : play?.parentPlanId ? "plan:" + play.parentPlanId : "play:" + (play?.runId ?? "unadmitted");
-  return {origin,draftReader,draftKey};
+  return {account,world,origin,draftReader,draftKey};
 }
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {
-  surface: WorldConversationSurface;
+  surface: WorldConversationSurface | WorkspaceBinding;
   worldId: string | null;
   worldName?: string;
 }) {
   const registry = useContext(Registry);
+  const auth = useHostedAuthStatus();
   if (!worldId || !registry || registry.worldId !== worldId) return null;
+  if (typeof surface !== "string") {
+    const account = conversationAccount(auth.status,auth.subject);
+    if (!account || guestBuildActive() || surface.world !== worldId || surface.account !== account) return null;
+    return <WorldConversationSession key={JSON.stringify([account,worldId])}
+      account={account} world={worldId} workspace={surface}/>;
+  }
   return <ScopedWorldConversation key={worldId} surface={surface} worldId={worldId}
     worldName={worldName} registry={registry} />;
 }

@@ -118,3 +118,9 @@ The mounted test composer carries one optional revision-bound reader per queued 
 ### C3 · Surface draft readers
 
 The shared test host uses useDiscussionOrigin against the World registry. The composer queues an opaque instance and optional reader. Build and Prep reuse the registered working target. Play binds the displayed inline editor to its admitted Run, revision and scene and never captures the whole Run. Navigation, selection changes and editor updates retire old readers. Missing or locked editors leave intake available. Production host cutover and saved work routing remain pending.
+
+### C2 · World host session
+
+[WorldAgentConversation](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) accepts a scoped registration and mounts the [shared session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) in the integration harness. Account and World own its lifetime. Changing workspaces preserves pending delivery. The session loads the active pointer and transcript without requesting Build retry metadata. Recovery uses exact reads for retained keys and bounded, read-only refresh for unfinished history without a key. Invalid pages cannot bind the thread. A stale history row and its recovered answer share one turn identity.
+
+[Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) exercise three origins, absent and failing readers, navigation during delivery, failed scope checks and remount after a lost acknowledgment with simulated transport. They establish no live model result. Production still passes surface names to the legacy dock pending C4. Fourth-workspace protocol identity, thread switching, richer saved results and live qualification remain open.
