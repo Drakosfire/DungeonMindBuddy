@@ -1,3 +1,4 @@
+import {AdventureToolboxAction} from '../shared/AdventureToolboxAction';
 import {COMBAT_TOOL, COMBAT_PROJECTION} from '../combat/combatProjection';
 import {RULES_LAWYER_TOOL} from './rulesLookupProjection';
 import {fireEvent,render,screen} from '@testing-library/react';
@@ -51,10 +52,10 @@ function EncounterPublisher() {
   const {registerProjectionCatalog,openTool} = useAgentInteraction();
   useEffect(()=>registerProjectionCatalog({projectionId:'combat',surfaceId:'play',kind:'tool',preferredSize:'wide',
     requiredBindingIds:[],render:()=> <input aria-label="Pending damage"/>}),[registerProjectionCatalog]);
-  return <><button onClick={()=>openTool('combat')}>Start combat</button><LegacyProjectionHostAdapter/></>;
+  return <><AdventureToolboxAction/><button onClick={()=>openTool('combat')}>Start combat</button><LegacyProjectionHostAdapter/></>;
 }
 
-it('returns to the same Play encounter and scroll container after a ruling',async()=>{
+it.each(['Escape','Toolbox'])('returns to the same Play encounter after a ruling via %s',async method=>{
   render(<AgentInteractionProvider><EncounterPublisher/></AgentInteractionProvider>);
   fireEvent.click(screen.getByText('Start combat'));
   const input = await screen.findByLabelText('Pending damage');
@@ -64,7 +65,9 @@ it('returns to the same Play encounter and scroll container after a ruling',asyn
   fireEvent.click(screen.getByRole('button',{name:'Rules Lawyer'}));
   expect(await screen.findByRole('region',{name:'Rules body'})).toBeVisible();
   expect(input).not.toBeVisible();
-  fireEvent.keyDown(document,{key:'Escape'});
+  if (method === 'Escape') fireEvent.keyDown(document,{key:'Escape'});
+  else fireEvent.click(screen.getByRole('button',{name:'Toolbox'}));
+  expect(screen.getByRole('button',{name:'Rules Lawyer'})).toHaveFocus();
   expect(await screen.findByRole('textbox',{name:'Pending damage'})).toBe(input);
   expect(input).toHaveValue('28');
   expect(panel.scrollTop).toBe(174);

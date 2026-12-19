@@ -304,18 +304,10 @@ export function LegacyProjectionHostAdapter() {
     return {};
   }, [policy]);
 
-  // A Play ruling temporarily covers the current encounter in the same drawer.
-  // Resolve it again through the current lease so retired tools cannot survive.
-  const playKey = policy.kind === "native-published" && policy.publication.surfaceId === "play"
-    ? policy.publication.identity.instanceKey : null;
-  const [covered, setCovered] = useState<{owner:string; tool:NonNullable<typeof active>} | null>(null);
-  const lookup = active?.kind === "tool" && active.key === "rules-lookup";
-  useEffect(() => {
-    if (!lookup || playKey !== covered?.owner) setCovered(null);
-  }, [lookup, playKey, covered]);
-  const retained = lookup && covered && covered.owner === playKey
-    ? resolveProjectionCatalog({projectionId: covered.tool.key, active: covered.tool, bindings: runtimeBindings})
-    : null;
+  const covered = active?.retained?.projection;
+  const retained = covered ? resolveProjectionCatalog({
+    projectionId: covered.key, active: covered, bindings: runtimeBindings,
+  }) : null;
   const onNavigate = useCallback(
     (itemId: string) => {
       if (policy.kind === "legacy-plan-or-ingest") {
@@ -328,14 +320,12 @@ export function LegacyProjectionHostAdapter() {
             entry.id === itemId
             || (entry.activation.kind === "projection" && entry.activation.projectionId === itemId),
         );
-        if (tool && openTool(tool.id) && playKey && active?.kind === "tool" && active.key === "combat" && tool.id === "rules-lookup") {
-          setCovered({owner:playKey, tool:active});
-        }
+        if (tool) openTool(tool.id);
         return;
       }
       openTool(itemId);
     },
-    [openTool, openToolFromNav, policy, active, playKey],
+    [openTool, openToolFromNav, policy],
   );
 
   if (policy.kind === "none") {
@@ -382,7 +372,7 @@ export function LegacyProjectionHostAdapter() {
         body={body}
         retainedBody={retained?.status === "ready" ? retained.body : undefined}
         onNavigate={onNavigate}
-        onClose={retained?.status === "ready" ? () => { if (!openTool("combat")) close(); } : close}
+        onClose={close}
         onExpand={expandContent}
         placement={
           policy.kind === "legacy-plan-or-ingest" && policy.config.id === "ingest"

@@ -56,6 +56,7 @@ export function ProjectionHost({
   const drawerClass = projectionDrawerClass(active?.size);
   const toolsNavRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const launchFocusRef = useRef<HTMLElement | null>(null);
   const rootClass = [
     "surface-projection-host",
@@ -89,6 +90,17 @@ export function ProjectionHost({
   }, [isOpen]);
 
   useEffect(() => {
+    if (active?.retained) {
+      returnFocus.current = toolsNavRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ?? null;
+    }
+    const launcher = returnFocus.current;
+    if (launcher && !active?.retained) {
+      returnFocus.current = null;
+      if (isOpen && launcher.isConnected && launcher.getAttribute("aria-pressed") === "false") {
+        launcher.focus({preventScroll:true});
+        return;
+      }
+    }
     if (!isOpen || (activeToolId && toolsNavRef.current?.contains(document.activeElement))) return;
     closeButtonRef.current?.focus();
   }, [isOpen, active?.key, activeToolId]);
