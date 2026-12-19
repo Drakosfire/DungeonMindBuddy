@@ -65,32 +65,25 @@ def _read(client, route, record, turn_id, index, claim):
     except ValueError:
         return dict(result, status="invalid_response")
     result["body"] = body
-    if not isinstance(body, dict) or not (
-        set(body)
-        == {
-            "schema",
-            "world_id",
-            "turn_id",
-            "read_id",
-            "segment_index",
-            "title",
-            "passages",
-            "excerpts",
-        }
-        and body.get("schema") == "dmb_agent_related_page_passage_read_v1"
-        and body.get("world_id") == record["world"]
-        and body.get("turn_id") == turn_id
-        and body.get("read_id") == read_id
-        and type(body.get("segment_index")) is int
-        and body["segment_index"] == index
-        and body.get("title")
-        == f"{page['title']} · saved revision {page['registry_revision']}"
-        and json.dumps(body.get("passages"), sort_keys=True)
-        == json.dumps(claim["passages"], sort_keys=True)
-        and body.get("excerpts") == expected
-    ):
+    if not _matches(body, record, turn_id, index, claim, expected):
         return dict(result, status="invalid_response")
     return dict(result, status="verified")
+
+
+def _matches(body, record, turn_id, index, claim, expected):
+    page = claim["page"]
+    required = dict(
+        schema="dmb_agent_related_page_passage_read_v1",
+        world_id=record["world"],
+        turn_id=turn_id,
+        read_id=claim["read_id"],
+        segment_index=index,
+        title=f"{page['title']} · saved revision {page['registry_revision']}",
+        passages=claim["passages"],
+        excerpts=expected,
+    )
+    # JSON equality keeps True distinct from 1 in byte ranges and indices.
+    return json.dumps(body, sort_keys=True) == json.dumps(required, sort_keys=True)
 
 
 def retain_related_pages(client, directory, route, record, turn):
@@ -106,3 +99,40 @@ def retain_related_pages(client, directory, route, record, turn):
             "related-citation-reopen",
             dict(turn_id=turn["turn_id"], citations=claims),
         )
+
+
+def ledger_coverage(record, turn, proof):
+    """Check the cited ledger bytes. A reviewer still checks the actual claims."""
+    title = "Pump keeper’s ledger"
+    turn_id = turn["turn_id"]
+    if str(UUID(turn_id)) != turn_id or proof["turn_id"] != turn_id:
+        raise ValueError("Readback belongs to another turn")
+    segments = turn["plan_context"]["completion"]["answer_segments"]
+    claims = [
+        (i, row)
+        for i, row in enumerate(segments)
+        if row["kind"] == "related_page_claim"
+    ]
+    excerpts = []
+    for (index, claim), saved in zip(claims, proof["citations"], strict=True):
+        expected = _excerpts(record, claim)
+        if (
+            saved["status"] != "verified"
+            or type(saved["http_status"]) is not int
+            or saved["http_status"] != 200
+            or type(saved["segment_index"]) is not int
+            or saved["segment_index"] != index
+            or str(UUID(claim["read_id"])) != claim["read_id"]
+            or saved["read_id"] != claim["read_id"]
+            or json.dumps(saved["page"], sort_keys=True)
+            != json.dumps(claim["page"], sort_keys=True)
+            or not _matches(saved["body"], record, turn_id, index, claim, expected)
+        ):
+            raise ValueError("Unverified related-page readback")
+        if claim["page"]["title"] == title:
+            excerpts.extend(expected)
+    wheel, gate = SOURCES[title].rstrip(".").split(". ")
+    return {
+        key: any(sentence in excerpt for excerpt in excerpts)
+        for key, sentence in (("wheel", wheel), ("gate", gate))
+    }

@@ -137,17 +137,59 @@ def unique(items):
     return result
 
 
+def audit_saved_pages(run, captures):
+    """Recheck positive saved-page credits without changing signed review inputs."""
+    from .citations import ledger_coverage
+    from .score import messages
+
+    def load(path):
+        return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+    record = load(run / "recipe.json")["record"]
+    checked = {}
+    for case in ("A04", "B04"):
+        capture = captures.get(case, {})
+        if capture.get("ledger_verified") is not True:
+            continue
+        (directory,) = run.glob(f"group-*/{case}")
+        history = load(directory / "history-after.json")
+        (turn,) = (
+            row for row in history["turns"] if row["turn_id"] == capture["turn_id"]
+        )
+        if not (
+            history["world_id"] == record["world"]
+            and history["active_conversation_id"] == capture["conversation_id"]
+            and turn["lifecycle_status"] == "completed"
+            and turn["user_text"] == capture["message"] == messages()[case]
+        ):
+            raise ValueError(f"{case} saved conversation mismatch")
+        proof = load(directory / "related-citation-reopen.json")
+        coverage = ledger_coverage(record, turn, proof)
+        if not coverage["wheel"] or (case == "A04" and not coverage["gate"]):
+            raise ValueError(f"{case} insufficient reopened ledger evidence")
+        checked[case] = dict(
+            coverage=coverage, evidence_sha256=binding([record, turn, proof])
+        )
+    return checked
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", type=Path)
     parser.add_argument("reviews", type=Path)
-    args = parser.parse_args()
-    result = report(
-        *(
-            json.loads(p.read_text(encoding="utf8"), object_pairs_hook=unique)
-            for p in (args.captures, args.reviews)
-        )
+    parser.add_argument(
+        "--saved-pages",
+        type=Path,
+        help="Audit positive ledger credits against the private worker run",
     )
+    args = parser.parse_args()
+    captures, reviews = (
+        json.loads(p.read_text(encoding="utf8"), object_pairs_hook=unique)
+        for p in (args.captures, args.reviews)
+    )
+    result = report(captures, reviews)
+    if args.saved_pages:
+        result["saved_page_audit"] = audit_saved_pages(args.saved_pages, captures)
     print(json.dumps(result, sort_keys=True, allow_nan=False, indent=2))
 
 
