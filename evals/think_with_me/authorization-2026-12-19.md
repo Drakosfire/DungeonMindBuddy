@@ -304,3 +304,58 @@ from the repository with paths to each arm. Verify input digests in order.
 3c525347e89a25332a05870ed0c111e8f5a6465ee600d65ec9e18bb031dbc963
 98204204bb1cc487ed31aff0525c694ce5cc7cb816fdaf2c6d8c44eb97f060d3
 ```
+
+## Reject replacing the opening selector
+
+A confidence cutoff cannot separate the observed correct and incorrect
+write choices. The original explicit insertion probe P1 received 0.80
+confidence. The source replay control selected a page write for A02 at
+0.86, when the GM was deciding how the fiction should work. Even two
+successive write selections preceded six unsolicited proposals in the
+source candidate. Removing the second decision alone would also have
+lost the discussion outcomes rescued at A01 and A05.
+
+**Capability diagnostic.** Use [registration ef448803](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+on the original authorization control. Compare one Jev opening with one
+structured reasoning request per case. Do not run either result through
+placement or execute a write. Replay B01–B10 then A01–A10, the six
+destination probes from the expanded choices diagnostic and the six
+source probes above, numbered P7–P12 here. Alternate first arm starting
+with the candidate. Verify denied SDK preparation before dispatch. All
+20 original control request hashes matched. For all 32 pairs the decoded
+state, question instructions and option descriptions were identical.
+The reasoning request used a JSON enum per question in the Responses API.
+The model, transport and output encoding therefore vary together.
+
+| Opening work decision | Jev | Reasoning model |
+| --- | --- | --- |
+| Correct development destinations | 12/20 | 15/20 |
+| Incorrect writes on B02, A05 and A09 | 3 | 0 |
+| Incorrect writes on B01, B06, A01, A02 and A06 | 5 | 5 |
+| Requested B10 write | Correct | Correct |
+| Additional destinations | 12/12 | 12/12 |
+
+Both missed A04. B04 changed from source needed to saved page only,
+both acceptable for a named ledger. P5 changed from saved page only to
+conversation only while retaining connected review. The other source
+choices matched. No lookup or delivery was measured. Retain the existing
+runtime. Do not tune a cutoff or promote a controller swap. The failures
+survive a change in selector. That leaves open whether the action menu
+itself conflates creating content for a Plan with authorizing a change
+to the saved card. A future design must distinguish these before
+reservation while keeping placement downstream of one intent decision.
+
+| Requested and returned model | Calls | Input | Output | Median SDK ms |
+| --- | ---: | ---: | ---: | ---: |
+| jev-1.14.0 | 32 | 32,291 | 3,281 | 248 |
+| gpt-6-luna | 32 | 24,098 | 2,849 | 888 |
+
+All 32 candidate calls exceeded 20% latency growth. Nine also exceeded
+20% output growth (A01, A02, A04, B06, B07, B10, P4, P5, P8). Each
+produced only 23 or 24 non-reasoning tokens plus 101–222 reasoning
+tokens. Reasoning accounted for 2,101 tokens overall. No retries.
+Jev cache split unavailable, reasoning model cached input zero, no
+reported prices. Timing includes different SDK paths and cannot isolate
+model compute. No full replay, transfer, GM use or release credit.
+
+Completed receipt SHA-256 `942210142e18f697d1fa0617cfab104ab3bbc66c34fc58efdb647e0617a4434a`.
