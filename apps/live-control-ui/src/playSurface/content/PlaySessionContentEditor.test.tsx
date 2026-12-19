@@ -1,3 +1,4 @@
+import { WorldAgentConversationProvider, usePublishWorldPlayConversation, useDiscussionOrigin } from "../../agentInteraction/WorldAgentConversation";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { webcrypto } from "node:crypto";
 import { act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
@@ -151,6 +152,40 @@ describe("Inline Play card editor", () => {
     act(() => { tiptap.commands.insertContentAt(end, " Mist rises."); });
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
       expect.any(String), expect.objectContaining({ markdown: expect.stringContaining("> [!READ-ALOUD]\n> The road to Edge was narrow. Mist rises.") })));
+  });
+
+  it("reads only the displayed unsaved scene and retires it when Run context disappears", async () => {
+    let registration!:ReturnType<typeof useDiscussionOrigin>;
+    function Probe({admitted}:{admitted:boolean}) {
+      usePublishWorldPlayConversation(admitted ? {worldId:"world",runId:identity.runId,runRevision:1,
+        sceneId:"scene:gate",beatId:null,surfaceInstanceId:"run"} : null);
+      registration = useDiscussionOrigin("play","local","world");
+      return null;
+    }
+    const markdown = content.markdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->\n### Hall\n\nOther scene.\n";
+    const rich = {...content,markdown,content_sha256:await contentSha256(markdown)};
+    const view = (admitted:boolean) => <WorldAgentConversationProvider worldId="world">
+      <InlineEditor content={rich}/><Probe admitted={admitted}/>
+    </WorldAgentConversationProvider>;
+    const host = render(view(true));
+    await userEvent.click(screen.getByText("Read scene"));
+    await screen.findByRole("textbox",{name:"Scene text"});
+    expect(registration.draftReader).toBeUndefined();
+    const node = screen.getByTestId("play-session-copy-visual").querySelector(".ProseMirror");
+    const editor = (node as HTMLElement & {editor:import("@tiptap/core").Editor}).editor;
+    act(() => { editor.commands.insertContentAt(editor.state.doc.content.size-1," New clue."); });
+    const original = registration.draftReader!;
+    expect(original.read()?.text).toBe("Original prose. New clue.");
+    act(() => { editor.commands.setTextSelection({from:1,to:9}); });
+    expect(original.read()).toBeNull();
+    const selected = registration.draftReader!;
+    expect(selected.read()?.selection).toBe("Original");
+    host.rerender(view(false));
+    expect(selected.read()).toBeNull();
+    expect(registration.draftReader).toBeUndefined();
+    expect(original.read()).toBeNull();
+    host.rerender(view(true));
+    expect(original.read()).toBeNull();
   });
 
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {

@@ -114,3 +114,7 @@ Signed-in clients with an origin reader can opt in with X-Buddy-Draft-Stream on 
 ### C3 · Shared composer draft registration
 
 The mounted test composer carries one optional revision-bound reader per queued key, separate from the transcript and recovery record. Intake never calls it. The signed-in stream can request one read before reply text. Verify the original registration before and after reading and again at dispatch. A stale or failed editor supplies no text. Ignore mismatched or repeated requests. Reply failure cannot replay the user message. Production surface registration remains pending.
+
+### C3 · Surface draft readers
+
+The shared test host uses useDiscussionOrigin against the World registry. The composer queues an opaque instance and optional reader. Build and Prep reuse the registered working target. Play binds the displayed inline editor to its admitted Run, revision and scene and never captures the whole Run. Navigation, selection changes and editor updates retire old readers. Missing or locked editors leave intake available. Production host cutover and saved work routing remain pending.

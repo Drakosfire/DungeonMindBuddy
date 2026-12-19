@@ -46,7 +46,7 @@ export type Delivery = Readonly<{
 export type Submit = (delivery: Delivery, signal: AbortSignal, preview: (text: string) => void) => Promise<SavedReply>;
 
 // randomUUID is unavailable in some local HTTP workspaces.
-function clientKey(): string {
+export function clientKey(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;

@@ -1,4 +1,6 @@
-import type {ReadWorkingTarget} from "./workingTarget";
+import {clientKey, type DraftReader, type Origin} from "./conversationController";
+import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
+import {useHostedAuthStatus} from "../auth/HostedAuthGate";
 import { useConversationRequestOwner } from './useConversationRequestOwner';
 import { useConversationComposerDrafts } from "./conversationComposerDrafts";
 import type { PlaySceneEditBridge } from "../playSurface/agentEdit/playSceneEditBridge";
@@ -40,14 +42,20 @@ export interface SavedWorldBuildConversationContext {
 
 interface BuildConversationRegistration { localDraftKey?: string; readWorkingTarget?: ReadWorkingTarget; savedSource: SavedWorldBuildConversationContext | null; composeBridge?: BuildComposeBridge | null; presentationHosts?: PlanConversationPresentationHosts }
 
+type SceneDraft = {
+  worldId:string; runId:string; revision:number; sceneId:string;
+  read:DraftReader["read"];
+  watchExcerpt:NonNullable<ReadWorkingTarget["watchExcerpt"]>;
+};
+type SceneRegistration = Registration<PlaySceneEditBridge> & {discussion?: SceneDraft};
 interface Registration<T> { token: symbol; value: T; unavailableReason?: string | null }
 
 interface WorldConversationRegistry {
   worldId: string | null;
   controllerRequested: boolean;
   requestController: () => void;
-  sceneEditor: Registration<PlaySceneEditBridge> | null;
-  registerSceneEditor: (token: symbol, bridge: PlaySceneEditBridge) => void;
+  sceneEditor: SceneRegistration | null;
+  registerSceneEditor: (token: symbol, bridge: PlaySceneEditBridge, discussion?:SceneDraft) => void;
   unregisterSceneEditor: (token: symbol) => void;
   plan: Registration<WorldPlanAgentConversationProps> | null;
   build: Registration<BuildConversationRegistration> | null;
@@ -76,8 +84,8 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const [controllerWorld, setControllerWorld] = useState<string | null>(null);
   const controllerRequested = worldId !== null && controllerWorld === worldId;
   const requestController = useCallback(() => setControllerWorld(worldId), [worldId]);
-  const [sceneEditor, setSceneEditor] = useState<Registration<PlaySceneEditBridge> | null>(null);
-  const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge) => setSceneEditor({ token, value }), []);
+  const [sceneEditor, setSceneEditor] = useState<SceneRegistration | null>(null);
+  const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge, discussion?:SceneDraft) => setSceneEditor({ token, value, discussion }), []);
   const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
   const [plan, setPlan] = useState<Registration<WorldPlanAgentConversationProps> | null>(null);
   const [build, setBuild] = useState<Registration<BuildConversationRegistration> | null>(null);
@@ -148,14 +156,67 @@ export function usePublishWorldBuildConversation(context: SavedWorldBuildConvers
   }, [registry?.registerBuild, registry?.unregisterBuild, context, presentationHosts, composeBridge, readWorkingTarget, localDraftKey]);
 }
 
-export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge): void {
+export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discussion?:SceneDraft): void {
   const registry = useContext(Registry);
   const token = useRef(Symbol("play-scene-editor"));
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerSceneEditor(token.current, bridge);
+    registry.registerSceneEditor(token.current, bridge, discussion);
     return () => registry.unregisterSceneEditor(token.current);
-  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge]);
+  }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, discussion]);
+}
+
+/** The composer binds a capability, never a snapshot, to the queued message. */
+export function useDiscussionOrigin(surface:Origin["surface"], account:string, world:string) {
+  const registry = useContext(Registry);
+  const auth = useHostedAuthStatus();
+  const sameWorld = registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
+  const plan = sameWorld && surface === "plan" ? registry.plan?.value : undefined;
+  const build = sameWorld && surface === "build" ? registry.build?.value : undefined;
+  const play = sameWorld && surface === "play" ? registry.play?.value : undefined;
+  const scene = play && !registry?.play?.unavailableReason ? registry?.sceneEditor?.discussion : undefined;
+  const source = plan?.worldId === world ? plan.readWorkingTarget : build?.readWorkingTarget;
+  const activeScene = scene && play && play.worldId === world && scene.worldId === world
+    && scene.runId === play.runId && scene.revision === play.runRevision
+    && scene.sceneId === (play.inspectedSceneId ?? play.sceneId) ? scene : undefined;
+  const instance = plan?.surfaceInstanceId ?? build?.savedSource?.surfaceInstanceId
+    ?? build?.localDraftKey ?? play?.surfaceInstanceId;
+  const origin = useMemo(() => ({surface,instance:clientKey()}), [surface,account,world,instance]);
+  const [generation, refresh] = useState(0);
+  const live = useRef<{reader?:DraftReader; scene?:SceneDraft; target?:ReadWorkingTarget}>({});
+  const draftReader = useMemo<DraftReader | undefined>(() => {
+    if (!source && !activeScene) return;
+    const reader:DraftReader = {
+      current(bound) {
+        if (live.current.reader !== reader || guestBuildActive()
+            || bound.surface !== surface || bound.instance !== origin.instance) return false;
+        if (live.current.scene) return true;
+        const target = live.current.target?.();
+        return !!target && target.account === account && target.worldId === world && target.surface === surface;
+      },
+      read() {
+        if (!reader.current(origin)) return null;
+        const {scene,target} = live.current;
+        return scene ? scene.read() : target?.excerpt() ?? null;
+      },
+    };
+    return reader;
+  }, [account,world,surface,source,activeScene,origin,generation,plan?.selectionGeneration,plan?.draftGeneration]);
+  useLayoutEffect(() => {
+    live.current = {reader:draftReader, scene:activeScene, target:source};
+    const retire = () => {
+      live.current = {};
+      refresh(value => value + 1);
+    };
+    let stop: (()=>void) | undefined;
+    try { stop = (activeScene ?? source)?.watchExcerpt?.(retire); }
+    catch { live.current = {}; }
+    return () => {
+      live.current = {};
+      try { stop?.(); } catch { /* An editor may already have been destroyed. */ }
+    };
+  }, [source,activeScene,draftReader]);
+  return {origin,draftReader};
 }
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */
