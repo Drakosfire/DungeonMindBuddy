@@ -202,3 +202,17 @@ copies and save reservations. Local copies follow their managed World across
 binding changes. A draft owned by another principal blocks preview and claim.
 The final transaction checks the active native binding before removing these
 records. Identical uploads in a different World retain their own bytes.
+
+### D4 mechanics and statblocks
+
+APP 0275 retires World-local associations, PDF review drafts and revision
+cancellations. Existing identifier-only statblock deletion receipts continue
+to reject stale writes. New association links must stay inside their World.
+Pending saves and individual deletions block a World claim. The individual
+deletion path checks the World lock before persisting a draft fence.
+
+Provider integration remains open. Gather the exact on-disk draft versions,
+acceptance records, canonical revision tips and shared references before
+consent. Preserve the existing operation journal and portrait until verified
+provider removal. Replace their temporary admission blocker with durable
+per-target recovery before activating World deletion.

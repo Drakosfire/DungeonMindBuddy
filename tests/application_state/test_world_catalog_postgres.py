@@ -1231,9 +1231,11 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
     sessions = import_module("application_state.migrations.versions.20261219_0268_world_sessions")
     conversations = import_module("application_state.migrations.versions.20261219_0270_world_conversations")
     players = import_module("application_state.migrations.versions.20261219_0274_world_players")
+    mechanics = import_module("application_state.migrations.versions.20261219_0275_world_mechanics")
     engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
     try:
         with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            mechanics.downgrade()
             players.downgrade()
             conversations.downgrade()
             sessions.downgrade()
@@ -1252,6 +1254,7 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             sessions.upgrade()
             conversations.upgrade()
             players.upgrade()
+            mechanics.upgrade()
             db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
             assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
             db.rollback()

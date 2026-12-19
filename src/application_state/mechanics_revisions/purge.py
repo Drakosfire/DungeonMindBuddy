@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
+
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
 
@@ -74,10 +76,14 @@ def claim(target: PurgeTarget, *, authorize) -> bool:
     """Return whether this exact deletion has already completed.
 
     The caller pins the draft before claiming and holds its filesystem lock
-    through the claim. Authorization runs before acquiring APP locks.
+    through the claim. Exclude World removal before the callback persists a file fence.
     """
-    authorize()
     with checked_unit_of_work() as conn:
+        try:
+            conn.execute("SELECT workspace.check_world_write(%s, false)", (target.world_id,))
+        except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+            raise ApplicationStateConflictError("World is being removed.") from exc
+        authorize()
         _lock(conn, target.statblock_id)
         complete = _receipt(conn, target)
         if complete is not None:
