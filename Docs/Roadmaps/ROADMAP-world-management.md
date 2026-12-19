@@ -302,3 +302,13 @@ Both source preparation and graph publication persist an unknown outcome
 before dispatch. Require that write to affect the exact journal row.
 A missing operation after a prior read stops dispatch. The disposable
 PostgreSQL check retires the observed row on a second connection.
+
+### D4 · Explorer operations (APP 0279)
+
+An unknown Explorer operation against either the managed World or the
+native graph blocks preview and claim. Source and publication dispatch
+both checkpoint that state first. Serialize competing writes on the
+managed and native IDs and reject late dispatch. Retire the selected
+managed World's journal, including older bindings, only during verified
+local cleanup. Never follow the native ID into another World's journal.
+An unresolved operation needs exact recovery before the next review.

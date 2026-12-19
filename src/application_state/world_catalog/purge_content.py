@@ -137,6 +137,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     rows = conn.execute(
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
+        + "SELECT 'explorer', 1, NULL::bytea WHERE workspace.explorer_conflict(%(world)s,%(space)s) UNION ALL "
         + "SELECT 'media', 1, NULL::bytea WHERE workspace.media_conflict(%(world)s) UNION ALL "
         + "SELECT 'extraction', 1, NULL::bytea WHERE workspace.extraction_conflict(%(world)s) UNION ALL "
         + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
@@ -150,6 +151,8 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     for table, size, fingerprint in sorted(rows):
         if table.startswith("mechanics:"):
             raise ApplicationStateConflictError(table.removeprefix("mechanics:"))
+        if table == "explorer":
+            raise ApplicationStateConflictError("Resolve the uncertain Explorer operation before removing this World.")
         if table == "media":
             raise ApplicationStateConflictError("World image is busy, has unresolved storage or is linked from another World.")
         if table == "extraction":
