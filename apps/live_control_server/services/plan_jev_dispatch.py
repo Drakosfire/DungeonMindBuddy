@@ -566,16 +566,24 @@ class PlanJevDispatch:
                 **({"build_context":build_context} if native else {}), **opening_fields)
             self.proof = {"parent_request_json": self.parent.model_dump_json(by_alias=True), "request_json": raw}
             preparation.close()
+            from .agent_context_trace_collector import ContextTraceCollector
+            combined = (not pending and author_scope and auth.intent_opening is True
+                        and auth.sequence == 0 and type(a.context_capture) is ContextTraceCollector
+                        and not a.context_capture.trace.observations)
             if pending:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     "authorize_pending_native_retrieval", "authorization", auth,
                     prepared_input_proof=self.proof, authorize_current_access=a.pending_build_access))
                 a._prepared_build_decision = prepared
+            elif combined:
+                a.turn = _require_fresh_execution_append(
+                    a.context_capture.authorize_plan_intent(view, auth, self.proof))
             else:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     "authorize_plan_jev_provider", "authorization", auth, producer_proof=self.proof))
             a.last_provider_attempt_id = auth.provider_attempt_id
-            a._capture_prepared_prompt(view, auth)
+            if not combined:
+                a._capture_prepared_prompt(view, auth)
             if pending:
                 from .build_jev_driver import capture_draft_context
 

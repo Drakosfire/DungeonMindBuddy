@@ -1838,3 +1838,24 @@ vote only on plain Plan openings with retained conversation-only writing
 intent, no candidates or discovery, and resolved current-page writing.
 Retain the original policy for replay and leave other scopes unchanged.
 Check two decisions, one reviewed proposal and unchanged saved text.
+
+### Commit first Adventure intent and trace together
+
+On #7755 both production append attempts used two routing calls and one
+writer. Both produced the requested suggestion, discarded without changing
+the scene. Cleared 658/1258 ms, ready 1936/2358, usable 4271/4322, saved
+4435/4506. Jev 1.14.0 and gpt-6-luna matched, combined 31674 input and
+722 output tokens, cost and cache split unavailable. Fewer calls did not
+establish a speedup. First routing dispatch at 452/894 ms from trace start.
+
+History took 62/180 ms including 19/34 in SELECTs and 6/57 in decoding.
+Keep fresh checks. All 50 stored rows sampled were below 23 KiB before
+projection. Row size alone does not establish a cache hit. The activity
+refresh followed claim, so it cannot explain slow earlier history reads.
+First authorization, prompt capture and SDK entry took 34/21/40 ms then
+56/101/142. The second prompt included 60 ms storing private evidence.
+Keep evidence registration and filesystem sync. Combine first intent
+authorization with the prompt and grant trace append under the existing
+turn transaction and lock. Preserve independent SDK entry and outcomes.
+Force a failure after trace write and verify neither record commits and
+no inference runs. Check production trace on reload and timing separately.

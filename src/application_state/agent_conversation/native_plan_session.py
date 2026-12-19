@@ -33,6 +33,7 @@ from .types import ProviderAttemptAuthorizedEventV1, Turn
 
 class PlanSessionCommand(str, Enum):
     WRITER = 'authorize_native_writer'
+    PLAN_INTENT = 'authorize_plan_intent_with_prompt'
     CONTROLLER = 'authorize_plan_jev_provider'
     OUTCOME = 'record_provider_outcome'
     SELECTION = 'record_plan_jev_retrieval_selection'
@@ -72,7 +73,7 @@ class PlanSessionCommand(str, Enum):
 
 
 _OPENING_COMMANDS = frozenset({
-    PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME,
+    PlanSessionCommand.PLAN_INTENT, PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME,
     PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION,
     PlanSessionCommand.SCOPE_OBSERVATION, PlanSessionCommand.OPENING_SELECTION,
     PlanSessionCommand.GRAPH_NEED_AUTHORIZATION, PlanSessionCommand.GRAPH_NEED_RESULT,
@@ -547,7 +548,7 @@ class NativePlanSession:
                         raise ApplicationStateConflictError("Native opening cannot execute this command")
                     if command is PlanSessionCommand.SELECTION and type(fields.get('selection')) is not NativePlayIntentSelectedV1:
                         raise ApplicationStateConflictError("Play opening requires its actual intent result")
-                    if command is PlanSessionCommand.CONTROLLER:
+                    if command in (PlanSessionCommand.CONTROLLER, PlanSessionCommand.PLAN_INTENT):
                         authorization = fields.get('authorization')
                         if play:
                             admissible = (type(authorization) is NativeRetrievalAuthorizedV1
@@ -589,12 +590,12 @@ class NativePlanSession:
                     expected_attempt=expected_attempt, **owned)
                 combined_page_read = command is PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES
                 writing = command is PlanSessionCommand.WRITER
-                build_prompt = command is PlanSessionCommand.BUILD_OPENING
+                opening_prompt = command in (PlanSessionCommand.BUILD_OPENING, PlanSessionCommand.PLAN_INTENT)
                 if combined_page_read:
                     updated, fresh, page_failure = result
                 elif writing:
                     updated, fresh, rules_record = result
-                elif build_prompt:
+                elif opening_prompt:
                     updated, fresh, trace = result
                 else:
                     updated, fresh = result
@@ -628,7 +629,7 @@ class NativePlanSession:
                         self._opening_view = _detach_retrieval_suffix(updated, self._opening_view)
                     if combined_page_read:
                         return self._opening_view, fresh, page_failure
-                    if build_prompt:
+                    if opening_prompt:
                         return self._opening_view, fresh, trace
                     if export_ids is None and not export_claim:
                         return self._opening_view, fresh
@@ -650,6 +651,8 @@ class NativePlanSession:
                         lambda: deepcopy(committed)), fresh
                 if combined_page_read:
                     return deepcopy(self._committed), fresh, page_failure
+                if opening_prompt:
+                    return deepcopy(self._committed), fresh, trace
                 return deepcopy(self._committed), fresh
             except ApplicationStateValidationError:
                 if not self.opening:

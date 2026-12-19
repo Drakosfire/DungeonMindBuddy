@@ -188,6 +188,17 @@ class ContextTraceCollector:
             "payload_sha256": view["payloadSha256"], "payload_utf8_bytes": view["payloadUtf8Bytes"],
         })
 
+    def authorize_plan_intent(self, view, authorization, proof):
+        with observed_claim_lock(self.fence.renewer._lock):
+            prompt = self._prompt_reference(view, authorization)
+            turn, fresh, trace = self.fence.append(
+                "authorize_plan_intent_with_prompt", "authorization", authorization,
+                producer_proof=proof, trace_id=self.trace.trace_id, prompt=prompt,
+                authorized=self._prompt_authorization(prompt),
+            )
+            self.trace = trace
+            return turn, fresh
+
     def authorize_build_opening(self, view, authorization):
         with self.fence.renewer._lock:
             prompt = self._prompt_reference(view, authorization)
