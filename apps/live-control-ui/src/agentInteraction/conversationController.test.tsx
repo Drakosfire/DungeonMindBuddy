@@ -37,7 +37,7 @@ function saved(delivery: Delivery, sequence = 1): SavedReply {
     revision:3, sequence, answer:"Answer " + sequence, status:"completed"};
 }
 
-function RegisteredComposer({controller,surface}: {controller:ReturnType<typeof owner>;surface:Origin["surface"]}) {
+function RegisteredComposer({controller,surface}: {controller:ReturnType<typeof owner>;surface:Parameters<typeof useDiscussionOrigin>[0]}) {
   const {origin,draftReader,draftKey} = useDiscussionOrigin(surface,"local","world");
   return <Dock controller={controller} origin={origin} reader={draftReader} draftKey={draftKey}/>;
 }
@@ -168,7 +168,7 @@ it.each(["build","plan"] as const)("only reads the registered %s selection on de
 
 it.each(["build","plan","play"] as const)("restores unsent %s prose after navigation and remount", surface => {
   const {controller} = deferred();
-  const host = (active:Origin["surface"]) => <WorldAgentConversationProvider worldId="world">
+  const host = (active:Parameters<typeof useDiscussionOrigin>[0]) => <WorldAgentConversationProvider worldId="world">
     <RegisteredComposer controller={controller} surface={active}/>
   </WorldAgentConversationProvider>;
   const mounted = render(host(surface));

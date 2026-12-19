@@ -147,6 +147,18 @@ it("degrades a requested, throwing editor to unavailable and delivers the follow
   expect(read).toHaveBeenCalledOnce();
 });
 
+it.each([" atlas ", "  ", "map\nroom", "x".repeat(129)])("keeps malformed registration %s from blocking intake", async instance => {
+  const registration = registerWorkspace("local",world,instance);
+  const key = registration.origin.instance;
+  if (instance.trim() === "atlas") expect(key).toBe("atlas");
+  else expect(key).toMatch(/^[a-f0-9-]{36}$/);
+  expect(registration.draftKey).toBe("workspace:" + key);
+  render(host(registration));
+  send("A bridge appears.");
+  expect(await screen.findByText("Answer 1")).toBeVisible();
+  expect(post.mock.calls[0][0].surface.instance_id).toBe(key);
+});
+
 it("carries an idea and correction between an empty workspace and Prep",async () => {
   const atlas = registerWorkspace("local",world,"atlas");
   const view = render(host(atlas));

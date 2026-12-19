@@ -2,7 +2,7 @@ import {useLayoutEffect, useMemo, useState, useSyncExternalStore} from "react";
 import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
-import {terminal} from "./conversationController";
+import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {observeRecovery} from "./recoverySchedule";
@@ -17,7 +17,11 @@ export type WorkspaceBinding = Readonly<{
 
 /** A workspace with no domain bindings needs only an opaque instance. */
 export function registerWorkspace(account:string, world:string, instance:string):WorkspaceBinding {
-  return {account,world,origin:{surface:"workspace",instance},draftKey:"workspace:" + instance};
+  // Match the wire identity exactly. A malformed registration still gets
+  // conversation, with a fresh key isolated from every existing draft.
+  const trimmed = instance.trim();
+  const key = /^[a-zA-Z0-9._:-]{1,128}$/.test(trimmed) ? trimmed : clientKey();
+  return {account,world,origin:{surface:"workspace",instance:key},draftKey:"workspace:" + key};
 }
 
 type RowStatus = ActiveConversationMessages["messages"][number]["status"];
