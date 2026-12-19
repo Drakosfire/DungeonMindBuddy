@@ -97,11 +97,16 @@ def record_group(session, group, directory):
                 ):
                     raise ValueError("Cannot recover an uncertain submission")
                 mount.pending = None
+                immutable_save(
+                    dest,
+                    "assisted-reload",
+                    dict(previous=previous["prior_turns"][-1]["turn_id"]),
+                )
                 recovery = exchange(
                     process,
                     dict(reload=previous["prior_turns"][-1]["turn_id"], body=BODY),
                 )
-                immutable_save(dest, "assisted-reload", recovery)
+                immutable_save(dest, "restored-browser", recovery)
                 assisted = True
                 restored = client.get(route).raise_for_status().json()
                 workflow.require_pinned_history(

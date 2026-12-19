@@ -99,12 +99,15 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
         (False, "drift"),
         (False, "recover"),
         (False, "twice"),
+        (False, "reload_error"),
         (False, "uncertain"),
     ],
 )
 def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     blocked = (
-        interruption if interruption in {"recover", "twice", "uncertain"} else None
+        interruption
+        if interruption in {"recover", "twice", "uncertain", "reload_error"}
+        else None
     )
     if blocked:
         interruption = None
@@ -125,6 +128,8 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     def exchange(process, command):
         if "reload" in command:
             reloads.append(command["reload"])
+            if blocked == "reload_error":
+                raise RuntimeError("reload failed")
             return {}
         dest, question, _ = mount.pending
         assert command == dict(message=question)
@@ -202,6 +207,13 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         with pytest.raises(ValueError, match="Unexpected history extension"):
             turns.record_group(*args)
         assert not (tmp_path / "A05/delivery-failure.json").exists()
+        return
+    if blocked == "reload_error":
+        with pytest.raises(RuntimeError, match="reload failed"):
+            turns.record_group(*args)
+        assert (tmp_path / "A04/assisted-reload.json").exists()
+        assert not (tmp_path / "A04/request.json").exists()
+        assert len(history["turns"]) == 3
         return
     if blocked in {"twice", "uncertain"}:
         with pytest.raises(ValueError, match="unavailable|uncertain"):
