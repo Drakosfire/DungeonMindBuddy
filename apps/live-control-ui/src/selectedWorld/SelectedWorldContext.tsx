@@ -22,8 +22,9 @@ export type SelectedWorldState =
   | { kind: "error"; message: string }
   | VerifiedManagedWorld;
 
-const ConversationWorldContext=createContext<string|null>(null);
-export function useConversationWorldId() { return useContext(ConversationWorldContext); }
+const unavailable={worldId:null,unscoped:false,checking:null};
+const ConversationWorldContext=createContext<{worldId:string|null;unscoped:boolean;checking:string|null}>(unavailable);
+export function useConversationWorld() { return useContext(ConversationWorldContext); }
 
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
 // Route/work admission is separate from the lifetime of an already verified World.
@@ -320,7 +321,12 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const extractionRun = matchesExtractionHandoff && admission.kind === "managed"
     && loaded?.extractionRun?.accessGeneration === getNativeGraphAccessGeneration()
     ? loaded.extractionRun : null;
-  return { state, admission, retry, planSnapshot, extractionRun,conversationWorldId };
+  const conversationWorld={
+    worldId:conversationWorldId,
+    unscoped:!selection.explicit && !selection.runId && !selection.documentId && !selection.extractionRunId,
+    checking:admission.kind==="loading" ? admission.requestedWorldId : null,
+  };
+  return { state, admission, retry, planSnapshot, extractionRun,conversationWorld };
 }
 
 export function useAdmittedExtractionRun(): AdmittedExtractionRun | null {
@@ -432,7 +438,7 @@ export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, ch
       <SelectedWorldAdmissionContext.Provider value={admission}>
         <AdmittedPlanSnapshotContext.Provider value={guestBuild ? null : managed.planSnapshot}>
           <AdmittedExtractionRunContext.Provider value={guestBuild ? null : managed.extractionRun}>
-            <ConversationWorldContext.Provider value={guestBuild ? null : managed.conversationWorldId}>
+            <ConversationWorldContext.Provider value={guestBuild ? unavailable : managed.conversationWorld}>
               {children}
             </ConversationWorldContext.Provider>
           </AdmittedExtractionRunContext.Provider>
