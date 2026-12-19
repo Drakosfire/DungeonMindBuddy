@@ -17,11 +17,27 @@ repeated questions in a long conversation. Each answer cited both scene
 facts once. The verbatim excerpt used two sentences despite the request
 for one. The historical 8.51 s report was a different, two-decision turn.
 
-| From Send, ms | #7669 median / p95 (20) | #7747 median / p95 (40) |
-| --- | ---: | ---: |
-| Context ready | 1393 / 1845 | 681 / 881 |
-| First usable reply | 2399 / 3659 | 1545 / 2171 |
-| Saved reply | 2991 / 5385 | 1846 / 2560 |
+| From Send, ms | #7669 median / p95 (20) | #7747 median / p95 (40) | #7767 median / p95 (20) |
+| --- | ---: | ---: | ---: |
+| Context ready | 1393 / 1845 | 681 / 881 | 684.3 / 857.7 |
+| First usable reply | 2399 / 3659 | 1545 / 2171 | 1519.5 / 1901.3 |
+| Saved reply | 2991 / 5385 | 1846 / 2560 | 1828.9 / 2232.1 |
+
+[Production run 50496177037](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50496177037)
+confirmed the cumulative gain on #7767. Across 20 consecutive warm repeats,
+dispatch took 17.3 ms median and the visible preparation state ended at
+295 ms median (359 ms p95). Context readiness came later every time.
+Median readiness fell 50.9% against #7669 and p95 fell 53.5%. All 20
+answers retained both facts and the same sentence-count limitation.
+
+Each send made one transcript request and one routing call. No measured
+storage operation opened a connection. Median HTTP entry to trace start
+was 29.6 ms. Routing began 254 ms after trace start and took 245 ms
+through SDK completion. Keep routing for intent and tool selection.
+Requested and returned models matched (jev-1.14.0 and gpt-6-luna).
+Usage totaled 163,640 input and 3,778 output tokens. Cost and cache split
+were unavailable. This sample establishes neither cold-start percentiles
+nor the isolated effect of connection reuse.
 
 The visible preparation state cleared by 444 ms median and 597 ms p95
 on #7747, before actual readiness in all 40 cases. The largest remaining
