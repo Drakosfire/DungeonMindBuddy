@@ -3,27 +3,33 @@ import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
-import {WorldWorkspaceLayout} from "../LocalWorkspace";
+import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
+import {BuddyApp} from "../BuddyApp";
+import {WorldWorkspaceLayout,WorldConversationHost} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
-const scope = vi.hoisted(() => ({subject:"gm",world:"world"}));
+const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
   ...await original<typeof import("../auth/HostedAuthGate")>(),
   useHostedAuthStatus:()=>({status:"authenticated",subject:scope.subject}),
 }));
-vi.mock("../selectedWorld/SelectedWorldContext",async original => ({
-  ...await original<typeof import("../selectedWorld/SelectedWorldContext")>(),
-  useSelectedWorld:()=>({kind:"managed",worldId:scope.world,name:"Test World",documentId:null,graphStatus:"inactive"}),
-}));
+vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
+  const actual=await original<typeof import("../selectedWorld/SelectedWorldContext")>();
+  const managed=()=>({kind:"managed",worldId:scope.world,name:"Test World",documentId:null,graphStatus:"inactive"});
+  return {...actual,
+    useSelectedWorldAdmission:()=>scope.routing ? actual.useSelectedWorldAdmission() : managed(),
+    useSelectedWorld:()=>scope.routing ? actual.useSelectedWorld() : managed(),
+  };
+});
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
@@ -68,6 +74,7 @@ beforeEach(()=>{
   cited=undefined;
   loseTerminal=false;
   effect=undefined;
+  scope.routing=false;
   scope.world="world";
   scope.subject="gm";
   barrier=requestDraft=undefined;
@@ -1034,6 +1041,54 @@ it("does not move pending Build typing to an unrelated Prep admission",()=>{
   expect(input()).toHaveValue("");
   view.rerender(shell("build"));
   expect(input()).toHaveValue("Build thought.");
+});
+
+vi.mock("../buildSurface/BuildSurfacePage",()=>({
+  BuildSurfacePage:()=> <><div>App Build page</div><SavedBuild revision={3} documentId="bridge"/></>,
+}));
+
+const managedWorld={schema_version:"dmb_world_container_record_v1",world_id:"world",name:"Test World",
+  source_root_relpath:"world",created_at:"2026-12-19T00:00:00Z",
+  native_graph_binding:{status:"inactive",binding_version:1}} as const;
+function app(locationSnapshot:string) {
+  scope.routing=true;
+  return <StrictMode><SelectedWorldProvider locationSnapshot={locationSnapshot}>
+    <BuddyApp locationSnapshot={locationSnapshot} ConversationHost={WorldConversationHost}/>
+  </SelectedWorldProvider></StrictMode>;
+}
+
+it("does not read conversation history for an unverified requested World on Home",async()=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue({...managedWorld,world_id:"different"});
+  render(app("/?world=world"));
+  await act(async()=>{});
+  expect(getHostedWorldContainer).toHaveBeenCalled();
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+});
+
+it("keeps one live conversation through BuddyApp Home, Build and Home again",async()=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  const view=render(app("/?world=world"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("Which threats did I actually run last session?");
+  await screen.findByText("Reply 1");
+  view.rerender(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  send("I meant the previous session.",true);
+  view.rerender(app("/?world=world"));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","build"]);
+  expect(requests[0].origin_work).toBeUndefined();
+  expect(requests[1].origin_work?.work.object_id).toBe("bridge");
+  expect(saved.map(row=>row.user_text)).toEqual(requests.map(request=>request.message));
+  expect(textBetween).not.toHaveBeenCalled();
 });
 
 function page(route:AppRouteKey) {

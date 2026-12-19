@@ -1,7 +1,7 @@
 import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
 import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
@@ -179,7 +179,8 @@ function BuddyGraphPage({
   );
 }
 
-export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart, ConversationHost }: {
+  ConversationHost?: ComponentType<{route:AppRouteKey;pageAdmitted:boolean;children:ReactNode}>;
   locationSnapshot: string;
   guestBuild?: boolean;
   signedOutStart?: WorkspaceStartRoute;
@@ -192,6 +193,10 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
     .some(param => routeParams.has(param));
   const worldPicker = auth.status === "authenticated" && selectedWorld.kind === "legacy"
     && route !== "index" && route !== "surface" && !buildDraftWithoutWorld;
+  const admission=useSelectedWorldAdmission();
+  const pageAdmitted=selectedWorld.kind==="managed" && admission.kind==="managed"
+    && selectedWorld.worldId===admission.worldId;
+  const page=<BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />;
   return (
     <WorkspacePrimaryNavigation route={route}
       localOnly={worldPicker || guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
@@ -200,7 +205,9 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : <BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+      ) : ConversationHost && !guestBuild ? (
+        <ConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</ConversationHost>
+      ) : page}
     </WorkspacePrimaryNavigation>
   );
 }

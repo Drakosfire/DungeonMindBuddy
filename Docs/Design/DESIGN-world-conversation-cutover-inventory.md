@@ -157,7 +157,7 @@ Keep one World parent mounted. Pass `registerWorkspace(account, world, instance)
 
 ### C3 · Access on every managed route
 
-With a signed-in account and authorized World, the replacement slot supplies a conversation on every `AppRouteKey`. Its neutral registration scopes unsent text by route. Missing, pending and foreign workspace capabilities leave the composer usable. `WorldConversationShell.test.tsx` submits and follows up on each route in the managed layout. The earlier expectation that Combat Tracker gets no composer is retired. The app still needs to carry this owner across isolated entry points, including Home, and resolve account-scoped World access there. This test does not establish campaign recall quality.
+With a signed-in account and authorized World, the replacement slot supplies a conversation on every `AppRouteKey`. Its neutral registration scopes unsent text by route. Missing, pending and foreign workspace capabilities leave the composer usable. `WorldConversationShell.test.tsx` submits and follows up on each route in the managed layout. The earlier expectation that Combat Tracker gets no composer is retired. The [app host](../../apps/live-control-ui/src/BuddyApp.tsx) now mounts that owner above page selection under test. The signed-in Home → Build → Home check uses real World admission, a fixture Build registration and simulated transport. It requires one composer throughout a pending reply, a queued follow-up tied to the Build page and no history for a mismatched World. Recovery without an explicit World, live campaign recall and production activation remain open.
 
 ### C2 · Thread selection in the World host
 
