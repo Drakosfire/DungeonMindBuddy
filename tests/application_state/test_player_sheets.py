@@ -161,3 +161,100 @@ def test_level_free_history_and_mixed_roster(application_state_dsn):
         "Scout": 4, "Pilot": None,
     }
     assert history(scope, "Pilot")[0].sheet.level is None
+
+
+def _character(conn, scope, owner):
+    conn.execute("""INSERT INTO public.character_draft
+        (world_id,native_world_id,pc_id,revision,owner_id,base,original)
+        VALUES (%s,%s,'scout',1,%s,'base','{}')""", (*scope.params(), owner))
+    conn.execute("""INSERT INTO public.character_decision
+        (world_id,native_world_id,pc_id,revision,owner_id,base,sequence,version,operation_id,decision)
+        VALUES (%s,%s,'scout',1,%s,'base',1,'version',gen_random_uuid(),'{}')""", (*scope.params(), owner))
+
+
+def _sheet(scope):
+    return append(scope, pc_id="scout", expected=0, operation_id=uuid4(),
+                  sheet=Sheet(name="Scout", level=4, extraction="widgets"), pdf=b"%PDF-same")
+
+
+def _player_world():
+    from application_state.world_catalog import service
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    return Scope(world_id="reviewed", native_world_id="native:reviewed")
+
+
+def test_world_player_cleanup_keeps_identical_pdf_and_rolls_back(application_state_dsn):
+    import psycopg
+    from application_state.player_sheets import reserve
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    other = Scope(world_id="other", native_world_id="native:other")
+    old = Scope(world_id="reviewed", native_world_id="native:previous")
+    for target in (scope, other, old):
+        _sheet(target)
+        with psycopg.connect(application_state_dsn) as conn:
+            _character(conn, target, "hosted_dms:owner")
+    key = uuid4()
+    reserve(scope, key, "a"*64)
+    operation = _receipt(application_state_dsn)
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        reserve(scope, key, "a"*64)
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        _sheet(Scope(world_id="reviewed", native_world_id="native:late"))
+    mark = "UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s"
+    with _guard() as (conn, _):
+        with conn.transaction(force_rollback=True):
+            conn.execute(mark, (operation,))
+            assert conn.execute("SELECT world_id FROM public.player_sheet_source").fetchall() == [("other",)]
+        assert conn.execute("SELECT count(*) FROM public.character_decision").fetchone() == (3,)
+        conn.execute(mark, (operation,))
+    with psycopg.connect(application_state_dsn) as conn:
+        for table in ("character_decision", "character_draft", "player_sheet_revision", "player_sheet_source"):
+            assert conn.execute(f"SELECT world_id FROM public.{table}").fetchall() == [("other",)]
+        assert conn.execute("SELECT count(*) FROM public.player_sheet_save").fetchone() == (0,)
+    assert source(other, "scout", 1) == b"%PDF-same"
+
+
+def test_foreign_character_blocks_preview_and_claim(application_state_dsn):
+    import psycopg
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    _sheet(scope)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        _character(conn, scope, "hosted_dms:another")
+    with _guard() as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="another owner"):
+            world_content_stamp(conn, binding)
+    with pytest.raises(psycopg.errors.CheckViolation, match="another owner"):
+        _receipt(application_state_dsn)
+    assert source(scope, "scout", 1) == b"%PDF-same"
+
+
+def test_player_cleanup_uses_only_journal_permissions(application_state_dsn):
+    import psycopg
+    from psycopg import sql
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    _sheet(scope)
+    operation = _receipt(application_state_dsn)
+    role = sql.Identifier("player_cleanup_" + uuid4().hex)
+    with _guard() as (conn, _):
+        with conn.transaction(force_rollback=True):
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+            conn.execute(sql.SQL("GRANT USAGE ON SCHEMA workspace,public TO {}").format(role))
+            conn.execute(sql.SQL("GRANT SELECT,UPDATE(cleaned_at) ON workspace.purge_operation TO {}").format(role))
+            conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                conn.execute("DELETE FROM public.player_sheet_source")
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
+            conn.execute("RESET ROLE")
+            assert conn.execute("SELECT count(*) FROM public.player_sheet_source").fetchone() == (0,)
+    assert source(scope, "scout", 1) == b"%PDF-same"

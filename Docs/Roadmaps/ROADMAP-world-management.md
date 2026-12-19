@@ -194,3 +194,11 @@ not establish file removal. After commit, call
 and original operation. Report completion only after an empty queue.
 On failure or lock contention, retry the same operation. A missing file
 is safe to acknowledge after unlink interrupted a previous attempt.
+
+### D4 private player records
+
+APP 0274 protects character readings, decisions, sheet revisions, local PDF
+copies and save reservations. Local copies follow their managed World across
+binding changes. A draft owned by another principal blocks preview and claim.
+The final transaction checks the active native binding before removing these
+records. Identical uploads in a different World retain their own bytes.

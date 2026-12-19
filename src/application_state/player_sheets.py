@@ -178,10 +178,11 @@ def reserve(scope: Scope, operation_id: UUID, request_hash: str) -> None:
     """Commit before graph I/O so even an interrupted save pins its inputs."""
     key = (*scope.params(), operation_id)
     with checked_unit_of_work() as conn:
+        # ON CONFLICT replay must also stop before graph dispatch.
         conn.execute(
             "INSERT INTO public.player_sheet_save (world_id, native_world_id, operation_id, request_hash) "
-            "VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-            (*key, request_hash),
+            "SELECT %s,%s,%s,%s FROM workspace.check_world_write(%s, false) ON CONFLICT DO NOTHING",
+            (*key, request_hash, scope.world_id),
         )
         row = conn.execute(
             f"SELECT request_hash FROM public.player_sheet_save WHERE {_SCOPE} AND operation_id = %s",
