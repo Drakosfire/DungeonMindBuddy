@@ -218,3 +218,40 @@ def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout):
     )
     turns.settled_history(SimpleNamespace(get=get), "history", tmp_path, "test")
     assert calls == ["history", "history"]
+
+
+def test_dock_recovers_only_through_launcher():
+    import subprocess
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("Browser driver requires Node")
+    subprocess.run(
+        [
+            "node",
+            "-e",
+            r"""
+const {ensureComposer} = require("./evals/think_with_me/page.cjs");
+const assert = require("node:assert/strict");
+(async () => {
+  let visible=true, clicks=0, draft="";
+  let loaded=false;
+  const ready = {waitFor:async()=>{await new Promise(resolve=>setImmediate(resolve));loaded=true;}};
+  const composer = {isVisible:()=>visible, inputValue:()=>draft,
+    waitFor:()=>{ if (!visible) throw Error("hidden"); }};
+  const launcher = {click:()=>{ clicks++; visible=true; }};
+  assert.equal(await ensureComposer(composer,launcher,ready),false);
+  assert.equal(clicks,0);
+  visible=false; loaded=false;
+  assert.equal(await ensureComposer(composer,launcher,ready),true);
+  assert.equal(loaded,true);
+  assert.equal(clicks,1);
+  draft="do not overwrite";
+  await assert.rejects(ensureComposer(composer,launcher,ready),/Nonempty/);
+  visible=false;
+  await assert.rejects(ensureComposer(composer,{click:()=>{}},ready),/hidden/);
+})().catch(e => {console.error(e); process.exitCode=1});
+""",
+        ],
+        check=True,
+    )

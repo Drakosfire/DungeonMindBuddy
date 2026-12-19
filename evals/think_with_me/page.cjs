@@ -1,9 +1,18 @@
 // Private line protocol. Only the current message is supplied to the composer.
-const { chromium } = require(process.env.DMB_BENCHMARK_PLAYWRIGHT);
+async function ensureComposer(composer, launcher, ready) {
+  const reopened = !await composer.isVisible();
+  if (reopened) await launcher.click({timeout:15000});
+  await composer.waitFor({state:"visible", timeout:15000});
+  await ready.waitFor({state:"attached",timeout:15000});
+  if (await composer.inputValue()) throw new Error("Nonempty composer");
+  return reopened;
+}
+module.exports = { ensureComposer };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
 async function main() {
+  const { chromium } = require(process.env.DMB_BENCHMARK_PLAYWRIGHT);
   const browser = await chromium.launch({
     executablePath: process.env.DMB_BENCHMARK_CHROMIUM, headless: true,
   });
@@ -20,12 +29,10 @@ async function main() {
     });
     async function mount(body) {
       await page.getByText(body, {exact: false}).first().waitFor({timeout:20000});
-      if (!await composer.isVisible()) {
-        await page.locator(".plan-conversation-dock__launcher").getByRole("button").click({timeout:15000});
-      }
-      await composer.waitFor({timeout:15000});
-      if (await composer.inputValue()) throw new Error("Nonempty composer");
+      await ensureComposer(composer, launcher, ready);
     }
+    const ready = page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
+    const launcher = page.locator(".plan-conversation-dock__launcher").getByRole("button");
     async function command(cmd) {
       if (cmd.open) {
         const { origin, token, world, documentId } = cmd.open;
@@ -43,7 +50,7 @@ async function main() {
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
       }
       if (cmd.message) {
-        if (await composer.inputValue()) throw new Error("Unexpected draft");
+        const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
         const before = await turns.count();
         const started = performance.now();
@@ -62,7 +69,7 @@ async function main() {
             .waitFor({timeout:10000});
           visible_ms = performance.now() - started;
         } catch { /* Retain missing rendered replies for independent inspection. */ }
-        return {status:response.status(),visible_ms};
+        return {status:response.status(),visible_ms,reopened};
       }
       return {};
     }
@@ -81,4 +88,4 @@ async function main() {
     }
   } finally { await browser.close(); }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
