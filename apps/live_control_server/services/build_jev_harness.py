@@ -815,6 +815,8 @@ class BuildJevHarness:
 
         opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
 
+        from .conversation_opening import selected
+
         async def decide(transport):
             client = decision_client(
                 authorize=authorize, record=record, select_context=select_context, opening=opening,
@@ -822,7 +824,7 @@ class BuildJevHarness:
                 on_dispatch=dispatch_started,
             )
             try:
-                return await client.decide(
+                result = await client.decide(
                     DecisionRequest(
                         provider=decision_policy.PROVIDER,
                         model=decision_policy.MODEL,
@@ -838,14 +840,15 @@ class BuildJevHarness:
                         max_transport_retries=0,
                     )
                 )
+                if not selected(result):
+                    observe_jev_sdk_result(trace, decision_attempt_id)
+                return result
             finally:
                 await client.aclose()
 
         async def finish(result):
-            from .conversation_opening import selected
             if selected(result):
                 return result
-            observe_jev_sdk_result(trace, decision_attempt_id)
             with measure_storage("build_controller_usage"):
                 self._observe(result, started, "controller")
             # Retain actual received bytes before a host gate can reject them.
