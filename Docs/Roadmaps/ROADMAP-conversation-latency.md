@@ -1960,3 +1960,34 @@ the model automatically. Guide the existing placement decision to ask
 for missing details reserved by the author. Retain earlier decision
 wires and check no action or reservation is created for clarification.
 A model instruction does not guarantee compliance.
+
+### Reuse validation of exact terminal failure records
+
+On #7760 the failed request reached clarification in production. The
+short answer with wording alone produced one correctly placed proposal.
+Dismissal preserved the scene. A factual follow-up cited both facts and
+reopened with its timings. Cleared 1167/468/579 ms, ready 2301/1184/1392,
+usable 4187/3055/2468 and saved 4354/3236/2786. All three took two
+routing calls. Combined 41748 input and 1082 output tokens.
+
+The next 20 signed-in sends on the same scene each took one decision,
+cited both facts once and returned these browser median / p95 / max ms.
+
+| From Send | Median | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Dispatch | 17 | 18 | 18 |
+| Preparation cleared | 510 | 688 | 708 |
+| Context ready | 722 | 991 | 1008 |
+| Usable reply | 1544 | 2118 | 2119 |
+| Saved reply | 1885 | 2453 | 2552 |
+
+Median readiness missed the 696.5 ms target by 25 ms. The repeat used
+163200 input and 3760 output tokens. Both groups matched jev-1.14.0 and
+gpt-6-luna. Cache splits and aggregate prices unavailable.
+
+History took 58 ms median, with 20.5 ms decoding. One interrupted
+native execution was present in all windows and ineligible for reuse
+despite its unchanged input. Extend the same exact 80 KiB decoder bound
+to failed and interrupted native executions without completions. Retain
+fresh reads, detached exports and uncached running state. Verify the
+failure stays outside dialogue and compare before it leaves the window.

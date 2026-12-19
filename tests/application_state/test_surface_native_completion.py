@@ -524,6 +524,44 @@ def test_mixed_cited_answer_keeps_generic_gap_on_reopen(application_state_dsn, p
         turn_id=case.turn.turn_id) == completed
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_opening_validation_reuses_terminal_failure_only(application_state_dsn, monkeypatch, interrupted):
+    from application_state.agent_conversation import repository as repo
+    from application_state.agent_conversation.types import TurnFailure
+
+    case = completed_input(application_state_dsn)
+    turn = case.turn
+    scope = turn.world_id, turn.conversation_id
+    cache = repo._validated_opening_turn
+    cache.cache_clear()
+    try:
+        case.service.list_turns(*scope, opening=True)
+        assert cache.cache_info().misses == 0
+        failed = case.service.fail_turn(TurnFailure(
+            world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, failure_code="delivery_failed"), interrupted=interrupted)
+        first, = case.service.list_turns(*scope, opening=True)
+        assert first == failed and cache.cache_info().misses == 1
+        assert case.service.opening_context(*scope) == ([], None, None)
+        assert cache.cache_info().hits == 1
+        first.graph_context_execution.events.clear()
+        assert case.service.list_turns(*scope, opening=True) == [failed]
+        assert cache.cache_info().hits == 2
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["failure_code"] = "different_failure"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        updated, = case.service.list_turns(*scope, opening=True)
+        assert updated.failure_code == "different_failure"
+        assert cache.cache_info().misses == 2
+    finally:
+        cache.cache_clear()
+
+
 def test_opening_validation_reuses_only_exact_native_inputs(application_state_dsn, monkeypatch):
     from application_state.agent_conversation import repository as repo
 
