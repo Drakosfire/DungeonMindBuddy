@@ -19,6 +19,13 @@ class _Discussion(GovernedConversationRuntime):
 
         from .pi_world_loop import run_conversation
 
+        from .discussion_draft import draft_sink
+        channel = draft_sink.get()
+        if (channel is not None and adapter.request.world_question
+                and channel.subject == adapter.native_principal.subject
+                and channel.client_turn_id == adapter.request.turn_id):
+            adapter.draft_reader = channel
+
         self.calls = []
         rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
         driver = writer = None

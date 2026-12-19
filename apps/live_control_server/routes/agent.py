@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from apps.live_control_server.services.session_evidence import playing_session_evidence
+from apps.live_control_server.services.discussion_draft import DraftReply, deliver as deliver_draft
 
 from contextlib import nullcontext
 from hashlib import sha256
@@ -2589,6 +2590,17 @@ def post_new_world_conversation(
     )
 
 
+@router.post("/worlds/{world_id}/conversation/draft-reply", status_code=204)
+def post_draft_reply(world_id: str, body: DraftReply, request: Request) -> Response:
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    if (principal.role != "gm" or principal.auth_method == "hosted_guest"
+            or not deliver_draft(principal.subject, world_id, body)):
+        raise HTTPException(404, detail="No pending draft read")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/turn", response_model=None)
 def post_agent_turn(body: AgentTurnRequest, request: Request):
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
@@ -2599,7 +2611,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             # Release before handing off to the worker, which authorizes again.
             with turn_connection(request):
-                _chat_turn_principal(body, request)
+                principal = _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
         retrieval_surface = body.world_question or (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
@@ -2610,7 +2622,11 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         timing.trace_id = new_trace_id()
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
+        offer_draft = (body.world_question and body.working_text is None
+                       and request.headers.get("x-buddy-draft-stream") == "1"
+                       and principal.role == "gm" and principal.auth_method != "hosted_guest")
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
+                           draft_subject=principal.subject if offer_draft else None,
                            include_activity=kind in {"plan", "build"} and request.headers.get("x-buddy-activity-stream") == "1",
                            include_reply=(kind == "build" or retrieval_surface)
                            and request.headers.get("x-buddy-reply-stream") == "1",

@@ -349,6 +349,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
 
     ("GET", "/api/live/agent/readiness"): resolve_hosted_agent_readiness,
     ("POST", "/api/live/agent/turn"): resolve_hosted_chat_turn,
+    ("POST", "/api/live/agent/worlds/{world_id}/conversation/draft-reply"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/new"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/commands/{command_id}"): resolve_hosted_conversation_world,

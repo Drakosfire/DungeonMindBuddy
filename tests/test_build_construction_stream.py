@@ -826,3 +826,80 @@ def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():
     observer.normalized("Selected")
     observer.normalized("Selected")
     assert seen == ["Partial", "Selected"]
+
+
+@pytest.mark.parametrize("outcome", ["read", "missing", "disconnect"])
+def test_bound_draft_reply(monkeypatch, outcome):
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+    from uuid import uuid4
+    import httpx
+    from fastapi import FastAPI, Request
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services.discussion_draft import draft_sink
+    from tests.test_agent_turn_route import _payload
+
+    app = FastAPI()
+    app.include_router(agent.router, prefix="/api/live")
+    actor = SimpleNamespace(subject="owner", role="gm", auth_method="local_operator")
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda request: actor)
+    turn = uuid4()
+    received = Future()
+
+    def execute(body, request):
+        reply = Future()
+        draft_sink.get().call_soon_threadsafe(reply, "world-a", turn, 1, "plan", "original")
+        received.set_result(reply)
+        return {"answer": "saved" if reply.result(timeout=3) else "continued"}
+
+    monkeypatch.setattr(agent, "_execute_agent_turn", execute)
+    body = agent.AgentTurnRequest.model_validate({
+        **_payload(), "surface": {"surface_id": "plan", "instance_id": "original"},
+        "owner_scope": {"kind": "world", "world_id": "world-a"},
+        "graph_request": {"mode": "world", "world_id": "world-a", "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "campaign_id": None, "session_id": None}},
+    })
+    headers = [(b"accept", b"text/event-stream"), (b"x-buddy-retrieval-stream", b"1"),
+               (b"x-buddy-draft-stream", b"1")]
+    request = Request({"type": "http", "headers": headers, "app": app, "method": "POST",
+                       "path": "/api/live/agent/turn", "query_string": b""})
+
+    async def run():
+        response = await asyncio.to_thread(agent.post_agent_turn, body, request)
+        events = response.body_iterator
+        frame = json.loads((await anext(events)).removeprefix("data: "))
+        assert frame.pop("kind") == "draft_requested"
+        assert frame.pop("world_id") == "world-a"
+        assert frame.pop("schema") == "dmb_build_turn_stream_v1"
+        assert frame["turn_id"] == str(turn) and frame["client_turn_id"] == body.turn_id
+        frame["draft"] = None if outcome == "missing" else dict(
+            title="Private", text="Only this writer", selection="", truncated=False)
+        reply = received.result(timeout=1)
+        path = "/api/live/agent/worlds/world-a/conversation/draft-reply"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            if outcome == "disconnect":
+                await events.aclose()
+                assert reply.cancelled()
+            else:
+                for malformed in (True, "1", 1.0, 0):
+                    assert (await client.post(path, json=frame | {"attempt": malformed})).status_code == 422
+                for key, wrong in dict(client_turn_id="later", turn_id=str(uuid4()), attempt=2,
+                                       surface_id="play", instance_id="other", request_id=str(uuid4())).items():
+                    assert (await client.post(path, json=frame | {key: wrong})).status_code == 404
+                assert (await client.post(path.replace("world-a", "world-b"), json=frame)).status_code == 404
+                actor.subject = "other"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.subject, actor.auth_method = "owner", "hosted_guest"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.auth_method = "local_operator"
+                assert not reply.done()
+                result = await client.post(path, json=frame)
+                assert result.status_code == 204 and not result.content
+                if outcome == "read":
+                    assert reply.result().model_dump() == frame["draft"]
+                end, = [json.loads(row.removeprefix("data: ")) async for row in events]
+                assert end["kind"] == "result"
+                assert end["response"]["answer"] == ("saved" if outcome == "read" else "continued")
+            assert (await client.post(path, json=frame)).status_code == 404
+
+    asyncio.run(run())
