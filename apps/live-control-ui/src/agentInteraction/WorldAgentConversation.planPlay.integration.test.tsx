@@ -3994,6 +3994,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
     expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalledWith(WORLD,request.turn_id,expect.any(AbortSignal));
     expect(screen.getByText("Getting things ready…")).toBeInTheDocument();
+    expect(performance.getEntriesByName("buddy-reply:build:preparation-shown")).toHaveLength(1);
+    expect(performance.getEntriesByName("buddy-reply:build:preparation-ended")).toHaveLength(0);
   });
 
   it.each(['matching','foreign-message','foreign-source','ambiguous','same-id-foreign-message','same-id-foreign-source'])('binds live Build activity only to admitted correlation: %s',async variant=>{
@@ -4014,10 +4016,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
         primary_work:{...base.provenance.primary_work,kind:'build',object_id:variant.endsWith('foreign-source')?'another-source':request.primary_work.object_id}}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),schema:'dmb_agent_conversation_history_v3',
       turns:variant==='ambiguous'?[row,{...row,turn_id:'55555555-5555-4555-8555-555555555555',sequence:2}]:[row]});
+    act(() => vi.mocked(postWorldBuildAgentTurn).mock.calls[0][2]!({kind: "context_ready"}));
     await waitFor(()=>expect(document.querySelector('article[data-sequence="1"]')).toBeInTheDocument(),{timeout:4500});
     if(variant==='matching')await waitFor(()=>expect(getWorldAgentTurnContextTrace).toHaveBeenCalledWith(WORLD,durable,expect.any(AbortSignal)));
     else expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalledWith(WORLD,row.turn_id,expect.any(AbortSignal));
     expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalledWith(WORLD,request.turn_id,expect.any(AbortSignal));
+    expect(performance.getEntriesByName("buddy-reply:build:preparation-ended")).toHaveLength(variant === "matching" ? 1 : 0);
     expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });

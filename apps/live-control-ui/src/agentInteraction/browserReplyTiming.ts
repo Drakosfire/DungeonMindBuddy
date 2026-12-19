@@ -2,7 +2,7 @@ import type { WorldAgentConversationHistoryTurn } from "../api/types";
 import { recoveryDocumentPoints } from "./recoveryStartupTiming";
 
 type Surface = "build" | "plan" | "play";
-export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
+export type BrowserReplyPhase = "send" | "request-dispatch" | "preparation-shown" | "preparation-ended" | "context-ready" | "first-reply-render"
   | "terminal-received" | "reply-validated" | "saved-reply-render" | "failure-render";
 const sendSteps = ["working-context", "conversation-start", "committed-revision-request",
   "committed-revision-json", "committed-revision-verification", "authoring-capture", "recovery-envelope"] as const;
@@ -48,7 +48,7 @@ export type HistoryPublicationTiming = {
 const retainedHistoryRefreshes = 8;
 const retainedHistorySteps = 24;
 const maxReloadTimingLength = 4096;
-const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
+const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "preparation-shown", "preparation-ended", "context-ready", "first-reply-render",
   "terminal-received", "reply-validated", "saved-reply-render", "failure-render"];
 const current = new Map<Surface, symbol>();
 

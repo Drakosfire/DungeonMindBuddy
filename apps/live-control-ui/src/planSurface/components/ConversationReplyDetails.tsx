@@ -17,6 +17,8 @@ export function TraceDiagnostics({ children }: { children: ReactNode }) {
 const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
   send: "Send handler",
   "request-dispatch": "Request dispatch",
+  "preparation-shown": "Getting things ready first shown",
+  "preparation-ended": "Getting things ready first cleared",
   "context-ready": "Context ready received",
   "first-reply-render": "First usable reply rendered",
   "terminal-received": "Terminal response received",
