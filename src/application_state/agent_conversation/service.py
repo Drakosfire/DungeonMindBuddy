@@ -2031,7 +2031,7 @@ class AgentConversationService:
     def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None):
         """Six recent slots plus cited answers for visible offers."""
         world_id = _world_id(world_id)
-        with self._transaction(_ready_dsn()) as conn:
+        with self._transaction(check_schema=True) as conn:
             if repo.get_conversation(conn, world_id, conversation_id) is None:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
             return repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective, prose_retry_id=prose_retry_id)

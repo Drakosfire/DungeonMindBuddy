@@ -132,7 +132,9 @@ def test_world_owner_projection_uses_one_fresh_statement(application_state_dsn):
             conn.execute("DELETE FROM application_state.schema_migrations WHERE version_num = %s", ('wrong_head',))
 
 
-def test_world_binding_projection_preserves_current_descriptor_in_one_statement(application_state_dsn):
+@pytest.mark.parametrize("hosted", [False, True])
+def test_world_binding_projection_preserves_current_descriptor_in_one_statement(application_state_dsn, hosted):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
     document = _catalog()
     service.adopt_world_catalog(document, dry_run=False)
     assert service.get_world_binding('absent') is None
@@ -147,10 +149,17 @@ def test_world_binding_projection_preserves_current_descriptor_in_one_statement(
 
     original = document.records[0]
     inactive = original.native_graph_binding.model_copy(update={'status': 'inactive', 'binding_version': 8})
-    with service.reuse_world_read_connection():
-        assert service.get_world_binding(original.world_id).native_graph_binding == original.native_graph_binding
-        service.save_world(original.model_copy(update={'native_graph_binding': inactive}), expected_revision=1)
-        assert service.get_world_binding(original.world_id).native_graph_binding == inactive
+    idle = IdleTurnConnection()
+    try:
+        scope = reuse_turn_connection(idle=idle) if hosted else service.reuse_world_read_connection()
+        with scope:
+            assert service.get_world_binding(original.world_id).native_graph_binding == original.native_graph_binding
+            service.save_world(original.model_copy(update={'native_graph_binding': inactive}), expected_revision=1)
+            with observe_storage() as reads:
+                assert service.get_world_binding(original.world_id).native_graph_binding == inactive
+            assert "connection" not in reads
+    finally:
+        idle.close()
 
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         conn.execute("UPDATE workspace.world_native_binding SET native_world_id=%s WHERE world_id=%s",

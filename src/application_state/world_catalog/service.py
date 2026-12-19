@@ -252,7 +252,7 @@ def get_world_binding(world_id: str) -> StoredWorldBinding | None:
     try:
         open_connection = _world_read_connection.get()
         if open_connection is None:
-            with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+            with world_read_statement() as conn:
                 row = _read_world_binding(conn, world_id)
         else:
             conn = open_connection()
