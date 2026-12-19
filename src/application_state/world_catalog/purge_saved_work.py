@@ -6,6 +6,7 @@ import psycopg
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.world_catalog.purge import PurgeBinding
+from application_state.world_catalog.purge_content import CONVERSATION_CONFLICT
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
 
@@ -51,6 +52,7 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
     if crossed:
         raise ApplicationStateConflictError("A saved work dependency crosses World boundaries.")
 
+    _remove_conversations(conn, world)
     _remove_sessions(conn, world)
 
     # These document links have no FK to stop an accidental orphan.
@@ -124,3 +126,16 @@ def _remove_sessions(conn, world: str) -> None:
     # The edition head FK is deferred until both ends have been removed.
     for table in ("scene_edit_proposal", "session_preparation", "session_creation_cancellation", "run_edition", "run"):
         conn.execute(f"DELETE FROM play.{table} WHERE world_id=%s", (world,))
+
+
+def _remove_conversations(conn, world: str) -> None:
+    if conn.execute("SELECT EXISTS (" + CONVERSATION_CONFLICT + ")", {"world": world}).fetchone()[0]:
+        raise ApplicationStateConflictError("Conversation history crosses World boundaries.")
+    # The existing erasure trigger retires turns, proposals and recovery
+    # records and enqueues evidence before releasing each conversation.
+    conn.execute("""UPDATE agent.conversation SET status='trashed', archived_at=coalesce(archived_at,now())
+                    WHERE world_id=%s AND status<>'trashed'""", (world,))
+    conn.execute("DELETE FROM agent.conversation WHERE world_id=%s", (world,))
+    for table in ("command_resolution", "command_receipt", "import_receipt", "world_state"):
+        conn.execute(f"DELETE FROM agent.{table} WHERE world_id=%s", (world,))
+    conn.execute("DELETE FROM plan_action.action WHERE world_id=%s", (world,))
