@@ -155,25 +155,27 @@ def test_idle_jev_discards_runner_with_unfinished_work():
         slot.close()
 
 
-def test_build_opening_borrows_only_for_default_transport(monkeypatch):
+def test_build_releases_routing_slot_before_followup():
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
 
     slot = IdleJev()
     harness = BuildJevHarness()
     harness.idle_jev = slot
 
-    async def decide(adapter, driver, *, transport=None):
-        assert (adapter, driver) == ("adapter", "driver")
+    async def decide(transport):
         return transport, asyncio.get_running_loop()
 
-    monkeypatch.setattr(harness, "_decide", decide)
-    try:
-        first, loop = harness._opening_decision("adapter", "driver")
-        second, reused = harness._opening_decision("adapter", "driver")
+    async def build():
+        first, loop = await harness._dispatch_decision(decide, opening=True)
+        # Another caller can borrow while Build still has work pending.
+        second, reused = await asyncio.to_thread(slot.run, decide)
         assert loop is reused and first.handle_async_request == second.handle_async_request
-        assert harness.decision_transport is None
+        assert await harness._dispatch_decision(decide, opening=False) == (None, asyncio.get_running_loop())
         harness.decision_transport = object()
-        borrowed, isolated = harness._opening_decision("adapter", "driver")
-        assert borrowed is None and isolated is not loop
+        transport, isolated = await harness._dispatch_decision(decide, opening=True)
+        assert transport is harness.decision_transport and isolated is not loop
+
+    try:
+        asyncio.run(build())
     finally:
         slot.close()
