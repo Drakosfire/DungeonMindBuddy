@@ -498,6 +498,32 @@ it("restores separate Prep and registered drafts after a healthy reload",async()
   expect(requests).toHaveLength(0);
 });
 
+it("keeps a submitted draft cleared when admission precedes thread confirmation",async()=>{
+  const create=vi.mocked(postWorldAgentNewConversation);
+  const confirm=create.getMockImplementation()!;
+  let accept!:()=>void;
+  const pause=new Promise<void>(resolve=>{accept=resolve;});
+  create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+  const view=render(fourth(atlas,false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Once only."}});
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  fireEvent.click(button);
+  fireEvent.keyDown(input(),{key:"Enter"});
+  expect(input()).toHaveValue("");
+  view.rerender(fourth());
+  expect(input()).toHaveValue("");
+  await act(async()=>accept());
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["Once only."]);
+  expect(input()).toHaveValue("");
+  view.unmount();
+  render(fourth());
+  expect(input()).toHaveValue("");
+  await act(async()=>{});
+});
+
 it("binds typing to the first admitted instance across same-route changes and reload",async()=>{
   const other=registerWorkspace("user:gm","world","other");
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});

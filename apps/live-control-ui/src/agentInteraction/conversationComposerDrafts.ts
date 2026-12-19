@@ -30,7 +30,8 @@ export function composerSlots(drafts:Drafts,destination:string) {
 }
 
 export function bindPendingDraft(drafts:Drafts,from:string,to:string):Drafts {
-  if (from===to || !drafts[from]) return drafts;
+  // An empty staged value records a clear while thread selection is pending.
+  if (from===to || !Object.prototype.hasOwnProperty.call(drafts,from)) return drafts;
   const next={...drafts,[to]:drafts[from]};
   delete next[from];
   return next;
