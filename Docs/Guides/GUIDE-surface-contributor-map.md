@@ -9,6 +9,8 @@ intended experience. For setup and commands use the [frontend guide](../../apps/
 
 [G0](../Design/GOALS-conversation-experience.md) applies to every composer. Register optional origin, context and action capabilities with the shared World host. Keep Send, delivery, recovery and history in the shared owner. Never veto intake from an adapter. Exercise [focused failure checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory) with the adapter missing, stale and throwing.
 
+A generic `workspace` may offer a reader with `X-Buddy-Draft-Stream` on a World discussion. Omit the header when there is no reader. The offer carries no text or edit permission. Only an authorized initial decision can request the excerpt. Match the one-shot reply to the account, World, client key, turn, attempt, origin and instance. Return unavailable if the reader has retired.
+
 ## What Buddy brings together
 
 Buddy is a campaign workspace for tabletop GMs: a place to create and organize

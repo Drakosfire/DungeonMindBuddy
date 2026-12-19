@@ -2622,7 +2622,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         timing.trace_id = new_trace_id()
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
-        offer_draft = (body.world_question and body.surface.surface_id != "workspace" and body.working_text is None
+        offer_draft = (body.world_question and body.working_text is None
                        and request.headers.get("x-buddy-draft-stream") == "1"
                        and principal.role == "gm" and principal.auth_method != "hosted_guest")
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,

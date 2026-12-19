@@ -256,7 +256,7 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "play", evidence, request)
 
 
-@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
 @pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped", "draft_timeout", "draft_edit", "draft_nul", "draft_reclaim", "draft_stream"])
 def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
@@ -470,7 +470,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
                     key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
                 return httpx2.Response(200, request=req, json=answer)
-            if surface == "workspace":
+            if surface == "workspace" and not draft_offer:
                 assert "read_current_draft" not in body["questions"].get("requested_work", {}).get("criteria", {})
             if draft_offer:
                 assert set(body["questions"]) == {"requested_work"}
@@ -757,7 +757,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         if evidence in {"direct", "source"}:
             headers["Prefer"] = "return=saved-turn"
-        if evidence == "draft_stream" or surface == "workspace":
+        if evidence == "draft_stream":
             headers["X-Buddy-Draft-Stream"] = "1"
         target = answer_draft if evidence == "draft_stream" else app
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), base_url="http://test") as client:

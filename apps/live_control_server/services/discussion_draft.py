@@ -2,12 +2,11 @@
 from concurrent.futures import Future, InvalidStateError
 from contextvars import ContextVar
 from threading import Lock
-from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field
 
-from application_state.agent_conversation.types import StrictModel, WorkingText
+from application_state.agent_conversation.types import StrictModel, WorkingText, WorldDiscussionOrigin
 
 
 class DraftReply(StrictModel):
@@ -15,7 +14,7 @@ class DraftReply(StrictModel):
     client_turn_id: str
     turn_id: UUID
     attempt: int = Field(strict=True, ge=1)
-    surface_id: Literal["build", "plan", "play"]
+    surface_id: WorldDiscussionOrigin
     instance_id: str
     draft: WorkingText | None
 

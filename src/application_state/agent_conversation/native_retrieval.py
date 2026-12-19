@@ -61,7 +61,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    draft_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_origin: t.WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)

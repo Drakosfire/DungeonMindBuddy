@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 from generationengine.types import ChoiceDecisionAnswer, ChoiceDecisionQuestion, DecisionRequest, DecisionResult
 
+from .types import WorldDiscussionOrigin
 from .revision_objective import reply_questions, RevisionObjective
 from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
     RECOVERY_KEYWORD_GUIDANCE)
@@ -107,7 +108,7 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
-    draft_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def draft_opening(self):

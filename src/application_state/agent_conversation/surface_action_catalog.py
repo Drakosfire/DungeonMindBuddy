@@ -224,7 +224,7 @@ def conversation_work(choice, probabilities):
     return choice
 
 
-_DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene"}
+_DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene", "workspace": "document"}
 DRAFT_ONLY = "read_current_draft"
 DRAFT_WITH_SOURCE = "read_draft_and_source"
 
