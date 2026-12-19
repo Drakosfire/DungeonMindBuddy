@@ -157,10 +157,10 @@ class PlanRulesRuntime:
     def capture_reply(self, reply):
         return self._initialize().capture_reply(reply)
 
-    def complete(self, turn, reply, *, work_proof=None):
+    def complete(self, turn, reply, *, work_proof=None, preview=None):
         measure = getattr(getattr(self.adapter, 'trace', None), 'measure_host_work', nullcontext)
         if self.authoring is None:
-            return self._initialize().complete(turn, reply, work_proof=work_proof, measure=measure)
+            return self._initialize().complete(turn, reply, work_proof=work_proof, measure=measure, preview=preview)
         from application_state.agent_conversation.plan_authoring import prepare_authoring_proposal
         action,capture=self.authoring
         def accept_base(result,proof,rules_revision):

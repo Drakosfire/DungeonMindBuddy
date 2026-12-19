@@ -405,3 +405,30 @@ authorization and schema checks. Close failed or excess leases and
 discard stale or mismatched connections before use. Never replay turn
 work. Compare acceptance, claim and reply delivery live before attributing
 any savings to reuse.
+
+### Selected prose before settlement
+
+On #7662 first/reload/repeat acceptance took 272/156/145 ms, claim
+89/41/34 ms and controller 838/546/461 ms. Context arrived at
+1860/1291/1290 ms, visible preparation ended by approximately
+2345/1723/1816 ms, usable answer at 4166/2532/3149 ms and saved answer
+at 4439/2813/3554 ms. All three retained the facts but used two sentences.
+The first visible wait exceeded two seconds. Three runs cannot establish p95.
+
+Streaming was enabled but none of those three traces recorded first
+preview. SDK result to writer completion took 322/215/210 ms. The live
+offsets do not identify the provider phase. The SDK can select a single
+unphased answer, while the delta observer correctly requires final_answer.
+Preserve that rule. For already eligible ordered discussion only, when no
+prose has been published, project the normalized answer after reply
+capture while settlement continues. Never concatenate raw provider items.
+Check first preview timing, pre-terminal rendering, saved convergence and
+disconnected observers. This targets delivery after preparation.
+
+The saved scene fixture's writer schema offered factual prose as an
+authored excerpt selection without a text field. The source block has
+two sentences. The model received the one-sentence instruction, but
+selecting this exact block reproduces both. Keep the source wording
+and attribution intact. Use the normalizer's resolved text for the
+preview. Skip mixed Rules, pending source authorization, revision and
+authoring paths. The preview has no authority to settle a turn.

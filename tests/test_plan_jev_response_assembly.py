@@ -575,3 +575,49 @@ def test_competing_directions_require_same_entity_and_predicate():
     assert effort() == "medium"
     assert effort("answer") == "medium"
     assert effort(rules=True) == effort(authoring=True) == effort("clarify") == "low"
+
+
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledged):
+    from unittest.mock import Mock
+    from apps.live_control_server.services import build_reply_writer
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    events = []
+    token = reply_sink.set(events.append)
+    try:
+        writer, _ = staged("play")
+    finally:
+        reply_sink.reset(token)
+    selected = '{"answer_segments":[{"kind":"authored_excerpt","selection_id":"work4"}]}'
+
+    async def unphased(client, request):
+        # No live deltas. Only the captured reply can supply a preview.
+        return N(text=selected, observation=None)
+
+    def capture(result, response, provider):
+        assert events == [None]
+        if not acknowledged:
+            raise ValueError("capture rejected")
+        events.append("captured")
+        return N(text=result.text)
+
+    monkeypatch.setattr(build_reply_writer, "generate_build_reply", unphased)
+    monkeypatch.setattr(writer, "capture", capture)
+    monkeypatch.setattr(writer, "capture_draft", Mock())
+    monkeypatch.setattr(writer, "observe", Mock())
+    writer.adapter.context_capture = Mock()
+    writer.adapter.stop = lambda: writer.adapter.fence.turn
+    def complete(turn, reply, *, preview, work_proof):
+        assert reply.text == selected
+        preview("Selected answer")
+        events.append("settled")
+
+    writer.rules.complete = complete
+    if acknowledged:
+        asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
+        assert events == [None, "captured", "Selected answer", "settled"]
+    else:
+        with pytest.raises(ValueError, match="capture rejected"):
+            asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
+        assert events == [None]

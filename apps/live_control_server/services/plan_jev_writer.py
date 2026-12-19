@@ -1032,10 +1032,11 @@ class PlanJevWriter:
                 transport = _ObservedWriterTransport(transport or httpx.AsyncHTTPTransport(retries=0), self._note_timing)
             options = {'dispatch_gate':TextDispatchGate(authorize,record),'transport':transport}
             if api_key is not None: options['api_key'] = api_key
+            preview = None
             if self._reply_sink is not None:
                 from .build_reply_writer import BuildAnswerObserver
 
-                options["sdk_event_observer"] = BuildAnswerObserver(self._reply_sink,
+                options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
                     first_preview=lambda: self._note_timing("first_preview"))
             provider = PlanWriterProvider(**options)
             client = GenerationClient(text_providers={'openai':provider})
@@ -1140,7 +1141,8 @@ class PlanJevWriter:
                         raise ValueError('Plan writer lost its current completion claim')
                 with measure("writer_rules_completion"):
                     completed = self.rules.complete(final_turn, reply,
-                        **({"work_proof": self.proof} if self.shared else {}))
+                        **({"work_proof": self.proof} if self.shared else {}),
+                        **({"preview": preview.normalized} if preview is not None and not preview.published else {}))
             self._note_timing("completion")
             return completed
         except BaseException:

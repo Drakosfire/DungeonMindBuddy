@@ -563,3 +563,62 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         assert cache.cache_info().misses == 2
     finally:
         cache.cache_clear()
+
+
+@pytest.mark.parametrize("used, pending", [(False, False), (True, False), (False, True)])
+def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(
+    application_state_dsn, monkeypatch, used, pending,
+):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.native_rules_runtime import NativeRulesRuntime
+    from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
+
+    case = completed_input(application_state_dsn, used=used)
+    events = []
+    runtime = object.__new__(NativeRulesRuntime)
+    runtime.record = case.rules
+    runtime.graph_enabled = False
+    runtime.last_provider = {"providerAttemptId": str(case.auth.provider_attempt_id)}
+    runtime.last_prepared_json = case.proof.prepared_request_json
+    runtime.adapter = SimpleNamespace(
+        producing_provider_attempt_id=case.auth.provider_attempt_id,
+        context_capture=SimpleNamespace(
+            trace=SimpleNamespace(model_dump=lambda **kw: case.trace),
+            answer_context=lambda text: events.append(("context", text)),
+        ),
+        service=case.service,
+    )
+    owner = object.__new__(PlanRulesRuntime)
+    owner.authoring = None
+    owner.adapter = runtime.adapter
+    owner._initialize = lambda: runtime
+    if pending:
+        from application_state.agent_conversation import native_execution, native_rules_output, revision_output
+
+        # Isolate the publication gate after normalization and before current access.
+        turn = case.turn.model_copy(update={
+            "graph_context_execution": native_execution.BuildPendingExecutionV1.model_construct(),
+        })
+        monkeypatch.setattr(revision_output, "eligible", lambda execution: False)
+        monkeypatch.setattr(native_rules_output, "normalize_unused_native_output", lambda *args, **kw: (
+            case.normalized.base_completion, {}, case.normalized.assistant_text, None,
+        ))
+
+        def deny():
+            events.append(("access", "denied"))
+            raise PermissionError("source access revoked")
+
+        def settle(result, *, authorize_current_access, **kwargs):
+            authorize_current_access()
+
+        runtime.adapter.pending_build_access = deny
+        monkeypatch.setattr(case.service, "complete_pending_native_base_turn", settle)
+        with pytest.raises(PermissionError, match="source access revoked"):
+            owner.complete(turn, case.capture, work_proof=case.work_proof,
+                           preview=lambda text: events.append(("preview", text)))
+        assert events == [("context", case.normalized.assistant_text), ("access", "denied")]
+        return
+    result = owner.complete(case.turn, case.capture, work_proof=case.work_proof,
+                            preview=lambda text: events.append(("preview", text)))
+    assert result.assistant_text == case.normalized.assistant_text
+    assert events == [(kind, result.assistant_text) for kind in (["context"] if used else ["context", "preview"])]
