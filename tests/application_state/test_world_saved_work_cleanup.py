@@ -381,6 +381,11 @@ def test_world_source_cleanup_and_late_writes(application_state_dsn):
         with conn.transaction(force_rollback=True):
             conn.execute(terminal)
             assert conn.execute("SELECT count(*) FROM workspace.retired_source").fetchone() == (1,)
+            with psycopg.connect(dsn, autocommit=True) as late:
+                with pytest.raises(psycopg.errors.LockNotAvailable, match="Source is changing"):
+                    late.execute(insert, ("late", "a"))
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="pending removal"):
+            conn.execute(insert, ("late", "a"))
         assert conn.execute("SELECT count(*) FROM workspace.retired_source").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM ingest.component_payload").fetchone() == (2,)
         conn.execute(terminal)
