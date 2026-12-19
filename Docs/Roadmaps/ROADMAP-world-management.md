@@ -64,3 +64,20 @@ render time and network calls as selection grows. Keep independent work
 bounded. Serialize operations sharing a pointer or storage authority.
 Use immutable operation IDs across retries. Reconcile from durable receipts
 before redispatch. Never publish private titles, IDs, backups or credentials.
+
+## Delivery record
+
+D1 merged in #7825. D2 (#7826) and D3 (#7829) reached production via
+[serving PR #7830](https://github.com/Drakosfire/DungeonMindBuddy/pull/7830)
+and [run 50527656857](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50527656857).
+The UI-only release retained the live schema. Sixty focused tests, the UI
+type check and CI passed. On signed-in desktop 35 Worlds were available.
+Search selected 21 matches. Narrowing to one reported 20 hidden. Deselect
+matching kept those 20. Clear, Space, selection review, no-result disablement
+and focus return worked. The gold search outline, count and checked state
+were distinct on the dark drawer. No whole-World delete action ships here.
+
+D4 starts with the [isolated restore](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md).
+Track batch inventory, exact identity and dependency checks, writer exclusion,
+provider receipt recovery and local cleanup separately. Keep D5 execution
+behind those checks. D6 still needs authoritative retry reconciliation.
