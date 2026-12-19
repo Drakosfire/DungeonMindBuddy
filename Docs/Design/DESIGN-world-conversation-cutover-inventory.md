@@ -4,6 +4,30 @@
 
 The [World workspace](../../apps/live-control-ui/src/LocalWorkspace.tsx) mounts the [World registration host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), which defers to the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Function names below refer to that controller unless a different owner is named. Test filenames identify repository paths by basename.
 
+## G0 gate inventory
+
+The rows below qualify the historical inventory. Its work capture requirements apply to requested capabilities only. Remove the listed intake gates as their replacement checks pass in the shared host. Keep authoritative guards at use.
+
+| Existing path | Replacement owner and removal check |
+|---|---|
+| Host registration, hidden Run dock, availability, Enter and disabled Send | World controller. With no work, saving, stale target, history pending or failed, switching or running, both gestures append once and the next message is accepted. |
+| Plan submit, continuation, active pointer, draft selection and reference readiness | Service resolves scope before disclosure. Test stale pointers, failed-history continuation, missing references and no unintended destination. |
+| Capture, freeze, reserve, compose bridge, required scene, guest and Graph restrictions | Capability owner checks requested reads or effects. Throw on any editor access during independent discussion. Verify denied work has no effect. |
+| Working target rules, World shortcut, local replacement, accent preview, Build Graph commands and server Graph grammar | Jev selects the operation. Pair quoted instructions and actual requests. No local interception, extra classifier or implicit effect. |
+| World question storage, pending slots, browser locks, peer ownership and corrupt Build or Play bytes | Controller isolates records and service deduplicates. Disable storage and locks independently. Verify new sends, New conversation and unchanged uncertain bytes. |
+| Recovery hydration, previous reply verification, history errors, library guards and silent early returns | Per-message reconciliation. Drop the stream, reorder terminal and history, cancel a pending delivery and check the next question. |
+| Authorization, service limits, stale actions, unavailable provider and uncertain persistence | Service preserves fail-closed access and exact outcomes. Verify no cross-scope disclosure, false success or duplicate execution. |
+
+### Mounted baseline on 085174796a5
+
+From `apps/live-control-ui`, use the [focused frontend procedure](../Guides/GUIDE-development-verification.md) with `node_modules/.bin/vitest run src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx -t 'without a writable editor|despite an invalid local request'`. The existing corruption test ends before a new Send. The following probes used a disposable copy of that harness with mocked transport.
+
+1. After the invalid local request fixture confirms the opening brace survived, enter “Tell me about him.” and assert that Send message is enabled. **Failed** after history loaded.
+2. Add [B02](../../evals/think_with_me/turns.tsv) with dirty false to the three unavailable-editor cases. **Four passed** through mocked Plan dispatch without editor capture. The unavailable editor alone did not reproduce the blocker.
+3. Before mounting that B02 case, place the same opening brace at the canonical pending Build key for this World. Assert enabled Send after entering the message. **Failed** before dispatch. This is the first cross-surface regression for C2. Require actual intake, continuation and preserved recovery bytes in the permanent test.
+
+No provider, creative score or production conclusion follows from these probes. For the historical A09 timeout the missing observation remains controller state at attempted Send. Record that state without private text. At C5 compare matched visible and saved latency, calls, tokens and outcomes on the same fixtures and configuration.
+
 ## Entry points and controller responsibilities
 
 | Current path | Behavior to carry forward | Replacement and check owner |

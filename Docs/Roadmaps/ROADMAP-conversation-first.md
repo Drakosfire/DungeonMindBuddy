@@ -1,6 +1,6 @@
 # Conversation first
 
-Proposed delivery roadmap · 2026-12-19 · Buddy conversation owner · C0 next
+Active · 2026-12-19 · Buddy conversation owner · [C0 baseline and open failures](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory)
 
 A GM is in Adventure Prep. The editor is locked and an old Build request is unreadable. The GM asks for a two-sentence entrance for a walking tenement **here in chat**. Buddy writes the two sentences. No proposal opens. The GM switches to Run and asks what the players could do about it. Buddy remembers the idea and offers playable choices.
 

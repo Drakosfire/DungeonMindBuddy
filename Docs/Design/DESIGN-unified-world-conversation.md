@@ -1,6 +1,6 @@
 # One World conversation interface
 
-**Status** — Proposed implementation specification, December 10, 2026. Buddy owns this redesign. The [experience contract](DESIGN-conversation-experience.md) owns reading, focus and placement behavior. The [roadmap](../Roadmaps/ROADMAP-conversation-experience.md) records shipped evidence. This document specifies the replacement and its cutover.
+**Status** — Governing implementation contract, December 19, 2026. Buddy owns this redesign. The [experience contract](DESIGN-conversation-experience.md) owns reading, focus and placement behavior. The [roadmap](../Roadmaps/ROADMAP-conversation-experience.md) records shipped evidence. This document specifies the replacement and its cutover.
 
 ## Outcome and scope
 
@@ -15,12 +15,21 @@ Scope covers the signed-in World dock, its HTTP boundary and its saved-turn proj
 | Owner | Inputs and responsibilities | Output |
 |---|---|---|
 | World shell | Mount one conversation host for the signed-in account and World. Supply active conversation and the current surface registration. Coordinate library selection and dock placement. | One transcript, composer and shared request owner across same-World navigation. |
-| Surface registration | Supply a snapshot of the visible work at Send, selected references and allowed request variants. Build supplies page or draft context, Plan supplies preparation document and selection, Play supplies run and scene. Report unavailable work explicitly. | Typed input for the existing server admission path. Review and navigation delegates resolve an explicit origin. |
+| Surface registration | Publish optional origin identity and available capabilities. Supply a requested snapshot only after verifying its original scope. Build supplies page or draft context, Plan supplies preparation document and selection, Play supplies run and scene. Report unavailable work explicitly. | Typed input for the existing server admission path. Review and navigation delegates resolve an explicit origin. |
 | Conversation controller | Own the unsent draft policy, submitted request identity, local recovery record, read subscriptions and transcript reconciliation. Keep transition logic pure. Put fetch, device storage and subscriptions at its boundary. | A single ordered view of saved turns and local pending rows, plus allowed user interactions. |
 | Buddy server | Authorize request and current access, bind origin, perform idempotent admission, dispatch runtime, persist outcome, project history and retry eligibility. | The same public saved-turn representation from terminal success, lookup and history. |
 | Dock and domain views | Render one message per logical turn, citations, optional progress and review controls. A domain view handles its own typed details. | User intent to check, retry, open a citation or review a specific action. Applying an edit remains a separate authorized domain operation. |
 
 The [World host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) currently registers surfaces and loads the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Move shared lifecycle ownership to the existing agentInteraction area. The existing [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) are the initial server integration points. Introduce a new service or table only if an owning contract cannot be met using those paths.
+
+## G0 admission boundaries
+
+The [conversation goals](GOALS-conversation-experience.md) govern every entry point. The [delivery roadmap](../Roadmaps/ROADMAP-conversation-first.md) defines qualification. These are required behaviors during cutover.
+
+1. **Intake.** Click and Enter synchronously append a nonempty message with a fresh client key and the intended scope. Clear only that draft. Keep accepting new turns. No history, storage, lock, selection, tool, editor or network prerequisite.
+2. **Delivery.** Resolve authorized scope automatically before sending. Hold unresolved text locally within its original session. Never retarget it to a different account, World or conversation. Admit later messages independently and sequence dependent replies. Reconcile by exact identity. Block only effects that conflict with uncertain work.
+3. **Evidence.** The existing [Jev decision](DESIGN-jev-first-pi.md) can answer directly or request necessary context. Fetch private drafts only on demand from the bound origin. An absent Run limits scene operations. A missing source limits grounded claims. Neither disables conversation.
+4. **Effects.** Validate permission, revision and target in the owning service when needed. Never infer authority from phrasing. Preserve an explanatory reply if an effect fails. Provisional prose grants no authority.
 
 ## Turn contract
 
@@ -28,7 +37,7 @@ These names describe required semantics. Use existing identifiers and codecs whe
 
 | Operation | Contract |
 |---|---|
-| Submit | Capture client turn key, World, expected active conversation or expected empty pointer and revision, origin surface/work/revision, user text, references and typed intent before first dispatch. First-send admission binds the assigned conversation ID to the key. A stale pointer is a conflict. Double activation reuses the pending owner. Under concurrency the same key and payload produce at most one durable turn and provider execution. Key reuse with different content fails explicitly. |
+| Submit | Capture client turn key, World, expected active conversation or expected empty pointer and revision, user text and any available origin identity, explicit references and explicit operation before first dispatch. Work, revision and action target are optional for conversation. First-send admission binds the assigned conversation ID to the key. A stale pointer is a conflict. Double activation reuses the pending owner. Under concurrency the same key and payload produce at most one durable turn and provider execution. Key reuse with different content fails explicitly. |
 | Read outcome | Authorize by account and World, locate by original client key even when the first acknowledgement was lost, and verify the expected conversation when known. Return found, unseen at this read, or access/error. Reuse or extend an existing exact read if available. A paginated transcript cannot establish absence. The read never dispatches a provider. |
 | Project saved turn | Return World and conversation ID, durable turn ID, original client key, sequence, revision, immutable origin, lifecycle status, submitted text and applicable answer, citation, trace, failure, lineage and action references. Keep expensive trace and prompt detail separately loadable. Server maps typed domain completions to shared message fields and typed attachments. Opaque action references are reauthorized when used. |
 | Observe | JSON and streaming share one submission and terminal meaning. A stream binds frames to the submitted identity. Progress, ordered reply fragments and construction previews are disposable. A malformed optional preview may end preview rendering. A mismatched terminal cannot settle the request. Structured results that can reorder remain complete-only. |
@@ -43,10 +52,10 @@ Track **durable status** (accepted, running, completed, failed or interrupted) s
 
 | Event | Controller behavior |
 |---|---|
-| Send from an eligible surface | Freeze the request and register its client key before dispatch. Display one submitted row. Store the recovery identity under the authenticated account and World. Record whether device persistence succeeded. If unavailable, keep the in-memory owner and display truthful reload guidance. |
+| Send a nonempty message | Freeze the request and register its client key before dispatch. Display one submitted row. Store the recovery identity under the authenticated account and World. Record whether device persistence succeeded. If unavailable, keep the in-memory owner and display truthful reload guidance. |
 | Admission or progress arrives | Bind the durable identity when known. Update the existing row. Apply ordered fragments only to the matching live attempt. Ignore duplicate or stale frames. A provisional answer grants no action authority. |
 | Terminal and history arrive in either order | Validate identity and merge the newest durable revision. Replace provisional text in place. Deduplicate by client key and durable identity. Keep the saved sequence, viewport anchor and focus. A late preview cannot reopen a settled row. |
-| Stream drops, response is lost, or browser reloads | Read the exact original outcome with bounded backoff while the owner is active. Accepted/running keeps the row pending. Unseen, timeout and inaccessible remain distinct internally. After the existing recovery budget, expose a manual check. Never replay a POST on mount, timeout, navigation or check. |
+| Stream drops, response is lost, or browser reloads | Read the exact original outcome with bounded backoff while the owner is active. Accepted/running keeps the row pending. Unseen, timeout and inaccessible remain distinct internally. After the recovery budget, show the uncertain outcome on its own row. Manual inspection is optional. Preserve later sends and New conversation. Never replay a POST on mount, timeout, navigation or check. |
 | Surface or dock changes | Keep the pending owner in the World shell. Stop painting previews into an unrelated conversation. Opening the same conversation shows its saved cross-surface history. Future sends capture the new origin. Closing a settled dock stops ordinary reads. An owned unresolved request can still reconcile. |
 | World, account or conversation changes during a read | Retire old view subscriptions and check scope before applying each result. Keep retained recovery data partitioned by principal and World. A late result cannot populate a new view. Clear inaccessible content on authorization loss. Returning to an authorized scope may resume an exact read. |
 | Reviewer opens an action after the origin changed | Resolve its immutable target, verify current access and revision, then open the owning review UI. A stale or missing target leaves the answer readable and explains why the action is unavailable. Never apply a proposal to the newly visible document. |
