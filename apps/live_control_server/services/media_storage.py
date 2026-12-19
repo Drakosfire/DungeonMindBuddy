@@ -57,11 +57,19 @@ def _verified_receipt(response: httpx.Response, row: dict, account: str) -> dict
         raise ApplicationStateIntegrityError('Image CDN returned no verifiable asset.')
     if result.get('id') != expected_id or result.get('meta') != _metadata(row) or result.get('requireSignedURLs') is not False:
         raise ApplicationStateIntegrityError('Image CDN identity or provenance did not match this asset.')
+    return _public_receipt(row, account, result.get('variants', []))
+
+
+def _public_receipt(row: dict, account: str, variants: list) -> dict:
+    expected_id = _object_id(row)
     delivery = None
-    for url in result.get('variants', []):
+    for url in variants:
         if not isinstance(url, str):
             continue
-        parsed = urlsplit(url)
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            continue
         parts = parsed.path.strip('/').split('/')
         if parsed.scheme == 'https' and parsed.netloc == 'imagedelivery.net' and not parsed.query and not parsed.fragment and len(parts) == 3 and parts[1] == expected_id and parts[2] == 'public':
             delivery = url
@@ -147,8 +155,9 @@ async def remove_public_copy(row: dict, *, client: httpx.AsyncClient | None = No
     """Only remove the provider object proven by this asset's original receipt."""
     account, token = _configuration()
     receipt = row["receipt"]
-    if receipt["account_id"] != account or receipt["object_id"] != _object_id(row):
-        raise ApplicationStateIntegrityError("The public image account or identifier changed.")
+    # Even a missing-object response needs an exact stored identity.
+    if not isinstance(receipt, dict) or receipt != _public_receipt(row, account, [receipt.get("delivery_url")]):
+        raise ApplicationStateIntegrityError("The public image receipt does not match this asset.")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/images/v1/{_object_id(row)}"
     headers = {"Authorization": "Bearer " + token}
     transport = nullcontext(client) if client else httpx.AsyncClient(timeout=15, follow_redirects=False)
