@@ -211,6 +211,12 @@ def reuse_world_read_connection() -> Iterator[None]:
             _world_read_connection.reset(token)
 
 
+def world_read_transaction() -> AbstractContextManager[psycopg.Connection]:
+    """Start a fresh transaction for a multi-statement World or Page snapshot."""
+    factory = _world_read_transaction.get()
+    return factory() if factory is not None else unit_of_work(load_runtime_dsn())
+
+
 def world_read_statement():
     factory = _world_read_transaction.get()
     if factory is not None:
@@ -221,8 +227,7 @@ def world_read_statement():
 def get_world(world_id: str) -> StoredWorld | None:
     open_connection = _world_read_connection.get()
     if open_connection is None:
-        factory = _world_read_transaction.get()
-        with (factory() if factory else unit_of_work(load_runtime_dsn())) as conn:
+        with world_read_transaction() as conn:
             return _read_world(conn, world_id)
     conn = open_connection()
     with conn.transaction():

@@ -36,8 +36,8 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import checked_unit_of_work, unit_of_work
-from application_state.world_catalog.service import get_world
+from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.service import get_world, world_read_transaction
 
 
 class PageMetadata(BaseModel):
@@ -85,7 +85,7 @@ class PageSnapshot(PageState):
 @contextmanager
 def page_read_snapshot() -> Iterator[psycopg.Connection]:
     """Read Page metadata, body and revisions from one checked snapshot."""
-    with unit_of_work() as conn:
+    with world_read_transaction() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         assert_connection_at_head(conn)
         yield conn
