@@ -81,11 +81,16 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
+export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
+  surface: {surface_id:"build" | "plan" | "play"; instance_id:string};
+  client_work_state:"none";
+};
+
 export type StreamedWorldTurn = import("./types").WorldQuestionRequest | WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
 export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
 
 /** Verify delivery identity without interpreting the reply's domain details. */
-export function matchesTerminalReply(request: StreamedWorldTurn, response: unknown) {
+export function matchesTerminalReply(request: StreamedWorldTurn | DiscussionRequest, response: unknown) {
   if (response === null || typeof response !== "object") return false;
   const value = response as {
     turn_id?: unknown; client_thread_id?: unknown;
@@ -99,7 +104,7 @@ export function matchesTerminalReply(request: StreamedWorldTurn, response: unkno
 }
 
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
-export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn,
+export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn | DiscussionRequest,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
   onRetrieval?:RetrievalObserver, onTerminal?:()=>void):Promise<WorldPlanAgentTurnResponse> {

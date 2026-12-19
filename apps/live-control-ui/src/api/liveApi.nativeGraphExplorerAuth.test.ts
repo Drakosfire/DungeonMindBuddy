@@ -1888,6 +1888,35 @@ it("delivers a terminal stream failure as a shared LiveApiError without retrying
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("preserves only the saved-turn preference on hosted discussion (stream %s)", async stream => {
+  const api = await setup();
+  const turns = await import("./worldTurnApi");
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const request = {
+    turn_id:"reply-test", client_thread_id:"thread", surface:{surface_id:"play"},
+    owner_scope:{kind:"world",world_id:"managed-a"}, primary_work:null,
+  } as Parameters<typeof turns.postSavedDiscussion>[0];
+  const result = {...request,owner_scope:{owner_id:"managed-a"},answer:{text:"Saved reply"},saved_turn:{sequence:1}};
+  const frame = {schema:"dmb_build_turn_stream_v1",client_turn_id:request.turn_id,kind:"result",response:result};
+  const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(stream
+    ? new Response("data: " + JSON.stringify(frame) + "\n\n",{headers:{"content-type":"text/event-stream"}})
+    : Response.json(result)).mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({}));
+  await expect(turns.postSavedDiscussion(request,new AbortController().signal,vi.fn(),stream ? vi.fn() : undefined))
+    .resolves.toEqual(result);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const sent = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+  expect(sent.get("Prefer")).toBe("return=saved-turn");
+  expect(sent.has("Authorization")).toBe(false);
+  await api.authenticatedApiFetch("/api/live/agent/turn", {
+    method:"POST",body:JSON.stringify(request),headers:{Prefer:"return=saved-turn, wait=30"},
+  });
+  await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
+    method:"POST",body:JSON.stringify({managed_world_id:"managed-a"}),headers:{Prefer:"return=saved-turn"},
+  });
+  for (const [,init] of fetch.mock.calls.slice(1)) expect(new Headers(init?.headers).has("Prefer")).toBe(false);
+});
+
 it("preserves hosted stream opt-ins only on the exact Build turn request", async () => {
   const api = await setup();
   const turns = await import("./worldTurnApi");

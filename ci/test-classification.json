@@ -71,6 +71,7 @@
       "apps/live-control-ui/src/agentInteraction/conversationComposerDrafts.test.tsx",
       "apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationController.test.tsx",
+      "apps/live-control-ui/src/agentInteraction/conversationDelivery.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationExport.test.ts",
       "apps/live-control-ui/src/agentInteraction/hermesConversationHistory.test.ts",
       "apps/live-control-ui/src/agentInteraction/pendingTurnSlot.test.ts",
