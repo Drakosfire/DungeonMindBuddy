@@ -299,15 +299,17 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
 
 
 @pytest.mark.parametrize("operation", ["write_current_page", "discuss"])
-def test_plan_evidence_decision_preserves_explicit_operation(operation):
+@pytest.mark.parametrize("version", ["v5", "v8"])
+def test_plan_evidence_decision_preserves_explicit_operation(operation, version):
     from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1
     from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
     request = NativePlanIntentInputV1(question="What do we know about the harbor?",
-                                     requested_operation=operation, source_use_version="v5").prepare()
+                                     requested_operation=operation, source_use_version=version).prepare()
     action, evidence = request.questions
     assert action.option_descriptions == opening_action_menu("plan", plan_operation=operation)
     assert request.state["explicit_editor_operation"] == operation
+    assert "check with them" not in action.question
     assert evidence.name == "source_use"
 
 
