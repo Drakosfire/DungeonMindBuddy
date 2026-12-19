@@ -150,8 +150,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
 
   // A page may fail or stall independently of its explicit World lookup.
   // Keep the receipt separate. It never admits a page or supplies an editor.
-  const [access,setAccess]=useState<{subject:string;worldId:string}>();
-  const sameAccess=enabled && hosted && access && access.subject===auth.subject
+  const [access,setAccess]=useState<{principal:string;worldId:string}>();
+  const sameAccess=enabled && access && access.principal===principal
     && selection.worldId===access.worldId;
   useLayoutEffect(()=>{
     if (access && !sameAccess) setAccess(undefined);
@@ -190,12 +190,14 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     let cancelled = false;
     const lookupWorld=async (id:string)=>{
       try {
-        const record=await getHostedWorldContainer(id,catalogRequest.signal);
+        const record=hosted ? await getHostedWorldContainer(id,catalogRequest.signal)
+          : (await listWorldContainers(catalogRequest.signal)).records.find(item=>item.world_id===id);
+        if (!record) throw new Error(`Unknown managed World: ${id}`);
         // A mismatched response revokes the old receipt immediately, even
         // if the concurrent page lookup never settles.
         if (record.world_id!==id) throw new Error("World access could not be verified.");
-        if (!cancelled && selection.worldId===id && auth.subject) {
-          setAccess({subject:auth.subject,worldId:id});
+        if (!cancelled && selection.worldId===id) {
+          setAccess({principal,worldId:id});
         }
         return record;
       } catch (error) {
@@ -223,15 +225,14 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
           }
           return { record, planSnapshot: snapshot };
         };
-        const parallelHostedWorldId = hosted && !selection.runId && !selection.extractionRunId
-          ? selection.worldId
-          : null;
-        const [documentRead, resolvedWorld] = parallelHostedWorldId && selection.documentId
+        const explicitWorld=selection.worldId && (hosted || auth.status==="local_operator")
+          ? selection.worldId : null;
+        const [documentRead,resolvedWorld]=explicitWorld
           ? await Promise.all([
-            readDocument(selection.documentId),
-            lookupWorld(parallelHostedWorldId),
+            selection.documentId ? readDocument(selection.documentId) : null,
+            lookupWorld(explicitWorld),
           ])
-          : [selection.documentId ? await readDocument(selection.documentId) : null, null] as const;
+          : [selection.documentId ? await readDocument(selection.documentId) : null,null] as const;
         if (cancelled) return;
         const document = documentRead?.record ?? null;
         const worldOwnedPlan = document?.schema_version === "dmb_world_owned_plan_record_v2";
