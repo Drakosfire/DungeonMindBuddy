@@ -186,3 +186,11 @@ rejects a World claim under the exclusive lock while a reply or save is
 in progress. A rejected claim leaves the writer free to finish. Refresh
 the preview before retrying. Keep the admission check aligned with
 `agent.erase_trashed_conversation` and cover new blockers in both paths.
+
+#7873 retires conversation records and transfers outstanding file work to
+the exact World operation at commit. A database cleanup marker alone does
+not establish file removal. After commit, call
+`finish_world_conversation_erasure` with the authenticated owner, World
+and original operation. Report completion only after an empty queue.
+On failure or lock contention, retry the same operation. A missing file
+is safe to acknowledge after unlink interrupted a previous attempt.

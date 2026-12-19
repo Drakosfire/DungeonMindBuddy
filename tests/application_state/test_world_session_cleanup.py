@@ -105,7 +105,7 @@ def test_session_cleanup_preserves_unrelated_roll_and_rolls_back(scene_case):
     with psycopg.connect(scene_case.dsn) as conn:
         assert conn.execute(rolls).fetchall() == [("other",)]
         for table in ("encounter", "scene_template", "scene_template_version"):
-            assert not conn.execute(f"SELECT FROM combat.{table}").fetchone()
+            assert conn.execute(f"SELECT FROM combat.{table}").fetchone() is None
 
 
 def test_foreign_session_pin_blocks_preview_and_cleanup(scene_case):
