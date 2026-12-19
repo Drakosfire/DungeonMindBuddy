@@ -69,7 +69,7 @@ it('requires a bound final and rejects interrupted or changed editions',async()=
 });
 it('requires refresh on stale editions and carries the unsent question into the replacement only',async()=>{
   vi.mocked(askBook).mockRejectedValueOnce(new StaleBook());
-  open();
+  const initial=open();
   fireEvent.click(await screen.findByText('Ask A'));
   fireEvent.click(screen.getByLabelText('Send'));
   await screen.findByRole('alert');
@@ -79,5 +79,8 @@ it('requires refresh on stale editions and carries the unsent question into the 
   fireEvent.click(screen.getByText('Reload books'));
   expect(await screen.findByRole('textbox')).toHaveValue('Ask A');
   expect(screen.getByRole('combobox')).toHaveValue('e'.repeat(64));
+  initial.unmount();
+  render(<RulesLawyer world="demo" owner="reader"/>);
+  expect(await screen.findByRole("textbox")).toHaveValue("Ask A");
   expect(askBook).toHaveBeenCalledOnce();
 });

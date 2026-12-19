@@ -32,6 +32,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
         const key=preference+replacement.edition;
         try {sessionStorage.setItem(key,JSON.stringify({...restore(key),draft:refresh.current.draft}))}
         catch {setError(true);return}
+        try {localStorage.setItem(preference,replacement.edition)} catch { /* optional */ }
         refresh.current=null;
       }
       setEdition((replacement??rows.find(b=>b.edition===last)??rows[0])?.edition??'');
