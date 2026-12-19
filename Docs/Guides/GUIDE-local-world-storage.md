@@ -235,3 +235,24 @@ objects or revisions, and from conversation claims or transitions to earlier
 turns. An unscoped parent also conflicts with a World-scoped child. Keep
 these checks under the write fence during final validation. They do not
 resolve non-cascading references or permit deleting another World's rows.
+
+### APP 0262 saved work fence
+
+Call `lock_world_confirmation` in the existing READ COMMITTED owner
+transaction **before** taking the final stamp. Recheck the stamp in a new
+statement, then insert the exact World journal record and commit. The
+insert trigger also takes the exclusive transaction lock. The trigger
+alone cannot exclude changes between preview and claim. A busy World
+requires a fresh review. Never wait with an open transaction for a click.
+
+Object, revision, connected Page, working copy, presentation, metadata
+and layout profile writes take a shared transaction lock for their World.
+They reject a concurrent claim, a committed World operation and a retired
+World ID. Other Worlds, campaign-only records and PDF-specific claims
+remain independent. This fence does not cover other domains.
+
+Once native receipt verification has committed, the final cleanup
+transaction may set cleaned_at before deleting those rows. Only its own
+transaction ID allows DELETE. Roll back the whole transaction on any
+failure, including incomplete cleanup. A durable cleaned_at without
+completed cleanup would strand data. Never set it in an earlier transaction.
