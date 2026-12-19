@@ -256,7 +256,7 @@ def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None
         or pointer.active_conversation_id != command.expected_active_conversation_id
     ):
         raise ApplicationStateConflictError(
-            "World active conversation changed; refresh before retrying"
+            "World active conversation changed"
         )
 
 

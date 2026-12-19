@@ -77,6 +77,12 @@ The shared message projects text, origin, status and typed attachment references
 - **Admit or recover a conversation** through New Conversation capture, its status/resolution routes, and the library pointer mutations. Keep each command's receipt and scope check. A turn read is read-only and must authorize by account and World even when it finds a historical conversation.
 - **Retry or act on a saved result** through library retry context and attempts routes, plus domain review/evidence routes. Current scope, revision and retry eligibility belong at those execution boundaries. Inspecting an action or checking history grants no execution authority.
 
+## Concurrent admission
+
+The [saved-turn checks](../../tests/test_saved_turn_recovery.py) hold one provider call open while two subsequent submissions with identical text complete. Distinct client keys retain distinct sequence numbers. Render by admission sequence even when completion order differs. An identical replay of the same key and baseline retrieves the original answer. These transport checks use a synthetic Index runtime and do not score creative continuity.
+
+An empty pointer is a versioned destination. Two tabs racing different first-send commands cannot adopt one another’s newly created thread. A losing request receives `conversation_changed`. Preserve its row and reconcile its exact key. An unseen outcome alone never authorizes replay. The shared controller must retain subsequent messages locally while the first binding is pending, use the verified original conversation for dependent delivery and allow further intake. A preceding answer may still be pending when independent messages are admitted.
+
 ## Step 1 server integration
 
 World discussion accepts Play as an origin with absent work, client work state `none`, no draft and an unpinned current World. Send the same conversation baseline as Build and Prep. A Run request still requires the exact Run, edition and target. Migration `20261219_0258` extends the native World receipt validator without rewriting rows. Use the existing App backup procedure before migration and forward recovery after accepting Play-origin World turns. The shared dock cutover remains pending.
