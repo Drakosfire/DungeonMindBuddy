@@ -621,3 +621,30 @@ def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledg
         with pytest.raises(ValueError, match="capture rejected"):
             asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
         assert events == [None]
+
+
+def test_plan_clarification_announces_ready_without_streaming_text(monkeypatch):
+    from generationengine import GenerationClient
+    from unittest.mock import Mock
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    events = []
+    token = reply_sink.set(events.append)
+    try:
+        writer, _ = staged('plan', requested='clarify', current_plan=True)
+    finally:
+        reply_sink.reset(token)
+    assert writer._reply_sink is None
+    writer.adapter.context_capture = Mock()
+    monkeypatch.setattr(writer, "capture_draft", Mock())
+    assert events == []
+
+    async def generate(client, request):
+        assert events == [None]
+        raise RuntimeError("stopped before network")
+
+    monkeypatch.setattr(GenerationClient, 'generate_structured', generate)
+    with pytest.raises(RuntimeError, match="stopped before network"):
+        asyncio.run(writer.run(transport=httpx.MockTransport(lambda request: pytest.fail()),
+                               api_key="synthetic"))
+    assert events == [None]

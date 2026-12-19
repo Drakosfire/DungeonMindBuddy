@@ -1774,3 +1774,20 @@ and failure disposal. Never retain the turn, prompt or client on the slot.
 Check actual second-call TLS and upload timing separately from provider
 wait on a disposable ambiguous question. No claim about the historical
 TLS duration is possible.
+
+### Observe readiness for nonstreaming Adventure clarification
+
+One ambiguous saved-scene question per release selected clarification
+twice and finished retrieval. On #7751 dispatch to second upload fell
+from 72 ms with TCP and TLS to 1 ms with neither. Preparation cleared
+at 512 then 556 ms. Usable reply took 2887 then 3653 ms. No overall
+speedup established. Jev 1.14.0 used 9521/277 then 9507/277 tokens,
+gpt-6-luna 3437/75 then 3430/52, cost unavailable. The second reply
+quoted the scene instead of asking what the user wanted.
+
+Both browser captures lacked context readiness. The writer previously
+used preview permission to determine whether to notify the stream.
+Signal at the same prepared-request boundary for Plan clarification
+without enabling provider streaming or publishing unvalidated prose.
+Keep terminal rejection and ordinary answer behavior. Verify a genuine
+two-decision clarification, reload and a cited discussion separately.
