@@ -631,3 +631,34 @@ and run the same revision check inside the independent trace transaction,
 before authorization. Use the worker session when available and preserve
 the locked claim, attempt identity and validation before commit.
 Compare trace startup and end-to-end delivery separately.
+
+### Production trace startup and remaining session overhead
+
+On 3dc12d6, 20 signed-in desktop sends in the same growing Adventure
+conversation (five after deployment and 15 after reopening) returned
+both facts as a two-sentence excerpt with citations. Reload reopened
+the same provider attempt. Trace start median/p95/max fell from
+41.5/68/254 to 5/23/24 ms. Forty calls reported 166780 input and
+3800 output tokens. Cost unavailable.
+
+| From Send, ms | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Visible fallback gone, approximate | 919 | 2074 | 2074 |
+| Dispatch | 14.65 | 15.3 | 15.6 |
+| Context ready | 1110 | 2550 | 3014 |
+| First usable DOM | 2182 | 5151 | 5185 |
+| Saved DOM | 2675 | 5635 | 5967 |
+
+Median delivery improved over bcaed96 but tail delivery worsened.
+The two slowest sends preceded host sampling. During later sends,
+one-second CPU steal reached 35.71% during a cluster of slower replies.
+Other delays occurred without that spike. No single cause established.
+
+A disposable native anchored Plan discussion profile attributed 19 of
+27 ms of writer composition to the Rules frame. Both checkpoint guards
+opened separate schema connections. Route all native session guards
+through the existing worker transaction owner, checking schema on the
+same connection before authorization and committing independently on
+each side of Rules work. A repeat profile measured 4 of 11 ms. These
+single local observations guide the change. Compare production packet
+composition and end-to-end reply latency separately.
