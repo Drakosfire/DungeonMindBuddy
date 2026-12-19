@@ -1000,13 +1000,16 @@ def test_owner_inventory_scopes_one_batch_and_rechecks_access(hosted, monkeypatc
 def test_owner_inventory_store_failure_leaves_the_whole_batch_unresolved(hosted, monkeypatch):
     from application_state.world_catalog import purge
 
+    calls = []
+
     def unavailable(*, actor_subject, world_ids):
-        assert actor_subject == OWNER and world_ids == ["managed"]
+        calls.append((actor_subject, world_ids))
         raise RuntimeError("private storage detail")
 
     monkeypatch.setattr(purge, "world_library_impacts", unavailable)
     response = hosted.client.request("POST", f"{COLLECTION}/inventory",
                                      json={"world_ids": ["managed", "not-allowlisted"]})
+    assert calls == [(OWNER, ["managed"])]
     assert response.status_code == 503
     assert response.json() == {"detail": {"code": "world_authorization_unavailable"}}
 
