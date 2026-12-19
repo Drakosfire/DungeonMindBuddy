@@ -382,3 +382,12 @@ With APP storage configured, both campaign and World drafts check
 the World claim and individual statblock receipt in one query. The
 draft store lock precedes admission. A competing confirmation must
 retry. File inventory and provider cleanup still need integration.
+
+D4 · Statblock review scans the shared draft directory once per batch
+under the draft lock. It retains file hashes, versions, index membership
+and archive state for selected Worlds. An unselected draft can still
+establish a conflicting claim. Ambiguous storage stops the scan. A
+duplicate claim, pending deletion or unverified saved origin blocks
+the affected Worlds. Repeat the inventory under exclusive admission
+before confirming. Acceptance, generation and canonical history need
+separate checks after releasing the draft lock.
