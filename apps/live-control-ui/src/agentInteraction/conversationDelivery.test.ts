@@ -275,9 +275,15 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
   const page = {world_id:"w",conversation_id:conversation,active_conversation_id:conversation,pointer_revision:4};
   type Page = Awaited<ReturnType<typeof getWorldAgentConversationHistory>>;
-  vi.mocked(getWorldAgentConversationHistory).mockResolvedValueOnce({...page,pointer_revision:8} as Page)
+  let late!:(page:Page) => void;
+  vi.mocked(getWorldAgentConversationHistory).mockImplementationOnce(() => new Promise<Page>(resolve => { late = resolve; }))
+    .mockResolvedValueOnce({...page,pointer_revision:8} as Page)
     .mockResolvedValueOnce(page as Page);
-  await vi.advanceTimersByTimeAsync(751);
+  await vi.advanceTimersByTimeAsync(851);
+  late(page as Page);
+  await vi.advanceTimersByTimeAsync(1);
+  await tab.check(key);
+  expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(2);
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(tab.snapshot().find(row => row.key === key)).toMatchObject({text:"",lookupOnly:true,recovery:"inaccessible"});
   await tab.check(key);
@@ -304,5 +310,28 @@ it("keeps an inspectable status after exhausting reload checks and replaces it i
   vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
   await tab.check(key);
   expect(tab.snapshot()).toMatchObject([{key,text:message.text,observation:"settled"}]);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unknown first assignment off unrelated transcripts until its thread reopens",async () => {
+  lostSend();
+  const first = session();
+  first.bind({expected_active_conversation_id:null,expected_pointer_revision:0});
+  const key = first.accept(message.text,message.origin)!;
+  await vi.advanceTimersByTimeAsync(1);
+  first.dispose();
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
+  const other = session();
+  other.bind({...baseline,expected_active_conversation_id:turn});
+  expect(other.snapshot()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(other.snapshot()).toEqual([]);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(localStorage.length).toBe(1);
+  const reopened = session();
+  reopened.bind({...baseline,expected_pointer_revision:5});
+  await vi.advanceTimersByTimeAsync(751);
+  expect(reopened.snapshot()).toMatchObject([{key,text:message.text,observation:"settled"}]);
+  expect(localStorage.length).toBe(0);
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });

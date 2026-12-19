@@ -8,6 +8,7 @@ type Pending = {
   lookup: DiscussionLookup;
   bytes?: string;
   verifyFirst?: boolean;
+  candidate?: string;
   stop?: () => void;
   read?: AbortController;
 };
@@ -67,7 +68,6 @@ export function createRecoveringConversation(account:string, world:string, curre
                 || page.conversation_id !== found.conversation
                 || page.pointer_revision !== record.lookup.baseline.expected_pointer_revision + 1)
               throw new Error("First assignment could not be verified.");
-            record.verifyFirst = false;
           }
           return found;
         })(),
@@ -78,7 +78,19 @@ export function createRecoveringConversation(account:string, world:string, curre
         owner.note(key,{recovery:"unseen"});
         return;
       }
-      if (owner.reconcile(reply)) return reply.revision;
+      if (record.candidate) {
+        if (reply.conversation !== record.candidate) {
+          pending.delete(key);
+          record.stop?.();
+          return;
+        }
+        record.candidate = undefined;
+        owner.observe(key,record.lookup.message.origin);
+      }
+      if (owner.reconcile(reply)) {
+        record.verifyFirst = false;
+        return reply.revision;
+      }
     } catch {
       if (live() && pending.get(key) === record)
         owner.note(key,{recovery:abort.signal.aborted ? "timeout" : "inaccessible"});
@@ -126,10 +138,15 @@ export function createRecoveringConversation(account:string, world:string, curre
               : data.conversation !== conversation && !(data.conversation === null && revision < thread.expected_pointer_revision))
             || !["build","plan","play"].includes(origin.surface)
             || typeof origin.instance !== "string" || !origin.instance.trim()) continue;
-        const record:Pending = {bytes, verifyFirst:conversation === null, lookup:{account,world,message:{key,origin},
-          baseline:{...thread,observed_reply_id:null}}};
+        // A lost first acknowledgement may belong to another thread. Probe
+        // off transcript until the server identifies its conversation.
+        const candidate = data.conversation === null && conversation ? conversation : undefined;
+        const record:Pending = {bytes, candidate, verifyFirst:conversation === null,
+          lookup:{account,world,message:{key,origin},baseline:{...thread,
+            expected_active_conversation_id:data.conversation,observed_reply_id:null}}};
         pending.set(key,record);
-        if (!owner.observe(key,origin)) pending.delete(key);
+        if (candidate) watch(key,record);
+        else if (!owner.observe(key,origin)) pending.delete(key);
       } catch { /* Keep unreadable entries intact and continue scanning. */ }
     }
   }
