@@ -349,3 +349,22 @@ it('binds Undo to the saved Graph turn and rejects unverified replies', async ()
   response({turn_id:cid, undo});
   await expect(undoSavedAction('world',cid,tid)).rejects.toThrow('verify Undo');
 });
+
+it('throttles composer warming after a refresh and a failed hint', async () => {
+  const {warmIdleConversation} = await import('./conversationLibraryApi');
+  const page = {schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+    conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[],next_before_sequence:null} as const;
+  const lastRead = {current: performance.now()};
+  const active = {...page, messages: []};
+  warmIdleConversation(active, lastRead);
+  lastRead.current -= 121000;
+  warmIdleConversation({...active, active_conversation_id:null}, lastRead);
+  expect(authenticatedApiFetch).not.toHaveBeenCalled();
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
+  warmIdleConversation(active, lastRead);
+  warmIdleConversation(active, lastRead);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+  expect(authenticatedApiFetch).toHaveBeenCalledWith(
+    '/api/live/agent/worlds/world/conversations/active/messages?warm_conversation='+cid+'&warm_revision=4',
+    {cache:'no-store',priority:'low'});
+});

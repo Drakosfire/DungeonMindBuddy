@@ -466,3 +466,25 @@ def test_mixed_opening_primes_adventure_beyond_build_window(client, monkeypatch)
     assert client.client.get(url).json() == page
     service.list_turns.assert_called_once_with("world-one", cid, opening=True)
     assert service.list_build_dialogue.call_count == 2
+
+
+def test_composer_warm_checks_current_pointer_without_returning_messages(client, monkeypatch):
+    cid = uuid4()
+    pointer = SimpleNamespace(active_conversation_id=cid, revision=4)
+    service = SimpleNamespace(get_world_pointer=Mock(return_value=pointer), list_turns=Mock())
+    monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
+    monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
+    url = "/api/live/agent/worlds/world-one/conversations/active/messages"
+    query = {"warm_conversation": str(cid), "warm_revision": 4}
+    assert client.client.get(url, params=query, headers={"Authorization": "Bearer invalid"}).status_code in (401, 403)
+    assert client.client.get(url, params=query | {"limit": 10}).status_code == 422
+    assert client.client.get(url, params={"warm_revision": 4}).status_code == 422
+    service.get_world_pointer.assert_not_called()
+    for change in ({"warm_revision": 3}, {"warm_conversation": str(uuid4())}):
+        assert client.client.get(url, params=query | change).status_code == 204
+    service.list_turns.assert_not_called()
+    for _ in range(2):
+        response = client.client.get(url, params=query)
+        assert response.status_code == 204 and not response.content
+    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    client.service.read_active_messages.assert_not_called()
