@@ -6,6 +6,10 @@ Can a GM take the next creative step using Buddy's reply, keep control of the id
 
 [Roadmap and experiments](../../Docs/Roadmaps/ROADMAP-think-with-me.md) · [Operator turns](turns.tsv) · [Evaluator guide](assessment.md) · [Run record](run.md)
 
+## General Buddy conversation
+
+[Campaign recall from any page](campaign-recall.md) checks whether Buddy can distinguish planned, prepared and played threats, follow a correction across pages and suggest unused threats. Score R01–R04 separately from the Adventure development protocol below.
+
 ## Set the table
 
 Use ordinary Adventure chat in an isolated, homebrew World. Mount a saved card named **The crossing** with exactly this body.

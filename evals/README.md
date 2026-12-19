@@ -13,7 +13,7 @@ Start with the suite that owns the question you are testing.
 
 - [Build page retrieval](right-action-intent.md#build-source-scope-after-intent) distinguishes saved-page facts, draft-only requests and World searches.
 
-- [Think with me](think_with_me/README.md) defines a creative Adventure conversation and five contrasts. Proposed protocol, awaiting registration and baseline.
+- [Think with me](think_with_me/README.md) covers the Adventure conversation and five contrasts, plus a separate [campaign recall benchmark from any Buddy page](think_with_me/campaign-recall.md).
 
 - [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests, conditional edits with missing wording and advice.
 
