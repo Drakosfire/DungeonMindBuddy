@@ -256,3 +256,20 @@ transaction may set cleaned_at before deleting those rows. Only its own
 transaction ID allows DELETE. Roll back the whole transaction on any
 failure, including incomplete cleanup. A durable cleaned_at without
 completed cleanup would strand data. Never set it in an earlier transaction.
+
+### World saved-work cleanup
+
+Use [remove_saved_work](../../src/application_state/world_catalog/purge_saved_work.py)
+only inside the reauthorized owner's final transaction after the coordinator
+verifies native receipt recovery and excludes outstanding writers. Remove
+Play, encounter and conversation links first. A matching operation, owner,
+binding, catalog revision and same-transaction cleanup marker are required.
+Abort the outer transaction on every error. Never commit a partial phase.
+
+The cleanup locks documents and revisions before rechecking cascading
+ingestion links. It removes layouts, drafts, metadata and connected Page
+records by World. A single statement removes heads and revision histories
+together, preserving the update fence. Retain first-save allocation IDs.
+Page removal emits deleted support records. The coordinator must account
+for and settle those records before commit. This helper alone cannot mark
+a World complete, remove native or shared data, or enable a browser action.

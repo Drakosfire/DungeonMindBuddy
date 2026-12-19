@@ -1,0 +1,93 @@
+"""Final transaction only. Remove saved work after dependent domains have been cleared."""
+
+from uuid import UUID
+
+import psycopg
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog.purge import PurgeBinding
+
+
+def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation_id: UUID) -> None:
+    """Run under the reauthorized owner lock following verified native receipt recovery.
+
+    The coordinator owns the transaction and must roll back on any failure.
+    It must also settle the generated support queue before committing.
+    """
+    world = binding.managed_world_id
+    if conn.autocommit or not conn.execute(
+        """SELECT 1 FROM workspace.purge_operation p
+           JOIN workspace.managed_world w USING (world_id, owner_subject)
+           JOIN workspace.world_native_binding b USING (world_id)
+           WHERE p.operation_id=%s AND p.world_id=%s AND p.owner_subject=%s AND p.space_id=%s
+             AND b.native_world_id=p.space_id AND b.binding_version=%s AND w.revision=%s
+             AND p.request->>'target_kind'='world' AND p.receipt IS NOT NULL
+             AND p.cleaned_at IS NOT NULL AND p.phase_xid=pg_current_xact_id_if_assigned()
+             AND current_setting('transaction_isolation')='read committed'
+           FOR UPDATE OF w,b NOWAIT""",
+        (operation_id, world, binding.owner_subject, binding.space_id,
+         binding.binding_version, binding.catalog_revision),
+    ).fetchone():
+        raise ApplicationStateConflictError("Expected the current World cleanup transaction.")
+
+    # Exclude new inbound foreign keys. A fresh snapshot after the parent
+    # locks sees children committed while acquiring them. Lock existing
+    # ingest rows too, since changing only their World does not recheck FKs.
+    for table in ("content.work_object", "content.work_revision"):
+        conn.execute(f"SELECT count(*) FROM (SELECT 1 FROM {table} WHERE world_id=%s FOR UPDATE NOWAIT) locked",
+                     (world,))
+    crossed = conn.execute(
+        """SELECT bool_or(owner IS DISTINCT FROM source OR owner IS DISTINCT FROM revision)
+           FROM (
+               SELECT d.world_id AS owner, w.world_id AS source, r.world_id AS revision
+               FROM ingest.document_revision_work d
+               JOIN content.work_object w ON w.work_object_id=d.source_id
+               JOIN content.work_revision r ON r.work_revision_id=d.revision_id
+               WHERE %s IN (d.world_id, w.world_id, r.world_id)
+               FOR UPDATE OF d NOWAIT
+           ) locked""", (world,),
+    ).fetchone()[0]
+    if crossed:
+        raise ApplicationStateConflictError("A saved work dependency crosses World boundaries.")
+
+    # These document links have no FK to stop an accidental orphan.
+    # The coordinator must exclude new publication and Play writes first.
+    if conn.execute(
+        """SELECT 1 FROM content.connected_page_operation c
+             JOIN content.work_object w ON w.work_object_id=c.page_id
+             WHERE %(world)s IN (c.world_id, w.world_id) AND c.world_id IS DISTINCT FROM w.world_id
+           UNION ALL SELECT 1 FROM play.run p JOIN content.work_object w ON w.work_object_id=p.playable_work_object_id
+             WHERE w.world_id=%(world)s
+           UNION ALL SELECT 1 FROM agent.lore_page_confirmation a
+             JOIN content.work_object w ON w.work_object_id=a.document_id
+             WHERE w.world_id=%(world)s LIMIT 1""", {"world": world},
+    ).fetchone():
+        raise ApplicationStateConflictError("A saved work dependency remains.")
+
+    # Release the Page's layout protection before its working copy. These
+    # statements operate on the entire selection, independent of page count.
+    for table in ("page_layout_writer_profile", "working_copy", "page_metadata"):
+        conn.execute(
+            f"""DELETE FROM content.{table} child USING content.work_object w
+                WHERE w.world_id=%s AND child.work_object_id=w.work_object_id""", (world,),
+        )
+    conn.execute(
+        """DELETE FROM content.page_presentation p USING content.work_revision r
+           WHERE r.world_id=%s AND p.work_revision_id=r.work_revision_id""", (world,),
+    )
+    conn.execute("DELETE FROM content.connected_page_operation WHERE world_id=%s", (world,))
+    # Heads reference revisions and revisions reference documents. Delete
+    # both in one statement so the immediate NO ACTION constraints see the
+    # final state without a forbidden UPDATE to clear the head.
+    conn.execute(
+        """WITH removed AS (DELETE FROM content.work_revision WHERE world_id=%s)
+           DELETE FROM content.work_object WHERE world_id=%s""", (world, world),
+    )
+    if conn.execute(
+        """SELECT 1 FROM content.work_object WHERE world_id=%(world)s
+           UNION ALL SELECT 1 FROM content.work_revision WHERE world_id=%(world)s
+           UNION ALL SELECT 1 FROM content.connected_page_operation WHERE world_id=%(world)s
+           UNION ALL SELECT 1 FROM ingest.document_revision_work WHERE world_id=%(world)s LIMIT 1""",
+        {"world": world},
+    ).fetchone():
+        raise ApplicationStateConflictError("Saved World work remains after cleanup.")
