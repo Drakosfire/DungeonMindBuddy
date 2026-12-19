@@ -1,0 +1,154 @@
+import {beforeEach, expect, it, vi} from "vitest";
+import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
+import {guestBuildActive} from "../guestWorld/guestBuildSession";
+import {decodeDiscussion, discussionTransport, readDiscussion} from "./conversationDelivery";
+import {createConversation, type Delivery} from "./conversationController";
+
+vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), getWorldTurnOutcome:vi.fn()}));
+vi.mock("../guestWorld/guestBuildSession", () => ({guestBuildActive:vi.fn()}));
+
+const key = "45511017-e527-49ba-9e1a-906d5dcf691b";
+const conversation = "718d230c-1c12-4795-b4ab-8ef21ef13612";
+const turn = "031cca8d-a0b7-4b2f-a8bf-92aeee21361c";
+const message = {text:"What makes this fight interesting?", key, observedReply:null,
+  origin:{surface:"plan" as const, instance:"prep"}};
+const baseline = {expected_active_conversation_id:conversation, expected_pointer_revision:4, observed_reply_id:null};
+const delivery: Delivery = {message, world:"w", account:"a", baseline};
+function fixture({message:m,world}: Delivery = delivery) {
+  const provenance = {world_id:world, surface_id:m.origin.surface, surface_instance_id:m.origin.instance,
+    surface_resolution:"resolved", primary_work:{resolution:"absent"}};
+  const saved_turn = {schema:"dmb_saved_turn_v1", turn_id:turn, client_thread_id:m.key, client_turn_id:m.key,
+    world_id:world, conversation_id:conversation, sequence:1, revision:3, status:"completed",
+    user_text:m.text, assistant_text:"Make the flood a choice.", provenance,
+    idempotency_key:"54e984f4-12a5-52c4-9479-c5cb24ac0278", trace_ref:{turn_id:turn}, attachments:[]};
+  return {turn_id:m.key, client_thread_id:m.key, owner_scope:{owner_id:world},
+    surface:{surface_id:m.origin.surface, instance_id:m.origin.instance},
+    conversation:{conversation_id:conversation}, answer:{text:saved_turn.assistant_text}, saved_turn};
+}
+
+const current = (account:string,world:string) => account === "a" && world === "w";
+beforeEach(() => vi.resetAllMocks());
+
+it.each(["build","plan","play"] as const)("streams %s and settles from the single POST", async surface => {
+  const d = {...delivery,message:{...message,origin:{surface, instance:"work"}}};
+  const preview = vi.fn();
+  const expected = fixture(d);
+  vi.mocked(apiFetch).mockImplementationOnce(async (path,init,decode,onDispatch) => {
+    expect(path).toBe("/api/live/agent/turn");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toMatchObject({Prefer:"return=saved-turn", Accept:"text/event-stream",
+      "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Reply-Stream":"1"});
+    expect(JSON.parse(String(init?.body))).toEqual({
+      schema:"dmb_agent_turn_request_v1",client_thread_id:key,turn_id:key,message:message.text,
+      owner_scope:{kind:"world",world_id:"w"},surface:{surface_id:surface,instance_id:"work"},
+      primary_work:null,client_work_state:"none",graph_selection:null,conversation_baseline:baseline,
+      graph_request:{mode:"world",world_id:"w",campaign_id:null,revision_pin:null,
+        focus:{kind:"none",session_id:null,campaign_id:null}},
+    });
+    onDispatch!();
+    const data = [{kind:"reply_context_ready"},{kind:"reply_text",sequence:1,text:"Make "},
+      {kind:"reply_text",sequence:2,text:"the flood"},{kind:"result",response:expected}]
+      .map(event => "data: "+JSON.stringify({schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n").join("");
+    return decode!(new Response(data, {headers:{"Content-Type":"text/event-stream"}}), () => {});
+  });
+  const reply = await discussionTransport(current)(d,new AbortController().signal,preview);
+  expect(preview.mock.calls).toEqual([["Make "],["Make the flood"]]);
+  expect(reply.answer).toBe(expected.saved_turn.assistant_text);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
+it("settles JSON without a second read", async () => {
+  vi.mocked(apiFetch).mockResolvedValue(fixture());
+  const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
+  expect(reply.turn).toBe(turn);
+  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn"});
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
+it.each(["lost","wrong terminal","wrong text"])("recovers a %s response only by exact key", async failure => {
+  const response = fixture();
+  if (failure === "lost") vi.mocked(apiFetch).mockRejectedValue(new Error("connection lost"));
+  else vi.mocked(apiFetch).mockResolvedValue(failure === "wrong terminal" ? {...response,turn_id:"other"}
+    : {...response, answer:{text:"Unverified"}});
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:response.saved_turn});
+  const {signal} = new AbortController();
+  const reply = await discussionTransport(current)(delivery,signal,vi.fn());
+  expect(reply.answer).toBe(response.saved_turn.assistant_text);
+  expect(getWorldTurnOutcome).toHaveBeenCalledWith("w",key,conversation,{signal});
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+});
+
+it("refuses mismatched or incomplete receipts", () => {
+  const {saved_turn:s} = fixture();
+  for (const change of [{world_id:"other"},{conversation_id:turn},{client_thread_id:turn},{client_turn_id:turn},
+      {user_text:"other"},{trace_ref:{turn_id:key}},{status:"unknown"},{revision:0},{sequence:0},{assistant_text:null},
+      {provenance:{...s.provenance,surface_id:"build"}},{provenance:{...s.provenance,surface_instance_id:"foreign"}},
+      {provenance:{...s.provenance,primary_work:{resolution:"resolved"}}},{graph_write_receipt:{}}])
+    expect(() => decodeDiscussion(delivery,{...s,...change})).toThrow();
+});
+
+it("never posts when ownership changed and discards a late read", async () => {
+  const scope = vi.fn().mockReturnValue(false);
+  const {signal} = new AbortController();
+  await expect(discussionTransport(scope)(delivery,signal,vi.fn())).rejects.toThrow();
+  expect(apiFetch).not.toHaveBeenCalled();
+  scope.mockReturnValueOnce(true);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:fixture().saved_turn});
+  await expect(readDiscussion(delivery,scope,signal)).rejects.toThrow();
+});
+
+it("does not inspect guest history", async () => {
+  vi.mocked(guestBuildActive).mockReturnValue(true);
+  await expect(discussionTransport(current)(delivery,new AbortController().signal,vi.fn())).rejects.toThrow();
+  expect(apiFetch).not.toHaveBeenCalled();
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
+it("leaves an unseen outcome uncertain without resending", async () => {
+  vi.mocked(apiFetch).mockRejectedValue(new Error("connection lost"));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  const owner = createConversation("a","w",discussionTransport(current),1000);
+  try {
+    owner.bind(baseline);
+    owner.accept(message.text,message.origin);
+    await vi.waitFor(() => expect(owner.snapshot()[0]!.observation).toBe("uncertain"));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  } finally {
+    owner.dispose();
+  }
+});
+
+it("delivers from memory with both browser stores unavailable", async () => {
+  vi.stubGlobal("localStorage", undefined);
+  vi.stubGlobal("sessionStorage", undefined);
+  const owner = createConversation("a","w",discussionTransport(current,false),1000);
+  try {
+    owner.bind(baseline);
+    const accepted = owner.accept(message.text,message.origin)!;
+    expect(owner.snapshot()[0]?.key).toBe(accepted);
+    vi.mocked(apiFetch).mockResolvedValue(fixture({...delivery,message:{...message,key:accepted}}));
+    await vi.waitFor(() => expect(owner.snapshot()[0]?.observation).toBe("settled"));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  } finally {
+    owner.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rechecks the account at dispatch after credentials resolve", async () => {
+  let active = true;
+  const sent = vi.fn();
+  vi.mocked(apiFetch).mockImplementationOnce(async (_path,_init,_decode,onDispatch) => {
+    active = false;
+    onDispatch!();
+    sent();
+    return fixture();
+  });
+  await expect(discussionTransport(() => active)(delivery,new AbortController().signal,vi.fn())).rejects.toThrow();
+  expect(active).toBe(false);
+  expect(sent).not.toHaveBeenCalled();
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});

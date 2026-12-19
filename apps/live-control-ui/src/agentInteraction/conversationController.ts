@@ -20,6 +20,7 @@ export type SavedReply = Readonly<{
   origin: Origin;
   text: string;
   answer: string | null;
+  attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";

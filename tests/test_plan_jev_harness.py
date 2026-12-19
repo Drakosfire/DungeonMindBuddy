@@ -675,6 +675,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     baseline = capture_pointer()
     async def post(*, stream=False, continuation=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
+        if evidence in {"direct", "source"}:
+            headers["Prefer"] = "return=saved-turn"
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
                                          **({"working_text": None} if continuation else {}),
@@ -910,6 +912,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     conversation = wire.adapter.turn.conversation_id
     assert asyncio.run(recover(uuid4())).status_code == 409
     saved = asyncio.run(recover(conversation)).json()["saved_turn"]
+    if evidence in {"direct", "source"}:
+        assert result["saved_turn"] == saved
+        assert result["turn_id"] == request.turn_id
+        assert result["client_thread_id"] == request.client_thread_id
+        assert result["conversation"]["conversation_id"] == saved["conversation_id"]
+        assert result["surface"]["instance_id"] == saved["provenance"]["surface_instance_id"]
     assert saved["assistant_text"] == result["answer"]["text"]
     assert saved["provenance"]["surface_id"] == surface
     if surface == "play" and evidence == "source":
