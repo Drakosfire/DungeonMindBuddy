@@ -22,8 +22,9 @@ def upgrade():
         CREATE FUNCTION workspace.ack_world_image(op_id uuid, actor text, target text,
                                                   image uuid, original jsonb) RETURNS void
         LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+        DECLARE stored jsonb;
         BEGIN
-            PERFORM 1 FROM workspace.purge_operation p
+            SELECT s.receipt INTO stored FROM workspace.purge_operation p
             JOIN workspace.managed_world w USING (world_id,owner_subject)
             JOIN workspace.world_native_binding b USING (world_id)
             JOIN media.asset a ON a.owner_id='hosted_world:' || p.world_id
@@ -37,10 +38,31 @@ def upgrade():
                 RAISE check_violation USING MESSAGE='Expected current World and exact image receipt';
             END IF;
             INSERT INTO workspace.image_erasure_ack VALUES
-                (op_id,image,sha256(convert_to(original::text,'UTF8')))
+                (op_id,image,sha256(convert_to(stored::text,'UTF8')))
                 ON CONFLICT (asset_id) DO NOTHING;
         END $$;
         REVOKE EXECUTE ON FUNCTION workspace.ack_world_image(uuid,text,text,uuid,jsonb) FROM PUBLIC;
+
+        -- Check before the marker allows *any* ordinary media DELETE,
+        -- including a caller that never invokes remove_world_images.
+        CREATE FUNCTION workspace.require_world_image_acks() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+        BEGIN
+            IF workspace.media_conflict(NEW.world_id) OR EXISTS (
+                SELECT FROM media.asset a JOIN media.storage s USING (asset_id)
+                WHERE a.owner_id='hosted_world:' || NEW.world_id AND s.state='ready' AND NOT EXISTS (
+                    SELECT FROM workspace.image_erasure_ack ack WHERE ack.operation_id=NEW.operation_id
+                      AND ack.asset_id=a.asset_id AND ack.receipt_digest=sha256(convert_to(s.receipt::text,'UTF8'))
+                )
+            ) THEN
+                RAISE check_violation USING MESSAGE='World image removal is incomplete';
+            END IF;
+            RETURN NEW;
+        END $$;
+        REVOKE EXECUTE ON FUNCTION workspace.require_world_image_acks() FROM PUBLIC;
+        CREATE TRIGGER require_world_image_acks BEFORE UPDATE OF cleaned_at ON workspace.purge_operation
+            FOR EACH ROW WHEN (NEW.cleaned_at IS NOT NULL AND NEW.request->>'target_kind'='world')
+            EXECUTE FUNCTION workspace.require_world_image_acks();
 
         CREATE FUNCTION workspace.remove_world_images(op_id uuid, actor text, target text) RETURNS void
         LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -57,15 +79,6 @@ def upgrade():
             FOR UPDATE OF p,w,b NOWAIT;
             IF NOT FOUND THEN
                 RAISE check_violation USING MESSAGE='Expected terminal World transaction';
-            END IF;
-            IF workspace.media_conflict(target) OR EXISTS (
-                SELECT FROM media.asset a JOIN media.storage s USING (asset_id)
-                WHERE a.owner_id=owner_key AND s.state='ready' AND NOT EXISTS (
-                    SELECT FROM workspace.image_erasure_ack ack WHERE ack.operation_id=op_id
-                      AND ack.asset_id=a.asset_id AND ack.receipt_digest=sha256(convert_to(s.receipt::text,'UTF8'))
-                )
-            ) THEN
-                RAISE check_violation USING MESSAGE='World image removal is incomplete';
             END IF;
             DELETE FROM media.map_publication WHERE world_id=target;
             DELETE FROM media.graph_depiction WHERE world_id=target;
@@ -110,6 +123,8 @@ def downgrade():
                 RAISE EXCEPTION 'Cannot remove media recovery after a World claim';
             END IF;
         END $$;
+        DROP TRIGGER require_world_image_acks ON workspace.purge_operation;
+        DROP FUNCTION workspace.require_world_image_acks();
         DROP TRIGGER finish_world_images ON workspace.purge_operation;
         DROP FUNCTION workspace.finish_world_images();
         DROP FUNCTION workspace.remove_world_images(uuid,text,text);

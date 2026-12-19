@@ -406,7 +406,7 @@ def test_world_image_cleanup_requires_exact_ack_and_retains_other_owners(work):
     owner = "hosted_world:reviewed"
     ready = media.stage_image(png(), owner, {}, read_visual_evidence=True, map_original=True)
     aid = ready["asset_id"]
-    original = receipt(ready)
+    original = dict(receipt(ready), numeric_extra=1)
     media.complete_upload(aid, owner, media.claim_upload(aid, owner), original)
     media.stage_image(png(), owner, {})
     other = media.stage_image(png(), "owner", {})["asset_id"]
@@ -422,17 +422,18 @@ def test_world_image_cleanup_requires_exact_ack_and_retains_other_owners(work):
         op = _receipt(dsn)
         terminal = "UPDATE workspace.purge_operation SET cleaned_at=now()"
         with pytest.raises(psycopg.errors.CheckViolation, match="image removal is incomplete"):
-            with _guard() as (tx, binding):
-                tx.execute(terminal)
-                remove_saved_work(tx, binding, op)
+            # Direct media DELETE privileges cannot bypass the coordinator.
+            with conn.transaction():
+                conn.execute(terminal)
+                conn.execute("DELETE FROM media.storage WHERE asset_id=%s", (aid,))
         ack = "SELECT workspace.ack_world_image(%s,%s,'reviewed',%s,%s)"
         for actor, asset, value in [
             ("foreign", aid, original), ("owner", other, original), ("owner", aid, dict(original, account_id="other")),
         ]:
             with pytest.raises(psycopg.errors.CheckViolation, match="exact image receipt"):
                 conn.execute(ack, (op, actor, asset, Jsonb(value)))
-        for _ in range(2):
-            conn.execute(ack, (op, "owner", aid, Jsonb(original)))
+        for value in (dict(original, numeric_extra=1.0), original):
+            conn.execute(ack, (op, "owner", aid, Jsonb(value)))
         with pytest.raises(psycopg.errors.CheckViolation, match="terminal World"):
             conn.execute("SELECT workspace.remove_world_images(%s,'owner','reviewed')", (op,))
         with pytest.raises(RuntimeError, match="interrupt"):
