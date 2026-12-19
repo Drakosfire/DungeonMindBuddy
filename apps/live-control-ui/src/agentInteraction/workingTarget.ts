@@ -43,6 +43,7 @@ type Excerpt = NonNullable<WorldQuestionRequest["working_text"]>;
 export type ReadWorkingTarget = {
   (): ReturnType<typeof workingTarget>;
   excerpt(): Excerpt | undefined;
+  watchExcerpt?: (invalidate:()=>void) => () => void;
   prepare(change: Change): ((text: string) => boolean) | undefined;
 };
 
@@ -106,7 +107,18 @@ export function discussionExcerpt(read: ReadWorkingTarget | undefined, message: 
       && target.documentId === null) return read?.excerpt();
 }
 
-function excerpt(editor: Editor, title: string): Excerpt {
+export function watchEditorExcerpt(editor:Editor, invalidate:()=>void) {
+  editor.on("update",invalidate);
+  editor.on("selectionUpdate",invalidate);
+  editor.on("destroy",invalidate);
+  return () => {
+    editor.off("update",invalidate);
+    editor.off("selectionUpdate",invalidate);
+    editor.off("destroy",invalidate);
+  };
+}
+
+export function editorExcerpt(editor: Editor, title: string): Excerpt {
   const {doc, selection: {from, to}} = editor.state;
   // Bound traversal too. A selection outside the opening excerpt remains available.
   const read = (start: number, end: number, limit: number) =>
@@ -119,10 +131,24 @@ function excerpt(editor: Editor, title: string): Excerpt {
   };
 }
 
-/** A retained registration cannot return a replacement editor after unmount. */
-export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
+// Once shared across sessions, this editor cannot establish who authored
+// the remaining text. A fresh editor starts a new ownership lifetime.
+export function useDraftAccount(source:object | null) {
   const auth = useHostedAuthStatus();
   const account = guestBuildActive() ? null : conversationAccount(auth.status, auth.subject);
+  const owners = useRef(new WeakMap<object,string|null>());
+  useLayoutEffect(() => {
+    if (!source) return;
+    const known = owners.current;
+    if (!known.has(source)) known.set(source,account);
+    else if (known.get(source) !== account) known.set(source,null);
+  }, [source,account]);
+  return source && owners.current.has(source) && owners.current.get(source) !== account ? null : account;
+}
+
+/** A retained registration cannot return a replacement editor after unmount. */
+export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
+  const account = useDraftAccount(copy.editor);
   const {editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty} = copy;
   const target = useMemo(() => workingTarget({
     editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,
@@ -136,6 +162,10 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
+      watchExcerpt(invalidate:()=>void) {
+        if (!target || !editor || editor.isDestroyed) return () => {};
+        return watchEditorExcerpt(editor,invalidate);
+      },
       prepare(change: Change) {
         if (!read() || !editor?.isEditable || editor.isDestroyed) return;
         if (documentId && (change === "opening" || change === "title")) return;
@@ -185,7 +215,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
           return true;
         };
       },
-      excerpt: () => read() && editor?.isEditable && !editor.isDestroyed ? excerpt(editor, title) : undefined,
+      excerpt: () => read() && editor?.isEditable && !editor.isDestroyed ? editorExcerpt(editor, title) : undefined,
     });
   }, [target, editor, title, titleInput, documentId, surface, createBranch, emptyScene]);
 }

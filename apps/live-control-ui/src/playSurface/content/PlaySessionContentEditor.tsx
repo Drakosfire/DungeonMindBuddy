@@ -2,6 +2,7 @@ import { useToolboxImages } from "../../media/useToolboxImages";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
+import { editorExcerpt, watchEditorExcerpt, useDraftAccount } from "../../agentInteraction/workingTarget";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -72,7 +73,6 @@ export function PlaySessionContentEditor({
     sceneId: currentSceneId, clean: !controller.hasUnsubmittedContent, allowed: canPropose && !externalMutationBlocked,
     draftMarkdown: controller.state.draftMarkdown, applyReviewed: controller.applyReviewed, remount: () => setEditorEpoch(value => value + 1) };
   const sceneEditBridge = useMemo(() => createPlaySceneEditBridge(() => sceneEditorState.current), [identityKey]);
-  usePublishPlaySceneEditBridge(sceneEditBridge);
 
   const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
     if (meta.programmatic || !slice || !displayedSceneId || editor !== visualEditor) return;
@@ -132,6 +132,24 @@ export function PlaySessionContentEditor({
     };
   }, [bodyTarget, editEnabled]);
   const editing = activeBody === bodyTarget && bodyTarget !== null;
+  // Never capture the full Run or invoke the edit bridge for a discussion.
+  // The Run controller outlives inline editors. Its recovery journal has no
+  // account identity, so only offer work after a clean baseline on this mount.
+  const [runDraft] = useState(() => ({}));
+  const account = useDraftAccount(runDraft);
+  const cleanBasis = useRef(!controller.hasUnsubmittedContent);
+  useEffect(() => {
+    if (!controller.hasUnsubmittedContent) cleanBasis.current = true;
+  }, [controller.hasUnsubmittedContent]);
+  const sceneDraft = useMemo(() => {
+    if (!account || !cleanBasis.current || !editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
+        || !controller.hasUnsubmittedContent || controller.state.serializationIssues.length) return;
+    return {account, worldId:content.world_id, runId:content.run_id, revision:runRevision ?? content.observed_run_revision, sceneId:displayedSceneId,
+      watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(visualEditor,invalidate),
+      read:() => visualEditor.isDestroyed || !visualEditor.isEditable ? null : editorExcerpt(visualEditor,"")};
+  }, [account, editing, editEnabled, visualEditor, displayedSceneId, runRevision, content.observed_run_revision, controller.hasUnsubmittedContent,
+      controller.state.serializationIssues.length, content.world_id, content.run_id]);
+  usePublishPlaySceneEditBridge(sceneEditBridge, sceneDraft);
   useEffect(() => {
     if (!visualEditor || !editing || mediaTarget !== null) return;
     const frame = requestAnimationFrame(() => {

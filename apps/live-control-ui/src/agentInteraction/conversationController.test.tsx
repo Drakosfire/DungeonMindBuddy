@@ -1,3 +1,6 @@
+import {useDiscussionOrigin, usePublishWorldBuildConversation, WorldAgentConversationProvider,
+  WorldPlanConversationRegistration} from "./WorldAgentConversation";
+import {useWorkingTarget} from "./workingTarget";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {useConversationComposerDrafts, composerDraftStorageKey} from "./conversationComposerDrafts";
@@ -34,6 +37,25 @@ function saved(delivery: Delivery, sequence = 1): SavedReply {
     revision:3, sequence, answer:"Answer " + sequence, status:"completed"};
 }
 
+function RegisteredComposer({controller,surface}: {controller:ReturnType<typeof owner>;surface:Origin["surface"]}) {
+  const {origin,draftReader,draftKey} = useDiscussionOrigin(surface,"local","world");
+  return <Dock controller={controller} origin={origin} reader={draftReader} draftKey={draftKey}/>;
+}
+
+function BuildHost({target,localId}:{target:ReturnType<typeof useWorkingTarget>;localId:string}) {
+  usePublishWorldBuildConversation(null,undefined,null,target,localId);
+  return null;
+}
+
+function DocumentHost({copy}: {copy:Parameters<typeof useWorkingTarget>[0]}) {
+  const target = useWorkingTarget(copy);
+  if (copy.surface === "build") return <BuildHost target={target} localId={copy.localId}/>;
+  return <WorldPlanConversationRegistration worldId="world" worldName="World"
+    documentId={null} revision={null} surfaceInstanceId={copy.localId} readWorkingTarget={target}
+    editBridge={null} draftGeneration={copy.generation} selectionGeneration={0}
+    savedDirty={false} pageReady saveInFlight={false}/>;
+}
+
 function deferred() {
   const calls: Array<{delivery:Delivery; signal:AbortSignal; preview:(text:string)=>void; resolve:(row:SavedReply)=>void}> = [];
   const controller = owner((delivery, signal, preview) => new Promise(resolve => {
@@ -42,12 +64,12 @@ function deferred() {
   return {calls, controller};
 }
 
-function Dock({controller, origin, scope="test-thread", reader}: {
-  controller:ReturnType<typeof owner>; origin:Origin; scope?:string; reader?:Delivery["draftReader"];
+function Dock({controller, origin, scope="test-thread", reader, draftKey}: {
+  controller:ReturnType<typeof owner>; origin:Origin; scope?:string; reader?:Delivery["draftReader"];draftKey?:string;
 }) {
   const rows = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(scope);
-  const draft = origin.surface + ":" + origin.instance;
+  const draft = draftKey ?? origin.surface + ":" + origin.instance;
   const text = composerDrafts[draft] ?? "";
   const setText = (value:string) => setComposerDrafts(before => ({...before,[draft]:value}));
   return <>
@@ -101,6 +123,64 @@ it.each([build, prep, play])("retains only the original reader across queued nav
   expect(reader.current).not.toHaveBeenCalled();
   expect(reader.read).not.toHaveBeenCalled();
   await act(async () => calls[0]!.resolve(saved(calls[0]!.delivery)));
+});
+
+it.each(["build","plan"] as const)("only reads the registered %s selection on demand", async surface => {
+  const {calls,controller} = deferred();
+  const textBetween = vi.fn((from:number,to:number) => "Lantern".slice(from,to));
+  const listeners = new Map<string,()=>void>();
+  const editor = {isEditable:true, state:{doc:{content:{size:7},textBetween},selection:{from:2,to:4}},
+    on:(name:string,fn:()=>void)=>listeners.set(name,fn),off:(name:string)=>listeners.delete(name)};
+  const copy = {surface,worldId:"world",localId:"private-local-id",generation:1,editable:true,
+    editor:editor as unknown as import("@tiptap/core").Editor, title:"Ferry",populated:true,
+    documentId:null,revision:null,dirty:true};
+  const host = (editable:boolean) => <WorldAgentConversationProvider worldId="world">
+    <DocumentHost copy={{...copy,editable}}/><RegisteredComposer controller={controller} surface={surface}/>
+  </WorldAgentConversationProvider>;
+  const mounted = render(host(true));
+  controller.bind(empty);
+  const ask = async () => {
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input,{target:{value:"What could happen next?"}});
+    await act(async () => fireEvent.keyDown(input,{key:"Enter"}));
+  };
+  await ask();
+  const first = calls[0]!.delivery;
+  expect(textBetween).not.toHaveBeenCalled();
+  expect(JSON.stringify(first.message)).not.toContain(copy.localId);
+  expect(first.draftReader?.read()).toEqual({title:"Ferry",text:"Lantern",selection:"nt",truncated:false});
+  act(() => listeners.get("selectionUpdate")!());
+  expect(first.draftReader?.read()).toBeNull();
+  await act(async () => calls[0]!.resolve(saved(first)));
+  await ask();
+  const second = calls[1]!.delivery;
+  expect(second.draftReader?.current(second.message.origin)).toBe(true);
+  mounted.rerender(host(false));
+  expect(second.draftReader?.read()).toBeNull();
+  await act(async () => calls[1]!.resolve(saved(second,2)));
+  await ask();
+  const third = calls[2]!.delivery;
+  expect(third.draftReader?.read() ?? null).toBeNull();
+  expect(textBetween).toHaveBeenCalledTimes(2);
+  await act(async () => calls[2]!.resolve(saved(third,3)));
+  expect(screen.getByText("Answer 3")).toBeVisible();
+});
+
+it.each(["build","plan","play"] as const)("restores unsent %s prose after navigation and remount", surface => {
+  const {controller} = deferred();
+  const host = (active:Origin["surface"]) => <WorldAgentConversationProvider worldId="world">
+    <RegisteredComposer controller={controller} surface={active}/>
+  </WorldAgentConversationProvider>;
+  const mounted = render(host(surface));
+  const input = () => screen.getByRole("textbox");
+  fireEvent.change(input(), {target:{value:"Unfinished idea"}});
+  mounted.rerender(host(surface === "play" ? "build" : "play"));
+  expect(input()).toHaveValue("");
+  mounted.rerender(host(surface));
+  expect(input()).toHaveValue("Unfinished idea");
+  mounted.unmount();
+  render(host(surface));
+  expect(input()).toHaveValue("Unfinished idea");
 });
 
 it("keeps repeated messages distinct and cancels only undispatched work", async () => {
