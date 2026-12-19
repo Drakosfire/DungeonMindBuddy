@@ -205,3 +205,27 @@ may clear the receipt's World reference, in the same transaction that
 removes the admission and catalog row. Serialize against Create using the
 managed World table lock. No ordinary writer should detach the receipt.
 The migration does not detach existing rows or activate a deletion route.
+
+### Private World content check
+
+Call `world_content_stamp(conn, binding)` from
+[the APP inventory](../../src/application_state/world_catalog/purge_content.py)
+inside the active owner guard. Each call reads one PostgreSQL snapshot.
+It hashes complete rows in the database, including indirect drafts and
+saved editions. Keep the result private. Any difference between review
+and the check under writer exclusion requires a new confirmation. A type
+change or restore can also require a new preview.
+
+APP 0261 grants only EXECUTE on the private conversation digest to the
+existing runtime role. The function checks owner, World and active native
+space. The host must still authorize the caller. After a restore without
+privileges, reapply the migration's PUBLIC revocation and runtime EXECUTE
+grant under the database owner before enabling review. Confirm the runtime
+can compute the stamp without granting raw reads on private tables.
+The function refuses to run with PUBLIC execution enabled.
+
+The digest is one input to consent. It does not fence writes, resolve
+foreign references, verify file bytes or determine native state. Preserve
+the journal, allocation keys and policy records. Check grants, guest
+copies, media sharing, index reservations and ingestion payloads separately.
+Never derive removal SQL from the inventory query.

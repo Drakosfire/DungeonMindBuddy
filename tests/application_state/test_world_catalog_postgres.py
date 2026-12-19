@@ -853,3 +853,175 @@ def test_world_library_impact_during_provisioning_never_authorizes_purge(applica
     with pytest.raises(ApplicationStateConflictError, match="active native World binding"):
         with locked_purge_binding(actor_subject="subject:owner", world_id="provisioning"):
             pytest.fail("Provisioning was mistaken for an active binding")
+
+
+@pytest.fixture
+def stamp_dsn(application_state_dsn):
+    # Fixture snapshots omit ACLs, as does APP disaster recovery. Re-establish
+    # only the production privilege required for ordinary content reads.
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+    return application_state_dsn
+
+
+def test_world_content_stamp_changes_without_count_changes(stamp_dsn):
+    application_state_dsn = stamp_dsn
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            return world_content_stamp(conn, binding)
+
+    empty = stamp()
+    with psycopg.connect(application_state_dsn) as conn:
+        for key in ("other", "reviewed"):
+            doc = conn.execute("""
+                INSERT INTO content.work_object
+                    (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                VALUES (gen_random_uuid(),'plan',%s,'Test','active',1,now(),now()) RETURNING work_object_id
+            """, (key,)).fetchone()[0]
+            conn.execute("""INSERT INTO content.working_copy
+                (work_object_id, markdown, content_sha256, working_copy_revision, updated_at)
+                VALUES (%s,'draft',repeat('a',64),1,now())""", (doc,))
+    before = stamp()
+    assert before != empty
+    assert before == stamp()
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE content.working_copy SET markdown='foreign' WHERE work_object_id<>%s", (doc,))
+    assert before == stamp()
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE content.working_copy SET markdown='changed' WHERE work_object_id=%s", (doc,))
+    changed = stamp()
+    assert changed != before
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE content.work_object SET title='new title' WHERE work_object_id=%s", (doc,))
+    assert stamp() != changed
+
+
+def test_world_content_stamp_classifies_app_tables(application_state_dsn):
+    from application_state.world_catalog.purge_content import _paths
+
+    separate = {
+        # APP 0261 returns one private digest without exposing these records.
+        "agent.conversation_identity", "agent.conversation_evidence_file", "agent.build_graph_reference_review",
+        "agent.recovery_episode", "agent.recovery_attempt", "agent.conversation_erasure_file",
+        # Journal, idempotency and account policy survive the World.
+        "workspace.purge_operation", "content.first_save_allocation", "application_state.schema_migrations",
+        "workspace.hosted_world_creation_attempt", "workspace.hosted_world_creation_policy",
+        # Guarded guest copies and grants.
+        "workspace.guest_release", "workspace.guest_release_asset", "workspace.guest_release_pointer",
+        "workspace.guest_release_publication_receipt", "workspace.guest_release_source_binding",
+        "workspace.guest_release_evidence_binding", "workspace.guest_release_node_binding",
+        "workspace.world_access_grant",
+        # Require separate ownership / sharing checks before confirmation.
+        "media.asset", "media.storage", "media.map_original", "media.visual_reading",
+        "application_state.index_graph_sessions", "application_state.index_graph_bindings",
+        "application_state.index_graph_operations", "application_state.index_graph_reservations",
+        "ingest.run", "ingest.component_payload",
+    }
+    with psycopg.connect(application_state_dsn) as conn:
+        tables = {row[0] for row in conn.execute("""
+            SELECT table_schema || '.' || table_name FROM information_schema.tables
+            WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema')
+        """)}
+    assert set(_paths()).isdisjoint(separate)
+    assert set(_paths()) | separate == tables
+
+
+def test_world_content_stamp_private_scope_and_permissions(application_state_dsn):
+    from uuid import uuid4
+    from psycopg import sql
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    # Exercise migration ACLs directly, independently of the fixture restore.
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    migration = import_module("application_state.migrations.versions.20261219_0261_private_conversation_stamp")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(application_state_dsn))
+    try:
+        with engine.begin() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            migration.upgrade()
+    finally:
+        engine.dispose()
+    role = sql.Identifier(f"stamp_test_{uuid4().hex}")
+    function = "workspace.private_conversation_stamp(text,text,text)"
+    query = "SELECT workspace.private_conversation_stamp(%s,'reviewed',%s)"
+    scope = ("subject:owner", "native:reviewed")
+    with psycopg.connect(application_state_dsn) as conn:
+        before = conn.execute(query, scope).fetchone()[0]
+        conn.execute("INSERT INTO agent.conversation_identity VALUES (gen_random_uuid(), 'reviewed')")
+        conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA workspace, agent TO {}").format(role))
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        assert not conn.execute("SELECT has_function_privilege(%s,'EXECUTE')", (function,)).fetchone()[0]
+        conn.execute("RESET ROLE")
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) TO {}").format(role))
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        assert not conn.execute("SELECT has_table_privilege('agent.conversation_identity','SELECT')").fetchone()[0]
+        after = conn.execute(query, scope).fetchone()[0]
+        assert len(after) == 32 and after != before
+        assert conn.execute(query, ("subject:other", scope[1])).fetchone() == (None,)
+        assert conn.execute(query, (scope[0], "native:other")).fetchone() == (None,)
+        conn.execute("RESET ROLE")
+        conn.execute("GRANT EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) TO PUBLIC")
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permissions require restoration"):
+            conn.execute(query, scope)
+        conn.rollback()
+
+
+def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn):
+    from uuid import uuid4
+    from psycopg import sql
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import _paths, world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+        expected = world_content_stamp(conn, binding)
+        role = sql.Identifier(f"stamp_reader_{uuid4().hex}")
+        tables = _paths()
+        schemas = {table.split(".")[0] for table in tables}
+        conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+            sql.SQL(",").join(map(sql.Identifier, schemas)), role))
+        conn.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(
+            sql.SQL(",").join(sql.Identifier(*table.split(".")) for table in tables), role))
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) TO {}").format(role))
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        assert world_content_stamp(conn, binding) == expected
+        conn.execute("RESET ROLE")
+        conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
+        conn.execute(sql.SQL("DROP ROLE {}").format(role))
+
+
+def test_world_content_stamp_includes_historical_explorer_binding(stamp_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            assert binding.space_id == "native:reviewed"
+            return world_content_stamp(conn, binding)
+
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""INSERT INTO application_state.native_graph_explorer_operations
+            (principal_subject, managed_world_id, operation_id, native_world_id, binding_version,
+             expected_revision_id, request_json, request_sha256, status, created_at, updated_at)
+            VALUES ('subject:owner', 'reviewed', 'example', 'native:previous', 1,
+                    'rev:previous', '{}', %s, 'reserved', '2026-12-01', '2026-12-01')""",
+                     (sha256(b"{}").hexdigest(),))
+    before = stamp()
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""UPDATE application_state.native_graph_explorer_operations
+                        SET updated_at='2026-12-02' WHERE managed_world_id='reviewed'""")
+    assert stamp() != before
