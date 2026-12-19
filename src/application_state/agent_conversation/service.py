@@ -354,9 +354,11 @@ _RESET_TURN_SESSION = """
 
 
 class IdleTurnConnection:
-    """One reset session per host. Concurrent turns never wait for a lease."""
+    """One reset session per slot. Concurrent turns never wait for a lease."""
 
-    def __init__(self):
+    def __init__(self, *, retain_catalog: bool = False):
+        # A hosted Send may need a current grant while its writer holds locks.
+        self.catalog = IdleTurnConnection() if retain_catalog else None
         self._lock = Lock()
         self._idle: tuple[str, Connection] | None = None
         self._closed = False
@@ -418,6 +420,8 @@ class IdleTurnConnection:
         conn.close()
 
     def close(self) -> None:
+        if self.catalog is not None:
+            self.catalog.close()
         with self._lock:
             self._closed = True
             idle, self._idle = self._idle, None
@@ -456,7 +460,11 @@ def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None 
         _session.reset(token)
         session.active = False
         if session.catalog is not None:
-            session.catalog[1].close()
+            target, catalog = session.catalog
+            if session.idle is not None and session.idle.catalog is not None and target == session.dsn:
+                session.idle.catalog.release(target, catalog)
+            else:
+                catalog.close()
         if session.connection is not None:
             if session.idle is not None and session.dsn is not None:
                 session.idle.release(session.dsn, session.connection)
@@ -505,7 +513,8 @@ def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
     if (catalog_read and session.dsn == target and session.idle is not None
             and conn.info.transaction_status != TransactionStatus.IDLE):
         if session.catalog is None or session.catalog[1].closed:
-            session.catalog = target, connect(target, observe_later=True)
+            slot = session.idle.catalog
+            session.catalog = target, (slot.take(target) if slot is not None else connect(target, observe_later=True))
         if session.catalog[0] == target:
             conn = session.catalog[1]
     if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
