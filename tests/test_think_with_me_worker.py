@@ -266,7 +266,7 @@ def test_dock_recovers_only_through_launcher():
             "node",
             "-e",
             r"""
-const {ensureComposer} = require("./evals/think_with_me/page.cjs");
+const {ensureComposer,readyToSend} = require("./evals/think_with_me/page.cjs");
 const assert = require("node:assert/strict");
 (async () => {
   let visible=true, clicks=0, draft="";
@@ -283,6 +283,11 @@ const assert = require("node:assert/strict");
   assert.equal(clicks,1);
   draft="do not overwrite";
   await assert.rejects(ensureComposer(composer,launcher,ready),/Nonempty/);
+  let enabled=false;
+  const send={waitFor:async()=>{await new Promise(resolve=>setImmediate(resolve));enabled=true;},isEnabled:()=>enabled};
+  await readyToSend(composer,send,draft);
+  await assert.rejects(readyToSend(composer,send,"changed"),/draft changed/);
+  await assert.rejects(readyToSend(composer,{...send,isEnabled:()=>false},draft),/unavailable/);
   visible=false;
   await assert.rejects(ensureComposer(composer,{click:()=>{}},ready),/hidden/);
 })().catch(e => {console.error(e); process.exitCode=1});

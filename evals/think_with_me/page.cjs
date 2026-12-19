@@ -7,7 +7,12 @@ async function ensureComposer(composer, launcher, ready) {
   if (await composer.inputValue()) throw new Error("Nonempty composer");
   return reopened;
 }
-module.exports = { ensureComposer };
+async function readyToSend(composer, send, message) {
+  await send.waitFor({state:"visible",timeout:15000});
+  if (!await send.isEnabled() || await composer.inputValue() !== message)
+    throw new Error("Send unavailable or draft changed");
+}
+module.exports = { ensureComposer, readyToSend };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -20,7 +25,7 @@ async function main() {
     const context = await browser.newContext({ serviceWorkers: "block" });
     const page = await context.newPage();
     const composer = page.getByLabel("Message DungeonBuddy", { exact: true });
-    const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/ });
+    const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
     const turns = page.locator("article[data-turn-id]");
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -52,6 +57,7 @@ async function main() {
       if (cmd.message) {
         const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
+        await readyToSend(composer, send, cmd.message);
         const before = await turns.count();
         const started = performance.now();
         const [response] = await Promise.all([
