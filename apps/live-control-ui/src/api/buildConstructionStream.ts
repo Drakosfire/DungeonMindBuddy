@@ -34,7 +34,8 @@ function normalized(value:unknown):unknown{
 }
 const stable=(value:unknown):string=>JSON.stringify(normalized(value));
 
-export type BuildReplyEvent = {kind: "activity_available"} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
+type PlanActivity = {conversation_id: string; idempotency_key: string; turn_id: string};
+export type BuildReplyEvent = {kind: "activity_available"; plan?: PlanActivity} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
 
 export type RetrievalFrame =
   | { sequence: number; stage: 'intent'; options: string[]; selected: string }
@@ -120,7 +121,14 @@ export async function readBuildConstructionStream(response:Response, request:Str
     if (event.kind === "activity_available") {
       if (activityAvailable || replyReady) return;
       activityAvailable = true;
-      try { onReply({kind: "activity_available"}); } catch { /* Observation only. */ }
+      const plan = event.plan as Record<string, unknown> | undefined;
+      const matched = plan && request.primary_work?.kind === "plan"
+        && plan.world_id === request.owner_scope.world_id && plan.document_id === request.primary_work.object_id
+        && uuid(plan.conversation_id) && uuid(plan.idempotency_key) && uuid(plan.turn_id);
+      try { onReply(matched ? {kind: "activity_available", plan: {
+        conversation_id: plan.conversation_id as string, idempotency_key: plan.idempotency_key as string,
+        turn_id: plan.turn_id as string,
+      }} : {kind: "activity_available"}); } catch { /* Observation only. */ }
       return;
     }
     if (event.kind === "reply_context_ready") {

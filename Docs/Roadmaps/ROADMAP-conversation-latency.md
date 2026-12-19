@@ -2009,3 +2009,24 @@ under 0.06 ms. Reuse the verified default TLS context per thread while
 the certificate bundle is unchanged. Preserve custom HTTPX settings,
 fresh gates, transports and socket lifetime. Compare live setup and
 end-to-end timing separately.
+
+### Identify running Adventure turns without fetching the transcript
+
+On #7762, 20 signed-in Adventure repeats including the replacement worker's
+first send gave browser median / p95 / max ms from Send of 17/18/18 dispatch,
+449/625/812 preparation cleared, 665/1411/1443 ready, 1477/2552/3503 usable
+and 1785/2869/3903 saved. All cited both facts once in two sentences.
+One routing call per send, same models, 163275 input and 3760 output tokens,
+cost and cache split unavailable. Writer setup median fell from 10.9 to
+0.5 ms. Readiness p95 rose from #7761. Turns 1 and 13 waited 758 and
+452 ms from routing upload to headers. Turn 13 also took 548 ms to
+dispatch from trace start. Several independent storage operations slowed.
+
+The activity event followed claim but triggered a full message page just
+to identify the running turn. Send the claimed Plan identifiers after
+checking World, work, surface, text and request key. Require matching
+client request, World, document, conversation and correlation before live
+inspection. Keep the pending read for unavailable or mismatched evidence,
+terminal reconciliation for every result and independent failure recovery.
+Unreserved sends still wait for terminal history. Compare active message
+request counts and actual readiness separately from activity onset.

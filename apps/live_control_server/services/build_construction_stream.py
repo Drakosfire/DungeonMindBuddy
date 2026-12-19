@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from contextvars import ContextVar
 import json
-from typing import Callable
+from typing import Callable, NamedTuple
 from threading import Lock
 
 from fastapi import HTTPException
@@ -18,7 +18,17 @@ construction_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('const
 deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
     'deferred_construction_sink', default=None,
 )
-activity_sink: ContextVar[Callable[[], None] | None] = ContextVar("activity_sink", default=None)
+
+
+class PlanActivity(NamedTuple):
+    world_id: str
+    conversation_id: str
+    document_id: str
+    idempotency_key: str
+    turn_id: str
+
+
+activity_sink: ContextVar[Callable[..., None] | None] = ContextVar("activity_sink", default=None)
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
 retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
 retrieval_names_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
@@ -287,12 +297,12 @@ def turn_stream(
                 wake_pending = True
                 loop.call_soon_threadsafe(wake.set)
 
-        def publish_activity():
+        def publish_activity(identity: PlanActivity | None = None):
             nonlocal activity_pending, wake_pending
             with lock:
                 if retired or terminal is not None or loop.is_closed():
                     return
-                activity_pending = True
+                activity_pending = identity if type(identity) is PlanActivity else True
                 if not wake_pending:
                     wake_pending = True
                     loop.call_soon_threadsafe(wake.set)
@@ -411,7 +421,8 @@ def turn_stream(
                         'client_turn_id': client_turn_id, 'kind': 'construction', 'progress': value}) + '\n\n'
                 if activity:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
-                        'client_turn_id': client_turn_id, 'kind': 'activity_available'}) + '\n\n'
+                        'client_turn_id': client_turn_id, 'kind': 'activity_available',
+                        **({'plan': activity._asdict()} if isinstance(activity, PlanActivity) else {})}) + '\n\n'
                 if ready:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'reply_context_ready'}) + '\n\n'
