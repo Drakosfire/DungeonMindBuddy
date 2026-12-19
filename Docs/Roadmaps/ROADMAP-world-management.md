@@ -90,3 +90,9 @@ A missing entry means unavailable. A failed request leaves its entire
 group unresolved. Neither result establishes consent or native impact.
 The request never accepts a subject. Hosted access and database ownership
 are checked on each read. No guest or anonymous inventory path is enabled.
+
+Opening the selected count in signed-in World Library reads the inventory
+from #7842. Closing the disclosure cancels the read. Changing selection
+discards old counts. Search alone preserves the review, including hidden
+targets. Open it again to refresh unavailable counts. A successful zero
+covers only the named APP categories. Graph and files remain outside it.

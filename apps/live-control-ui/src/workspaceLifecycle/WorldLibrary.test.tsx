@@ -486,3 +486,73 @@ it("drops the old account's query and selection before replacement Worlds arrive
   expect(screen.queryByText("1 selected")).toBeNull();
   expect(screen.queryByRole("button", {name:"Clear selection"})).toBeNull();
 });
+
+it("reads selected Worlds only on review and discards stale counts on selection change", async () => {
+  const counts = {pages:2,adventures:0,runbooks:0,saved_versions:3,sessions:0,encounters:0,conversations:1,turns:7};
+  const reply = (data:unknown) => ({response:Response.json(data)} as Awaited<ReturnType<typeof api.authenticatedApiFetch>>);
+  const fetch = vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(reply({a:counts}))
+    .mockRejectedValueOnce(new Error("offline"));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await screen.findByRole("checkbox",{name:"Select Alpine"});
+  await click("Select all matching");
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("2 selected"));
+  expect(await screen.findByText("Pages 2 · Saved versions 3 · Conversations 1 · Turns 7")).toBeVisible();
+  expect(screen.getByText("Counts unavailable")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("checkbox",{name:"Select Willow"}));
+  expect(screen.queryByText(/Pages 2/)).toBeNull();
+  expect(await screen.findByText("Counts unavailable")).toBeVisible();
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({world_ids:["a"]});
+});
+
+it("keeps independent counts when a 65-World selection crosses the batch limit", async () => {
+  const records = Array.from({length:65},(_,i)=>({...world,name:"Group "+i,world_id:"world-"+i}));
+  vi.mocked(api.listWorldContainers).mockResolvedValueOnce({schema_version:"dmb_world_container_registry_v1",records});
+  const fetch = vi.mocked(api.authenticatedApiFetch).mockRejectedValueOnce(new Error("gateway"))
+    .mockImplementationOnce(async (_,init)=>{
+      const {world_ids} = JSON.parse(String(init?.body));
+      return {response:Response.json({[world_ids[0]]:{pages:0,adventures:0,runbooks:0,saved_versions:0,sessions:0,encounters:0,conversations:0,turns:0}})} as Awaited<ReturnType<typeof api.authenticatedApiFetch>>;
+    });
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await screen.findByRole("checkbox",{name:"Select Group 0"});
+  await click("Select all matching");
+  fireEvent.click(screen.getByText("65 selected"));
+  expect(await screen.findByText("No items in these categories")).toBeVisible();
+  expect(screen.getAllByText("Counts unavailable")).toHaveLength(64);
+  expect(fetch.mock.calls.map(([,init])=>JSON.parse(String(init?.body)).world_ids.length)).toEqual([64,1]);
+});
+
+it("groups by encoded bytes and requests each selected ID exactly once", async () => {
+  const records = Array.from({length:50},(_,i)=>({...world,name:"Group "+i,world_id:"界".repeat(32)+i}));
+  vi.mocked(api.listWorldContainers).mockResolvedValueOnce({schema_version:"dmb_world_container_registry_v1",records});
+  const fetch = vi.mocked(api.authenticatedApiFetch).mockImplementation(async ()=>
+    ({response:Response.json({})} as Awaited<ReturnType<typeof api.authenticatedApiFetch>>));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await screen.findByRole("checkbox",{name:"Select Group 0"});
+  await click("Select all matching");
+  fireEvent.click(screen.getByText("50 selected"));
+  expect(await screen.findAllByText("Counts unavailable")).toHaveLength(50);
+  const bodies = fetch.mock.calls.map(([,init])=>String(init?.body));
+  for (const body of bodies) expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(4096);
+  expect(bodies.flatMap(body=>JSON.parse(body).world_ids).sort()).toEqual(records.map(r=>r.world_id).sort());
+});
+
+it("cancels a pending review and ignores a late response after reopening", async () => {
+  type Reply = Awaited<ReturnType<typeof api.authenticatedApiFetch>>;
+  let resolve!: (value: Reply)=>void;
+  const fetch = vi.mocked(api.authenticatedApiFetch).mockReturnValueOnce(new Promise<Reply>(done=>{resolve=done;}))
+    .mockResolvedValueOnce({response:Response.json({})} as Reply);
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("checkbox",{name:"Select Alpine"}));
+  const toggle = screen.getByText("1 selected");
+  fireEvent.click(toggle);
+  await screen.findByText("Counting saved work…");
+  fireEvent.click(toggle);
+  await waitFor(()=>expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true));
+  fireEvent.click(toggle);
+  await screen.findByText("Counts unavailable");
+  await act(async()=>resolve({response:Response.json({a:{pages:7,adventures:0,runbooks:0,saved_versions:0,sessions:0,encounters:0,conversations:0,turns:0}})} as Reply));
+  expect(screen.getByText("Counts unavailable")).toBeVisible();
+  expect(screen.queryByText("Pages 7")).toBeNull();
+});

@@ -1,3 +1,4 @@
+import { WorldSelectionReview } from "./WorldSelectionReview";
 import { forgetHomeTarget } from "../home/homeContinuation";
 import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
@@ -307,10 +308,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
       {worlds && !failed && <div className="world-library__selection">
         <LibrarySelectionActions actions={actions} disabled={pending} complete />
-        {selected.size > 0 && <details>
-          <summary>{selected.size} selected{hidden > 0 && ` · ${hidden} outside this view`}</summary>
-          <ul>{Array.from(selected, ([id, name]) => <li key={id}>{name}</li>)}</ul>
-        </details>}
+        {selected.size > 0 && <WorldSelectionReview selected={selected} hidden={hidden} hosted={auth.status === "authenticated"} />}
       </div>}
       {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
         : !branches ? <p role="status">Loading Worlds…</p> : !branches.length ? <p>No Worlds found.</p>

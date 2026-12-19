@@ -64,3 +64,5 @@ dialog.world-library {
 .world-library__selection summary { cursor: pointer; color: var(--ui-accent-action); }
 .world-library__selection ul { max-height: 10rem; overflow: auto; }
 .world-library__selection button:disabled { opacity: .6; }
+.world-library__selection details p { margin: .35rem 0; }
+.world-library__selection details ul { margin-block: .25rem; }
