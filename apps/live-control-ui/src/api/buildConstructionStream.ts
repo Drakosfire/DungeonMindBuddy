@@ -82,7 +82,7 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
 }
 
 export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
-  surface: {surface_id:"build" | "plan" | "play"; instance_id:string};
+  surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
   client_work_state:"none";
 };
 

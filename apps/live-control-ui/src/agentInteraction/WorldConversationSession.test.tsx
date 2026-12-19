@@ -2,7 +2,7 @@ import {StrictMode} from "react";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
-import type {WorkspaceBinding} from "./WorldConversationSession";
+import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
 import {postSavedDiscussion} from "../api/worldTurnApi";
@@ -38,15 +38,15 @@ function response(request:DiscussionRequest, sequence:number) {
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}}};
 }
 
-function Mounted({surface}:{surface:WorkspaceBinding["origin"]["surface"]}) {
+type Registration = Parameters<typeof useDiscussionOrigin>[0];
+function Mounted({surface}:{surface:Registration}) {
   const registration = useDiscussionOrigin(surface,"local",world);
   return <WorldAgentConversation worldId={world} surface={registration}/>;
 }
 
-function host(value:WorkspaceBinding | WorkspaceBinding["origin"]["surface"]) {
+function host(value:Registration) {
   return <StrictMode><WorldAgentConversationProvider worldId={world}>
-    {typeof value === "string" ? <Mounted surface={value}/> :
-      <WorldAgentConversation worldId={world} surface={value}/>}
+    <Mounted surface={value}/>
   </WorldAgentConversationProvider></StrictMode>;
 }
 
@@ -147,9 +147,43 @@ it("degrades a requested, throwing editor to unavailable and delivers the follow
   expect(read).toHaveBeenCalledOnce();
 });
 
-it("resumes a lost acknowledgment by exact lookup after remount without replay", async () => {
+it.each([" atlas ", "  ", "map\nroom", "x".repeat(129)])("keeps malformed registration %s from blocking intake", async instance => {
+  const registration = registerWorkspace("local",world,instance);
+  const key = registration.origin.instance;
+  if (instance.trim() === "atlas") expect(key).toBe("atlas");
+  else expect(key).toMatch(/^[a-f0-9-]{36}$/);
+  expect(registration.draftKey).toBe("workspace:" + key);
+  render(host(registration));
+  send("A bridge appears.");
+  expect(await screen.findByText("Answer 1")).toBeVisible();
+  expect(post.mock.calls[0][0].surface.instance_id).toBe(key);
+});
+
+it("carries an idea and correction between an empty workspace and Prep",async () => {
+  const atlas = registerWorkspace("local",world,"atlas");
+  const view = render(host(atlas));
+  send("A tower walks.",true);
+  await screen.findByText("Answer 1");
+  view.rerender(host("plan"));
+  send("Make it float.");
+  await screen.findByText("Answer 2");
+  view.rerender(host(atlas));
+  send("Where will it land?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([request]) => request.surface.surface_id)).toEqual(["workspace","plan","workspace"]);
+  for (const [request,,,,draft] of post.mock.calls.filter(([r]) => r.surface.surface_id === "workspace")) {
+    expect(request.surface.instance_id).toBe("atlas");
+    expect(request.primary_work).toBeNull();
+    expect(request.conversation_baseline.expected_active_conversation_id).toBe(id);
+    expect(draft).toBeUndefined();
+  }
+  expect(screen.getByText("A tower walks.")).toBeVisible();
+  expect(screen.getByText("Make it float.")).toBeVisible();
+});
+
+it.each(["plan","workspace"] as const)("resumes a lost %s acknowledgment by exact lookup after remount without replay", async surface => {
   post.mockImplementationOnce(() => new Promise(()=>{}));
-  const view = render(host("plan"));
+  const view = render(host(surface === "workspace" ? registerWorkspace("local",world,"atlas") : surface));
   send("Recover this.");
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
   const reply = response(post.mock.calls[0][0],1);

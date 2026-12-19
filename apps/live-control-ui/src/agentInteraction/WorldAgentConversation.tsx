@@ -168,10 +168,11 @@ export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discu
 }
 
 /** The composer binds a capability, never a snapshot, to the queued message. */
-export function useDiscussionOrigin(surface:Origin["surface"], account:string, world:string) {
+export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace"> | WorkspaceBinding, account:string, world:string):WorkspaceBinding {
+  const surface = typeof binding === "string" ? binding : binding.origin.surface;
   const registry = useContext(Registry);
   const auth = useHostedAuthStatus();
-  const sameWorld = registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
+  const sameWorld = typeof binding === "string" && registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
   const plan = sameWorld && surface === "plan" ? registry.plan?.value : undefined;
   const build = sameWorld && surface === "build" ? registry.build?.value : undefined;
   const play = sameWorld && surface === "play" ? registry.play?.value : undefined;
@@ -219,6 +220,7 @@ export function useDiscussionOrigin(surface:Origin["surface"], account:string, w
   }, [source,activeScene,draftReader]);
   // Unsent prose follows the document across remounts. Never persist the
   // ephemeral transport instance as a draft key.
+  if (typeof binding !== "string") return binding;
   const draftKey = surface === "build"
     ? "build:" + (build?.savedSource?.documentId ?? build?.localDraftKey ?? "unavailable")
     : surface === "plan" ? "plan:" + (plan?.documentId ?? plan?.localPlanDraftKey ?? "unsaved")
