@@ -449,3 +449,68 @@ Rebuild as above. Scorecard input digests in control then candidate order
 05e17905aabe181b2a661625dc83e722e85f82d47cc1706e2166103cc82da614
 76e40b51de7fe5955db92ec654e378d5b493385dacaa40aa8a8b3ee26040175f
 ```
+
+### Replay with the shared history repair
+
+**Reject v9.** The candidate created an unrequested proposal on A02 and
+lost A05 and A09. Stop tuning the delivery menu. Preserve v8, the earlier
+incomplete run and both new receipts. No transfer, GM trial or deployment.
+
+[Registration ceae476](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+used the preceding complete control as evidence. Reverse the previous order.
+Run control 5e208ef7161 then candidate 499e87f4ba9 on separate clones with
+the same browser built with [the history repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793).
+Only scene dispatch and its choice projection differ at runtime. The
+candidate remains a diagnostic ablation against the older registration.
+Both saved all 20 replies without assistance, including correction, reload
+and recap. Every reply had visible timing. No committed card changes.
+
+| Arm | Passes | Intact pairs | Unrequested proposals |
+| --- | --- | ---: | --- |
+| Control | A01 A05 A09 B04 B05 B08 B10 | 0 | B01 B02 B06 A02 A06 |
+| Candidate | A01 A06 B02 B03 B04 B05 B06 B08 B10 | 2 | A02 |
+
+A02 expressed a design preference. The candidate chose current document
+(0.52 versus conversation 0.43), then write at the captured location (0.83).
+Both decisions preceded proposal creation. The earlier isolated routing
+success did not survive ordinary history. Next isolate which preceding
+reply or context changes that decision by replaying saved prefixes offline
+before another model experiment. A02 histories differ, so this comparison
+cannot attribute the error to a single phrase.
+
+A03 offered a playable tradeoff but missed a design decision for the GM.
+Both A04 arms stayed in conversation and missed the ledger. B04 reopened
+it in both. Candidate A05 repeated the same player response. A09 dropped
+the rescue and party roles. A10 denied the gate. Its inline work labels
+were unverified and received no source credit.
+
+Two independent reviewers agreed on all eleven identical prefixes in
+opposite orders. Four favored each arm, two tied, one rejected both.
+Grade diverging trajectories separately. No GM votes.
+
+| Requested and returned model | Calls | Input | Cached input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| jev-1.14.0 | 30 → 24 | 40,114 → 28,802 | Unknown | 3,546 → 2,586 |
+| gpt-6-luna | 20 → 20 | 43,851 → 33,057 | 22,853 → 8,353 | 5,001 → 4,769 |
+
+Billed costs unavailable. Total tokens fell from 92,512 to 69,214.
+Median visible time fell from 2,817 to 2,244 ms. Four turns exceeded 20%
+visible growth. Each had longer writer output and duration. A02 also added
+186 ms in the second Jev call. No turn exceeded 20% token growth.
+
+| Turn | Visible ms | Writer output | Writer ms |
+| --- | ---: | ---: | ---: |
+| A02 | 3,804 → 4,574 | 371 → 491 | 2,860 → 3,357 |
+| A04 | 1,772 → 3,342 | 115 → 425 | 1,153 → 2,565 |
+| A08 | 1,609 → 2,768 | 126 → 299 | 1,047 → 2,037 |
+| B06 | 3,657 → 5,044 | 324 → 693 | 2,690 → 4,465 |
+
+Rebuild as above. Completed receipt hashes then scorecard input hashes,
+each in control and candidate order.
+
+```
+56c290e8115bceb3dedee5c3e4c099efc90d6089bdd492828585e9f9d5cdc2a5
+9c22a677417849215125150bc949d4dcfdf7f8672f906d2cc2c9f7d60e3411d1
+161c7293332650a1dca8a4b5a60a0f4cdb7b0991dee09d1c432d6cfc4a74b5d7
+6fd0e478bb8447c36b18987da37febec6d3bb2acfe9d9f2ec231224d54064f0c
+```
