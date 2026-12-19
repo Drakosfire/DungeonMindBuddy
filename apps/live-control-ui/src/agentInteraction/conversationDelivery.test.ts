@@ -339,7 +339,7 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   });
 });
 
-it.each(["during polling","after pause"])("finds a late first reservation %s when the second send lost the race",async mode=>{
+it.each(["during polling","after pause","after a failed manual check"])("finds a late first reservation %s when the second send lost the race",async mode=>{
   lostSend();
   const owner=session();
   owner.bind({expected_active_conversation_id:null,expected_pointer_revision:3});
@@ -363,6 +363,11 @@ it.each(["during polling","after pause"])("finds a late first reservation %s whe
   if (!visible) {
     expect(owner.snapshot().map(row=>row.recovery)).toEqual(["paused","paused"]);
     expect(owner.pointer()?.expected_active_conversation_id).toBeNull();
+    if (mode==="after a failed manual check") {
+      vi.mocked(getWorldTurnOutcome).mockRejectedValueOnce(new Error("Offline"));
+      await owner.check(first);
+      expect(owner.snapshot()[0]?.recovery).toBe("inaccessible");
+    }
     visible=true;
   } else expect(owner.pointer()?.expected_active_conversation_id).toBe(conversation);
   const third=owner.accept("Third",message.origin)!;

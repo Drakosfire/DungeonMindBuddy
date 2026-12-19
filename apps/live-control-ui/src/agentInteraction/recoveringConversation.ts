@@ -13,6 +13,7 @@ type Pending = {
   candidate?: string;
   stop?: () => void;
   wake?: () => void;
+  paused?: boolean;
   read?: AbortController;
 };
 
@@ -126,7 +127,11 @@ export function createRecoveringConversation(account:string, world:string, curre
     // observeRecovery may announce offline synchronously.
     record.stop = () => {};
     const schedule = observeRecovery(() => inspect(key,record),
-      paused => owner.note(key,{recovery:paused ? "paused" : undefined}));
+      paused => {
+        // A manual check changes the visible result without restarting the clock.
+        record.paused=paused;
+        owner.note(key,{recovery:paused ? "paused" : undefined});
+      });
     record.stop=schedule;
     record.wake=schedule.resume;
   }
@@ -182,7 +187,8 @@ export function createRecoveringConversation(account:string, world:string, curre
       // stopped. Resume exact reads without waiting for focus or manual retry.
       if (key && owner.pointer()?.expected_active_conversation_id===null && live()) {
         for (const row of owner.snapshot()) {
-          if (row.observation==="uncertain" && row.recovery==="paused") pending.get(row.key)?.wake?.();
+          const record=pending.get(row.key);
+          if (row.observation==="uncertain" && record?.paused) record.wake?.();
         }
       }
       return key;
