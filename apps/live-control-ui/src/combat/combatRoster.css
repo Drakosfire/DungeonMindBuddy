@@ -500,3 +500,4 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .combat-sheet-nav button { text-transform: capitalize; font-size: .82rem; }
 .combat-sheet-nav button[aria-current] { text-decoration: underline; text-underline-offset: .25em; }
 .combat-statblock-projection .statblock-renderer--campaign .statblock-campaign-grid { grid-template-columns: minmax(0, 1fr); }
+.combat-sheet-controls { display:flex; gap:.25rem; padding-right:.4rem; border-right:1px solid var(--ui-border-subtle); }

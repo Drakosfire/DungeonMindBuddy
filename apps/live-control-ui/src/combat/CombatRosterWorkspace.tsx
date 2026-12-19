@@ -74,16 +74,21 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
     else workspace.current?.focus({preventScroll: true});
   }
 
+  const controls = <>
+    <button type="button" aria-label={modal ? 'Dock statblock' : 'Open as modal'} onClick={() => {
+      dialog.current?.close();
+      setModal(!modal);
+    }}>{modal ? 'Dock' : 'Expand'}</button>
+    <button type="button" onClick={close} aria-label="Close projected statblock">Close</button>
+  </>;
+  const readingKey = JSON.stringify([selected?.id, snapshot?.resource.definition_digest]);
   const sheet = hasSource && selected && <>
-    {snapshot && <CombatSheetNavigation key={JSON.stringify([selected.id, snapshot.resource.revision_id])}
-      actor={selected.id} positions={positions} />}
+    {snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
+      {controls}
+    </CombatSheetNavigation>}
     <header>
       <div><strong>{selected.name}</strong><p>{snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
-      <button type="button" onClick={() => {
-        dialog.current?.close();
-        setModal(!modal);
-      }}>{modal ? 'Dock statblock' : 'Open as modal'}</button>
-      <button type="button" onClick={close}>Close projected statblock</button>
+      {!snapshot && controls}
     </header>
     {snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>

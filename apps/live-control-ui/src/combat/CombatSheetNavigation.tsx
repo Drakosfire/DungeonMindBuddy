@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState} from 'react';
+import {type ReactNode, useLayoutEffect, useRef, useState} from 'react';
 
 export type SheetPosition = {section: string; offset: number};
 
@@ -11,7 +11,8 @@ const labels: Record<string, string> = {
   'legendary action': 'Legendary', 'lair action': 'Lair actions', 'regional effect': 'Regional',
 };
 
-export function CombatSheetNavigation({actor, positions}: {
+export function CombatSheetNavigation({actor, positions, children}: {
+  children: ReactNode;
   actor: string;
   positions: Map<string, SheetPosition>;
 }) {
@@ -68,7 +69,8 @@ export function CombatSheetNavigation({actor, positions}: {
     return () => host.removeEventListener('scroll', track);
   }, [actor, positions, sections]);
 
-  return <nav ref={nav} className="combat-sheet-nav" aria-label="Statblock sections" hidden={!sections.length}>
+  return <nav ref={nav} className="combat-sheet-nav" aria-label="Statblock sections">
+    <span className="combat-sheet-controls">{children}</span>
     {[null, ...sections].map(item => {
       const title = sectionId(item);
       return <button type="button" key={title} aria-current={active === title ? 'location' : undefined}

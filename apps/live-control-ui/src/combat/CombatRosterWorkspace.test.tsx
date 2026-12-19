@@ -48,7 +48,12 @@ it('resolves explicit source replacement from the selected actor rather than a s
   await userEvent.click(screen.getByRole('button',{name:'Project Bridge brute'}));
   expect(await screen.findByRole('heading',{name:'Ironhide Brute'})).toBeInTheDocument();
   const replacement=structuredClone(initial);replacement.entities[0].mechanics_snapshot!.resource.definition.identity.name='Accepted replacement';
+  const resource = replacement.entities[0].mechanics_snapshot!.resource;
+  resource.definition_digest = 'sha256:' + 'a'.repeat(64);
+  resource.definition.rule_elements[0].section = 'reaction';
   view.rerender(board(replacement));
+  expect(await screen.findByRole('button', {name:'Reactions'})).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Actions'})).toBeNull();
   expect(await screen.findByRole('heading',{name:'Accepted replacement'})).toBeInTheDocument();
   expect(screen.queryByRole('heading',{name:'Ironhide Brute'})).toBeNull();
 });
