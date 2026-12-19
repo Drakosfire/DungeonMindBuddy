@@ -120,3 +120,39 @@
 .statblock-definition-editor, .statblock-definition-editor * { box-sizing:border-box; }
 .statblock-definition-editor { min-inline-size:0; max-inline-size:100%; }
 .statblock-definition-editor input, .statblock-definition-editor select, .statblock-definition-editor textarea { min-inline-size:0; max-inline-size:100%; }
+
+.statblock-definition-editor .homebrew-settings {
+  padding: .75rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 8px;
+}
+.statblock-definition-editor .homebrew-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: .6rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.statblock-definition-editor .homebrew-toggle input {
+  appearance: none;
+  width: 2.35rem;
+  height: 1.35rem;
+  border-radius: 1rem;
+  margin: 0;
+  padding: 2px;
+  cursor: inherit;
+}
+.homebrew-toggle input::before {
+  content: "";
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+.statblock-definition-editor .homebrew-toggle input:checked {
+  background: var(--ui-accent-action);
+  color: #20170d;
+}
+.homebrew-toggle input:checked::before { margin-left: auto }
+.homebrew-settings select { padding: .4rem; font: inherit }
