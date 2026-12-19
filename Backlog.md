@@ -49,6 +49,9 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
+| [Creative session preparation benchmark](#idea-creative-session-preparation-benchmark--captured-2026-12-18) | Follow a GM from an initial premise to a playable encounter. |
+| [Live GM combat operation benchmark](#idea-live-gm-combat-operation-benchmark--captured-2026-12-18) | Measure attention and continuity during a complex fight. |
+| [Capture, reflection and next-session preparation benchmark](#idea-capture-reflection-and-next-session-preparation-benchmark--captured-2026-12-18) | Carry played events and deferred thoughts into the next session. |
 | [Party NPC participation across a sequence](#idea-track-party-npc-participation-across-a-sequence--captured-2026-12-16) | Track what companions know, feel, and might do at each relevant beat so the GM can bring them into play. |
 | [Turn a hand-drawn map into a polished map in chat](#idea-turn-a-hand-drawn-map-into-a-polished-map-in-chat--captured-2026-12-14) | Attach a sketch, brainstorm with Buddy, and generate a polished version from the same conversation. |
 | [Layered map editor](Docs/Backlog/IDEA-layered-map-editor.md) | One durable map with editable overlays. Share coordinates where justified, not a single UI with page layout. |
@@ -67,6 +70,30 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Background relationship suggestions](#deferred-background-suggestions-for-missing-world-graph-relationships) | One opt-in, source-backed suggested relationship with duplicate suppression. |
 | [Create a campaign inside an existing World](#deferred-create-a-campaign-inside-an-existing-world) | Define membership ownership and prove ordinary scoped creation. |
 | [Propose edits to a related page](#deferred-propose-edits-to-an-existing-related-page-from-the-current-workspace) | Target one existing passage without leaving or corrupting the current draft. |
+
+## [IDEA] Creative session preparation benchmark — captured 2026-12-18
+
+Session 32 preparation in ChatGPT provides a successful reference workflow. Evaluate Buddy with an adapted scenario and keep the original conversation private. Let the GM choose among short ideas for a town transformed into a dungeon, develop one location, check campaign history, revise a battlemap, and design a two-phase living building for six level-six characters. Create mechanics and prepare combat when asked.
+
+**First useful proof.** Carry a chosen environmental hazard through the map, card and linked encounter. Drop a rejected idea. Check whether the players have meaningful ways to change the fight. Count repeated instructions, premature edits, manual transfers, waits and external tool use. Judge usefulness without requiring the same creative answer as ChatGPT.
+
+**Surfaces when** extending [Living house monster design](evals/adventure-to-follow-up-benchmark.md#living-house-monster-design) and [card-driven preparation](evals/adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card).
+
+## [IDEA] Live GM combat operation benchmark — captured 2026-12-18
+
+Rehearse a two-phase boss fight with six PCs, several enemies and a summon. Exercise enemy initiative, companion control (#7678), concentration after damage (#7680), recurring effects (#7684), Rules Lawyer (#7687), switching to legendary actions (#7690) and clearing defeated creatures from view (#7693).
+
+**First useful proof.** Interrupt the fight for an item ruling, resume on the same actor, cross the phase boundary and reload. Compare the resulting state against a scripted turn sequence. Record lookup time, interactions, missed or duplicate reminders, lost state and anything the GM tracked elsewhere.
+
+**Surfaces when** extending [COMBAT and RULES](evals/right-action-coverage.md) or validating the six Session 32 issues together.
+
+## [IDEA] Capture, reflection and next-session preparation benchmark — captured 2026-12-18
+
+During combat, mix a played event with a future one-shot idea, an unresolved item ruling, a personal GM reminder and product feedback. Include an unused Adventure branch. Ask for a debrief, then begin the next session in a fresh conversation.
+
+**First useful proof.** Capture each thought without interrupting play, expanding it into unsolicited work or filing an issue. Recover the unresolved threads and GM reminders in prep. Verify that only the played outcome enters the recap, even when it contradicts the Plan. Score capture time, interruptions, misclassified notes, omissions and unsupported history.
+
+**Surfaces when** extending [session-note intent](evals/right-action-intent.md) and [played history and follow-up](evals/adventure-to-follow-up-benchmark.md#rehearsal-and-verdict).
 
 ## [IDEA] Track party NPC participation across a sequence — captured 2026-12-16
 
