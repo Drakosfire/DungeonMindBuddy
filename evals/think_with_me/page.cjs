@@ -12,12 +12,26 @@ async function readyToSend(composer, send, message) {
   if (!await send.isEnabled() || await composer.inputValue() !== message)
     throw new Error("Send unavailable or draft changed");
 }
+async function untilTruthy(page, predicate, arg, timeout, polling) {
+  const end = performance.now()+timeout;
+  while (performance.now()<end) {
+    const handle = await page.waitForFunction(predicate,arg,{
+      timeout:Math.max(1,Math.ceil(end-performance.now())),polling
+    });
+    const value = await handle.jsonValue();
+    await handle.dispose();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve,polling));
+  }
+  throw Object.assign(new Error("Observation deadline exceeded"),{name:"TimeoutError"});
+}
 async function measureReply(page, launcher, sequence, started, timeout=10000) {
   if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error("Invalid sequence");
-  const article = page.locator(
+  const selector = (
     'article.world-plan-agent-conversation__turn--complete[data-turn-id][data-sequence="' + sequence + '"]'
   );
-  const reply = article.locator(".world-plan-agent-conversation__message--assistant");
+  const target = selector+" .world-plan-agent-conversation__message--assistant";
+  const reply = page.locator(target);
   const button = launcher.filter({visible:true});
   let reopenedForReply = false;
   try {
@@ -26,10 +40,22 @@ async function measureReply(page, launcher, sequence, started, timeout=10000) {
       await button.click({timeout});
       reopenedForReply = true;
     }
-    await reply.waitFor({timeout});
-    const visibleTurn = await reply.evaluate(node =>
-      node.checkVisibility({visibilityProperty:true,opacityProperty:true})
-        ? node.closest("article").dataset.turnId : null);
+    const visibleTurn = await untilTruthy(page, async target => {
+      const nodes = document.querySelectorAll(target);
+      if (nodes.length !== 1) return false;
+      const node = nodes[0];
+      if (!node.checkVisibility({visibilityProperty:true,opacityProperty:true})) return false;
+      return new Promise(resolve => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+          const bounds = entry.intersectionRect;
+          resolve(bounds.width > 0 && bounds.height > 0 && node.isConnected &&
+            node.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
+            node.closest("article")?.dataset.turnId);
+        });
+        observer.observe(node);
+      });
+    },target,timeout,40);
     if (visibleTurn) return {visibleTurn, visible_ms:performance.now()-started, reopenedForReply};
   } catch (error) {
     if (error.name !== "TimeoutError") throw error;
@@ -95,9 +121,9 @@ async function main() {
             r.request().method() === "POST", {timeout:90000}),
           send.press("Enter", {timeout:15000}),
         ]);
-        await page.waitForFunction(async () =>
+        await untilTruthy(page, async () =>
           await (await fetch("/__benchmark/retained", {cache:"no-store"})).text() === "yes",
-          null, {polling:150,timeout:150000});
+          null,150000,150);
         const timing = await measureReply(page, launcher, cmd.sequence, started);
         return {status:response.status(),reopened,...timing};
       }

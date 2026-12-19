@@ -25,4 +25,15 @@ test("only a visible completed reply at the requested sequence can be timed", as
   assert.equal((await probe(2000)).reopenedForReply,false);
   await page.locator("section").evaluate(node => node.style.opacity="0");
   assert.equal((await probe(500)).visible_ms,null);
+  await page.locator("section").evaluate(node => {
+    setTimeout(() => node.style.opacity="1",100);
+  });
+  assert.equal((await probe(2000)).visibleTurn,"saved");
+  await page.locator("section").evaluate(node => {
+    node.style.cssText="height:40px;overflow:auto";
+    node.firstElementChild.style.marginTop="200px";
+  });
+  assert.equal((await probe(250)).visible_ms,null);
+  await page.locator("section").evaluate(node => node.scrollTop=200);
+  assert.equal((await probe(2000)).visibleTurn,"saved");
 });
