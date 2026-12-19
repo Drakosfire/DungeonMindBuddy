@@ -8,6 +8,40 @@ import pytest
 from apps.live_control_server.services import roster_selection as selection
 
 
+@pytest.fixture(autouse=True)
+def grounding(monkeypatch):
+    from types import SimpleNamespace
+
+    observed = []
+
+    async def decide(action, request, project):
+        observed.append(request.state)
+        supported = request.state["proposed_roster"] == [
+            {"creature": "Warden", "quote": "Two Wardens", "count": 2},
+            {"creature": "Shade", "quote": "A Shade", "count": 1}]
+        answers = {"grounding": "supported" if supported else "unresolved"}
+        project(answers, SimpleNamespace(answers={
+            "grounding": SimpleNamespace(probabilities={answers["grounding"]: 0.99})}))
+        return answers
+
+    monkeypatch.setattr(selection, "decide_arguments", decide)
+    return observed
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_unresolved_quantities_or_swapped_passages_cannot_become_commands(monkeypatch, grounding, swapped):
+    inputs = offer()
+    rows = [dict(creature="creature_0", quote="Two Wardens", count=99),
+            dict(creature="creature_1", quote="A Shade", count=1)]
+    if swapped:
+        rows[0].update(count=1, quote="A Shade")
+        rows[1].update(count=2, quote="Two Wardens")
+    with pytest.raises(ValueError, match="Unresolved roster evidence"):
+        exercise(monkeypatch, inputs, rows)
+    assert grounding == [{"card": inputs["body"], "proposed_roster": [
+        dict(row, creature=name) for row, name in zip(rows, ["Warden", "Shade"], strict=True)]}]
+
+
 def offer():
     return dict(operation_id=uuid4(), title="Cellar", expected=None,
                 pin=dict(document_id=uuid4(), scene_id="scene:cellar", revision_n=1,
@@ -29,6 +63,33 @@ def exercise(monkeypatch, inputs, rows):
 
     monkeypatch.setattr(selection, "resolve_arguments", capture)
     return asyncio.run(selection.select_roster(None, **inputs))
+
+
+@pytest.mark.parametrize("support", [0.5, 0.95])
+def test_jev_grounding_wire_requires_a_majority(monkeypatch, support):
+    import json
+    import httpx2
+    from types import SimpleNamespace
+    from apps.live_control_server.services.action_arguments import decide_arguments
+
+    proposal = [dict(creature="Warden", quote="Two Wardens", count=2)]
+    body = "Two Wardens guard the gate."
+    monkeypatch.setattr(selection, "decide_arguments", decide_arguments)
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+
+    class Wire(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            payload = json.loads(request.content)
+            assert payload["state"] == {"card": body, "proposed_roster": proposal}
+            assert set(payload["questions"]) == {"grounding"}
+            answer = dict(type="choice", choice="supported", confidence=support,
+                          probabilities={"supported": support, "unresolved": 1 - support})
+            return httpx2.Response(200, request=request, json={"model": payload["model"],
+                "usage": {"input_tokens": 45, "output_tokens": 5}, "answers": {"grounding": answer}})
+
+    action = SimpleNamespace(renew=lambda: None, transport=Wire(), calls=[], trace=None, observe=None)
+    assert asyncio.run(selection._supported(action, body, proposal)) == (support > 0.5)
+    assert len(action.calls) == 1 and action.calls[0]["usage"]["input_tokens"] == 45
 
 
 def test_roster_provider_envelope(monkeypatch):

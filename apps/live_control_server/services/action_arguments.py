@@ -116,3 +116,56 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             if action.trace:
                 action.trace.capture_accounting(model_calls=action.calls)
         await client.aclose()
+
+
+async def decide_arguments(action, request, project):
+    """One Jev decision over an offered argument set with scoped dispatch accounting."""
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
+    from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
+
+    from .plan_jev_dispatch import decision_client
+    admitted = None
+    prior_calls = len(action.calls)
+
+    async def authorize(prepared):
+        nonlocal admitted
+        if admitted is not None:
+            return False
+        validate_opening_action_wire(request, prepared.body)
+        action.renew()
+        admitted = prepared
+        return True
+
+    async def record(event):
+        if admitted is None or event.request != admitted:
+            return False
+        if event.outcome == "sending":
+            action.calls.append(dict(provider=PROVIDER, requested_model=MODEL, status="error",
+                runtime_api_request_id=f"generationengine:{admitted.attempt_id}", usage=dict(status="unavailable")))
+        return True
+
+    client = decision_client(authorize=authorize, record=record, transport=action.transport, trace=action.trace)
+    start = perf_counter()
+    try:
+        result = await client.decide(request)
+        duration_ms = (perf_counter() - start) * 1000
+        observation = result.observation
+        action.calls[-1].update(status="ok", duration_ms=duration_ms, response_model=observation.response_model,
+            usage=dict(status="reported" if observation.input_tokens is not None else "unavailable",
+                       input_tokens=observation.input_tokens, output_tokens=observation.output_tokens))
+        answers = validated_choice_answers(result, {q.name for q in request.questions})
+        if any(answers[q.name] not in q.options for q in request.questions):
+            raise ValueError("Unoffered argument decision")
+        evidence = project(answers, result)
+        if action.observe:
+            action.observe(dict(kind="provider_call", **evidence, provider_attempt_id=admitted.attempt_id,
+                              provider=PROVIDER, model=observation.response_model or MODEL,
+                              outcome="response_received", input_tokens=observation.input_tokens,
+                              output_tokens=observation.output_tokens, duration_ms=duration_ms))
+        return answers
+    finally:
+        if len(action.calls) > prior_calls:
+            action.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
+            if action.trace:
+                action.trace.capture_accounting(model_calls=action.calls)
+        await client.aclose()
