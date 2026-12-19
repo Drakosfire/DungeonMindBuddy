@@ -333,3 +333,16 @@ native aliases with the same whitespace rules used at review. An explicit
 hosted admission revocation still works and denies subsequent owner checks.
 Creation receipts retain their original key and fingerprint. Final cleanup
 may detach the World ID while removing admission in the same transaction.
+
+### D4 · Active catalog removal (APP 0282)
+
+After native proof and public image acknowledgements, pass the original
+binding, operation ID and verified receipt to `finish_active_world_cleanup`.
+It rechecks current owner, admission, revision, native identity and
+dependencies, then retires saved work and the catalog in one transaction.
+A concurrent Create returns a retryable conflict. A lost commit response
+can be replayed against the original journal even after catalog removal.
+A detached Create key no longer admits the World or consumes quota.
+After commit, drain conversation file erasure before reporting success.
+The coordinator, independent file stores, provisioning path, cache
+invalidation and production activation remain open.

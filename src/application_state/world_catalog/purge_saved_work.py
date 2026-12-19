@@ -3,12 +3,52 @@
 from uuid import UUID
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.media_deletion import check_foreign_image_links
-from application_state.world_catalog.purge import PurgeBinding
+from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge import PurgeBinding, _lock_binding
 from application_state.world_catalog.purge_content import CONVERSATION_CONFLICT
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
+
+
+def finish_active_world_cleanup(binding: PurgeBinding, operation_id: UUID, verified_receipt: dict) -> None:
+    """Commit APP retirement after native verification and public image erasure.
+
+    Only the trusted coordinator supplies the verified native receipt. A
+    lost commit response can be retried after the catalog entry disappears.
+    Conversation file erasure must still be drained after commit.
+    """
+    actor, world, space = binding.owner_subject, binding.managed_world_id, binding.space_id
+    try:
+        with checked_unit_of_work() as conn:
+            row = conn.execute("""
+                SELECT cleaned_at FROM workspace.purge_operation
+                WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
+                  AND request->>'target_kind'='world' AND receipt=%s
+                FOR UPDATE NOWAIT
+            """, (operation_id, actor, world, space, Jsonb(verified_receipt))).fetchone()
+            if row is None:
+                raise ApplicationStateConflictError("Expected the verified World removal receipt.")
+            if row[0] is not None:
+                if conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id=%s", (world,)).fetchone():
+                    raise ApplicationStateConflictError("World still present after recorded cleanup.")
+                return
+            # Row-level NOWAIT alone can still queue behind Create's table
+            # lock. Take the final write modes before the alias scan to avoid
+            # two concurrent cleanups upgrading SHARE locks against each other.
+            conn.execute("LOCK TABLE workspace.managed_world IN ROW EXCLUSIVE MODE NOWAIT")
+            conn.execute("LOCK TABLE workspace.world_native_binding IN SHARE ROW EXCLUSIVE MODE NOWAIT")
+            if _lock_binding(conn, actor, world) != binding:
+                raise ApplicationStateConflictError("World binding changed before cleanup.")
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=clock_timestamp() WHERE operation_id=%s",
+                         (operation_id,))
+            remove_saved_work(conn, binding, operation_id)
+            conn.execute("SELECT workspace.remove_world_catalog(%s,%s,%s,%s,%s,%s)",
+                         (operation_id, actor, world, space, binding.catalog_revision, binding.binding_version))
+    except psycopg.errors.LockNotAvailable as exc:
+        raise ApplicationStateConflictError("World cleanup is busy. Retry this operation.") from exc
 
 
 def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation_id: UUID) -> None:

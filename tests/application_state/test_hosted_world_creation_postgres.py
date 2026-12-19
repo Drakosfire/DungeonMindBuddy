@@ -439,19 +439,48 @@ def test_nested_catalog_reuses_only_reset_session_across_turns(application_state
     assert first.closed and writer.closed
 
 
-def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(application_state_dsn):
+def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(application_state_dsn, monkeypatch):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    from application_state.world_catalog.types import NativeGraphBindingRecord
+    from tests.application_state.test_purge_journal import _insert
+
     _enable(application_state_dsn, owner_world_limit=1)
-    args = dict(subject="alice", name="Carnival", request_key="request_key_0001")
-    original = create_owned_world(**args).record.world_id
+    args = dict(subject="owner", name="Carnival", request_key="request_key_0001")
+    created = create_owned_world(**args)
+    original = created.record.world_id
+    reserved = created.record.native_graph_binding
+    active = NativeGraphBindingRecord(
+        native_world_id=reserved.native_world_id, status="active", binding_version=2,
+        validated_at=created.record.created_at, validated_head_revision_id="rev:genesis",
+        provisioning_id=reserved.provisioning_id, initialization_revision_id="rev:genesis",
+    )
+    catalog.save_world(created.record.model_copy(update={"native_graph_binding": active}),
+                       expected_revision=created.revision)
     with psycopg.connect(application_state_dsn) as conn:
         with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
             conn.execute("DELETE FROM workspace.hosted_world_admission WHERE world_id=%s", (original,))
-
-    # Model the final APP cleanup transaction on this disposable catalog only.
-    with psycopg.connect(application_state_dsn) as conn:
-        conn.execute("UPDATE workspace.hosted_world_creation_receipt SET world_id=NULL WHERE world_id=%s", (original,))
-        for table in ("hosted_world_admission", "world_native_binding", "managed_world"):
-            conn.execute(f"DELETE FROM workspace.{table} WHERE world_id=%s", (original,))
+    with locked_purge_binding(actor_subject="owner", world_id=original) as (conn, binding):
+        _insert(conn, original, binding.space_id, target_kind="world")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        operation, receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING operation_id,receipt""").fetchone()
+        with pytest.raises(psycopg.errors.CheckViolation, match="terminal World binding"):
+            conn.execute("SELECT workspace.remove_world_catalog(%s,%s,%s,%s,%s,%s)",
+                         (operation, "owner", original, binding.space_id, binding.catalog_revision, 2))
+        with conn.transaction():
+            conn.execute("LOCK TABLE workspace.managed_world IN EXCLUSIVE MODE")
+            with monkeypatch.context() as patch:
+                patch.setenv("PGOPTIONS", "-c statement_timeout=3000")
+                with pytest.raises(ApplicationStateConflictError, match="busy"):
+                    finish_active_world_cleanup(binding, operation, receipt)
+    assert catalog.get_world(original) is not None
+    finish_active_world_cleanup(binding, operation, receipt)
+    finish_active_world_cleanup(binding, operation, receipt)
+    assert catalog.get_world(original) is None
+    assert original not in owner_admission("owner")[0]
 
     with pytest.raises(ApplicationStateConflictError, match="creation receipt is unavailable"):
         create_owned_world(**args)
