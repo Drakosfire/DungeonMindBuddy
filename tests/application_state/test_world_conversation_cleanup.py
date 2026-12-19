@@ -139,3 +139,82 @@ def test_standalone_plan_lease_blocks_claim_until_expiry(application_state_dsn):
         conn.execute("""UPDATE plan_action.action SET lease_expires_at=clock_timestamp()-interval '1 second'
                         WHERE action_id=%s""", (action.action_id,))
         _insert(conn, request.basis.world_id, target_kind="world")
+
+
+def _world_claim(dsn):
+    from application_state.world_catalog import service
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    world = _world("world-one", binding=_catalog().records[0].native_graph_binding, owner="owner")
+    service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        _insert(conn, "world-one", world.native_graph_binding.native_world_id, target_kind="world")
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        return conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING operation_id""").fetchone()[0]
+
+
+def _remove(conn, binding, operation):
+    from application_state.world_catalog.purge_saved_work import remove_saved_work
+
+    conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
+    remove_saved_work(conn, binding, operation)
+
+
+def test_terminal_cleanup_transfers_pending_files_and_preserves_other_chats(application_state_dsn):
+    from application_state.agent_conversation.types import ConversationCommand, ConversationDeleteCommand
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_agent_conversation_postgres import _resolution_request
+    from tests.application_state.test_conversation_trash import command
+    from tests.application_state.test_recovery_episode_reader import insert_episode
+
+    service = AgentConversationService()
+    first = ConversationCommand(world_id="world-one", command_id=uuid4(), expected_pointer_revision=0,
+                                expected_active_conversation_id=None)
+    deleted = service.new_conversation(first).conversation_id
+    service.resolve_new_conversation(_resolution_request(first), actor="test-gm")
+    evidence = {deleted: uuid4()}
+    with register_private_evidence(("world-one", deleted), kind="prompt", evidence_id=evidence[deleted]):
+        pass
+    service.delete_conversation(ConversationDeleteCommand(**command(service, deleted).model_dump()))
+    archived = archive(service, count=1, keep_active=True)
+    turn, = service.list_turns("world-one", archived)
+    _finish(service, "world-one", archived,
+            service.begin_turn("world-one", archived, turn.turn_id, expected_revision=turn.revision))
+    episode = insert_episode(application_state_dsn, ("world-one", archived, turn.turn_id))
+    active = new(service)
+    other = new(service, "other")
+    for cid in (archived, active):
+        evidence[cid] = uuid4()
+        with register_private_evidence(("world-one", cid), kind="prompt", evidence_id=evidence[cid]):
+            pass
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("INSERT INTO agent.recovery_attempt VALUES (%s,%s,1,now())", (uuid4(), episode))
+    operation = _world_claim(application_state_dsn)
+    files = "SELECT conversation_id,evidence_id FROM agent.conversation_erasure_file WHERE world_operation_id=%s"
+    with locked_purge_binding(actor_subject="owner", world_id="world-one") as (conn, binding):
+        with conn.transaction(force_rollback=True):
+            _remove(conn, binding, operation)
+            conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+            assert dict(conn.execute(files, (operation,)).fetchall()) == evidence
+        assert not conn.execute(files, (operation,)).fetchone()
+        assert conn.execute("SELECT episode_id FROM agent.recovery_attempt").fetchone() == (episode,)
+        _remove(conn, binding, operation)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert dict(conn.execute(files, (operation,)).fetchall()) == evidence
+        for table in ("conversation", "conversation_identity", "command_receipt", "command_resolution",
+                      "world_state", "turn", "recovery_episode", "conversation_evidence_file"):
+            assert not conn.execute(f"SELECT FROM agent.{table} WHERE world_id='world-one'").fetchone()
+        assert not conn.execute("SELECT FROM agent.recovery_attempt").fetchone()
+    assert service.get_conversation("other", other).status == "active"
+
+
+def test_conversation_alone_blocks_premature_completion(application_state_dsn):
+    service = AgentConversationService()
+    cid = new(service)
+    _world_claim(application_state_dsn)
+    with pytest.raises(psycopg.errors.CheckViolation, match="World conversations remain"):
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    assert service.get_conversation("world-one", cid).status == "active"

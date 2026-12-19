@@ -87,7 +87,8 @@ _CASCADE_CONFLICT = """
     JOIN content.work_revision r ON r.work_revision_id = d.revision_id
     WHERE (d.world_id = %(world)s OR r.world_id = %(world)s)
       AND d.world_id IS DISTINCT FROM r.world_id
-    UNION ALL
+"""
+CONVERSATION_CONFLICT = """
     SELECT 1 FROM agent.capability_claim c
     JOIN agent.turn t ON t.turn_id = c.turn_id
     JOIN agent.turn origin ON origin.turn_id = c.origin_turn
@@ -118,7 +119,8 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     media, ingestion payloads, native graph state or external files.
     """
     rows = conn.execute(
-        "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
+        "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
+        + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},
