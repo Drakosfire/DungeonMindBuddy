@@ -4,19 +4,21 @@ import {expect,it,vi} from 'vitest';
 import userEvent from '@testing-library/user-event';
 import {ConversationReplyDetails, TraceEvidence, TraceDiagnostics} from './ConversationReplyDetails';
 
-it('keeps one disclosure open through delayed hydration and does not repeat a read',async()=>{
+it.each([undefined, 'Review new page'])('keeps one disclosure open through delayed hydration with review %s',async reviewLabel=>{
   let finish!:()=>void;
   const load=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));
   function Harness(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false);return <>
     <p>Saved reply</p><button>Review suggestion on page</button>
-    <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen} loaded={loaded}
+    <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen} loaded={loaded} reviewLabel={reviewLabel}
       load={async signal=>{await load();if(!signal.aborted)setLoaded(true);}}>
       {loaded?<p>Verified sources</p>:null}<p>Execution timeline</p>
     </ConversationReplyDetails></>;}
   render(<Harness/>);expect(load).not.toHaveBeenCalled();
+  if (reviewLabel) expect(screen.getByRole('button',{name:reviewLabel})).toBeEnabled();
   fireEvent.click(screen.getByText('Trace'));
   await waitFor(()=>expect(load).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button',{name:'Review suggestion on page'})).toBeEnabled();
+  if (reviewLabel) expect(screen.queryByRole('button',{name:reviewLabel})).not.toBeInTheDocument();
   expect(screen.getByText('Loading reply details…')).toBeInTheDocument();
   await act(async()=>finish());await screen.findByText('Verified sources');
   expect(screen.getByText('Trace').closest('details')).toHaveAttribute('open');

@@ -172,7 +172,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   }, [open, loaded]);
 
   return <>
-    {(showSources||reviewLabel) && !loaded && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
+    {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
     {!open && busy && <p role="status">Loading reply sources…</p>}
     {!open && error && <p role="alert">{error}</p>}
     <details id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
