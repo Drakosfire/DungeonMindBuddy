@@ -9,11 +9,13 @@
 ### Adventure combat receipt permissions
 
 After App migration 0259, verify the target host, database, table owner and
-recovery backup. Before enabling combat preparation, run the
+recovery backup. Record the current table grants. Before routing traffic to
+any image that uses roster receipts, run the
 [receipt grant](../../deploy/production/grant-scene-roster-receipt.sql)
 as the App table owner with psql error stopping enabled. The existing runtime
 role needs combat schema usage. The grant adds SELECT and INSERT on the receipt
-table only. If broader write privileges are detected, stop and have the owner
+table only. Manual encounter creation and cancellation also need this read
+access to detect operation conflicts. If broader write privileges are detected, stop and have the owner
 review direct, inherited and PUBLIC grants before retrying. Keep receipts
 intact during rollback. Verify preparation and exact retry on a disposable
 card through the signed-in app. Check that only one encounter was created
