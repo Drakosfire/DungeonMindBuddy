@@ -106,3 +106,7 @@ The [#7806 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) re
 ### C3 · Requested draft at writer admission
 
 Only an admitted World retrieval selection can request a read from the original instance. The test host supplies a bounded, untrusted excerpt or an unavailable result. Writer authorization retains that result for interrupted handoff. The opening request, saved reply and local recovery keys receive no copy of the snapshot. Read failure, malformed input and edit instructions in the read envelope preserve discussion without acquiring write authority. See test_world_draft_opening for the three origin surfaces. Browser registration and transport remain pending.
+
+### C3 · Live discussion stream draft request
+
+Signed-in clients with an origin reader can opt in with X-Buddy-Draft-Stream on the existing turn stream. Only the selected read emits draft_requested. A single authenticated POST to the World conversation/draft-reply route returns a bounded excerpt or null. The request ID, subject, World, client and durable turn, attempt, surface and original instance must match. Expiry, disconnect, a different worker or denied access leaves the writer with an unavailable result. This process-local exchange never starts another turn. Browser opt-in remains pending.

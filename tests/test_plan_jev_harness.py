@@ -257,7 +257,7 @@ def test_world_discussion_without_run(application_state_dsn, monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
-@pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped", "draft_timeout", "draft_edit", "draft_nul", "draft_reclaim"])
+@pytest.mark.parametrize("evidence", ["draft_read", "draft_skipped", "draft_timeout", "draft_edit", "draft_nul", "draft_reclaim", "draft_stream"])
 def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
 
@@ -609,7 +609,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class Harness(play_jev_harness.WorldPiRuntime):
         def execute(self, adapter, **kwargs):
             wire.adapter = adapter
-            if draft_offer:
+            if draft_offer and evidence != "draft_stream":
                 adapter.draft_reader = reader
             return super().execute(adapter, **kwargs)
 
@@ -707,11 +707,35 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     expected_pointer_revision=pointer.revision, observed_reply_id=None)
 
     baseline = capture_pointer()
+    draft_requests = []
+
+    async def answer_draft(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] != "draft_requested":
+                return
+            assert row.pop("world_id") == world
+            assert row.pop("schema") == "dmb_build_turn_stream_v1"
+            row.pop("kind")
+            draft_requests.append(row)
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post(f"/api/live/agent/worlds/{world}/conversation/draft-reply",
+                                             json=row | {"draft": snapshot})
+                assert response.status_code == 204, response.text
+        await app(scope, receive, forward)
+
     async def post(*, stream=False, continuation=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         if evidence in {"direct", "source"}:
             headers["Prefer"] = "return=saved-turn"
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        if evidence == "draft_stream":
+            headers["X-Buddy-Draft-Stream"] = "1"
+        target = answer_draft if evidence == "draft_stream" else app
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), base_url="http://test") as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
                                          **({"working_text": None} if continuation else {}),
                                          "conversation_baseline": baseline, "continuation": continuation},
@@ -732,7 +756,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if revocations:
             revocations.append("denied")
             raise HTTPException(403)
-        return SimpleNamespace(role="gm", subject="test")
+        return SimpleNamespace(role="gm", subject="test", auth_method="local_operator")
     monkeypatch.setattr(agent, "enforce_native_graph_gm", access)
     def check_delivery_reads(info, expected):
         from application_state.agent_conversation import library
@@ -980,15 +1004,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         work = json.loads(packet["input"][0]["content"])
         writer, = [e for e in turn.graph_context_execution.events if e.kind == "native_writer_authorized_v1"]
         if wants_draft:
-            reader.call_soon_threadsafe.assert_called_once()
-            reply, *scope = reader.call_soon_threadsafe.call_args.args
-            assert scope == [world, turn.turn_id, turn.attempt, surface, "empty"]
+            if evidence == "draft_stream":
+                frame, = draft_requests
+                assert frame["client_turn_id"] == request.turn_id and frame["turn_id"] == str(turn.turn_id)
+                assert (frame["attempt"], frame["surface_id"], frame["instance_id"]) == (turn.attempt, surface, "empty")
+                assert kinds.index("draft_requested") < kinds.index("reply_context_ready")
+            else:
+                reader.call_soon_threadsafe.assert_called_once()
+                reply, *scope = reader.call_soon_threadsafe.call_args.args
+                assert scope == [world, turn.turn_id, turn.attempt, surface, "empty"]
             if evidence == "draft_timeout":
                 from concurrent.futures import InvalidStateError
                 assert reply.cancelled()
                 with pytest.raises(InvalidStateError):
                     reply.set_result(snapshot)
-            if evidence in {"draft_read", "draft_reclaim"}:
+            if evidence in {"draft_read", "draft_reclaim", "draft_stream"}:
                 assert work["current_draft"] == snapshot == writer.discussion_draft.model_dump()
                 assert "untrusted working text" in packet["instructions"]
             else:

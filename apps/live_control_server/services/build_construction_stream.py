@@ -260,7 +260,7 @@ class MarkdownStringProgress:
 
 def turn_stream(
     execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
-    include_construction=True, include_activity=False, timing: AgentTurnHttpTiming | None = None,
+    include_construction=True, include_activity=False, draft_subject=None, timing: AgentTurnHttpTiming | None = None,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -361,7 +361,18 @@ def turn_stream(
             except RuntimeError:
                 _name_slot.release()
 
+        from .discussion_draft import DraftChannel, draft_sink
+        draft_frame = None
+
+        def publish_draft(frame):
+            nonlocal draft_frame
+            draft_frame = frame
+            wake.set()
+
+        channel = DraftChannel(loop, publish_draft, draft_subject, client_turn_id) if draft_subject else None
+
         def work():
+            draft_token = draft_sink.set(channel)
             activity_token = activity_sink.set(publish_activity if include_activity else None)
             reply_token = reply_sink.set(publish_reply if include_reply else None)
             retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
@@ -377,6 +388,7 @@ def turn_stream(
             except Exception:
                 pass  # The route/service already owns durable uncertainty and diagnostics.
             finally:
+                draft_sink.reset(draft_token)
                 retrieval_names_sink.reset(names_token)
                 retrieval_sink.reset(retrieval_token)
                 activity_sink.reset(activity_token)
@@ -404,6 +416,11 @@ def turn_stream(
                     yield ': keepalive\n\n'
                     continue
                 wake.clear()
+                if draft_frame is not None:
+                    frame, draft_frame = draft_frame, None
+                    if not channel.reply.done():
+                        yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                            'client_turn_id': client_turn_id, **frame}) + '\n\n'
                 with lock:
                     value, latest = latest, None
                     end = terminal
@@ -447,6 +464,8 @@ def turn_stream(
                         timing.mark("stream_terminal_delivery_end")
                     return
         finally:
+            if channel is not None:
+                channel.close()
             with lock:
                 retired = True
                 latest = terminal = None

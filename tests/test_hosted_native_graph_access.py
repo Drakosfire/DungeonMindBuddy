@@ -285,6 +285,7 @@ def hosted(monkeypatch, request):
     from apps.live_control_server.routes import agent as agent_routes, conversation_library
 
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation", agent_routes.get_world_conversation_history, methods=["GET"])
+    app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/draft-reply", agent_routes.post_draft_reply, methods=["POST"])
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/new", agent_routes.post_new_world_conversation, methods=["POST"])
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/commands/{command_id}", agent_routes.get_new_world_conversation_status, methods=["GET"])
     app.add_api_route(
@@ -430,6 +431,7 @@ def hosted(monkeypatch, request):
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
                if resolver is access.resolve_hosted_workbench
+               or key[1].endswith("/conversation/draft-reply")
                or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
                or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
@@ -4895,6 +4897,26 @@ def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["records"] == []
     proposal_service.list.assert_called_once_with("managed", conversation_id)
+
+
+def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import agent
+
+    deliver = Mock(return_value=True)
+    monkeypatch.setattr(agent, "deliver_draft", deliver)
+    path = "/api/live/agent/worlds/managed/conversation/draft-reply"
+    body = dict(request_id=str(uuid4()), client_turn_id="ask", turn_id=str(uuid4()),
+                attempt=1, surface_id="build", instance_id="page", draft=None)
+    assert hosted.client.request("POST", path, origin=None, json=body).status_code == 403
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    deliver.assert_not_called()
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 204, response.text
+    deliver.assert_called_once()
+    subject, world, received = deliver.call_args.args
+    assert subject.startswith("hosted_dms:") and world == "managed"
+    assert received.model_dump(mode="json") == body
 
 
 def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch):
