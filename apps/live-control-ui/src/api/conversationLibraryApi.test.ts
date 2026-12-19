@@ -354,10 +354,11 @@ it.each(['build', 'adventure'] as const)('throttles composer warming after a ref
   const {warmIdleConversation} = await import('./conversationLibraryApi');
   const page = {schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
     conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[],next_before_sequence:null} as const;
-  const lastRead = {current: performance.now()};
+  const lastRead = {build: performance.now(), adventure: performance.now()};
   const active = {...page, messages: []};
   warmIdleConversation(active, lastRead, surface);
-  lastRead.current -= 121000;
+  lastRead.build -= 121000;
+  lastRead.adventure -= 121000;
   warmIdleConversation({...active, active_conversation_id:null}, lastRead, surface);
   expect(authenticatedApiFetch).not.toHaveBeenCalled();
   vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
@@ -367,4 +368,11 @@ it.each(['build', 'adventure'] as const)('throttles composer warming after a ref
   expect(authenticatedApiFetch).toHaveBeenCalledWith(
     '/api/live/agent/worlds/world/conversations/active/messages?warm_conversation='+cid+'&warm_revision=4&warm_surface='+surface,
     {cache:'no-store',priority:'low'});
+  const other = surface === 'build' ? 'adventure' : 'build';
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
+  warmIdleConversation(active, lastRead, other);
+  warmIdleConversation(active, lastRead, other);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(2);
+  expect(authenticatedApiFetch).toHaveBeenLastCalledWith(
+    expect.stringContaining('warm_surface='+other), {cache:'no-store',priority:'low'});
 });
