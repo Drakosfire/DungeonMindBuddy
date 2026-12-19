@@ -141,3 +141,25 @@ test("Send timeout evidence distinguishes missing, hidden and blocked controls w
   assert.equal(await page.locator("details").evaluate(node=>node.open),false);
   assert.equal(await page.locator("textarea").inputValue(),"private draft");
 });
+
+test("a vanished composer stops recovery and retains the missing Send observation", async t => {
+  const {blockedSend} = require("./page.cjs");
+  const browser = await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<section class="world-plan-agent-conversation__composer">' +
+    '<textarea></textarea><button disabled aria-label="Send message">Send</button></section>');
+  const composer = page.locator("textarea");
+  await composer.fill("private");
+  await assert.rejects(blockedSend(page,composer,"other",false), error => {
+    assert.equal(error.message,"Unexpected draft");
+    assert.deepEqual(error.sendState.buttons,[{visible:true,enabled:false}]);
+    return true;
+  });
+  await page.locator("section").evaluate(node=>node.remove());
+  await assert.rejects(blockedSend(page,composer,"private",false), error => {
+    assert.equal(error.message,"Unknown draft");
+    assert.deepEqual(error.sendState,{buttons:[],waiting:[]});
+    return true;
+  });
+});

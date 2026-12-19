@@ -78,7 +78,8 @@ Each matching composer button reports visibility and enabled state.
 `waiting` includes only mounted Buddy waiting messages. An empty list
 cannot establish readiness. A null snapshot means observation failed.
 These observations follow the timeout and cannot prove what caused it.
-No options are opened or drafts cleared.
+An unreadable or changed draft stops recovery and retains the snapshot in
+`browser-failure.json`. No options are opened or drafts cleared.
 
 ### Visible reply timing
 
