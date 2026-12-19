@@ -142,3 +142,18 @@ it('allows only exact hosted World question readback, with or without an active 
   await expect(live.authenticatedApiFetch(path,{method:'POST'})).rejects.toThrow(/exact same-origin HTTPS route/);
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it('allows the exact hosted draft reply only by same-origin POST', async () => {
+  vi.stubGlobal('window', { location: { href: 'https://buddy.example/build' }, dispatchEvent: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const {live} = await modules();
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async () => new Response(null,{status:204}));
+  const path = '/api/live/agent/worlds/world-one/conversation/draft-reply';
+  const init = {method:'POST',body:JSON.stringify({draft:null})};
+  await live.authenticatedApiFetch(path,init);
+  expect(fetch.mock.lastCall?.[1]).toMatchObject({credentials:'same-origin',redirect:'error'});
+  for (const invalid of [path+'?debug=1',path+'/other',path+'-extra']) {
+    await expect(live.authenticatedApiFetch(invalid,init)).rejects.toThrow(/exact same-origin HTTPS route/);
+  }
+  await expect(live.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin HTTPS route/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

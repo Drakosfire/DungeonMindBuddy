@@ -1,12 +1,13 @@
 import {useRef} from "react";
-import type {createConversation, Origin, Row} from "./conversationController";
+import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, observedReply = null}: {
   owner:Pick<Owner,"accept">;
   origin:Origin;
+  draftReader?:DraftReader;
   text:string;
   setText:(value:string) => void;
   observedReply?:string|null;
@@ -17,7 +18,7 @@ export function ConversationComposer({owner, origin, text, setText, observedRepl
       event.preventDefault();
       const element = input.current;
       if (!element || !element.value.trim()) return;
-      if (!owner.accept(element.value,origin,observedReply)) return;
+      if (!owner.accept(element.value,origin,observedReply,draftReader)) return;
       // Consume this activation before another native submit can run.
       element.value = "";
       setText("");

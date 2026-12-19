@@ -30,7 +30,14 @@ export type Row = Readonly<Message & {
   lookupOnly?: boolean;
   recovery?: "paused" | "timeout" | "unseen" | "inaccessible";
 }>;
+// A registration is specific to one mounted revision. It must retire even
+// when the user switches away and returns to the same surface instance.
+export type DraftReader = Readonly<{
+  current: (origin: Origin) => boolean;
+  read: () => {title:string; text:string; selection:string; truncated:boolean} | null;
+}>;
 export type Delivery = Readonly<{
+  draftReader?: DraftReader;
   account: string;
   world: string;
   message: Message;
@@ -67,6 +74,7 @@ export function createConversation(
   let disposed = false;
   let active: {key: string; abort: AbortController; timer: ReturnType<typeof setTimeout>} | undefined;
   const listeners = new Set<() => void>();
+  const readers = new Map<string, DraftReader>();
   const deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   const publish = (next: readonly Row[]) => {
     rows = next;
@@ -121,6 +129,7 @@ export function createConversation(
       thread = {expected_active_conversation_id:reply.conversation,
         expected_pointer_revision:thread.expected_pointer_revision + 1};
     }
+    readers.delete(row.key);
     const done = terminal(reply.status);
     const observing = active?.key === row.key;
     replace({...row, text:reply.text, lookupOnly:undefined, saved:{...reply, origin:row.origin},
@@ -147,6 +156,8 @@ export function createConversation(
     const row = rows.find(item => item.observation === "queued" || item.observation === "held");
     if (!row) return;
     const {key, origin, text, observedReply} = row;
+    const draftReader = readers.get(key);
+    readers.delete(key);
     clearDeadline(key);
     const abort = new AbortController();
     active = {key, abort, timer:setTimeout(() => uncertain(key), timeoutMs)};
@@ -154,7 +165,7 @@ export function createConversation(
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
     try {
-      const reply = await submit({account, world, message:{key, origin, text, observedReply}, baseline},
+      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply}, baseline},
         abort.signal, preview => {
           if (disposed || active?.key !== key) return;
           const current = rows.find(item => item.key === key)!;
@@ -182,10 +193,11 @@ export function createConversation(
       queueMicrotask(pump);
       return true;
     },
-    accept(text: string, origin: Origin, observedReply: string | null = null) {
+    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader) {
       if (disposed || !text.trim()) return null;
       const key = clientKey();
       const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued"};
+      if (reader) readers.set(key,reader);
       deadlines.set(key, setTimeout(() => {
         deadlines.delete(key);
         if (!disposed && rows.find(item => item.key === key)?.observation === "queued")
@@ -199,6 +211,7 @@ export function createConversation(
       const row = rows.find(item => item.key === key);
       if (!row || (row.observation !== "queued" && row.observation !== "held")) return false;
       clearDeadline(key);
+      readers.delete(key);
       replace({...row, observation:"cancelled"});
       return true;
     },
@@ -219,6 +232,7 @@ export function createConversation(
       if (active) release(active.key);
       deadlines.forEach(timer => clearTimeout(timer));
       deadlines.clear();
+      readers.clear();
       publish([]);
       listeners.clear();
     },

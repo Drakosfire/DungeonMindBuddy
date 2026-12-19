@@ -42,8 +42,9 @@ function deferred() {
   return {calls, controller};
 }
 
-// Deliberately no editor or readiness adapter in this mounted consumer.
-function Dock({controller, origin, scope="test-thread"}: {controller:ReturnType<typeof owner>; origin:Origin; scope?:string}) {
+function Dock({controller, origin, scope="test-thread", reader}: {
+  controller:ReturnType<typeof owner>; origin:Origin; scope?:string; reader?:Delivery["draftReader"];
+}) {
   const rows = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(scope);
   const draft = origin.surface + ":" + origin.instance;
@@ -53,7 +54,7 @@ function Dock({controller, origin, scope="test-thread"}: {controller:ReturnType<
     <ul>{rows.map(row => <li key={row.key}>{row.text}<span>{row.saved?.answer ?? row.preview}</span>
       <ConversationDeliveryStatus row={row} owner={controller}/></li>)}</ul>
     {composerDraftWarning && <p>{composerDraftWarning}</p>}
-    <ConversationComposer owner={controller} origin={origin} text={text} setText={setText}/>
+    <ConversationComposer owner={controller} origin={origin} text={text} setText={setText} draftReader={reader}/>
   </>;
 }
 
@@ -83,6 +84,23 @@ it.each([build, prep, play])("accepts before binding on $surface and preserves e
   expect(calls[1]!.delivery.message.origin).toEqual(play);
   expect(calls[1]!.delivery.baseline).toEqual({...bound, observed_reply_id:null});
   expect(controller.bind({...bound,expected_active_conversation_id:"other"})).toBe(false);
+});
+
+it.each([build, prep, play])("retains only the original reader across queued navigation from $surface", async origin => {
+  const {controller,calls} = deferred();
+  const reader = {current:vi.fn(),read:vi.fn()};
+  const view = render(<Dock controller={controller} origin={origin} reader={reader}/>);
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input,{target:{value:"Discuss this draft"}});
+  fireEvent.keyDown(input,{key:"Enter"});
+  expect(screen.getByText("Discuss this draft")).toBeVisible();
+  expect(controller.snapshot()[0]).not.toHaveProperty("draftReader");
+  view.rerender(<Dock controller={controller} origin={play} reader={{current:vi.fn(),read:vi.fn()}}/>);
+  await act(async () => { controller.bind(empty); });
+  expect(calls[0]!.delivery.draftReader).toBe(reader);
+  expect(reader.current).not.toHaveBeenCalled();
+  expect(reader.read).not.toHaveBeenCalled();
+  await act(async () => calls[0]!.resolve(saved(calls[0]!.delivery)));
 });
 
 it("keeps repeated messages distinct and cancels only undispatched work", async () => {
