@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from psycopg import Connection
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 
 from application_state.errors import ApplicationStateConflictError
@@ -42,7 +43,7 @@ def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] |
 
 
 @contextmanager
-def draft_write(*, world_id: str, draft_id: UUID, statblock_id: str | None) -> Iterator[None]:
+def draft_write(*, world_id: str, draft_id: UUID, statblock_id: str | None) -> Iterator[Connection]:
     """Hold shared World admission through the file and index writes under the store lock."""
     with checked_unit_of_work() as conn:
         try:
@@ -56,7 +57,7 @@ def draft_write(*, world_id: str, draft_id: UUID, statblock_id: str | None) -> I
             raise ApplicationStateConflictError("World is being removed.") from exc
         if blocked:
             raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
-        yield
+        yield conn
 
 
 def _lock(conn, statblock_id: str) -> None:
