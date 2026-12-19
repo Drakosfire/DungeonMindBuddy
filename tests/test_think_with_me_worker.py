@@ -261,7 +261,8 @@ def test_missing_scheduler_prevents_client_construction(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("timeout", [False, True])
-def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout):
+@pytest.mark.parametrize("first", [None, "checking", "accepted", "running"])
+def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout, first):
     (tmp_path / "request.json").write_text(
         json.dumps(dict(message="question", turn_id="client"))
     )
@@ -282,7 +283,7 @@ def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout):
         lambda *a, **kw: (
             [dict(lifecycle_status="completed")]
             if len(calls) == 2 and not timeout
-            else []
+            else ([dict(lifecycle_status=first)] if first else [])
         ),
     )
     turns.settled_history(SimpleNamespace(get=get), "history", tmp_path, "test")
