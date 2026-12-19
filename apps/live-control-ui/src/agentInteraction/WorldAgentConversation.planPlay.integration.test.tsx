@@ -1215,10 +1215,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByText("Original Plan answer");
     vi.mocked(warmIdleConversation).mockClear();
     fireEvent.focus(screen.getByRole("textbox", {name:"Message DungeonBuddy"}));
-    if (mode === "plan" || mode === "play") {
+    if (mode !== "running") {
       expect(warmIdleConversation).toHaveBeenCalledWith(expect.objectContaining({
         world_id: WORLD, active_conversation_id: page.conversation_id, pointer_revision: page.pointer_revision,
-      }), expect.anything());
+      }), expect.anything(), mode === "build" ? "build" : "adventure");
     } else {
       expect(warmIdleConversation).not.toHaveBeenCalled();
     }

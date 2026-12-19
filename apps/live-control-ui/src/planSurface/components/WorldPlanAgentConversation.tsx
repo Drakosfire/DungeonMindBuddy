@@ -8908,10 +8908,10 @@ export function WorldPlanAgentConversation({
         <textarea
           id="world-plan-agent-message"
           onFocus={() => {
-            if (visible && !isBuild && !guestBuildActive() && verifiedWorldId === worldId
+            if (visible && !guestBuildActive() && verifiedWorldId === worldId
                 && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
                 && !activityBusy && !historyLoading && !historyError && !historyReadBusy.current) {
-              warmIdleConversation(messagePage, lastHistoryRead);
+              warmIdleConversation(messagePage, lastHistoryRead, isBuild ? "build" : "adventure");
             }
           }}
           data-guided-control={visible && agent.paneState.isOpen ? "memory" : undefined}

@@ -350,21 +350,21 @@ it('binds Undo to the saved Graph turn and rejects unverified replies', async ()
   await expect(undoSavedAction('world',cid,tid)).rejects.toThrow('verify Undo');
 });
 
-it('throttles composer warming after a refresh and a failed hint', async () => {
+it.each(['build', 'adventure'] as const)('throttles composer warming after a refresh and a failed hint on %s', async surface => {
   const {warmIdleConversation} = await import('./conversationLibraryApi');
   const page = {schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
     conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[],next_before_sequence:null} as const;
   const lastRead = {current: performance.now()};
   const active = {...page, messages: []};
-  warmIdleConversation(active, lastRead);
+  warmIdleConversation(active, lastRead, surface);
   lastRead.current -= 121000;
-  warmIdleConversation({...active, active_conversation_id:null}, lastRead);
+  warmIdleConversation({...active, active_conversation_id:null}, lastRead, surface);
   expect(authenticatedApiFetch).not.toHaveBeenCalled();
   vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
-  warmIdleConversation(active, lastRead);
-  warmIdleConversation(active, lastRead);
+  warmIdleConversation(active, lastRead, surface);
+  warmIdleConversation(active, lastRead, surface);
   expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
   expect(authenticatedApiFetch).toHaveBeenCalledWith(
-    '/api/live/agent/worlds/world/conversations/active/messages?warm_conversation='+cid+'&warm_revision=4',
+    '/api/live/agent/worlds/world/conversations/active/messages?warm_conversation='+cid+'&warm_revision=4&warm_surface='+surface,
     {cache:'no-store',priority:'low'});
 });

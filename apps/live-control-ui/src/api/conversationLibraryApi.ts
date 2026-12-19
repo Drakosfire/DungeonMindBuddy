@@ -278,13 +278,13 @@ export interface ActiveConversationMessages {
 }
 // A tab can outlive the worker that validated its active history. A focus hint
 // never publishes messages or changes which revision a Send must validate.
-export function warmIdleConversation(page: ActiveConversationMessages, lastRead: {current: number}) {
+export function warmIdleConversation(page: ActiveConversationMessages, lastRead: {current: number}, surface: 'build' | 'adventure') {
   const now = performance.now();
   if (!page.active_conversation_id || page.active_conversation_id !== page.conversation_id
       || now - lastRead.current < 120_000) return;
   lastRead.current = now;
   const query = new URLSearchParams({
-    warm_conversation: page.active_conversation_id, warm_revision: String(page.pointer_revision),
+    warm_conversation: page.active_conversation_id, warm_revision: String(page.pointer_revision), warm_surface: surface,
   });
   void authenticatedApiFetch(path(page.world_id) + '/active/messages?' + query, {
     cache: 'no-store', priority: 'low',
