@@ -677,6 +677,12 @@ it('accepts scene dialogue with a bound excerpt only for a Plan follow-up', () =
   expect(valid([{...excerpt,revision:'foreign'},discussion])).toBe(false);
   expect(valid([excerpt,{...discussion,kind:'source_passage_claim'}])).toBe(false);
   expect(valid([excerpt,{...discussion,document_id:'foreign'}])).toBe(false);
+  const idea={kind:'proposal',label:'invented_idea',text:'The lantern could be a lure.'};
+  expect(valid([excerpt,discussion,idea])).toBe(true);
+  expect(valid([excerpt,discussion,{...idea,label:'unrecognized'}])).toBe(false);
+  expect(valid([excerpt,discussion,{...idea,document_id:'foreign'}])).toBe(false);
+  expect(valid([excerpt,discussion,idea],false)).toBe(true);
   receipt.assembled_input.dialogue_sha256='4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
   expect(valid([excerpt,discussion])).toBe(false);
+  expect(valid([excerpt,discussion,idea])).toBe(false);
 });

@@ -160,7 +160,7 @@ export function isSurfaceNativeCompletion(
   const sceneDialogue=q?.schema==='dmb_native_plan_graph_query_pending_v1'
     && membership===undefined && 'dialogue_sha256' in r.assembled_input
     && hash(r.assembled_input.dialogue_sha256) && r.assembled_input.dialogue_sha256!==emptyDialogueDigest
-    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer'].includes(row?.kind));
+    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer','proposal'].includes(row?.kind));
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
     && (sceneDialogue || v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer'));
