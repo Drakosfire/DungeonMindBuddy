@@ -348,13 +348,17 @@ def test_turn_catalog_reads_reuse_connection_but_recheck_grants_and_schema(appli
                     assert conn.execute("SHOW transaction_read_only").fetchone()[0] == "off"
             assert reads["connection"].count == 1
             assert reads["commit"].count == 4
-            peer.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id=%s", (world,))
-            assert owner_admission("alice", requested_ids={world}) == (frozenset(), True)
-            with _turn_write() as conn:
+            with _turn_write() as conn, observe_storage() as nested:
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 conn.execute("SELECT 1")
+                assert owner_admission("alice", requested_ids={world}) == (frozenset({world}), True)
+                peer.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id=%s", (world,))
+                assert owner_admission("alice", requested_ids={world}) == (frozenset(), True)
+                assert catalog.get_world_owner(world) == "alice"
                 peer.execute("UPDATE workspace.managed_world SET owner_subject='bob' WHERE world_id=%s", (world,))
                 assert catalog.get_world_owner(world) == "bob"
+            assert nested["connection"].count == 1
+            assert nested["commit"].count == 4
             assert catalog.get_world(world).record.owner_subject == "bob"
             peer.execute("INSERT INTO application_state.schema_migrations(version_num) VALUES ('wrong_head')")
             try:
@@ -362,5 +366,46 @@ def test_turn_catalog_reads_reuse_connection_but_recheck_grants_and_schema(appli
                     catalog.get_world_owner(world)
             finally:
                 peer.execute("DELETE FROM application_state.schema_migrations WHERE version_num='wrong_head'")
+    finally:
+        idle.close()
+
+
+def test_nested_catalog_session_closes_on_turn_failure(application_state_dsn):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection, _turn_write
+
+    idle = IdleTurnConnection()
+    try:
+        with pytest.raises(RuntimeError, match="end turn"), reuse_turn_connection(idle=idle):
+            with _turn_write() as writer:
+                with pytest.raises(ValueError, match="abort read"), catalog.world_read_statement() as first:
+                    assert first is not writer
+                    raise ValueError("abort read")
+                with catalog.world_read_statement() as second:
+                    assert second is first
+                    with catalog.world_read_statement() as deeper:
+                        assert deeper is not second and deeper is not writer
+                    assert deeper.closed
+            raise RuntimeError("end turn")
+        assert first.closed and writer.closed
+    finally:
+        idle.close()
+
+
+def test_nested_catalog_does_not_follow_a_replaced_writer_to_another_target(application_state_dsn, monkeypatch):
+    from psycopg.conninfo import make_conninfo
+    from application_state.agent_conversation import service
+
+    idle = service.IdleTurnConnection()
+    target = make_conninfo(application_state_dsn, application_name="replacement")
+    try:
+        with service.reuse_turn_connection(idle=idle):
+            with service._turn_write() as writer, catalog.world_read_statement() as original:
+                assert writer is not original
+            writer.close()
+            monkeypatch.setattr(service, "load_runtime_dsn", lambda: target)
+            with service._turn_write(), catalog.world_read_statement() as changed:
+                assert changed is not original
+                assert changed.execute("SHOW application_name").fetchone() == ("replacement",)
+        assert original.closed and changed.closed
     finally:
         idle.close()
