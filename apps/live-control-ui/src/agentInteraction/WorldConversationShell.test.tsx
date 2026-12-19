@@ -498,6 +498,32 @@ it("restores separate Prep and registered drafts after a healthy reload",async()
   expect(requests).toHaveLength(0);
 });
 
+it("binds typing to the first admitted instance across same-route changes and reload",async()=>{
+  const other=registerWorkspace("user:gm","world","other");
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const type=(value:string)=>fireEvent.change(input(),{target:{value}});
+  const view=render(fourth());
+  type("Older Atlas thought.");
+  view.rerender(fourth(atlas,false));
+  type("While loading.");
+  view.rerender(fourth());
+  expect(input()).toHaveValue("While loading.");
+  type("Finished in Atlas.");
+  view.rerender(fourth(other));
+  expect(input()).toHaveValue("");
+  type("Other thought.");
+  view.unmount();
+
+  const restored=render(fourth());
+  expect(input()).toHaveValue("Finished in Atlas.");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(input()).toHaveValue("Older Atlas thought.");
+  restored.rerender(fourth(other));
+  expect(input()).toHaveValue("Other thought.");
+  expect(requests.map(r=>[r.message,r.surface.instance_id])).toEqual([["Finished in Atlas.","atlas"]]);
+});
+
 it("isolates workspace drafts from route admission even for identical instance names",()=>{
   const view=render(shell("plan",false));
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});

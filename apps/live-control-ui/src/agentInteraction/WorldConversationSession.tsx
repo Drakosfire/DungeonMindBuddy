@@ -5,7 +5,7 @@ import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
-import {useConversationComposerDrafts} from "./conversationComposerDrafts";
+import {bindPendingDraft,composerSlots,useConversationComposerDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
@@ -111,15 +111,16 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
   const [staged,stage] = useState<Record<string,string>>({});
-  // Consume an in-progress admission draft first. A destination's existing
-  // text stays in its original slot and returns after this message is sent.
-  const draftKey = admissionDraftKey && (staged[admissionDraftKey] ?? drafts.composerDrafts[admissionDraftKey])
-    ? admissionDraftKey : workspace.draftKey;
+  const {draftKey:destination}=workspace;
+  const {current:draftKey,available}=composerSlots({...drafts.composerDrafts,...staged},destination);
   useLayoutEffect(() => {
-    if (!resolved || !Object.keys(staged).length) return;
-    drafts.setComposerDrafts(previous => ({...previous,...staged}));
-    stage({});
-  },[resolved,staged,drafts.setComposerDrafts]);
+    const bind=(messages:Record<string,string>)=>admissionDraftKey && admissionDraftKey!==destination
+      ? bindPendingDraft(messages,admissionDraftKey,available) : messages;
+    const commit=resolved && Object.keys(staged).length>0;
+    drafts.setComposerDrafts(previous=>bind(commit ? {...previous,...staged} : previous));
+    if (commit) stage({});
+    else stage(bind);
+  },[resolved,staged,drafts.setComposerDrafts,admissionDraftKey,destination,available]);
 
   useLayoutEffect(() => {
     let live = true;

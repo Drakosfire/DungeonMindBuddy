@@ -11,7 +11,41 @@ export function registeredDraftKey(route:string|null|undefined, workspace:string
   return JSON.stringify(["registered",route,workspace]);
 }
 
+// A pending message belongs to the first workspace that admits it. Keep
+// older unsent messages underneath it, including through a tab reload.
+function admittedKey(destination:string,index:number) {
+  return JSON.stringify(["admitted",destination,index]);
+}
+
+export function composerSlots(drafts:Drafts,destination:string) {
+  let current=destination;
+  if (!drafts[current]) return {current,available:current};
+  let index=0;
+  let available=admittedKey(destination,index);
+  while (drafts[available]) {
+    current=available;
+    available=admittedKey(destination,++index);
+  }
+  return {current,available};
+}
+
+export function bindPendingDraft(drafts:Drafts,from:string,to:string):Drafts {
+  if (from===to || !drafts[from]) return drafts;
+  const next={...drafts,[to]:drafts[from]};
+  delete next[from];
+  return next;
+}
+
 function validDraftKey(key:string) {
+  if (!key.startsWith('["admitted",')) return validDestination(key);
+  const parts:unknown=JSON.parse(key);
+  if (!Array.isArray(parts) || parts.length!==3) return false;
+  const [,destination,index]=parts;
+  return typeof destination==="string" && validDestination(destination)
+    && Number.isSafeInteger(index) && index>=0 && admittedKey(destination,index)===key;
+}
+
+function validDestination(key:string) {
   if (/^(build|plan|play|workspace):.+$/.test(key)) return true;
   if (!key.startsWith('["registered",')) return false;
   const parts:unknown=JSON.parse(key);
