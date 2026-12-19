@@ -4,20 +4,23 @@ import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
 import type {WorkspaceBinding} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
-import {apiFetch,getWorldTurnOutcome,getWorldAgentConversationHistory} from "../api/liveApi";
+import {apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
 import {postSavedDiscussion} from "../api/worldTurnApi";
 
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  apiFetch:vi.fn(), getWorldAgentConversationHistory:vi.fn(), getWorldTurnOutcome:vi.fn(),
+  apiFetch:vi.fn(), authenticatedApiFetch:vi.fn(), getWorldTurnOutcome:vi.fn(),
 }));
 vi.mock("../api/worldTurnApi",() => ({postSavedDiscussion:vi.fn()}));
 
 const id = "718d230c-1c12-4795-b4ab-8ef21ef13612";
-const page = {schema:"dmb_agent_conversation_history_v1",world_id:"world",
+const page = {schema:"dmb_active_conversation_messages_v5",world_id:"world",
   conversation_state:"active",active_conversation_id:id,conversation_id:id,
-  pointer_revision:3,turns:[],next_before_sequence:null} as const;
-const history = vi.mocked(getWorldAgentConversationHistory);
+  pointer_revision:3,messages:[],next_before_sequence:null} as const;
+const history = vi.mocked(authenticatedApiFetch);
+function payload(body:unknown) {
+  return {response:Response.json(body)} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+}
 const post = vi.mocked(postSavedDiscussion);
 const world = "world";
 const initial = {account:"local",world,origin:{surface:"build",instance:"page"},draftKey:"build:page"} as const;
@@ -57,7 +60,7 @@ function send(text:string,enter=false) {
 }
 
 beforeEach(() => {
-  history.mockResolvedValue({...page,turns:[]});
+  history.mockImplementation(async () => payload(page));
   post.mockImplementation(async request => response(request,post.mock.calls.length));
 });
 afterEach(() => {
@@ -70,7 +73,7 @@ afterEach(() => {
 it("accepts through the World host before history resolves and retains the original workspace", async () => {
   let ready!:()=>void;
   const blocked = new Promise<void>(resolve => {ready=resolve;});
-  history.mockImplementation(async () => {await blocked;return {...page,turns:[]};});
+  history.mockImplementation(async () => {await blocked;return payload(page);});
   const view = render(host("build"));
   send("The house walks.");
   view.rerender(host("plan"));
@@ -117,7 +120,7 @@ it("does not inspect a failing editor to accept independent discussion", async (
 });
 
 it("keeps intake open on unreadable history without dispatching across Worlds", async () => {
-  history.mockResolvedValue({...page,world_id:"foreign",turns:[]});
+  history.mockImplementation(async () => payload({...page,world_id:"foreign"}));
   render(host(initial));
   send("First");
   await act(async () => {});
@@ -153,10 +156,11 @@ it("resumes a lost acknowledgment by exact lookup after remount without replay",
   view.unmount();
   expect(post.mock.calls[0][1].aborted).toBe(true);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:reply.saved_turn});
-  history.mockResolvedValue({...page,turns:[{
+  history.mockImplementation(async () => payload({...page,messages:[{
     turn_id:reply.saved_turn.turn_id,sequence:1,user_text:"Recover this.",assistant_text:null,
-    lifecycle_status:"running",provenance:reply.saved_turn.provenance,
-  }]} as unknown as Awaited<ReturnType<typeof getWorldAgentConversationHistory>>);
+    status:"running",revision:1,idempotency_key:reply.saved_turn.idempotency_key,provenance:reply.saved_turn.provenance,
+    citation_preview:null,authored_references:null,reply_object:null,
+  }]}));
   render(host("play"));
   fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
   await screen.findByText("Answer 1");
@@ -167,3 +171,47 @@ it("resumes a lost acknowledgment by exact lookup after remount without replay",
   await screen.findByText("Answer 2");
   expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBe(reply.saved_turn.turn_id);
 });
+
+function saved(status:string,assistant_text:unknown = null) {
+  return {turn_id:crypto.randomUUID(),sequence:1,status,revision:1,idempotency_key:crypto.randomUUID(),
+    provenance:{world_id:world,surface_id:"plan",surface_instance_id:"prep",
+      surface_resolution:"resolved",primary_work:{resolution:"absent"}},
+    user_text:"Where does it land?",assistant_text,reply_object:null,citation_preview:null,authored_references:null};
+}
+
+it("accepts a question through malformed history and resumes after a valid read",async () => {
+  history.mockImplementation(async () => payload({...page,messages:[saved("completed",{invalid:true})]}));
+  render(host("plan"));
+  await act(async () => {});
+  send("Give me a twist.");
+  expect(post).not.toHaveBeenCalled();
+  history.mockImplementation(async () => payload(page));
+  fireEvent.focus(window);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+});
+
+it("observes a running saved turn without local storage or a second send",async () => {
+  const item = saved("running");
+  const denied = vi.spyOn(Storage.prototype,"getItem").mockImplementation(() => { throw new Error("denied"); });
+  try {
+    history.mockImplementation(async () => payload({...page,messages:[item]}));
+    render(host("play"));
+    expect(await screen.findByText("Checking for a saved reply…")).toBeVisible();
+    const done = {...item,status:"completed",revision:2,assistant_text:"On the moon."};
+    history.mockImplementation(async () => payload({...page,pointer_revision:4,messages:[done]}));
+    await act(async () => {fireEvent.focus(window);});
+    expect(screen.queryByText("On the moon.")).toBeNull();
+    history.mockImplementation(async () => payload({...page,messages:[done]}));
+    fireEvent.focus(window);
+    expect(await screen.findByText("On the moon.")).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  } finally { denied.mockRestore(); }
+});
+
+it.each([["failed","Buddy couldn’t finish this reply."],["interrupted","Buddy’s reply was interrupted."]])(
+  "shows the saved %s outcome",async (status,copy) => {
+    history.mockImplementation(async () => payload({...page,messages:[saved(status)]}));
+    render(host("build"));
+    expect(await screen.findByText(copy)).toBeVisible();
+    expect(screen.getByRole("textbox")).toBeEnabled();
+  });

@@ -1,9 +1,8 @@
 import {useLayoutEffect, useMemo, useState, useSyncExternalStore} from "react";
-import {getWorldAgentConversationHistory} from "../api/liveApi";
-import type {WorldAgentConversationHistoryResponse} from "../api/types";
+import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
-import {conversationSubmission, isConversationBaseline} from "./conversationAdmission";
+import {terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {observeRecovery} from "./recoverySchedule";
@@ -16,6 +15,7 @@ export type WorkspaceBinding = Readonly<{
   draftReader?: DraftReader;
 }>;
 
+type RowStatus = ActiveConversationMessages["messages"][number]["status"];
 type Session = ReturnType<typeof createRecoveringConversation>;
 type Props = {account:string; world:string; workspace:WorkspaceBinding};
 
@@ -38,7 +38,7 @@ export function WorldConversationSession(props:Props) {
 
 function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
-  const [page,setPage] = useState<WorldAgentConversationHistoryResponse>();
+  const [page,setPage] = useState<ActiveConversationMessages>();
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
   const {origin,draftKey,draftReader} = workspace;
@@ -46,6 +46,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
 
   useLayoutEffect(() => {
     let live = true;
+    let bound = page;
     let pending:AbortController | undefined;
     let stop:(()=>void) | undefined;
     async function read():Promise<undefined> {
@@ -55,19 +56,34 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
       const timer = setTimeout(() => abort.abort(), 10_000);
       try {
         const history = await Promise.race([
-          getWorldAgentConversationHistory(world,{limit:50, signal:abort.signal}),
+          readActiveConversationMessages(world,undefined,abort.signal),
           new Promise<never>((_,reject) => abort.signal.addEventListener("abort",() => reject(abort.signal.reason),{once:true})),
         ]);
         if (!live || abort.signal.aborted) return;
-        const baseline = conversationSubmission(history,history).conversation_baseline;
-        if (history.world_id !== world || !isConversationBaseline(baseline)
-            || (history.conversation_state === "absent") !== (history.conversation_id === null))
-          throw new Error("Unverified conversation pointer");
-        if (owner.bind(baseline)) {
+        if (!bound) {
+          if (!owner.bind({expected_active_conversation_id:history.active_conversation_id,
+                           expected_pointer_revision:history.pointer_revision})) return;
+          bound = history;
+        } else {
+          if (history.pointer_revision !== bound.pointer_revision || history.conversation_id !== bound.conversation_id)
+            throw new Error("Conversation changed during recovery");
+          // Observe only the original unfinished turns. Do not import a peer's
+          // newer messages or duplicate our own in-flight sends during polling.
+          const updates = new Map(history.messages.map(item => [item.turn_id,item]));
+          bound = {...bound,messages:bound.messages.map(item => {
+            const next = updates.get(item.turn_id);
+            return !terminal(item.status) && next && item.idempotency_key === next.idempotency_key
+              && item.sequence === next.sequence && item.user_text === next.user_text
+              && next.revision >= item.revision ? next : item;
+          })};
+        }
+        setPage(bound);
+        setPaused(false);
+        if (bound.messages.some(item => !terminal(item.status))) {
+          stop ??= observeRecovery(read,setPaused);
+        } else {
           live = false;
           stop?.();
-          setPage(history);
-          setPaused(false);
         }
       } catch {
         if (live) stop ??= observeRecovery(read,setPaused);
@@ -82,28 +98,33 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
 
   const transcript = useMemo(() => {
     const saved = new Map<string, {
-      sequence:number; text:string; answer:string|null; complete:boolean; row?:Row;
+      sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
     }>();
-    for (const turn of page?.turns ?? []) {
+    for (const turn of page?.messages ?? []) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
-        answer:turn.assistant_text,complete:turn.lifecycle_status === "completed"});
+        answer:turn.assistant_text,status:turn.status});
     }
     for (const row of rows) {
       if (!row.saved) continue;
       const prior = saved.get(row.saved.turn);
-      if (prior?.complete || (prior && (prior.sequence !== row.saved.sequence || prior.text !== row.text))) continue;
+      if (prior?.status === "completed" || (prior && (prior.sequence !== row.saved.sequence || prior.text !== row.text))) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
-        answer:row.saved.answer,complete:row.saved.status === "completed",row});
+        answer:row.saved.answer,status:row.saved.status,row});
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
   },[page,rows]);
-  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.complete ? id : last,null);
+  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
   return <section aria-label="World conversation">
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
         <p>{item.answer ?? item.row?.preview}</p>
-        {item.row && <ConversationDeliveryStatus row={item.row} owner={owner}/>}
+        {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
+          : item.status !== "completed" && <span role="status">{
+            item.status === "failed" ? "Buddy couldn’t finish this reply."
+            : item.status === "interrupted" ? "Buddy’s reply was interrupted."
+            : paused ? "Checks paused. Delivery is still unconfirmed." : "Checking for a saved reply…"
+          }</span>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key}>
         <p>{row.text}</p>
@@ -111,7 +132,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol>
-    {paused && !page && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
+    {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
       observedReply={observedReply} text={drafts.composerDrafts[draftKey] ?? ""}
