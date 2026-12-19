@@ -1,7 +1,7 @@
 import { guestBuildActive } from "./guestWorld/guestBuildSession";
 import {SavedStatblockProvider} from './statblocks/SavedStatblockSession';
 import { DocumentReferenceSurfaceHost } from './documentReference/DocumentReferenceSurfaceHost';
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
@@ -15,12 +15,22 @@ import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProj
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 
-export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children }: {
+type WorkspaceProps = {
   route: AppRouteKey;
   pageAdmitted: boolean;
   projectionReuse?: GraphProjectionReuse;
   children: ReactNode;
+};
+
+export function LocalWorkspace(props:WorkspaceProps) {
+  return <WorldWorkspaceLayout {...props} Conversation={WorldAgentConversation}/>;
+}
+
+// The World shell owns this single slot across route and page admission changes.
+export function WorldWorkspaceLayout({route,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
+  Conversation:ComponentType<{surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
+  const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
   const selectedWorld = useSelectedWorld();
   const guestBuild = guestBuildActive();
   const buddyAvailable = !guestBuild || (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" && (route !== "play" || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1")
@@ -49,7 +59,8 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
                     <LegacyProjectionHostAdapter />
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
-                  {buddyAvailable && <WorldAgentConversation surface={pageAdmitted && (route === "plan" || route === "play" || route === "build") ? route : "other"}
+                  {buddyAvailable && <Conversation surface={pageAdmitted && origin ? origin : "other"}
+                    pendingRoute={pageAdmitted ? undefined : origin}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
                 </DocumentReferenceSurfaceHost>

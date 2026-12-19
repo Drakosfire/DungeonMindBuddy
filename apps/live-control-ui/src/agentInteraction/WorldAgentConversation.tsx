@@ -1,4 +1,4 @@
-import {WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
+import {registerWorkspace,WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
 import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
@@ -168,7 +168,7 @@ export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discu
 }
 
 /** The composer binds a capability, never a snapshot, to the queued message. */
-export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace"> | WorkspaceBinding, account:string, world:string):WorkspaceBinding {
+export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace"> | WorkspaceBinding, account:string, world:string, admissionDraftKey?:string):WorkspaceBinding {
   const surface = typeof binding === "string" ? binding : binding.origin.surface;
   const registry = useContext(Registry);
   const auth = useHostedAuthStatus();
@@ -225,11 +225,42 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
     ? "build:" + (build?.savedSource?.documentId ?? build?.localDraftKey ?? "unavailable")
     : surface === "plan" ? "plan:" + (plan?.documentId ?? plan?.localPlanDraftKey ?? "unsaved")
     : play?.parentPlanId ? "plan:" + play.parentPlanId : "play:" + (play?.runId ?? "unadmitted");
-  return {account,world,origin,draftReader,draftKey};
+  const identity = build?.savedSource?.documentId ?? build?.localDraftKey
+    ?? plan?.documentId ?? plan?.localPlanDraftKey ?? plan?.surfaceInstanceId ?? play?.runId;
+  return {account,world,origin,draftReader,draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
 }
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
+
+/** Replacement slot for the shared World layout. Guest access remains separate. */
+export function RegisteredWorldConversation({surface,worldId,pendingRoute}:{
+  pendingRoute?:Exclude<WorldConversationSurface,"other">;
+  surface:WorldConversationSurface;worldId:string|null;
+}) {
+  const auth = useHostedAuthStatus();
+  const account = conversationAccount(auth.status,auth.subject);
+  if (!account || !worldId || guestBuildActive()) return null;
+  return <ScopedRegistration key={JSON.stringify([account,worldId])}
+    account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}/>;
+}
+
+function ScopedRegistration({surface,account,worldId,pendingRoute}:{
+  pendingRoute?:Exclude<WorldConversationSurface,"other">;
+  surface:WorldConversationSurface;account:string;worldId:string;
+}) {
+  const route = pendingRoute ?? surface;
+  const [started,setStarted] = useState(route !== "other");
+  useLayoutEffect(() => { if (route !== "other") setStarted(true); },[route]);
+  const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
+  const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId,empty.draftKey);
+  if (!started && route === "other") return null;
+  // No page capability until admission. Keep the original route's composer
+  // available while the editor publishes its final document identity.
+  return <div hidden={route === "other"}>
+    <WorldAgentConversation surface={{...registration,admissionDraftKey:empty.draftKey}} worldId={worldId}/>
+  </div>;
+}
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {
   surface: WorldConversationSurface | WorkspaceBinding;

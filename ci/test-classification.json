@@ -72,6 +72,7 @@
       "apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationController.test.tsx",
       "apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx",
+      "apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx",
       "apps/live-control-ui/src/agentInteraction/conversationDelivery.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationExport.test.ts",
       "apps/live-control-ui/src/agentInteraction/hermesConversationHistory.test.ts",
