@@ -707,3 +707,29 @@ session state including named prepared statements, and close on failure.
 Recheck this list when upgrading PostgreSQL. Each transaction retains
 fresh authorization and schema checks. Compare production admission
 writes separately from first-send and total latency.
+
+### Measure the preparation indicator at DOM commit
+
+On 924ca43, 20 signed-in Adventure repeats retained both cited facts
+as two sentences. Median/p95/max from Send in ms were 1118/3131/3355
+to context, 2175/4568/5035 to usable and 2708/5435/5469 to saved.
+Admission writes took 227 ms first and 20 ms median on 19 repeats.
+Forty calls reported 164379 input and 3780 output tokens. Only four
+visual transitions were observed (1145/817/820/1988 ms). Missing
+observations cannot establish that the indicator was absent.
+
+Two claims took 586 and 617 ms. The first included a 550 ms locked
+load. The second spent 303 ms mutating and 296 ms selecting. Locked
+load includes the whole SELECT and decoding, so it does not identify
+a lock wait. Across a separate 12 successful server turns the claim
+took 29–119 ms. No active lock waits appeared in 2600 aggregate samples
+roughly 77 ms apart. The earlier spikes did not recur during sampling.
+Browser automation timed out on the latter six. Count only server
+evidence for those. The extra 24 calls used 98438 input and 2256 output
+tokens. No price available.
+
+Measure the first mounted preparation status and its first removal on
+the current open surface alongside context-ready and saved-reply marks.
+Do not infer clearance from a closed pane, recovered send or a server
+event. These are DOM commits before paint, not cumulative time across
+later appearances. Keep the indicator and activity transition unchanged.

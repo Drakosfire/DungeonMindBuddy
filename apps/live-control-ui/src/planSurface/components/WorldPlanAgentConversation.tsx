@@ -3256,6 +3256,24 @@ export function WorldPlanAgentConversation({
     turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; scrollRange: number; following: boolean;
   } | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
+  const preparingNode = useRef<HTMLDivElement>(null);
+  const preparingOwner = useRef<BrowserReplyTiming | null>(null);
+  useLayoutEffect(() => {
+    const timing = replyTiming.current;
+    if (!visible || !agent.paneState.isOpen || !timing || timing.recovered || timing.scopeKey !== scopeKey) {
+      preparingOwner.current = null;
+      return;
+    }
+    if (preparingNode.current?.isConnected) {
+      if (timing.needs("preparation-shown") && timing.needs("saved-reply-render") && timing.needs("failure-render")) {
+        timing.mark("preparation-shown");
+        preparingOwner.current = timing;
+      }
+    } else if (preparingOwner.current === timing) {
+      timing.mark("preparation-ended");
+      preparingOwner.current = null;
+    }
+  });
   useEffect(() => {
     const retainTiming = () => replyTiming.current?.retainBeforePageHide();
     window.addEventListener("pagehide", retainTiming);
@@ -5861,6 +5879,7 @@ export function WorldPlanAgentConversation({
       if (!token) return;
       try {
       const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
+      replyTiming.current = timing;
       if (timing) captureReplyFollowOrigin(request.turn_id, "build");
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
@@ -5928,7 +5947,6 @@ export function WorldPlanAgentConversation({
       }
       if(explicitRequest&&!ownsSurfaceConversationRequest(explicitRequest))return;
       setBuildPlacementFailure(null);
-      replyTiming.current = timing;
       const recoverySaved = timing?.startSendWork("recovery-envelope");
       const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
       const originConversationId = historySnapshotRef.current?.conversation_id ?? undefined;
@@ -8230,7 +8248,7 @@ export function WorldPlanAgentConversation({
         setOpenedTraceTurns(current => ({...current, [`${verifiedWorldId}\u001f${activityTurnId}`]: true}));
         requestAnimationFrame(() => document.getElementById(`buddy-details-${activityTurnId}`)?.scrollIntoView?.({block: 'nearest'}));
       }} />
-  </BuddyTurnInspection> : activityBusy ? <div className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
+  </BuddyTurnInspection> : activityBusy ? <div ref={preparingNode} className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
     <><button type="button" className="conversation-dock__icon-button"
       ref={historyButtonRef}
