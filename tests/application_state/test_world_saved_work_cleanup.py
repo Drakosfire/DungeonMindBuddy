@@ -1,0 +1,170 @@
+"""Final-transaction saved work cleanup. Native receipt verification is upstream."""
+
+from dataclasses import replace
+from uuid import uuid4
+
+import psycopg
+import pytest
+
+from application_state.content import pages
+from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog import service
+from application_state.world_catalog.purge import locked_purge_binding
+from application_state.world_catalog.purge_saved_work import remove_saved_work
+from tests.application_state.test_authored_pages_postgres import PLAN_PRESENTATION_MARKDOWN, _presentation
+from tests.application_state.test_play_runtime_world_runs_postgres import _create_world_plan, _create_world_runbook
+from tests.application_state.test_purge_journal import _insert
+from tests.application_state.test_world_catalog_postgres import _catalog
+
+
+@pytest.fixture
+def work(application_state_dsn):
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    page = pages.create_page(world_id="reviewed", title="Arrival")
+    doc = str(page.page.work_object_id)
+    markdown = PLAN_PRESENTATION_MARKDOWN + "\n"
+    saved, rev = pages.commit_page(
+        doc, markdown, world_id="reviewed", expected_revision=page.page.object_revision,
+        expected_working_copy_revision=None, page_presentation=_presentation(markdown),
+    )
+    draft = pages.create_page(world_id="reviewed", title="Draft")
+    pages.save_draft(str(draft.page.work_object_id), "not committed", world_id="reviewed",
+                     expected_revision=draft.page.object_revision, expected_working_copy_revision=None)
+    _create_world_plan("reviewed")
+    _create_world_runbook("reviewed")
+    other, _ = _create_world_plan("other")
+    return application_state_dsn, saved.page.work_object_id, rev.work_revision_id, other.work_object_id
+
+
+def _receipt(dsn, kind="world"):
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        _insert(conn, "reviewed", "native:reviewed", target_kind=kind)
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        return conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING operation_id""").fetchone()[0]
+
+
+def _guard():
+    return locked_purge_binding(actor_subject="owner", world_id="reviewed")
+
+
+def test_remove_saved_work_in_terminal_transaction(work):
+    dsn, doc, _, other = work
+    operation = _receipt(dsn)
+    with _guard() as (conn, binding):
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        remove_saved_work(conn, binding, operation)
+        assert conn.execute("SELECT work_object_id FROM content.work_object").fetchall() == [(other,)]
+        assert conn.execute("SELECT work_object_id FROM content.work_revision").fetchall() == [(other,)]
+        assert conn.execute("SELECT work_object_id FROM content.working_copy").fetchall() == [(other,)]
+        for table in ("page_layout_writer_profile", "page_metadata", "page_presentation"):
+            assert not conn.execute(f"SELECT 1 FROM content.{table}").fetchone()
+        assert not conn.execute("SELECT FROM ingest.document_revision_work WHERE world_id='reviewed'").fetchone()
+        assert conn.execute("""SELECT status, revision_id FROM ingest.document_support_work
+                               WHERE source_id=%s""", (doc,)).fetchone() == ("deleted", None)
+
+
+def test_remove_saved_work_rolls_back_with_outer_failure(work):
+    dsn, doc, revision, _ = work
+    operation = _receipt(dsn)
+    with pytest.raises(RuntimeError, match="later failure"):
+        with _guard() as (conn, binding):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            remove_saved_work(conn, binding, operation)
+            raise RuntimeError("later failure")
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+        assert conn.execute("SELECT current_revision_id FROM content.work_object WHERE work_object_id=%s",
+                            (doc,)).fetchone() == (revision,)
+        assert conn.execute("SELECT FROM content.page_presentation WHERE work_revision_id=%s", (revision,)).fetchone() is not None
+        assert conn.execute("""SELECT markdown FROM content.working_copy JOIN content.work_object USING (work_object_id)
+                               WHERE world_id='reviewed' AND title='Draft'""").fetchone() == ("not committed",)
+
+
+def test_remove_saved_work_requires_exact_final_phase(work):
+    operation = _receipt(work[0])
+    with _guard() as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, binding, operation)
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, binding, uuid4())
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, replace(binding, owner_subject="other"), operation)
+    with _guard() as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, binding, operation)
+
+
+def test_remove_saved_work_refuses_pdf_receipt(work):
+    operation = _receipt(work[0], "pdf_revision")
+    with _guard() as (conn, binding):
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        with pytest.raises(ApplicationStateConflictError):
+            remove_saved_work(conn, binding, operation)
+
+
+def test_remove_saved_work_rechecks_cascades(work):
+    dsn, doc, revision, _ = work
+    operation = _receipt(dsn)
+    with psycopg.connect(dsn) as conn:
+        conn.execute("""INSERT INTO ingest.document_revision_work
+                (world_id, source_id, revision_id, content_sha256, context_sha256, reader_version)
+                VALUES ('other',%s,%s,repeat('a',64),repeat('b',64),'test')""", (doc, revision))
+    with pytest.raises(ApplicationStateConflictError, match="crosses World boundaries"):
+        with _guard() as (conn, binding):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            remove_saved_work(conn, binding, operation)
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE world_id='other'").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("linked_world", ["reviewed", "other"])
+def test_remove_saved_work_respects_connected_page_scope(work, linked_world):
+    from psycopg.types.json import Jsonb
+
+    dsn, doc, _, _ = work
+    key = uuid4()
+    payload = {"intent": {"world_id": linked_world, "operation_id": str(key)}, "page_id": str(doc), "phase": "complete"}
+    with psycopg.connect(dsn) as conn:
+        conn.execute("INSERT INTO content.connected_page_operation VALUES (%s,%s,%s,%s)",
+                     (key, linked_world, doc, Jsonb(payload)))
+    operation = _receipt(dsn)
+    with _guard() as (conn, binding):
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            if linked_world == "reviewed":
+                remove_saved_work(conn, binding, operation)
+                assert not conn.execute("SELECT 1 FROM content.connected_page_operation").fetchone()
+            else:
+                with pytest.raises(ApplicationStateConflictError, match="dependency remains"):
+                    remove_saved_work(conn, binding, operation)
+                assert conn.execute("SELECT operation_id FROM content.connected_page_operation").fetchone() == (key,)
+
+
+@pytest.mark.parametrize("journal_world,page_world", [("reviewed", "other"), ("other", "reviewed")])
+def test_cleanup_blocks_cross_world_operation_id_even_when_page_ids_differ(work, journal_world, page_world):
+    from psycopg.types.json import Jsonb
+
+    dsn = work[0]
+    template = _catalog().records[0]
+    service.save_world(template.model_copy(update={"world_id": "other", "source_root_relpath": "corpus/other-markdown",
+                                                  "access_grants": []}), expected_revision=0)
+    key, reserved = uuid4(), uuid4()
+    pages.create_page(world_id=page_world, title="Connected", document_id=str(uuid4()),
+                      metadata=pages.PageMetadata(connected_page_operation_id=key))
+    payload = {"intent": {"world_id": journal_world, "operation_id": str(key)},
+               "page_id": str(reserved), "phase": "reserved"}
+    with psycopg.connect(dsn) as conn:
+        conn.execute("INSERT INTO content.connected_page_operation VALUES (%s,%s,%s,%s)",
+                     (key, journal_world, reserved, Jsonb(payload)))
+    operation = _receipt(dsn)
+    with pytest.raises(ApplicationStateConflictError, match="dependency remains"):
+        with _guard() as (conn, binding):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            remove_saved_work(conn, binding, operation)
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT operation_id FROM content.connected_page_operation").fetchone() == (key,)
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
