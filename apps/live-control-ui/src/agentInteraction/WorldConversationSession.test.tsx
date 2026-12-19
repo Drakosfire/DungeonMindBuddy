@@ -285,6 +285,36 @@ it.each(["peer","revision","unavailable","retired"])("does not release a first f
   if(reason!=="retired") expect(screen.getByRole("button",{name:"Cancel send"})).toBeEnabled();
 });
 
+it("recovers a delayed first winner when a distinct send loses the empty pointer race",async()=>{
+  let winner:ReturnType<typeof response>|undefined;
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection")
+    ? (winner ? {...vacantSelection,active_conversation_id:id,pointer_revision:4,next_turn_sequence:2} : vacantSelection)
+    : vacant));
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async (_world,key)=>
+    winner && key===winner.turn_id ? {status:"found",saved_turn:winner.saved_turn} : {status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Connection lost")).mockImplementationOnce(async()=>{
+    winner=response(post.mock.calls[0][0],1);
+    throw new Error("conversation_changed");
+  });
+  const view=render(host("build"));
+  send("Was the road flooded?");
+  await screen.findByRole("button",{name:"Check reply"});
+  view.rerender(host("plan"));
+  send("What about the bridge?",true);
+  fireEvent.focus(window);
+  await waitFor(()=>expect(post).toHaveBeenCalledTimes(2));
+  fireEvent.focus(window);
+  await screen.findByText("Answer 1");
+  view.rerender(host("play"));
+  send("What can they do?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([null,null,id]);
+  expect(post.mock.calls[2][0].conversation_baseline.expected_pointer_revision).toBe(4);
+  expect(new Set(post.mock.calls.map(([r])=>r.turn_id)).size).toBe(3);
+  expect(screen.getAllByText("What about the bridge?")).toHaveLength(1);
+  expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+});
+
 it("keeps an ambiguous first outcome pending without using a contradictory unseen response",async()=>{
   history.mockImplementation(async url=>payload(String(url).includes("view=selection") ? vacantSelection : vacant));
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen",saved_turn:{world_id:"other"}});
