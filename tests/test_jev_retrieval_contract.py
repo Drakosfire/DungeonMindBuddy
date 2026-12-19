@@ -638,7 +638,30 @@ def test_world_opening_independent_of_optional_capabilities(action):
         capabilities=(GRAPH_CONNECT,) if action else ())
     legacy = c.NativeRetrievalDecisionInputV2(**args)
     assert "world_opening_version" not in legacy.model_dump()
-    assert prepare_decision(legacy).questions[0].name == ("requested_work" if action else "operation")
+    historical = prepare_decision(legacy)
+    assert historical.questions[0].name == ("requested_work" if action else "operation")
+    if action:
+        # Freeze the unversioned provider payload from 6047216c552, including all four pairs.
+        wire = {
+            "model": "jev-1.14.0",
+            "questions": {
+                "requested_work": {
+                    "type": "choice",
+                    "instructions": "Identify the user’s intent now. Use dialogue to resolve omitted references. Choose one action family. Target binding and execution are downstream.",
+                    "criteria": {
+                        "discuss": "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.",
+                        "read_source": "The user needs World evidence about lore, people, events, sources, rules or their connections.",
+                        "inspect_relationship": "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
+                        "how_to_connect": "Explain how a person could make a connection. The user wants guidance without performing the change.",
+                        "graph_connect": "Make a persistent change now. The user directs Buddy to record a relationship between two existing World objects. They may be named earlier or referred to by pronouns. Save a fact in the Graph unless another destination is requested. Introducing a topic or naming people and places for discussion requests no change.",
+                        "preview_graph_connect": "Show the proposed relationship or its effect first. Do not save it."
+                    }
+                }
+            }
+        }
+        wire["state"] = {"surface": "world", "user_utterance": "Where did they go?", "prior_dialogue": dialogue}
+        assert historical.state == wire["state"]
+        c.validate_wire_body(legacy, json.dumps(wire).encode())
     parent = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v1")
     assert parent.digest != legacy.digest
     raw = parent.model_dump(mode="json", by_alias=True)
