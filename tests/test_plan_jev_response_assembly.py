@@ -623,11 +623,15 @@ def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledg
         assert events == [None]
 
 
-def test_plan_clarification_announces_ready_without_streaming_text(monkeypatch):
+@pytest.mark.parametrize("placement", [False, True])
+def test_plan_clarification_announces_ready_without_streaming_text(monkeypatch, placement):
     from generationengine import GenerationClient
     from unittest.mock import Mock
     from apps.live_control_server.services.build_construction_stream import reply_sink
 
+    if placement:
+        from apps.live_control_server.services import plan_jev_writer
+        monkeypatch.setattr(plan_jev_writer, '_conversation_response_task', lambda _: 'plan_placement_clarify')
     events = []
     token = reply_sink.set(events.append)
     try:
