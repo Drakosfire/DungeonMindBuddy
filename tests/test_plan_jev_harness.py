@@ -1016,6 +1016,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
     assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source)
+    if evidence in {"source", "graph"} and (source or published):
+        from application_state.agent_conversation.library import read_active_messages
+        preview = saved["citation_preview"]
+        assert preview == read_active_messages(saved["world_id"])["messages"][-1]["citation_preview"]
+        assert preview["surface_id"] == surface
+        assert preview["native_body_citations" if source else "native_assertion_citations"]
+    if evidence == "direct":
+        assert "citation_preview" not in saved
     replay_stream = asyncio.run(post(stream=True, continuation=continuation))
     replay_events = [json.loads(line[5:]) for line in replay_stream.text.splitlines() if line.startswith("data:")]
     assert not any(event["kind"] == "retrieval_trail" for event in replay_events)

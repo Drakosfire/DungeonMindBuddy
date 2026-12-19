@@ -1,6 +1,6 @@
 import {nativeTextDigest} from '../shared/nativeStatementAnswerProtocol';
 import type {SavedCitationPreview} from '../api/savedCitationPreview';
-export async function savedCitationPreviewFixture(surface:'build'|'plan'|'play'='plan') {
+export async function savedCitationPreviewFixture(surface:'build'|'plan'|'play'|'workspace'='plan') {
   const answer='The bridge was ruined.',body='The bridge was ruined in the flood.',h='a'.repeat(64);
   const citation={segment_index:0,text_sha256:await nativeTextDigest(answer),
     provider_attempt_id:'11111111-1111-4111-8111-111111111111',envelope_sha256:h,

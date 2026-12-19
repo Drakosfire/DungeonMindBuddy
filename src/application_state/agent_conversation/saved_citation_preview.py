@@ -57,6 +57,29 @@ def project(row):
         return details_required("unsupported_completion")
     try:
         completion = codec.model_validate(raw)
+    except (ValidationError, ValueError, TypeError, AttributeError, KeyError):
+        return details_required("invalid_presentation")
+    return _present(row, completion)
+
+
+def delivery_preview(turn):
+    """Reuse the already validated base Turn. Never load a source or a current page."""
+    completion = getattr(turn, "completion", None)
+    if (not isinstance(completion, SurfaceNativeCompletionV1)
+            or not (any(getattr(completion, name, ()) for name in _FAMILIES)
+                    or completion.saved_source_citations
+                    or any(s.kind in {"session_summary", "related_page_claim"} for s in completion.answer_segments))):
+        return None
+    context = getattr(turn.graph_context_receipt, "work_context", None)
+    preview = _present({
+        "surface_id": turn.provenance.surface_id, "world_id": turn.world_id,
+        "assistant_text": turn.assistant_text, "citation_source_basis": getattr(context, "source_basis", None),
+    }, completion)
+    return preview if preview["status"] == "ready" else None
+
+
+def _present(row, completion):
+    try:
         if (
             completion.surface_id != row["surface_id"]
             or "\n".join(s.text for s in completion.answer_segments)

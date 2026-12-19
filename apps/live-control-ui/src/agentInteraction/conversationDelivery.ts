@@ -3,6 +3,7 @@ import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
 import {isConversationGraphWriteReceipt,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
 import {QuestionUnavailable} from "./conversationController";
@@ -73,6 +74,9 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
     throw new Error("Invalid question transition.");
   return {
+    ...(saved.status === "completed" && saved.citation_preview != null && {
+      citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
+    }),
     ...(question && {user_question:question}),
     ...(previous && {previous_question:previous}),
     ...(graph && {graph_write_receipt:graph}),

@@ -8,7 +8,8 @@ import {RegisteredWorldConversation,WorldPlanConversationRegistration,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
-import {LiveApiError,apiFetch,authenticatedApiFetch,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
+import {LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world"}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -21,7 +22,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original => ({
 }));
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
@@ -57,11 +58,13 @@ const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
 let effect:"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
 const drafts:unknown[] = [];
 beforeEach(()=>{
+  cited=undefined;
   loseTerminal=false;
   effect=undefined;
   scope.world="world";
@@ -93,8 +96,8 @@ beforeEach(()=>{
     const {turn_id:key,surface,message} = request;
     const thread = active;
     const turn_id = crypto.randomUUID();
-    const answer = "Reply " + requests.length;
-    const row = {turn_id,user_text:message,assistant_text:answer,sequence:requests.length,
+    const answer = cited?.answer ?? "Reply " + requests.length;
+    const row = {turn_id,citation_preview:cited?.preview ?? null,user_text:message,assistant_text:answer,sequence:requests.length,
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
@@ -135,7 +138,7 @@ beforeEach(()=>{
       emit({kind:"reply_context_ready"});
       emit({kind:"reply_text",sequence:1,text:answer});
       if (barrier) await barrier;
-      saved.push({...row,reply_object:null,authored_references:null,citation_preview:null});
+      saved.push({...row,reply_object:null,authored_references:null});
       if (loseTerminal) {
         loseTerminal=false;
         vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:response.saved_turn});
@@ -598,6 +601,57 @@ it("retires a stale answer without resubmitting it or losing the next Send",asyn
   send("What happens at dawn?",true);
   await screen.findByText("Reply 2");
   expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+});
+
+it.each(["build","plan","play","fourth"] as const)("reopens the original %s source after navigation and reload",async place=>{
+  const fixture=await savedCitationPreviewFixture(place==="fourth"?"workspace":place);
+  cited=fixture;
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const lost=place==="build" || place==="fourth";
+  loseTerminal=lost;
+  const view=render(placed(place));
+  send("What happened to the bridge?");
+  await screen.findByText(fixture.answer);
+  view.rerender(shell(place==="play"?"plan":"play"));
+  await act(async()=>release());
+  await screen.findByText("Reply saved.");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+  const turn=String(saved[0].turn_id);
+  const read=vi.mocked(getAgentNativeBodyExcerpt);
+  read.mockResolvedValue({schema:"dmb_agent_native_body_excerpt_read_v2",world_id:"world",
+    turn_id:turn,citation_index:0,citation:fixture.citation,content:fixture.body,display_label:"Bridge recap"});
+  async function verify(count:number) {
+    const open=await screen.findByRole("button",{name:"Read source · Full document"});
+    expect(screen.getAllByText(fixture.answer)).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(count-1);
+    fireEvent.click(open);
+    await screen.findByText(fixture.body);
+    expect(read).toHaveBeenCalledTimes(count);
+    expect(read).toHaveBeenLastCalledWith("world",turn,0);
+  }
+  await verify(1);
+  view.unmount();
+  render(shell("build"));
+  await verify(2);
+  cited=undefined;
+  send("What could replace it?",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
+});
+
+it("keeps the reply and next Send when source metadata belongs to another surface",async()=>{
+  cited=await savedCitationPreviewFixture("play");
+  render(shell("build"));
+  send("What happened here?");
+  await screen.findByText("Reply saved.");
+  expect(screen.getByText(cited.answer)).toBeVisible();
+  expect(screen.queryByRole("button",{name:/Read source/})).toBeNull();
+  cited=undefined;
+  send("What could replace it?");
+  await screen.findByText("Reply 2");
+  expect(getAgentNativeBodyExcerpt).not.toHaveBeenCalled();
 });
 
 it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{
