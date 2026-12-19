@@ -546,3 +546,45 @@ def test_world_claim_blocks_new_statblock_jobs(application_state_dsn, tmp_path):
     assert generation.read_reconciliation(
         tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
     ) is None
+
+
+def test_pdf_acceptance_checks_world_and_holds_both_locks(application_state_dsn, tmp_path, monkeypatch):
+    import psycopg
+    from application_state.errors import ApplicationStateIntegrityError
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from tests.test_statblock_acceptance_reconciliation import _body, _create_draft
+
+    draft = _create_draft(tmp_path)
+    operation = str(uuid4())
+
+    def claim(world):
+        review = dict(world_id=world, review_id=str(uuid4()), revision=1,
+                      regions=[dict(source_revision_id="one", page=1)])
+        body = _body(operation) | {"accepted_through": {acceptance.PDF_REVIEW_PROVENANCE: review}}
+        return acceptance.claim_acceptance_operation(
+            tmp_path, draft_id=draft.draft_id, expected_draft_version=draft.version, operation_id=operation,
+            create_request_digest=acceptance.create_request_digest_for_body(body), request_body=body,
+            validation_receipt_digest="sha256:" + "c" * 64, source_candidate_id=None,
+        )
+
+    with pytest.raises(ApplicationStateIntegrityError, match="Unverified PDF acceptance World"):
+        claim("different")
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation) is None
+
+    original = acceptance._write_operation_unlocked
+    with psycopg.connect(application_state_dsn, autocommit=True) as observer:
+        def available():
+            return observer.execute(
+                """SELECT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0)),
+                          pg_try_advisory_xact_lock(hashtextextended('pdf-reviews:' || %s, 0))""",
+                (draft.world_id, draft.world_id),
+            ).fetchone()
+
+        def write(root, record):
+            assert available() == (False, False)
+            original(root, record)
+
+        monkeypatch.setattr(acceptance, "_write_operation_unlocked", write)
+        assert claim(draft.world_id)[0] == "claimed"
+        assert available() == (True, True)
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation)
