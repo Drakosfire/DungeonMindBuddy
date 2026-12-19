@@ -97,6 +97,8 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
         (False, "plan_jev_delivery_failure"),
         (False, "unknown"),
         (False, "drift"),
+        (False, "review"),
+        (False, "review_timeout"),
         (False, "wrong_visible"),
         (False, "recover"),
         (False, "twice"),
@@ -111,6 +113,9 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         else None
     )
     if blocked:
+        interruption = None
+    review = interruption if interruption in {"review", "review_timeout"} else None
+    if review:
         interruption = None
     wrong_visible = interruption == "wrong_visible"
     if wrong_visible:
@@ -133,6 +138,12 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     )
 
     def exchange(process, command):
+        if "review" in command:
+            assert command["review"] == dict(world="test", action="a02-action")
+            assert not (tmp_path / "A02/app-after.json").exists()
+            if review == "review_timeout":
+                raise TimeoutError("review missing")
+            return {"review": {"action": "a02-action", "command": "open-id"}}
         if command.get("drain"):
             return {"effects": {"complete": True, "events": []}}
         if "reload" in command:
@@ -176,6 +187,11 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
                 assistant_text=None if failed else "done",
             )
         )
+        if review and key == "A02":
+            history["turns"][-1]["plan_proposal"] = dict(origin=dict(action_id="a02-action"))
+        if review and key == "A03":
+            assert (tmp_path / "A02/review-open.json").exists()
+            assert (tmp_path / "A02/app-after.json").exists()
         if disconnect:
             raise RuntimeError("lost browser")
         return (
@@ -203,6 +219,14 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         turns, "sleep", lambda seconds: pytest.fail("correlation missing")
     )
     args = ((mount, client, "route", None), admission.schedule()[-1], tmp_path)
+    if review == "review_timeout":
+        with pytest.raises(TimeoutError, match="review missing"):
+            turns.record_group(*args)
+        assert (tmp_path / "A02/browser-failure.json").exists()
+        assert (tmp_path / "A02/app-after.json").exists()
+        assert not (tmp_path / "A03/request.json").exists()
+        assert len(history["turns"]) == 2
+        return
     if disconnect:
         with pytest.raises(RuntimeError, match="lost browser"):
             turns.record_group(*args)

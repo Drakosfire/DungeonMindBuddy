@@ -73,7 +73,31 @@ async function guardedReload(page) {
   await page.reload();
   return priorEffects;
 }
-module.exports = { ensureComposer, readyToSend, measureReply, guardedReload };
+function reviewBarrier(page) {
+  const received = new Map();
+  const matches = response => response.request().method() === "POST" &&
+    /\/plan-proposals\/[^/]+\/review$/.test(new URL(response.url()).pathname);
+  page.on("response", response => {
+    if (matches(response)) received.set(new URL(response.url()).pathname, response);
+  });
+  return async ({world, action}, timeout=15000) => {
+    const path = "/api/live/agent/worlds/"+encodeURIComponent(world)+
+      "/plan-proposals/"+encodeURIComponent(action)+"/review";
+    const response = received.get(path) || await page.waitForResponse(
+      r => matches(r) && new URL(r.url()).pathname === path, {timeout});
+    received.delete(path);
+    const command = response.request().postDataJSON();
+    const review = await response.json();
+    if (!response.ok() || command.operation !== "open" || !command.command_id ||
+        review.schema !== "dmb_plan_authoring_review_v1" || review.world_id !== world ||
+        review.action_id !== action || review.last_command_id !== command.command_id ||
+        !command.origin_sha256 || review.origin_sha256 !== command.origin_sha256)
+      throw new Error("Mismatched Adventure review acknowledgment");
+    return {action, command:command.command_id};
+  };
+}
+
+module.exports = { reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -86,6 +110,7 @@ async function main() {
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.addInitScript(require("./effects.cjs").installEffects);
     const page = await context.newPage();
+    const awaitReview = reviewBarrier(page);
     const composer = page.getByLabel("Message DungeonBuddy", { exact: true });
     const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
     const turns = page.locator("article[data-turn-id]");
@@ -112,6 +137,7 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.review) return {review:await awaitReview(cmd.review)};
       if (cmd.drain) return {effects:await page.evaluate(() => window.__twmEffects.drain())};
       if (cmd.reload) {
         const priorEffects = await guardedReload(page);
