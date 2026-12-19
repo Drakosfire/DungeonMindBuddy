@@ -381,3 +381,163 @@ def test_manual_and_roster_operations_cannot_reuse_each_others_keys(selected):
             ApplicationStateConflictError, match="another encounter request"
         ):
             prepare(second.model_copy(update={"operation_id": separate.operation_id}))
+
+
+def test_bath_house_saved_roster_journey(scene_case, tmp_path, monkeypatch):  # noqa: F811
+    """Exercise the domain after interpretation, with an exact synthetic producer."""
+    import json
+    from tests.test_world_mechanics_associations import FIXTURES, accept_test_creature
+    from tests.test_combat_scene_templates import create
+    from apps.live_control_server.services import statblock_saved_revision as saved
+    from application_state.combat_encounters import service
+    from application_state.combat_encounters.types import (
+        CreateCombatEncounterRequest,
+        SaveCombatEncounterRequest,
+    )
+
+    p = scene_case
+    stats = {"Burrower": (14, 22), "Stitch Golem": (17, 48), "Drain Stalker": (12, 9)}
+    revisions = {}
+    for number, (name, (ac, hp)) in enumerate(stats.items(), 10):
+        definition = json.loads((FIXTURES / "create-request.json").read_text())[
+            "definition"
+        ]
+        definition["identity"]["name"] = name
+        definition["defenses"]["armor_classes"][0]["value"] = ac
+        definition["vitality"]["hit_points"] = dict(
+            method="fixed", fixed_value=hp, formula=None, displayed_average=hp
+        )
+        _, _, rev = accept_test_creature(tmp_path, definition, name=name, number=number)
+        revisions[rev.statblock_id, rev.revision_id] = rev
+
+    class Producer:
+        def get_exact_revision(self, statblock_id, revision_id):
+            return revisions[statblock_id, revision_id]
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(saved, "build_statblock_v1_client", Producer)
+    sources = {
+        name: (draft, locator)
+        for name, draft, locator in saved.iter_saved_mechanics(tmp_path, world_id=WORLD)
+    }
+    assert sources.keys() == stats.keys()
+
+    def save_card(quantity, count, expected=None):
+        phrases = ["Four Burrowers", "Two Stitch Golems", quantity + " Drain Stalkers"]
+        body = f"{phrases[0]} drop from the rafters. {phrases[1]} guard the stairs and {phrases[2]} circle the pool. If the fight drags on, more might arrive. The house itself starts to shake.\n"
+        markdown = V2_SOURCE_MARKDOWN.replace(
+            "### The Gate\n", "### The Gate\n\n" + body
+        )
+        markdown += "\n<!-- dmb-playable-element:v2 kind=scene id=scene:bridge -->\n### The Gate\n\nOther foes.\n"
+        p.obj, p.rev = commit_plan(
+            str(p.obj.work_object_id),
+            markdown,
+            expected_world_id=WORLD,
+            expected_revision=p.obj.object_revision,
+        )
+        pin = dict(
+            p.body["pin"],
+            work_revision_id=p.rev.work_revision_id,
+            revision_n=p.rev.revision_n,
+            content_sha256=p.rev.content_sha256,
+        )
+        rows = []
+        for name, quote, n in zip(stats, phrases, [4, 2, count], strict=True):
+            draft, locator = sources[name]
+            start = body.index(quote)
+            rows.append(
+                dict(
+                    draft_id=draft,
+                    locator=locator,
+                    count=n,
+                    start=start,
+                    end=start + len(quote),
+                    quote=quote,
+                )
+            )
+        return roster.PrepareSceneRosterRequest(
+            operation_id=uuid4(),
+            pin=pin,
+            body_sha256=sha256(body.encode()).hexdigest(),
+            expected=expected,
+            title="Bath House",
+            rows=rows,
+        )
+
+    req = save_card("a pair of", 2)
+    sibling = create(
+        p,
+        dict(
+            p.body, pin=dict(req.pin.model_dump(mode="json"), scene_id="scene:bridge")
+        ),
+    )
+    assert sibling.status_code == 200, sibling.text
+    other = sibling.json()["encounter"]
+    other["draft"]["entities"] = [
+        dict(id="guard", name="Gate guard", order=1, hp=12, max_hp=12)
+    ]
+    guard = service.save_encounter(
+        world_id=WORLD,
+        encounter_id=other["encounter_id"],
+        request=SaveCombatEncounterRequest(expected_revision=1, draft=other["draft"]),
+    )
+    unrelated = service.create_encounter(
+        world_id=WORLD, request=CreateCombatEncounterRequest(title="Elsewhere")
+    )
+
+    def tracker(key):
+        return service.get_encounter(world_id=WORLD, encounter_id=key)
+
+    def check(result, n):
+        assert result.roster_count == 6 + n
+        record = tracker(result.encounter_id)
+        assert (
+            record.model_dump(mode="json", by_alias=True) == read(p).json()["encounter"]
+        )
+        actors = record.draft.entities
+        assert len(actors) == 6 + n
+        by_name = {a.name: a for a in actors}
+        for name, total in zip(stats, [4, 2, n], strict=True):
+            for index in range(1, total + 1):
+                actor = by_name[f"{name} {index}"]
+                assert (actor.ac, actor.hp) == stats[name]
+                assert actor.mechanics_snapshot.locator == sources[name][1]
+                assert actor.team == "enemy" and actor.init is None
+        sibling_view = p.client.get(
+            f"{p.base}/{p.obj.work_object_id}/scenes/scene:bridge?world_id={WORLD}"
+        )
+        assert sibling_view.status_code == 200, sibling_view.text
+        assert sibling_view.json()["encounter"] == guard.model_dump(
+            mode="json", by_alias=True
+        )
+        assert tracker(guard.encounter_id) == guard
+        assert tracker(unrelated.encounter_id) == unrelated
+        return record
+
+    first = prepare(req)
+    original = check(first, 2)
+    assert prepare(req) == first
+    again = prepare(followup(req, first))
+    assert again.outcome == "reused" and check(again, 2) == original
+    draft = original.draft.model_dump(mode="json")
+    draft["entities"][-1]["notes"] = "Holds the key"
+    edited = service.save_encounter(
+        world_id=WORLD,
+        encounter_id=first.encounter_id,
+        request=SaveCombatEncounterRequest(expected_revision=1, draft=draft),
+    )
+    final = prepare(
+        save_card(
+            "three",
+            3,
+            roster.ExpectedEncounter(
+                encounter_id=edited.encounter_id, revision=edited.revision
+            ),
+        )
+    )
+    assert final.encounter_id == first.encounter_id
+    updated = check(final, 3)
+    assert updated.draft.entities[:8] == edited.draft.entities
