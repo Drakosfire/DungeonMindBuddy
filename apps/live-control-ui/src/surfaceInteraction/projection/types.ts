@@ -16,6 +16,7 @@ export interface ActiveProjection {
   size: ProjectionSize;
   title: string;
   glanceOnly?: boolean;
+  retained?: {toolId: string; projection: ActiveProjection};
 }
 
 /** Neutral host navigation item (presentation only). */

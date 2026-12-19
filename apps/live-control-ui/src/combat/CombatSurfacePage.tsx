@@ -1,3 +1,5 @@
+import {AdventureToolboxAction} from '../shared/AdventureToolboxAction';
+import {RULES_LAWYER_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection} from '../rulesLookup/rulesLookupProjection';
 import {getAppLocationSnapshot,subscribeAppLocation} from '../chrome/appNavigation';
 import {readSavedConversationVariantTarget} from '../statblocks/savedStatblockLocation';
 import {useMemo,useState,useSyncExternalStore} from 'react';
@@ -21,11 +23,13 @@ export function CombatSurfacePage(){
   const encounterId=target && target!=='invalid' && target.worldId===worldId ? target.encounterId : null;
   const publication=useMemo<SurfaceInteractionPublication>(()=>({surfaceId:'combat',label:'Combat',
     identity:buildSurfaceInteractionIdentity({surfaceId:'combat',instanceParts:encounterId?[worldId,encounterId]:[worldId]}),
-    canvas:null,agentContext:null,tools:[],projections:[],projectionBindings:[]}),[worldId,encounterId]);
+    canvas:null,agentContext:null,tools:[RULES_LAWYER_TOOL],projections:[RULES_LOOKUP_PROJECTION],projectionBindings:[]}),[worldId,encounterId]);
   usePublishSurfaceInteraction(publication);
+  useRulesLookupProjection("combat", true, publication.identity.instanceKey);
   const encounterListHref=worldId ? '/combat?'+new URLSearchParams({world:worldId}) : '/combat';
   const admittedVariant=variant?.worldId===worldId&&!variant.portraitOperationId?variant:undefined;
   return <AppChrome activeRoute="combat" contextToolbarRef={setToolbar}><main className="native-combat-surface" aria-label="Combat encounters">
+    <AdventureToolboxAction />
     {worldId && handoff(worldId) && <p className="module-muted">Open or create a standard encounter, then confirm the player using ＋ Add combatant below the roster.</p>}
     {target && !encounterId && <a href={encounterListHref}>All encounters</a>}
     {target === 'invalid' ? <p role="alert">This encounter link is invalid.</p>
