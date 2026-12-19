@@ -278,7 +278,8 @@ def test_rebinding_cannot_commit_a_prepared_packet_in_its_previous_space(world):
         publication.commit_automatic_candidate(None, candidate, binding=changed, source_fence=None)
 
 
-def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path):
+@pytest.mark.parametrize("change", [{"revision_id": "next"}, {"source_epoch": 3}])
+def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path, change):
     raw = b"A keeper guarded Tideglass.\n"
     digest = sha256(raw).hexdigest()
     work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
@@ -294,8 +295,12 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_a, **_k: {("node", "keeper"): journal})
     monkeypatch.setattr(automatic, "initialize_empty_world_graph", lambda *_a, **_k: None)
     monkeypatch.setattr(automatic.native, "binding", lambda *_: {"native_world_id": "native", "binding_version": 1})
-    monkeypatch.setattr(automatic.native, "repository", lambda: None)
-    monkeypatch.setattr(automatic.native, "access_context", lambda *_: (head, None))
+    repo = SimpleNamespace(
+        get_head=lambda space: SimpleNamespace(head_revision_id=head["revision_id"]),
+        open_native_source_view=lambda space: SimpleNamespace(epoch=head["source_epoch"]),
+    )
+    monkeypatch.setattr(automatic.native, "repository", lambda: repo)
+    monkeypatch.setattr(automatic.native, "access_context", lambda *_: pytest.fail("parsed graph on poll"))
     resumed = []
 
     def validate_current_source(*_, **__):
@@ -312,7 +317,7 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
         )
     assert journal.state == "deferred"
     assert resumed == []
-    head["source_epoch"] += 1
+    head.update(change)
     assert automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True, settle_holds=True)
     assert resumed == []
     with pytest.raises(RuntimeError, match="fresh pin"):

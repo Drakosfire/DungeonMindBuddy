@@ -927,3 +927,25 @@ Use the dedicated refresh session across authorization and the separate
 repeatable-read, read-only transaction. Restore the Python row factory
 before releasing the session. Verify snapshot consistency, connection
 counts and delivery timing. No change to worker or background leases.
+
+### Check deferred publication versions without parsing the graph
+
+On #7694, 20 warm Adventure repeats in one conversation produced median /
+p95 / maximum milliseconds from Send of 582/943/1803 to preparation
+cleared, 857/1578/3360 to context, 1800/3267/4668 to usable and
+2141/4134/5068 to saved. All traces loaded. Both facts were cited in
+two sentences despite a one-sentence request. Forty calls used 161680
+input and 3760 output tokens. Price unavailable.
+
+The slowest pre-dispatch interval (1127 ms from HTTP start to Jev)
+overlapped about 1031 ms of Buddy CPU with 4% host steal. Container
+samples include concurrent work and have approximately 200 ms resolution.
+Periodic spikes continued without test sends. In a separate 55-second
+observation, ingestion run scans overlapped a burst of roughly 5.4 CPU
+seconds over ten seconds. Eight pending documents had 43 deferred
+candidates, all pinned. This correlation does not isolate reader cost.
+
+Compare current head and native source epoch directly on the existing
+journal shortcut. Keep scan cadence, explicit settlement, binding checks
+and fresh admission on version changes. Compare CPU during idle scans
+and signed-in delivery separately before attributing any tail improvement.
