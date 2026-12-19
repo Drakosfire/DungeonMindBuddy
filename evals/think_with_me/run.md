@@ -42,3 +42,33 @@ For a saved related-page claim, inspect `related-citation-reopen.json` in the pr
 For development runs with saved-page ledger credit, add `--saved-pages /private/run` to the scorecard command. Use the worker output containing `recipe.json` and `group-*` folders. Keep the original inputs and reports. The additional audit checks positive A04 and B04 credits against the saved conversation, turn, fixture revision, segment and reopened byte ranges. A04 requires both complete ledger statements and B04 requires the wheel statement. Partial quotations that cannot prove these statements need separate adjudication. Never treat the audit as a substitute for judging what Buddy actually claimed.
 
 An empty audit means there were no positive credits to inspect. This option covers saved-page citations only. Native sources need their own readbacks. The default command preserves historical reports.
+
+### Observe a GM's linked D&D roster
+
+After research admission, use the signed-in disposable World. Keep a private record
+of the candidate SHA, World, conversation, selected card pin and saved binding.
+Check the binding origin against the original saved card pin, including after edits.
+Record the GM's actual request, approvals and the card link with its visible count.
+Let the GM choose the roster and follow the link. Capture the Tracker GET separately
+and compare it to the bound encounter. Preserve failures before any intervention.
+
+With the Playwright page on Tracker, use [roster.cjs](roster.cjs) at first open,
+after reload and after opening a different encounter and returning via the same
+card. Retain each observation privately before asserting. Use the independently
+validated scene-template response as view and the expected app origin and World.
+
+```js
+const {observeRoster, checkRoster} = require('./roster.cjs');
+const observation = await observeRoster(page);
+require('node:fs').writeFileSync(privatePath, JSON.stringify(observation), {flag: 'wx', mode: 0o600});
+checkRoster(origin, world, view, observation);
+```
+
+Use a new path per observation. Keep notes and assertion output out of provider
+inputs and public reports. This checks the route, picker and displayed field values.
+It cannot establish actor identity for identical rows, the source of a click,
+lack of assistance or GM usefulness. Review the continuous interaction separately.
+Record decisions kept, corrections, external tools, handoff failures and the GM's
+own judgment in their words. Missing observations remain unknown. Keep the fixed
+[combat preparation case](../adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card)
+separate. Run synthetic controls with `node --test evals/think_with_me/roster.test.cjs`.
