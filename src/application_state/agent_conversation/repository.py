@@ -451,11 +451,11 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
         raise ApplicationStateIntegrityError("Plan event append requires a nonempty suffix")
     checkpoint = _lock_plan_checkpoint(conn, turn_id, prior["revision"], prior["attempt"], prior_count,
         start=start_checkpoint)
-    started = database_clock(conn)
     root_ack = conn.execute(
         "UPDATE agent.turn SET revision = revision + 1, updated_at = clock_timestamp() "
         "WHERE world_id=%s AND turn_id=%s AND status='running' AND revision=%s "
-        "AND attempt=%s AND claim_expires_at>clock_timestamp() RETURNING revision, updated_at",
+        "AND attempt=%s AND claim_expires_at>clock_timestamp() RETURNING revision, updated_at, "
+        "updated_at BETWEEN statement_timestamp() AND clock_timestamp()",
         (world_id, turn_id, prior["revision"], prior["attempt"]),
     ).fetchone()
     if root_ack is None:
@@ -491,10 +491,9 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
     after = _lock_plan_session_image(conn, world_id, turn_id)
-    finished = database_clock(conn)
     if (after is None or after[1:] != before[1:] or root_ack[0] != prior["revision"] + 1
             or dict(after[0]) != prior | {"revision": root_ack[0], "updated_at": root_ack[1]}
-            or not started <= root_ack[1] <= finished):
+            or root_ack[2] is not True):
         raise ApplicationStateIntegrityError("Plan event acknowledgement changed its locked storage image")
     return RetrievalCheckpointImage(after, marker_ack[3], marker_ack[5:])
 
@@ -574,7 +573,6 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
     if before is None or before[:2] != session_image[:2]:
         raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
     prior = dict(before[0])
-    started = database_clock(conn)
     # An exact marker has already proven this private prefix under the root
     # lock. Committed suffix rows are append-only. Bind the writer append to
     # the same marker, and let PostgreSQL assemble the final inline execution.
@@ -615,6 +613,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
                 "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
                 "RETURNING revision, updated_at, "
+                "updated_at BETWEEN statement_timestamp() AND clock_timestamp() AS clock_ok, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -637,6 +636,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
                 "pg_catalog.jsonb_send(jsonb_set(expected.execution, '{events}', "
                 "(expected.execution->'events') - (-1))) "
                 "RETURNING revision, updated_at, "
+                "updated_at BETWEEN statement_timestamp() AND clock_timestamp() AS clock_ok, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -654,7 +654,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
     expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
                         "graph_context_execution": bytes(ack["expected"])}
     if (after is None or dict(after[0]) != expected or after[1:] != before[1:]
-            or not started <= ack["updated_at"] <= database_clock(conn)):
+            or ack["clock_ok"] is not True):
         raise ApplicationStateIntegrityError("Plan writer settlement changed its locked storage image")
     # The writer admission already ran the full prospective execution codec.
     # The final locked image proves all other Turn fields and provenance stayed

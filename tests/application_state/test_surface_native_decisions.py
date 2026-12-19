@@ -140,6 +140,16 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
             with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed'):
                 repo._append_plan_session_events(conn, **append_fields)
         assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+        for offset in ("-1 day", "1 day"):
+            with conn.transaction(force_rollback=True):
+                conn.execute("CREATE FUNCTION pg_temp.shift_append_time() RETURNS trigger "
+                             "LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at := NEW.updated_at + "
+                             f"interval '{offset}'; RETURN NEW; END $$")
+                conn.execute("CREATE TRIGGER shift_append_time BEFORE UPDATE ON agent.turn "
+                             "FOR EACH ROW EXECUTE FUNCTION pg_temp.shift_append_time()")
+                with pytest.raises(ApplicationStateIntegrityError, match="acknowledgement changed"):
+                    repo._append_plan_session_events(conn, **append_fields)
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
         conn.rollback()
 
 

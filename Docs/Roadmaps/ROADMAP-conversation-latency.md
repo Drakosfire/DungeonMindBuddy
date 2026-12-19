@@ -790,3 +790,24 @@ have a marker and retains the existing lookup. Verify insert readback,
 locked image capture, lease fencing and interrupted opening recovery.
 Compare claim and end-to-end timings separately. Two fewer queries
 do not explain all of the observed variation.
+
+### Bound event timestamps in the write acknowledgement
+
+On #7683, 20 signed-in Adventure sends in the same long conversation
+had median/p95/max in ms from Send of 731/1685/2207 to preparation
+cleared, 966/2505/3289 to context, 2059/4468/5435 to usable and
+2625/5885/5986 to saved. All traces loaded and replies cited both facts.
+Forty calls reported 161862 input and 3760 output tokens, price unavailable.
+Claim median/p95/max was 37.5/57/83 versus 40.5/275/435 previously.
+Saved p95 worsened. These samples do not isolate the effect of the change.
+
+The slowest context sample spent 33 ms claiming but 637 ms authorizing
+the provider, including 594 ms in write readback. The next slowest spent
+606 ms starting the trace. On the slowest saved reply, prompt and reply
+capture took 677 and 498 ms. Large stalls move across operations.
+
+Replace two database clock queries per event append and writer settlement
+with the UPDATE statement start and RETURNING evaluation bounds. Preserve
+the independent locked image check, lease predicate and execution proof.
+Test rollback on backdated and future timestamps. Compare provider SQL
+SELECT counts, preparation, first answer and saved delivery separately.
