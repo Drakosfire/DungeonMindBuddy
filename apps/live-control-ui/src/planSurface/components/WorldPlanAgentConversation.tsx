@@ -1,3 +1,5 @@
+import {canonicalJson, commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
+export {commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
 import { SavedAction } from "../../agentInteraction/SavedAction";
 import { conversationSubmission, isConversationBaseline } from "../../agentInteraction/conversationAdmission";
 import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
@@ -2161,31 +2163,9 @@ function isWorldConversationHistory(value: unknown): value is WorldAgentConversa
       : typeof value.conversation_id === "string" && value.active_conversation_id === value.conversation_id);
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isRecord(value)) {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
-  }
-  const encoded = JSON.stringify(value);
-  if (encoded === undefined) throw new Error("Unsupported value in canonical JSON payload.");
-  return encoded;
-}
-
-export async function commandCanonicalDigest(value: unknown): Promise<string> {
-  const bytes = canonicalJson(value).replace(/[\u007f-\uffff]/g,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bytes));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 async function textSha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function newConversationRequestFingerprint(worldId: string, request: WorldAgentNewConversationRequestV1): Promise<string> {
-  return commandCanonicalDigest({ world_id: worldId, expected_pointer_revision: request.expected_pointer_revision,
-    expected_active_conversation_id: request.expected_active_conversation_id });
 }
 
 function commandUuid(value: unknown): value is string {
@@ -2238,27 +2218,6 @@ export async function verifiedCommandResolution(value: unknown, request: WorldCo
       || typeof receipt.recorded_at !== "string" || !Number.isFinite(Date.parse(receipt.recorded_at))) return null;
   } else return null;
   return record as unknown as WorldCommandResolutionRecordV1;
-}
-
-export async function confirmedNewConversationStatus(value: unknown, worldId: string,
-  request: WorldAgentNewConversationRequestV1): Promise<boolean> {
-  if (!hasExactKeys(value, ["schema", "world_id", "command_id", "command_kind", "expected_pointer_revision",
-    "expected_active_conversation_id", "request_fingerprint", "status", "receipt"])
-    || value.schema !== "dmb_agent_new_conversation_status_v1" || value.world_id !== worldId
-    || value.command_id !== request.command_id || value.command_kind !== "new"
-    || value.expected_pointer_revision !== request.expected_pointer_revision
-    || value.expected_active_conversation_id !== request.expected_active_conversation_id
-    || value.request_fingerprint !== await newConversationRequestFingerprint(worldId, request)
-    || value.status !== "confirmed") return false;
-  const receipt = value.receipt;
-  return hasExactKeys(receipt, ["schema", "conversation_id", "active_conversation_id", "pointer_revision", "recorded_at"])
-    && receipt.schema === "dmb_agent_new_conversation_receipt_v1"
-    && typeof receipt.conversation_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.conversation_id)
-    && receipt.conversation_id !== request.expected_active_conversation_id
-    && receipt.active_conversation_id === receipt.conversation_id
-    && Number.isSafeInteger(receipt.pointer_revision) && typeof receipt.pointer_revision === "number"
-    && receipt.pointer_revision > request.expected_pointer_revision
-    && typeof receipt.recorded_at === "string" && Number.isFinite(Date.parse(receipt.recorded_at));
 }
 
 async function isReceiptDigestBound(receipt: PlanSourceContextReceiptV1 | PlanNativeContextReceiptV1 | WorldPlanGraphContextReceiptV1 | WorldBuildGraphReceiptV1 | WorldPlayGraphContextReceiptV1 | import('../../api/types').SurfaceNativeContextReceiptV1 | import('../../api/types').BuildPendingContextReceiptV1): Promise<boolean> {

@@ -1,11 +1,15 @@
-import {useLayoutEffect, useMemo, useState, useSyncExternalStore} from "react";
+import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
+import {selectThread,type Selection} from "./conversationSelection";
+import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
 import {observeRecovery} from "./recoverySchedule";
+
+const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
 
 export type WorkspaceBinding = Readonly<{
   account:string;
@@ -30,28 +34,74 @@ type Props = {account:string; world:string; workspace:WorkspaceBinding};
 
 // The parent keys this lifetime by principal and World, never by the active editor.
 export function WorldConversationSession(props:Props) {
-  const {account, world} = props;
-  const [owner,setOwner] = useState<Session>();
+  const {account,world} = props;
+  const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
+  const [unsent,setUnsent] = useState<string[]>([]);
+  const [active,setActive] = useState<{owner:Session;selection?:Selection}>();
+  const sessions = useRef(new Set<Session>()).current;
+  function start(selection?:Selection) {
+    const owner:Session = createRecoveringConversation(account,world,
+      (a,w) => sessions.has(owner) && account === a && world === w, 60_000);
+    sessions.add(owner);
+    setActive({owner,selection});
+  }
   useLayoutEffect(() => {
-    let live = true;
-    const session = createRecoveringConversation(account,world,
-      (a,w) => live && account === a && world === w, 60_000);
-    setOwner(session);
+    start();
     return () => {
-      live = false;
-      session.dispose();
+      for (const session of sessions) session.dispose();
+      sessions.clear();
     };
   },[account,world]);
-  return owner ? <Conversation {...props} owner={owner}/> : null;
+
+  function select(next?:Selection, staged:string[] = []) {
+    if (!active) return;
+    const previous = active.owner;
+    // Unsubmitted messages have no durable identity yet. Preserve their text
+    // in this World, without sending to either side of the pointer change.
+    const held = previous.snapshot().filter(row => previous.cancel(row.key));
+    const retained = [...held.map(row => row.text),...staged.filter(Boolean)];
+    if (retained.length) setUnsent(old => [...old,...retained]);
+    // A switch retires the view. Finish observing dispatched requests against
+    // their captured thread until they settle or exhaust the recovery budget.
+    const release = () => {
+      if (previous.snapshot().some(row => row.observation !== "settled"
+          && row.observation !== "cancelled" && row.recovery !== "paused")) return;
+      unsubscribe();
+      sessions.delete(previous);
+      previous.dispose();
+    };
+    const unsubscribe = previous.subscribe(release);
+    release();
+    start(next);
+  }
+  return <>
+    {active && <Conversation key={active.selection?.key ?? "initial"} {...props} {...active}
+      drafts={drafts} select={select}/>}
+    {unsent.length > 0 && <details>
+      <summary>Unsent text from earlier conversations ({unsent.length})</summary>
+      <p>Kept in this tab until reload.</p>
+      {unsent.map((text,index) => <p key={index}>{text}</p>)}
+    </details>}
+  </>;
 }
 
-function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
+type SelectedProps = Props & {selection?:Selection;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Selection,staged?:string[])=>void};
+
+function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   const [page,setPage] = useState<ActiveConversationMessages>();
+  const [library,setLibrary] = useState(false);
+  const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
   const {origin,draftKey,draftReader} = workspace;
-  const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
+  // Typing while the destination is unknown must not mutate the prior draft.
+  const [staged,stage] = useState<Record<string,string>>({});
+  useLayoutEffect(() => {
+    if (!page || !Object.keys(staged).length) return;
+    drafts.setComposerDrafts(previous => ({...previous,...staged}));
+    stage({});
+  },[page,staged,drafts.setComposerDrafts]);
 
   useLayoutEffect(() => {
     let live = true;
@@ -65,7 +115,15 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
       const timer = setTimeout(() => abort.abort(), 10_000);
       try {
         const history = await Promise.race([
-          readActiveConversationMessages(world,undefined,abort.signal),
+          (async () => {
+            const intended = !bound && selection ? await selection.verify(abort.signal) : undefined;
+            if (abort.signal.aborted) throw abort.signal.reason;
+            const history = await readActiveConversationMessages(world,undefined,abort.signal);
+            if (intended && (intended.expected_pointer_revision !== history.pointer_revision
+                || intended.expected_active_conversation_id !== history.active_conversation_id))
+              throw new Error("Selected conversation is no longer active");
+            return history;
+          })(),
           new Promise<never>((_,reject) => abort.signal.addEventListener("abort",() => reject(abort.signal.reason),{once:true})),
         ]);
         if (!live || abort.signal.aborted) return;
@@ -73,6 +131,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
           if (!owner.bind({expected_active_conversation_id:history.active_conversation_id,
                            expected_pointer_revision:history.pointer_revision})) return;
           bound = history;
+          setUnconfirmed(false);
         } else {
           if (history.pointer_revision !== bound.pointer_revision || history.conversation_id !== bound.conversation_id)
             throw new Error("Conversation changed during recovery");
@@ -95,6 +154,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
           stop?.();
         }
       } catch {
+        if (live && selection && !bound) setUnconfirmed(true);
         if (live) stop ??= observeRecovery(read,setPaused);
       } finally {
         clearTimeout(timer);
@@ -103,7 +163,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     }
     void read();
     return () => { live = false; stop?.(); pending?.abort(); };
-  },[world,owner,attempt]);
+  },[world,owner,attempt,selection]);
 
   const transcript = useMemo(() => {
     const saved = new Map<string, {
@@ -123,7 +183,27 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
   },[page,rows]);
   const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
+  const pointer = owner.pointer();
+  const switching = !!selection && !page;
+  function choose(command?:ResumeConversationCommand) {
+    if (!pointer) return;
+    select(selectThread(world,pointer,command));
+  }
   return <section aria-label="World conversation">
+    <nav aria-label="Conversation controls">
+      <button type="button" disabled={!pointer} onClick={() => choose()}>New conversation</button>
+      <button type="button" onClick={() => setLibrary(true)}>Saved conversations</button>
+    </nav>
+    {library && <Suspense fallback={<span role="status">Loading conversations…</span>}>
+      <Library worldId={world} onClose={() => setLibrary(false)}
+        pointer={pointer && {revision:pointer.expected_pointer_revision,activeId:pointer.expected_active_conversation_id}}
+        continueDisabledReason={!pointer ? "Checking the current conversation." : null}
+        onContinue={async command => choose(command)}/>
+    </Suspense>}
+    {switching && <span role="status">{unconfirmed
+      ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
+      : "Opening conversation…"}</span>}
+    {switching && unconfirmed && <button type="button" onClick={() => select(undefined,Object.values(staged))}>Show active conversation</button>}
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
@@ -144,7 +224,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
-      observedReply={observedReply} text={drafts.composerDrafts[draftKey] ?? ""}
-      setText={value => drafts.setComposerDrafts(previous => ({...previous,[draftKey]:value}))}/>
+      observedReply={observedReply} text={staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? ""}
+      setText={value => (switching ? stage : drafts.setComposerDrafts)(previous => ({...previous,[draftKey]:value}))}/>
   </section>;
 }

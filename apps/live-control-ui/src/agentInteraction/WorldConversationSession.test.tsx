@@ -4,11 +4,13 @@ import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
 import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
-import {apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
+import {newConversationRequestFingerprint} from "./conversationSelection";
+import {getWorldAgentNewConversationStatus,postWorldAgentNewConversation,apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
 import {postSavedDiscussion} from "../api/worldTurnApi";
 
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
+  postWorldAgentNewConversation:vi.fn(),getWorldAgentNewConversationStatus:vi.fn(),
   apiFetch:vi.fn(), authenticatedApiFetch:vi.fn(), getWorldTurnOutcome:vi.fn(),
 }));
 vi.mock("../api/worldTurnApi",() => ({postSavedDiscussion:vi.fn()}));
@@ -27,6 +29,7 @@ const initial = {account:"local",world,origin:{surface:"build",instance:"page"},
 
 function response(request:DiscussionRequest, sequence:number) {
   const {turn_id:key, surface, message} = request;
+  const id = request.conversation_baseline.expected_active_conversation_id ?? page.conversation_id;
   const turn = crypto.randomUUID();
   const answer = "Answer " + sequence;
   return {turn_id:key,client_thread_id:key,owner_scope:{owner_id:world},surface,
@@ -268,3 +271,195 @@ it.each([["failed","Buddy couldn’t finish this reply."],["interrupted","Buddy�
     expect(screen.getByText(copy)).toBeVisible();
     expect(screen.getAllByText("Where does it land?")).toHaveLength(1);
   });
+
+const nextId = "f17a2207-01bb-4c8b-baa8-82082e69a90d";
+const nextPage = {...page,conversation_id:nextId,active_conversation_id:nextId,pointer_revision:4};
+const created = {schema:"dmb_agent_new_conversation_response_v1",world_id:world,conversation_id:nextId,
+  active_conversation_id:nextId,pointer_revision:4} as const;
+const create = vi.mocked(postWorldAgentNewConversation);
+const status = vi.mocked(getWorldAgentNewConversationStatus);
+async function ready() {
+  const button = screen.getByRole("button",{name:"New conversation"});
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
+it.each(["plan","atlas"] as const)("queues intake during New conversation on %s until the intended pointer is verified",async surface => {
+  let accept!:()=>void;
+  create.mockImplementation(() => new Promise(resolve => {accept = () => resolve(created);}));
+  const view = render(host(surface === "plan" ? surface : registerWorkspace("local",world,"atlas")));
+  fireEvent.click(await ready());
+  send("A lighthouse disappears.",true);
+  view.rerender(host("play"));
+  send("Give me two witnesses.");
+  expect(post).not.toHaveBeenCalled();
+  history.mockImplementation(async () => payload(nextPage));
+  await act(async () => accept());
+  await screen.findByText("Answer 2");
+  expect(create).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledTimes(2);
+  for (const [request] of post.mock.calls)
+    expect(request.conversation_baseline).toMatchObject({expected_active_conversation_id:nextId,expected_pointer_revision:4});
+  expect(post.mock.calls[0][0].surface.surface_id).toBe(surface === "plan" ? "plan" : "workspace");
+  expect(post.mock.calls[1][0].surface.surface_id).toBe("play");
+});
+
+it("checks a lost creation acknowledgment without creating a second conversation",async () => {
+  create.mockRejectedValue(new Error("lost"));
+  status.mockImplementation(async (_,request) => ({
+    schema:"dmb_agent_new_conversation_status_v1",world_id:world,command_kind:"new",
+    command_id:request.command_id,expected_pointer_revision:3,expected_active_conversation_id:id,
+    request_fingerprint:await newConversationRequestFingerprint(world,request),status:"confirmed",
+    receipt:{schema:"dmb_agent_new_conversation_receipt_v1",conversation_id:nextId,active_conversation_id:nextId,
+      pointer_revision:4,recorded_at:"2026-12-19T00:00:00Z"},
+  }));
+  render(host("build"));
+  const button = await ready();
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(button);
+  send("Will they remember?");
+  await screen.findByText("Answer 1");
+  expect(create).toHaveBeenCalledOnce();
+  expect(status).toHaveBeenCalledWith(world,create.mock.calls[0][1]);
+  expect(post.mock.calls[0][0].conversation_baseline.expected_active_conversation_id).toBe(nextId);
+});
+
+it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
+  "does not send to a competing selection or silently retarget after a refresh %j",async mismatch => {
+    create.mockResolvedValue(created);
+    render(host("plan"));
+    const button = await ready();
+    history.mockImplementation(async () => payload({...nextPage,...mismatch}));
+    fireEvent.click(button);
+    send("Keep this here.");
+    await screen.findByText(/couldn’t confirm the switch/);
+    send("Still here?",true);
+    await act(async () => {fireEvent.focus(window);});
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText("Keep this here.")).toBeVisible();
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+it("continues a saved thread through the mounted library even if its switch response is lost",async () => {
+  const prototype = HTMLDialogElement.prototype;
+  const previous = Object.getOwnPropertyDescriptor(prototype,"showModal");
+  Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+  try {
+    const item = saved("completed","It landed at sea.");
+    const {turn_id,sequence,status,user_text,assistant_text} = item;
+    let reopened = false;
+    const switches:unknown[] = [];
+    history.mockImplementation(async (url,init) => {
+      const path = String(url);
+      if (path.includes("/active/messages")) return payload(reopened ? {...nextPage,messages:[item]} : page);
+      if (path.includes("/resume")) {
+        switches.push(JSON.parse(String(init?.body)));
+        reopened = true;
+        throw new Error("ack lost");
+      }
+      if (path.includes("/messages?")) return payload({schema:"dmb_conversation_messages_v1",
+        world_id:world,conversation_id:nextId,next_before_sequence:null,
+        messages:[{turn_id,sequence,status,user_text,assistant_text}]});
+      return payload({schema:"dmb_conversation_library_v1",world_id:world,status:"recent",next_before:null,
+        items:[{conversation_id:nextId,world_id:world,title:"Sea tower",status:"archived",name_revision:0,
+          turn_count:1,created_at:"2026-12-01T00:00:00Z",updated_at:"2026-12-01T00:00:00Z"}]});
+    });
+    post.mockImplementationOnce(async r => response(r,2));
+    render(host(registerWorkspace("local",world,"atlas")));
+    await ready();
+    fireEvent.click(screen.getByRole("button",{name:"Saved conversations"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Continue conversation"},{timeout:4000}));
+    send("Who saw it?");
+    await screen.findByText("Answer 2");
+    expect(screen.getByText("It landed at sea.")).toBeVisible();
+    expect(switches).toEqual([expect.objectContaining({conversation_id:nextId,
+      expected_pointer_revision:3,expected_active_conversation_id:id})]);
+    expect(post.mock.calls[0][0].conversation_baseline.expected_active_conversation_id).toBe(nextId);
+  } finally {
+    cleanup();
+    if (previous) Object.defineProperty(prototype,"showModal",previous);
+    else Reflect.deleteProperty(prototype,"showModal");
+  }
+});
+
+it("keeps an earlier reply with its original thread during a switch",async () => {
+  let finish!:()=>void;
+  post.mockImplementationOnce(r => new Promise(resolve => {finish = () => resolve(response(r,1));}));
+  create.mockResolvedValue(created);
+  const view = render(host("build"));
+  send("First thread.");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(await ready());
+  send("New thread.",true);
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls[0][1].aborted).toBe(false);
+  await act(async () => finish());
+  expect(screen.queryByText("Answer 1")).toBeNull();
+  expect(screen.queryByText("First thread.")).toBeNull();
+  expect(screen.getByText("New thread.")).toBeVisible();
+  expect(post.mock.calls.map(([r]) => r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
+  view.unmount();
+});
+
+it("an earlier unanswered lookup cannot veto New conversation",async () => {
+  post.mockRejectedValueOnce(new Error("lost"));
+  vi.mocked(getWorldTurnOutcome).mockRejectedValue(new Error("offline"));
+  create.mockResolvedValue(created);
+  render(host("play"));
+  send("Old question.");
+  await screen.findByRole("button",{name:"Check reply"});
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(await ready());
+  send("Fresh question.");
+  await screen.findByText("Answer 2");
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Old question.")).toBeNull();
+});
+
+it("retains a queued follow-up locally instead of vetoing a thread change",async () => {
+  post.mockImplementationOnce(() => new Promise(()=>{}));
+  create.mockResolvedValue(created);
+  render(host("play"));
+  send("Waiting for this.");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  send("Intended for the old thread.");
+  history.mockImplementation(async () => payload(nextPage));
+  fireEvent.click(await ready());
+  send("Fresh question.");
+  await screen.findByText("Answer 2");
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getByText("Intended for the old thread.")).toBeVisible();
+  expect(post.mock.calls.map(([r])=>r.message)).toEqual(["Waiting for this.","Fresh question."]);
+});
+
+it("keeps unsent text in memory through a verified switch when storage fails",async () => {
+  const denied = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("denied");});
+  try {
+    create.mockResolvedValue(created);
+    render(host("plan"));
+    const button = await ready();
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:"Still drafting."}});
+    history.mockImplementation(async () => payload(nextPage));
+    fireEvent.click(button);
+    await ready();
+    expect(screen.getByRole("textbox")).toHaveValue("Still drafting.");
+  } finally {denied.mockRestore();}
+});
+
+it("never imports a failed switch's messages or draft into the active composer",async () => {
+  create.mockRejectedValue(new Error("lost"));
+  status.mockRejectedValue(new Error("missing"));
+  render(host("build"));
+  fireEvent.click(await ready());
+  send("For the new thread.");
+  fireEvent.change(screen.getByRole("textbox"),{target:{value:"Not for the previous thread."}});
+  fireEvent.click(await screen.findByText("Show active conversation"));
+  await ready();
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getByText("For the new thread.")).toBeVisible();
+  expect(screen.getByText("Not for the previous thread.")).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
