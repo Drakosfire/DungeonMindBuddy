@@ -3354,7 +3354,7 @@ export function WorldPlanAgentConversation({
     const observesCommit = () => attached && node.isConnected && replyTiming.current === timing && surfaceVisibleRef.current;
     requestAnimationFrame(() => {
       if (!observesCommit()) return;
-      const renderedAt = performance.now();
+      const renderedAt = timing.sampleSavedFrame(node, turn, conversationId, matched);
       const record = () => {
         if (!observesCommit() || !timing.matchesSaved(turn, conversationId)) return;
         if (completed) {
@@ -3366,7 +3366,8 @@ export function WorldPlanAgentConversation({
             setError(current => current === failure ? null : current);
           }
         }
-        timing.mark(phase, renderedAt, turn.turn_id);
+        if (completed) timing.markSaved(renderedAt, turn.turn_id, conversationId);
+        else timing.mark(phase, renderedAt, turn.turn_id);
       };
       if (matched) record();
       else void awaitingKey?.then(record);

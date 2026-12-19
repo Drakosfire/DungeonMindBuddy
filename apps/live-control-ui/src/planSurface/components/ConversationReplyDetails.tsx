@@ -1,5 +1,5 @@
 import './BuddyEvidence.css';
-import type { BrowserHistoryStep, BrowserReplyPhase, BrowserReplyTiming, BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
+import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
@@ -59,19 +59,21 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   conversationId: string | null;
 }) {
   const tab = useContext(TraceTabContext);
-  if (!open || tab !== 'diagnostics' || !timing?.matchesSaved(turn, conversationId)) return null;
-  const elapsed = timing.elapsedFromSend();
+  if (!open || tab !== 'diagnostics') return null;
+  const live = timing?.matchesSaved(turn, conversationId) ? timing : null;
+  const elapsed = live ? live.elapsedFromSend() : turn.lifecycle_status === "completed"
+    ? BrowserReplyTiming.completedMarks(turn.provenance.surface_id, conversationId, turn.turn_id) : null;
   if (!elapsed) return null;
-  const sendIntervals = timing.sendIntervals();
+  const sendIntervals = live?.sendIntervals() ?? [];
   const hasSendReceipt = sendIntervals.some(interval => interval.serverRequestId !== undefined);
-  const delivery = timing.historyDelivery();
-  const recoveryStartup = timing.recoveryStartup();
+  const delivery = live?.historyDelivery();
+  const recoveryStartup = live?.recoveryStartup();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
-    <p>{timing.recovered
+    <p>{!live ? "Elapsed from Send in this tab before reload." : live.recovered
       ? "Elapsed from the original Send across this reload."
       : "Elapsed from the Send handler on this browser."} Render marks observe the reply DOM before paint.</p>
-    {timing.priorPageExitMs !== null && <p>Previous page exited {timing.priorPageExitMs.toFixed(1)} ms from Send.</p>}
+    {live && live.priorPageExitMs !== null && <p>Previous page exited {live.priorPageExitMs.toFixed(1)} ms from Send.</p>}
     <dl>{elapsed.map(({phase, elapsedMs}) => <div key={phase}>
       <dt>{browserPhaseLabels[phase]}</dt>
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>

@@ -1082,3 +1082,28 @@ The older test_turn_service_plan_harness_delivers_and_replays_without_another_ca
 fixture fails before dispatch on unchanged main and this branch because
 it submits a retired Plan contract. Use the current shared guidance
 admission and replay fixture. Keep the retired contract closed.
+
+### Preserve completed browser timing across reload
+
+On #7701 five signed-in Adventure sends cleared preparation at
+992/528/564/529/517 ms, reached context at 1604/970/845/866/811,
+usable at 3635/2300/1831/1933/1601 and saved at 3986/2635/2153/2300/1900.
+Owner resolution to reconciliation fell below 1 ms on first use. Routing
+import measured only 20.8 ms, so the entire prior 360 ms cannot be
+attributed to it. First trace start to Jev dispatch fell from 755 to 439 ms.
+Both facts were cited in all five answers, split across two sentences
+despite the single-sentence request. Five jev-1.14.0 calls used 22200
+input (cache unknown) and 680 output tokens. Five gpt-6-luna calls
+used 18205 cached and 15 uncached input and 260 output. Price unavailable.
+
+Reload preserved provider details but lost browser phases. On pagehide
+retain only elapsed marks and correlation IDs for the latest completed
+timing per surface in tab storage. Require matching conversation and turn.
+Check identical marks after reload. For delayed key matching keep the first
+frame of the same row and answer while still requiring exact correlation.
+
+Two signed-in current-page Build questions on #7701 cleared preparation
+at 903.5/605.4 ms, reached context at 4990.3/3855.2, usable at
+6769/5501.3 and saved at 8000.3/7585.5. Both answered correctly but
+only the first exposed the document source. Inspect the four and three
+Jev calls respectively before choosing which retrieval work to remove.
