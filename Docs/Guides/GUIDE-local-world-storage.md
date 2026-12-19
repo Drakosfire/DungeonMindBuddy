@@ -177,3 +177,14 @@ together before writing. A session materialization copies the source into a
 new encounter. The saved session receipt records initialization details and
 a template pin. Full saved mechanics in the preview are read-only.
 Encounters without PDF sources need no additional database reads.
+
+### World library impact
+
+Use `world_library_impact` only after hosted authentication. The catalog
+guard checks the owner, admission, exclusive active binding and guest
+dependencies before a single SQL snapshot counts retained World content.
+Versions include all three work kinds. Archived conversations count too.
+Campaign-only work has no World owner and is outside these counts.
+This display summary excludes native graph objects, files, and indirect
+dependencies. Never use equal counts as a confirmation token or as proof
+that a World is empty. Recheck exact identities and versions at commit.

@@ -745,3 +745,53 @@ def test_catalog_identity_after_purge_cleanup(application_state_dsn, target):
                 service.save_world(candidate, expected_revision=0)
         else:
             assert service.save_world(candidate, expected_revision=0).revision == 1
+
+
+def test_world_library_impact_scopes_retained_content(application_state_dsn):
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.world_catalog.purge import WorldLibraryImpact, world_library_impact
+
+    world = _catalog().records[-1].model_copy(update={"access_grants": []})
+    service.save_world(world, expected_revision=0)
+    keys = dict(actor_subject="subject:owner", world_id="reviewed")
+    with pytest.raises(ApplicationStateNotFoundError):
+        world_library_impact(actor_subject="subject:other", world_id="reviewed")
+    assert world_library_impact(**keys) == WorldLibraryImpact(0, 0, 0, 0, 0, 0, 0, 0)
+    from uuid import uuid4
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.combat_encounters.service import create_encounter
+    from application_state.combat_encounters.types import CreateCombatEncounterRequest
+    from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn
+    from tests.application_state.test_play_runtime_world_runs_postgres import _create_world_run, _create_world_runbook
+
+    # Distinct counts detect transposed fields. Mirror every category in a second World.
+    for scope in ("reviewed", "other"):
+        _accepted_execution_turn(AgentConversationService(), scope)
+        for _ in range(3):
+            _create_world_run(world_id=scope, run_id=str(uuid4()))
+        _create_world_runbook(scope)
+        for index in range(7):
+            create_encounter(world_id=scope, request=CreateCombatEncounterRequest(
+                title=f"Encounter {index}", campaign_id=scope, session=index + 1,
+            ))
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("""
+                INSERT INTO agent.conversation
+                  (conversation_id, world_id, status, revision, next_turn_sequence, created_at, updated_at, archived_at)
+                VALUES (gen_random_uuid(), %s, 'archived', 1, 1, now(), now(), now())
+            """, (scope,))
+            conn.execute("""
+                INSERT INTO content.work_object
+                  (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                SELECT gen_random_uuid(), kind, %s, kind || n, 'active', 1, now(), now()
+                FROM (VALUES ('plan',6), ('worldbuilding_source',5)) AS items(kind,total)
+                CROSS JOIN LATERAL generate_series(1,total) n
+            """, (scope,))
+            conn.execute("""
+                INSERT INTO content.work_revision
+                  (work_revision_id, work_object_id, world_id, revision_n, markdown, content_sha256, created_at)
+                SELECT gen_random_uuid(), work_object_id, world_id, n, 'body', repeat('a',64), now()
+                FROM content.work_object CROSS JOIN generate_series(1,2) n
+                WHERE world_id=%s AND kind='plan'
+            """, (scope,))
+    assert world_library_impact(**keys) == WorldLibraryImpact(5, 6, 4, 16, 3, 7, 2, 1)

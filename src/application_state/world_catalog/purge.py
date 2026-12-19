@@ -122,3 +122,35 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
     if releases or receipts or pointers:
         raise GuestReleaseConflict(releases, revoked, assets, receipts, pointers)
     return PurgeBinding(actor, world, space, owner[0], version)
+
+
+@dataclass(frozen=True)
+class WorldLibraryImpact:
+    """Display counts only. Equal counts cannot prove identical contents."""
+
+    pages: int
+    adventures: int
+    runbooks: int
+    saved_versions: int
+    sessions: int
+    encounters: int
+    conversations: int
+    turns: int
+
+
+def world_library_impact(*, actor_subject: str, world_id: str) -> WorldLibraryImpact:
+    """Count retained APP content in a single snapshot after checking ownership."""
+    with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+        row = conn.execute(
+            """SELECT count(*) FILTER (WHERE kind='worldbuilding_source'),
+                      count(*) FILTER (WHERE kind='plan'),
+                      count(*) FILTER (WHERE kind='runbook'),
+                      (SELECT count(*) FROM content.work_revision WHERE world_id=%(world)s),
+                      (SELECT count(*) FROM play.run WHERE world_id=%(world)s),
+                      (SELECT count(*) FROM combat.encounter WHERE world_id=%(world)s),
+                      (SELECT count(*) FROM agent.conversation WHERE world_id=%(world)s),
+                      (SELECT count(*) FROM agent.turn WHERE world_id=%(world)s)
+               FROM content.work_object WHERE world_id=%(world)s""",
+            {"world": binding.managed_world_id},
+        ).fetchone()
+        return WorldLibraryImpact(*row)
