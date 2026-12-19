@@ -1,0 +1,198 @@
+import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from "../api/types";
+
+type Baseline = WorldConversationSubmission["conversation_baseline"];
+export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" | "expected_pointer_revision">>;
+export type Origin = Readonly<{surface: "build" | "plan" | "play"; instance: string}>;
+export type Message = Readonly<{
+  key: string;
+  text: string;
+  origin: Origin;
+  observedReply: string | null;
+}>;
+export type SavedReply = Readonly<{
+  world: string;
+  conversation: string;
+  key: string;
+  turn: string;
+  sequence: number;
+  revision: number;
+  status: AgentConversationTurnLifecycleV1;
+  origin: Origin;
+  text: string;
+  answer: string | null;
+}>;
+export type Row = Readonly<Message & {
+  observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
+  saved?: SavedReply;
+  preview?: string;
+}>;
+export type Delivery = Readonly<{
+  account: string;
+  world: string;
+  message: Message;
+  baseline: Readonly<Baseline>;
+}>;
+export type Submit = (delivery: Delivery, signal: AbortSignal, preview: (text: string) => void) => Promise<SavedReply>;
+
+// randomUUID is unavailable in some local HTTP workspaces.
+function clientKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+function terminal(status: SavedReply["status"]) {
+  return status === "completed" || status === "failed" || status === "interrupted";
+}
+
+/**
+ * One owner per authenticated World and intended thread. Surface switches keep
+ * the owner. A different thread gets a different owner, even before binding.
+ * Only the transport adapter handles raw server data, storage and capabilities.
+ */
+export function createConversation(
+  account: string, world: string, submit: Submit, timeoutMs: number,
+) {
+  if (!account || !world || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)
+    throw new Error("Invalid conversation scope or deadline.");
+  let thread: Thread | undefined;
+  let rows: readonly Row[] = [];
+  let disposed = false;
+  let active: {key: string; abort: AbortController; timer: ReturnType<typeof setTimeout>} | undefined;
+  const listeners = new Set<() => void>();
+  const deadlines = new Map<string, ReturnType<typeof setTimeout>>();
+  const publish = (next: readonly Row[]) => {
+    rows = next;
+    listeners.forEach(listener => listener());
+  };
+  function replace(row: Row) {
+    publish(rows.map(old => old.key === row.key ? row : old));
+  }
+  function clearDeadline(key: string) {
+    clearTimeout(deadlines.get(key));
+    deadlines.delete(key);
+  }
+  function release(key: string) {
+    if (active?.key !== key) return;
+    const attempt = active;
+    active = undefined;
+    clearTimeout(attempt.timer);
+    attempt.abort.abort();
+  }
+
+  // Both exact lookup and the terminal response use this path. A verified
+  // late outcome can settle an uncertain row but cannot change another row.
+  function reconcile(reply: SavedReply) {
+    if (disposed || !thread || reply.world !== world) return false;
+    const row = rows.find(item => item.key === reply.key);
+    if (!row || !["sending", "checking", "uncertain"].includes(row.observation)
+        || reply.text !== row.text || reply.origin.surface !== row.origin.surface
+        || reply.origin.instance !== row.origin.instance
+        || !reply.conversation || !reply.turn
+        || (thread.expected_active_conversation_id !== null
+          && thread.expected_active_conversation_id !== reply.conversation)
+        || !Number.isSafeInteger(reply.sequence) || reply.sequence < 1
+        || !Number.isSafeInteger(reply.revision) || reply.revision < 1
+        || (row.saved && (row.saved.turn !== reply.turn || row.saved.sequence !== reply.sequence
+          || row.saved.revision > reply.revision))
+        || rows.some(item => item.key !== row.key && item.saved
+          && (item.saved.turn === reply.turn || item.saved.sequence === reply.sequence))) return false;
+    if (thread.expected_active_conversation_id === null) {
+      thread = {expected_active_conversation_id:reply.conversation,
+        expected_pointer_revision:thread.expected_pointer_revision + 1};
+    }
+    const done = terminal(reply.status);
+    const observing = active?.key === row.key;
+    replace({...row, saved:{...reply, origin:row.origin},
+      observation:done ? "settled" : observing ? "checking" : "uncertain",
+      preview:done ? undefined : row.preview});
+    if (done) release(row.key);
+    if (!active) queueMicrotask(pump);
+    return true;
+  }
+
+  function uncertain(key: string) {
+    if (disposed || active?.key !== key) return;
+    const row = rows.find(item => item.key === key)!;
+    replace({...row, observation:"uncertain"});
+    release(key);
+    // A lost first response cannot authorize creating another thread.
+    if (thread?.expected_active_conversation_id) queueMicrotask(pump);
+  }
+
+  async function pump() {
+    if (disposed || active || !thread) return;
+    if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain")) return;
+    const row = rows.find(item => item.observation === "queued" || item.observation === "held");
+    if (!row) return;
+    const {key, origin, text, observedReply} = row;
+    clearDeadline(key);
+    const abort = new AbortController();
+    active = {key, abort, timer:setTimeout(() => uncertain(key), timeoutMs)};
+    const baseline = {...thread, observed_reply_id:thread.expected_active_conversation_id ? observedReply : null};
+    replace({...row, observation:"sending"});
+    if (disposed || active?.key !== key) return;
+    try {
+      const reply = await submit({account, world, message:{key, origin, text, observedReply}, baseline},
+        abort.signal, preview => {
+          if (disposed || active?.key !== key) return;
+          const current = rows.find(item => item.key === key)!;
+          replace({...current, preview});
+        });
+      if (reply.key !== key || !reconcile(reply)) uncertain(key);
+    } catch {
+      uncertain(key);
+    }
+  }
+
+  return {
+    snapshot: () => rows,
+    subscribe(listener: () => void) {
+      if (!disposed) listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    // Bind only the initial verified pointer. A refresh cannot redirect a
+    // submitted message. Replace this owner when the intended thread changes.
+    bind(initial: Thread) {
+      if (disposed || thread || !Number.isSafeInteger(initial.expected_pointer_revision)
+          || initial.expected_pointer_revision < 0 || initial.expected_active_conversation_id === "") return false;
+      thread = {expected_active_conversation_id:initial.expected_active_conversation_id,
+        expected_pointer_revision:initial.expected_pointer_revision};
+      queueMicrotask(pump);
+      return true;
+    },
+    accept(text: string, origin: Origin, observedReply: string | null = null) {
+      if (disposed || !text.trim()) return null;
+      const key = clientKey();
+      const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued"};
+      deadlines.set(key, setTimeout(() => {
+        deadlines.delete(key);
+        if (!disposed && rows.find(item => item.key === key)?.observation === "queued")
+          replace({...row, observation:"held"});
+      }, timeoutMs));
+      publish([...rows, row]);
+      queueMicrotask(pump);
+      return key;
+    },
+    cancel(key: string) {
+      const row = rows.find(item => item.key === key);
+      if (!row || (row.observation !== "queued" && row.observation !== "held")) return false;
+      clearDeadline(key);
+      replace({...row, observation:"cancelled"});
+      return true;
+    },
+    reconcile,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (active) release(active.key);
+      deadlines.forEach(timer => clearTimeout(timer));
+      deadlines.clear();
+      publish([]);
+      listeners.clear();
+    },
+  };
+}
