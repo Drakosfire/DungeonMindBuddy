@@ -122,13 +122,12 @@ page was unchanged. See [continuity evidence](../Roadmaps/ROADMAP-world-first-au
 
 ### World questions with an open page
 
-On Build and Adventure, a clear lore question such as “Who lives in
-Mirathorn?” or “What do we know about the herald? Cite the session
-evidence.” uses the same World request with work state `none` on a saved
-editor. Skip document snapshots, placement and revision preparation.
-Keep explicit attachments, selected cards, corrections, page questions,
-mixed requests and ambiguous follow-ups with their existing owner. Play
-retains Run context. All routes share the active-turn exclusion.
+Keep the saved document identity independent of the words in the question.
+The browser must not classify World questions by their first words, pronouns
+or topic. A clean Adventure can supply its verified revision and selected
+card when editing is unavailable. Explicit discussion of that revision
+needs no placement. Keep draft and write validation separate. Play retains
+Run context. All routes share the active-turn exclusion.
 
 ### World questions without a page
 

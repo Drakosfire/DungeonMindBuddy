@@ -1,4 +1,4 @@
-import {asksWorldOnly, prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
+import {prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries, pendingTurnSlotLock} from './pendingTurnSlot';
 import {warmIdleConversation, changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -4668,21 +4668,36 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps document questions and mixed edits on the saved path", () => {
-    for (const text of ["Where is it?", "Tell me about him", "What does this page say about session one?", "Where is the selected passage?",
-      "Who lives in the city? Add a section to my draft.", "What happened here last session?"]) {
-      expect(asksWorldOnly(text)).toBe(false);
-    }
-  });
+  it.each(["Where is Greyford?", "Who is the mayor of Greyford?", "Tell me about him.", "What happens in this scene?"])(
+    "asks about saved Adventure without a writable editor: %s", async message => {
+      const bridge = {canCaptureAuthoring: () => false, capture:vi.fn(), sealAuthoring:vi.fn(),
+        freezeComposedAuthoring:vi.fn(), apply:vi.fn(), restoreSelection:vi.fn()};
+      vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce(() => new Promise(() => {}));
+      render(<Harness initial="plan" editBridge={bridge} />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      await screen.findByText("Original Plan answer");
+      fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target:{value:message}});
+      fireEvent.click(screen.getByRole("button", {name:"Send message"}));
+      await waitFor(() => expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+      const request = vi.mocked(postWorldPlanAgentTurn).mock.calls[0][0];
+      expect(request).toMatchObject({message, primary_work:{kind:"plan",expected_revision:7}});
+      expect(request).not.toHaveProperty("plan_authoring_capture");
+      expect(request).not.toHaveProperty("plan_placement_catalog");
+      expect(bridge.freezeComposedAuthoring).not.toHaveBeenCalled();
+      expect(bridge.capture).not.toHaveBeenCalled();
+      expect(bridge.apply).not.toHaveBeenCalled();
+    });
 
-  it.each([["build",false],["plan",false],["build",true],["plan",true]] as const)(
-    "sends a World question from %s (saved %s) without editor work", async (initial, saved) => {
+  it.each(["build","plan"] as const)(
+    "sends a World question from blank %s without editor work", async initial => {
+    const prior = {...turn("plan", 1, "Original Plan answer"), turn_id: "11111111-1111-4111-8111-222222222222"};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
     vi.mocked(postWorldQuestion).mockImplementationOnce(() => new Promise(() => {}));
     const bridge = retryBridge();
     const plan = {capture:vi.fn(), sealAuthoring:vi.fn(), freezeComposedAuthoring:vi.fn(),
       apply:vi.fn(), restoreSelection:vi.fn()};
-    render(<Harness initial={initial} admitted={saved} blank={!saved} buildBridge={bridge} editBridge={plan} />);
-    const question = saved ? "What do we know about Mirathorn? Cite the session evidence." : "Who lives in Mirathorn?";
+    render(<Harness initial={initial} admitted={false} blank buildBridge={bridge} editBridge={plan} />);
+    const question = "Who lives in Mirathorn?";
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const box = await screen.findByLabelText("Message DungeonBuddy");
     await screen.findByText("Original Plan answer");
@@ -4693,7 +4708,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
     await waitFor(() => expect(postWorldQuestion).toHaveBeenCalledTimes(1));
     const request = vi.mocked(postWorldQuestion).mock.calls[0]![0];
-    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:saved ? "none" : "new_unsaved",
+    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:"new_unsaved",
       owner_scope:{world_id:WORLD},message:question,graph_request:{mode:"world",world_id:WORLD}});
     expect(request.surface.instance_id).toBe(request.turn_id);
     expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);

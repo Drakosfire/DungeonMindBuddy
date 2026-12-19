@@ -1064,6 +1064,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const authoringReconcileRef=useRef<NonNullable<WorldPlanEditBridge['reconcileAuthoring']>>(async()=>{throw new Error('Plan recovery owner unavailable');});
   const authoringAckRef=useRef<(application:PlanReviewApplication, isRecoveryCurrent?:()=>boolean)=>Promise<void>>(async()=>{throw new Error('Plan Save receipt owner unavailable');});
   const worldPlanEditBridge = useMemo<WorldPlanEditBridge>(() => ({
+    canCaptureAuthoring: () => {
+      const composed = worldEditStateGetterRef.current(undefined, true);
+      const state = composed.composedAuthoring ? composed : worldEditStateGetterRef.current();
+      return state.canEdit && !!state.editor && !state.editor.isDestroyed;
+    },
     freezeComposedAuthoring: async () => {
       const current = worldEditStateGetterRef.current(undefined, true);
       return current.composedAuthoring

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+Exercise the same saved Adventure with a place question, a paraphrase, a pronoun follow-up and a scene question. With editing unavailable, verify one Plan dispatch against the same revision and no edit capture. Check explicit changes separately.
+
 **Source-free Adventure append.** [Verify placement and replay](../tests/test_plan_jev_authoring.py) with conversation-only intent, no offered reads and an explicit finish vote. Expect two controller calls, one writer, one unapplied proposal and no calls on replay. Keep mixed Rules retrieval independent.
 
 For an instruction to change the scene and ask if unclear, verify the placement check runs. Require a focused question for unresolved placement. When placement is clear but the author reserves wording, require clarification without an edit reservation. Verify a wording-only reply can produce a suggestion. Advice alone stays in chat. Verify no automatic page save.

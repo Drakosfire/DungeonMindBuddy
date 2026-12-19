@@ -5,7 +5,7 @@ import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnD
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
 import {conversationAccount} from "../../agentInteraction/workingTarget";
-import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
+import {prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useConversationRecovery} from "../../agentInteraction/useConversationRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -5035,12 +5035,16 @@ export function WorldPlanAgentConversation({
 
     try {
       const guestDiscussion = guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1";
-      const workingContextReady = useWorldGraphForAsk && !guestDiscussion
-        && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
+      // A readable saved revision has no dependency on a writable editor.
+      // Never downgrade an explicit edit, a continuation or an unsaved draft.
+      const needsTarget = planOperation === "write_current_page" || !!replyId;
+      const captureAuthoring = useWorldGraphForAsk && !guestDiscussion && (needsTarget || savedDirty
+        || (planOperation !== "discuss" && editBridge?.canCaptureAuthoring?.() !== false));
+      const workingContextReady = captureAuthoring && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
         ? timing?.startSendWork("working-context") : undefined;
-      const frozenComposed = useWorldGraphForAsk && !guestDiscussion ? await editBridge?.freezeComposedAuthoring?.() : null;
+      const frozenComposed = captureAuthoring ? await editBridge?.freezeComposedAuthoring?.() : null;
       let frozenTarget: CapturedWorldPlanEditTarget | null = null;
-      if (useWorldGraphForAsk && !guestDiscussion && editBridge?.sealAuthoring && !frozenComposed) {
+      if (captureAuthoring && editBridge?.sealAuthoring && !frozenComposed) {
         try {
           frozenTarget = await editBridge.capture();
         } catch (error) {
@@ -5076,7 +5080,7 @@ export function WorldPlanAgentConversation({
         documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
       );
       const submission = conversationSubmission(pointerSnapshot, displayHistory);
-      if(useWorldGraphForAsk && editBridge?.sealAuthoring && !pointerSnapshot.conversation_id){
+      if((frozenTarget || frozenComposed) && !pointerSnapshot.conversation_id){
         const conversationReady = timing?.startSendWork("conversation-start");
         pointerSnapshot = await reserveConversation(pointerSnapshot, submittedTurnId);
         if(!latestRef.current.mounted || latestRef.current.documentId!==documentId || latestRef.current.fenceKey!==startingFenceKey
@@ -6117,7 +6121,7 @@ export function WorldPlanAgentConversation({
       void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
       return;
     }
-    if (worldOnly || savedWorldQuestion) return submitWorldQuestion(event);
+    if (worldOnly) return submitWorldQuestion(event);
     if (unboundComposer && readWorkingTarget
         && usesLocalSavedEdit(readWorkingTarget, composerMessage, isBuild ? "build" : "plan")) {
       const basis = isBuild ? buildMode?.savedSource
@@ -6132,7 +6136,7 @@ export function WorldPlanAgentConversation({
     event?.preventDefault();
     const pointer = historySnapshotRef.current;
     const message = reply?.message ?? composerMessage.trim();
-    if (reply ? !availabilityFor(true).sendReady : ((!worldOnly && !savedWorldQuestion && !basis) || sendDisabled)) return;
+    if (reply ? !availabilityFor(true).sendReady : ((!worldOnly && !basis) || sendDisabled)) return;
     if (!visible || !account || !pointer || pointer.world_id !== verifiedWorldId
         || verifiedWorldId !== worldId || pointer.conversation_id !== pointer.active_conversation_id) return;
     const surface = isBuild ? "build" : "plan";
@@ -7484,7 +7488,6 @@ export function WorldPlanAgentConversation({
   const unboundComposer = authoringWorkspace && useWorldGraphForAsk && composerReferencesReady
     && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
     && !playableTarget && !playableEditTarget;
-  const savedWorldQuestion = !worldOnly && !questionTargetStale && unboundComposer && asksWorldOnly(composerMessage);
   const availabilityFor = (worldRequest: boolean) => conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
     surface: worldRequest ? {kind: "world", authorized: !!account} : isReadOnly ? {
@@ -7501,12 +7504,11 @@ export function WorldPlanAgentConversation({
     recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
-  const workspaceAvailability = availabilityFor(worldOnly);
-  const availability = savedWorldQuestion ? availabilityFor(true) : workspaceAvailability;
+  const availability = availabilityFor(worldOnly);
   const { intentBusy } = availability;
   const composerBusy = availability.blocked !== null;
   const sendDisabled = !availability.sendReady || !composerMessage.trim();
-  const evidenceDisabled = !!continuationOfActionId || !workspaceAvailability.questionReady || !composerMessage.trim();
+  const evidenceDisabled = !!continuationOfActionId || !availability.questionReady || !composerMessage.trim();
   function warmComposerHistory() {
     if (visible && !guestBuildActive() && verifiedWorldId === worldId
         && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
@@ -8761,7 +8763,7 @@ export function WorldPlanAgentConversation({
             : <a href={dungeonMindLoginHref(window.location.href)}>Sign in to DungeonMind</a>}
         </section>
       ) : null}
-      {!worldOnly && !savedWorldQuestion && saveInFlight ? (
+      {!worldOnly && saveInFlight ? (
         <p className="world-plan-agent-conversation__saving" role="status">Conversation paused while the Plan is saving.</p>
       ) : null}
       <section className="world-plan-agent-conversation__turns" aria-label="World conversation transcript" aria-live="polite" aria-busy={historyLoading || !history}>
@@ -9005,7 +9007,7 @@ export function WorldPlanAgentConversation({
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
             disabled={sendDisabled}
           >
-            {sending || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
+            {sending || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
 
         </div>
