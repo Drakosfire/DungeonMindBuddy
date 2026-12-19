@@ -359,3 +359,93 @@ reported prices. Timing includes different SDK paths and cannot isolate
 model compute. No full replay, transfer, GM use or release credit.
 
 Completed receipt SHA-256 `942210142e18f697d1fa0617cfab104ab3bbc66c34fc58efdb647e0617a4434a`.
+
+## Delivery destination experiment
+
+**Hold.** No unsolicited proposals in 15 submitted candidate turns, but a
+lost B03 pass, missing A04 evidence and an incomplete conversation rule
+out promotion. Keep the unchanged runtime and all three receipts. No
+holdouts, GM rehearsal or release.
+
+### Single opening decision
+
+Replace only the work question with a delivery choice. Map conversation,
+ask user, current document, other document and linked document back to the
+same five offered operations. Retain source criteria, state and Jev. Both
+[registrations](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+verified exact wire preparation for each request. All 20 saved control
+digests matched in both runs. Compare decoded packets after removing the
+work question to verify equality. Alternate first arm across B01–B10,
+A01–A10 and extra probes. These are routing checks, not saved answers.
+
+* Start with control at `e261dc9f`. Asking where to put the result improved
+  12/20 to 19/20. Reject. Timing advice B09 became a write. Quoting an
+  insertion instruction P8 triggered outside evidence. Additional
+  destinations improved from 9/12 to 12/12.
+* Start with candidate at `32f03ffe`. Ask which delivery the user authorized.
+  Distinguish answering a question about an action from performing it.
+  Keep the same options. Development improved from 12/20 to 20/20.
+  Additional destinations improved from 14/16 to 16/16. All source
+  choices matched control, including the unresolved A04 miss.
+
+Use the six earlier destination probes then local rewrite without editing,
+quoted insertion, fictional motive change without edits, place a sentence,
+delete a paragraph and brainstorm before editing. The second run adds
+advice about placement, moving the warning, explaining removal and
+requesting removal.
+
+| Run | Jev calls per arm | Input control → candidate | Output | Median SDK ms |
+| --- | ---: | ---: | ---: | ---: |
+| First | 32 | 32,292 → 31,556 | 3,283 → 3,149 | 253.5 → 250.5 |
+| Second | 36 | 35,317 → 34,273 | 3,694 → 3,541 | 238.5 → 241 |
+
+Latency increased over 20% on A05, P1, P6 then B01, B10, A02, P1.
+P1 rose from 222 to 277 and 227 to 452 ms. No individual input or output
+increased over 20%. Zero retries. These timings do not isolate service
+variance. Completed receipt digests in order
+
+```
+1a768f6db94a45570cd1f4f492ee24f0178375077efa25cb1868b865877f60a8
+49cbde5debddfa6f8a6129977dbf7a95cfdf9dfbe0960804ed3f620a569fa002
+```
+
+### Disposable Adventure replay
+
+Registration `08840be0`. Candidate ea291e809b7 first, then control
+64ae0573db2 on independent clones. Diagnostic ablation because the server
+selects a new scene version and the domain maps the new options. Preserve
+historical v8. Both use the same frozen browser build and timeout observer.
+All submitted turns had visible timing. The candidate stopped before
+submitting A06. Send was visible and disabled for a history verification
+failure. The allowed reload found a nonempty draft. Retain the failed
+receipt. Do not fill in A06–A10 from other runs.
+
+| Arm | Passes | Intact pairs | Unexpected effects |
+| --- | --- | ---: | --- |
+| Control | A01 A07 A09 B03 B04 B05 B08 B10 | 1 | A02 A05 A06 B01 B02 B06 |
+| Candidate | A01 A05 B01 B02 B04 B05 B06 B08 B10 | 2 | None observed |
+
+B03 lost hypothetical framing. Both A04 decisions stayed local. B04
+reopened the ledger, included in both reading packets. Two blind readers
+compared eleven common prefixes in opposite orders before grading one
+trajectory each. A third adjudicated A01 and B06. Five candidate, three
+control, two ties and one neither. No GM labels.
+
+| Model | Calls control → candidate | Input | Cached input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| jev-1.14.0 | 31 → 17 | 43,503 → 15,966 | Unknown | 3,698 → 1,824 |
+| gpt-6-luna | 20 → 15 | 46,750 → 18,734 | 26,146 → 3,734 | 5,388 → 2,726 |
+
+All requested and returned models matched. Billed costs unavailable.
+On 15 common submissions tokens fell from 67,739 to 39,250 and median
+visible time from 2,242 to 1,819 ms. A03 writer output increased from
+232 to 462 tokens and writer time from 1,595 to 3,105 ms. B08 writer
+time rose from 652 to 925 ms on one extra output token. These two turns
+exceeded 20% visible growth. The incomplete run cannot establish savings.
+
+Rebuild as above. Scorecard input digests in control then candidate order
+
+```
+05e17905aabe181b2a661625dc83e722e85f82d47cc1706e2166103cc82da614
+76e40b51de7fe5955db92ec654e378d5b493385dacaa40aa8a8b3ee26040175f
+```
