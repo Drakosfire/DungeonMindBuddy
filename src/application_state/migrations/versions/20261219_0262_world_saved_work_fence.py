@@ -56,6 +56,13 @@ def upgrade():
             END IF;
         END $$;
 
+        REVOKE EXECUTE ON FUNCTION workspace.check_world_write(text,boolean) FROM PUBLIC;
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'dmb_app_runtime') THEN
+                GRANT EXECUTE ON FUNCTION workspace.check_world_write(text,boolean) TO dmb_app_runtime;
+            END IF;
+        END $$;
+
         CREATE FUNCTION content.fence_world_write() RETURNS trigger
         LANGUAGE plpgsql SET search_path = pg_catalog AS $$
         DECLARE prior text; following text;

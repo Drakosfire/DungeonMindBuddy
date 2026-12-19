@@ -1216,3 +1216,29 @@ def test_saved_work_fence_rejects_stale_snapshot(saved_work):
             lock_world_confirmation(conn, binding)
         with pytest.raises(psycopg.errors.LockNotAvailable), conn.transaction():
             conn.execute("UPDATE content.work_object SET title='late' WHERE world_id='w'")
+
+
+def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    dsn, _ = saved_work
+    migration = import_module("application_state.migrations.versions.20261219_0262_world_saved_work_fence")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
+                db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
+            db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
+            db.exec_driver_sql("GRANT USAGE ON SCHEMA workspace, content TO dmb_app_runtime")
+            db.exec_driver_sql("GRANT SELECT ON workspace.purge_operation, content.work_object TO dmb_app_runtime")
+            db.exec_driver_sql("GRANT UPDATE (title) ON content.work_object TO dmb_app_runtime")
+            migration.upgrade()
+            db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+            assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
+            db.rollback()
+    finally:
+        engine.dispose()
