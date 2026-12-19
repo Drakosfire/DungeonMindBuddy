@@ -3283,6 +3283,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each([
     {surface:"plan", acquired:false}, {surface:"play", acquired:false},
+    {surface:"plan", acquired:false, mixed:true},
     {surface:"plan", acquired:true}, {surface:"play", acquired:true},
     {surface:"play", acquired:true, disconnect:true},
     {surface:"play", acquired:true, reload:true},
@@ -3293,12 +3294,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let publishRecovered: (() => void) | undefined;
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
-    const savedAnswer = acquired ? "Saved reply with settled Graph evidence." : "Saved reply without fresh acquisition.";
+    const mixed = "mixed" in options;
+    const observation = "The crossing is narrow.";
+    const suggestion = "The house could block one exit.";
+    const savedAnswer = mixed ? observation + "\n" + suggestion : acquired ? "Saved reply with settled Graph evidence." : "Saved reply without fresh acquisition.";
     const planSeed = nativePlanOpeningWire.context;
     const nativeWorld = "native-world";
     const graphRevision = "rev:settled";
     async function pendingReply(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1) {
-      const summary = turn(surface, 1, savedAnswer);
+      const summary = turn(surface, current.turns.length + 1, savedAnswer);
       const deferredPlay = {schema:"dmb_native_play_world_pending_v1", managed_world_id:WORLD, question:request.message};
       let provenance, work, query, source, input;
       if (request.primary_work.kind === "plan") {
@@ -3311,7 +3315,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
           revision:"7",object_revision:7,work_revision_id:WORK_REVISION,revision_n:2,content_sha256:SHA}};
         source = {schema:"dmb_native_plan_source_pending_v1",managed_world_id:WORLD};
         query = {schema:"dmb_native_plan_graph_query_pending_v1",question:request.message};
-        input = planSeed.receipt.assembled_input;
+        input = mixed ? {...planSeed.receipt.assembled_input, dialogue_sha256:"a".repeat(64)}
+          : planSeed.receipt.assembled_input;
       } else {
         const native = nativePlayContextFixture(request as WorldPlayAgentTurnRequestV1);
         const {play_basis,play_sources,play_source_frame_sha256} = native.receipt;
@@ -3338,12 +3343,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
           producing_provider_attempt_id:citation.provider_attempt_id,
           answer_context_status:acquired ? "graph_grounded" : "creative_proposal",
           answer_segments:acquired ? [{...nativePlanSourceWire.context.completion.answer_segments[0]!,text:savedAnswer}]
+            : mixed ? [{kind:"discussion",text:observation},{kind:"proposal",label:"invented_idea",text:suggestion}]
             : [{kind:"proposal",label:"invented_idea",text:savedAnswer}],saved_source_citations:[],
           native_body_citations:[],native_clause_citations:[],native_assertion_citations:acquired ? [citation] : []}};
       const field = surface === "plan" ? "plan_context" : "play_context";
       const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
-      const completedHistory: WorldAgentConversationHistoryResponse = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
-        ...summary,turn_id:"44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
+      const completedHistory: WorldAgentConversationHistoryResponse = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[...current.turns,{
+        ...summary,turn_id:current.turns.length ? "55555555-5555-4555-8555-555555555555" : "44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
         [field]:{...context,delivery_replay:true},
       }]};
       if (disconnect || reload) publishRecovered = () => { current = completedHistory; };
@@ -3408,7 +3414,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
     const article = await waitFor(() => {
       const saved = document.querySelector('article[data-turn-id="44444444-4444-4444-8444-444444444444"]');
-      expect(saved).toHaveTextContent(savedAnswer);
+      expect(saved).toHaveTextContent(savedAnswer.replace("\n"," "));
       return saved!;
     });
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
@@ -3417,6 +3423,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
     await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
     expect(within(article).queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
+    if (mixed) {
+      mounted.unmount();
+      mounted = render(<Harness initial="plan" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      const next = await screen.findByLabelText("Message DungeonBuddy");
+      fireEvent.change(next, {target:{value:"What if they turn back?"}});
+      const send = screen.getByRole("button", {name:"Send message"});
+      await waitFor(() => expect(send).toBeEnabled());
+      fireEvent.click(send);
+      await waitFor(() => expect(document.querySelector('article[data-turn-id="55555555-5555-4555-8555-555555555555"]'))
+        .toHaveTextContent("What if they turn back?"));
+      expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(2);
+    }
     if (reload) {
       mounted.unmount();
       current = history([turn("play", 2, "Newer saved answer on the active page.")]);
