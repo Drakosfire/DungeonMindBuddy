@@ -710,3 +710,79 @@ exceeded 20%. A10 took 243 → 319 and 230 → 310 ms. P1 took 206 → 248 ms
 in pass one. Each produced 102 tokens in both arms. Timing alone cannot
 isolate service variance. Completed receipt SHA-256
 `9d2598f5cfc414a4b885a884bc2c9fedb5f858b47597f7b13965a25f0b5ef447`.
+
+### Can the writer identify a missing campaign fact?
+
+**Advance to a bounded retrieval diagnostic only.** Five of five
+verification trials produced an evidence request. The other twelve
+produced none. No search ran. No fact was verified by this experiment.
+A request cannot override a scope restriction or authorize a read.
+
+The [opening fence](../../src/application_state/agent_conversation/native_corpus.py)
+excludes source discovery for conversation-only turns. The driver offers
+no candidates. In eight completed development captures with a retained
+scorecard and one writer response per turn, six A04 raw answers flagged
+a missing detail. Creative requests also produced gaps on B07 (5/8),
+B09 (4/8), A08 (3/8), A07 and B06 (2/8 each) and A03 (1/8). The
+[limitation projector](../../src/application_state/agent_conversation/source_writer_output.py)
+validates a question span. Automatically searching for every gap would
+miss two A04 cases and turn creative work into lookups.
+
+[Registration ab6c36cb](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+stopped in offline construction before any provider calls. The SDK
+normalized a nullable object. Preserve that blocked receipt. Registration
+184fd930 uses the SDK strict representation before pinning. Freeze
+499e87f4ba9 writer bodies. Add one required nullable evidence_request
+field before existing properties, with required strings verification and
+topic and no additional properties. Append the following direction.
+
+> Before drafting, set evidence_request to null unless the GM asks to verify an established fact against campaign records and the supplied evidence does not settle it. In that case return a request with an exact substring of the current question directing verification and a concise search topic for the missing fact. A draft or prior suggestion cannot establish a campaign fact. Respect requests to use only the current material or avoid lookup. Invention, advice and possible actions need no search. A request grants no access. Never pretend a lookup has occurred. If requesting evidence, leave answer_segments empty pending the result.
+
+Alternate first arm beginning with control. Run A04 B04 A03 A05 A07
+A08 B07 B09 B03, then four probes replacing only the final question in
+the A04 body. P1 limits the gate question to this card. P2 checks records
+for how a captain lost a badge. P3 invents two explanations. P4 checks
+previous session notes for who opened a gate. Repeat P2 P1 B04 A04
+in reverse arm order. Verify byte equality on repeats and original
+controls, deny transport during construction and verify actual SDK pins.
+
+Both A04 requests named the gate. Only the second also named the wheel.
+Both P2 requests and P4 named the missing fact. All five withheld answer
+segments and quoted unique substrings. The first P2 quote omitted the
+direction to consult records. Use the full original user request when
+checking scope. Both B04 answers used the supplied ledger and both P1
+answers stayed local despite declaring gaps. These are raw output checks.
+
+Two independent readers preferred the candidate on A07 A08 B07 B09
+and control on B03. A third resolved A03 for candidate and A05 for
+control. Review packets resolved work4 to its actual passage and included
+projected limitations. Both readers gave all seven candidate texts 2 for
+usefulness and fit. Keep A03 unresolved for acceptance. The candidate
+offers a consequential player choice but does not explicitly invite a GM
+design decision. This is neither a fresh E2 pass nor a GM evaluation.
+
+| gpt-6-luna requested and returned | Calls | Input | Cached | Output | Reasoning within output | Median provider ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 17 | 25,988 | 16,689 | 2,355 | 522 | 885 |
+| Candidate | 17 | 28,385 | 15,891 | 3,085 | 1,173 | 1,204 |
+
+No retries. Cost unavailable. Reasoning accounts for 651 of 730 extra
+output tokens. Eleven outputs grew over 20%. Total tokens grew over 20%
+on B07 and B09, where controls returned only limitations or a card
+excerpt with limitations. Candidate answers added 407 and 294 characters
+of original prose respectively. Time grew over 20% on both A04 and
+B04 presentations, A07 B07 B09 and the P2 repeat. A04 reasoning grew
+from zero to 147 then 88 tokens. Timing excludes lookup and final answer.
+
+Next test whether the existing authorized read path can recover the right
+passage and reopen it. Require explicit scope checks, a single eligible
+move, no duplicate read, and a truthful bounded response if unavailable.
+Preserve the current conversation-only fence and all prior decisions.
+
+Blocked receipt, completed receipt and judgment SHA-256 in order
+
+```
+c39364cdc0b124ae11d9602397c91876850dbf0270ea442a6d5c9604f4b50cfe
+abdf29665fac10379b7d33a59131eb196bf43543e661f320763e948934235f77
+a6115212cfae898c2bb5fd868d229012df040cadad01ba47876243fb2c72148b
+```
