@@ -636,7 +636,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         # An in-flight refresh must not replace the worker's warmed SQL session.
         _application.state.idle_history_connection = IdleTurnConnection()
         # Tabs can survive cutover without another authorized page read.
-        sdk_warmup = asyncio.create_task(asyncio.to_thread(conversation_warmup._load))
+        sdk_warmup = asyncio.create_task(conversation_warmup.warm_hosted_worker())
     try:
         yield
     finally:
