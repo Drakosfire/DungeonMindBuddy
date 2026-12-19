@@ -338,3 +338,21 @@ it.each([build,prep,play])("$surface preserves malformed drafts and pending data
   expect(localStorage.getItem(slot)).toBe("{");
   expect(sessionStorage.getItem(draft)).toBe("{");
 });
+
+it.each(["accepted","running"] as const)("preserves confirmed receipt after a %s turn loses contact",async status => {
+  vi.useFakeTimers();
+  const {controller,calls} = deferred();
+  controller.bind(bound);
+  render(<Dock controller={controller} origin={prep}/>);
+  gesture("Where did she go?",true);
+  await act(async () => {});
+  const first = calls[0]!;
+  await act(async () => first.resolve({...saved(first.delivery),status,answer:null}));
+  await act(async () => {await vi.advanceTimersByTimeAsync(1001);});
+  for (const recovery of ["timeout","paused","inaccessible","unseen"] as const) {
+    act(() => controller.note(first.delivery.message.key,{recovery}));
+    expect(screen.getByRole("status")).toHaveTextContent("Message received.");
+    expect(screen.getByRole("status")).not.toHaveTextContent("unconfirmed");
+  }
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+});

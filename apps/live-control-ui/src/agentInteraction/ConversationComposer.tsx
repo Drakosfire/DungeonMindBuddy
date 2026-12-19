@@ -50,6 +50,13 @@ function status(row:Row) {
       return "Reply saved.";
     case "checking":
     case "uncertain":
+      if (row.saved) {
+        const received = "Message received.";
+        if (row.recovery === "paused") return received + " Reply checks paused.";
+        if (row.recovery === "timeout") return received + " The last reply check timed out.";
+        if (row.recovery === "inaccessible" || row.recovery === "unseen") return received + " The reply is unavailable right now.";
+        return received + " Checking for a reply…";
+      }
       switch (row.recovery) {
         case "paused": return "Checks paused. Delivery is still unconfirmed.";
         case "timeout": return "The last check timed out. Delivery is still unconfirmed.";
