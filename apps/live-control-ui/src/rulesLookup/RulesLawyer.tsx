@@ -82,6 +82,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   const transcript=useRef<HTMLDivElement>(null);
   const active=useRef<AbortController|null>(null);
   const following=useRef(true);
+  const anchor=useRef(0);
   useLayoutEffect(()=>()=>{active.current?.abort()},[]);
   useLayoutEffect(()=>{
     try { sessionStorage.setItem(storageKey,JSON.stringify({turns,draft})); }
@@ -91,7 +92,11 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     const node=transcript.current;
     const latest=node?.lastElementChild;
     if(node&&latest&&following.current){
-      node.scrollTop+=latest.getBoundingClientRect().top-node.getBoundingClientRect().top;
+      const top=latest.getBoundingClientRect().top;
+      const reply=latest.querySelector('.lawyer-question + *');
+      const start=reply?.getBoundingClientRect().top??top;
+      node.scrollTop+=Math.max(top,start-node.clientHeight/4)-node.getBoundingClientRect().top;
+      anchor.current=node.scrollTop;
     }
   },[turns,pending,prose,writing]);
 
@@ -131,9 +136,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     </details>
     {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="lawyer-log" ref={transcript} onScroll={({currentTarget:n})=>{
-      const top=n.lastElementChild?.getBoundingClientRect().top;
-      following.current=top!==undefined&&Math.abs(top-n.getBoundingClientRect().top)<2
-        ||n.scrollHeight-n.clientHeight-n.scrollTop<2;
+      if(Math.abs(n.scrollTop-anchor.current)>2)following.current=false;
     }}>
       {turns.map((turn,i)=>{
         const kept=saved.has(turn);

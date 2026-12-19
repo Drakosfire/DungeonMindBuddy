@@ -26,3 +26,4 @@
   .rules-reader.lawyer { gap:.5rem; }
   .lawyer-log { max-height:clamp(10rem,28dvh,18rem); }
 }
+.lawyer-log { overflow-anchor:none; overflow-wrap:anywhere; }
