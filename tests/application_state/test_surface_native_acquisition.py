@@ -1555,3 +1555,85 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
         assert independent() is first
     assert first.closed
     assert inherited.run(independent).closed
+
+
+def test_idle_turn_connection_resets_between_authorized_transactions(application_state_dsn):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+
+    idle = IdleTurnConnection()
+    authorized = []
+    service = AgentConversationService(authorize_transaction=lambda conn, **kw: authorized.append(conn))
+    try:
+        with reuse_turn_connection(idle=idle), service._transaction(check_schema=True) as first:
+            first.execute("SET application_name = 'previous-turn'")
+            first.execute("CREATE TEMP TABLE private_turn_state (id integer)")
+            first.execute("SELECT pg_advisory_lock(9867)")
+            for _ in range(8):
+                first.execute("SELECT 1")
+        with reuse_turn_connection(idle=idle), service._transaction(check_schema=True) as second:
+            assert first is second and authorized == [first, second]
+            assert second.execute("SHOW application_name").fetchone()[0] != "previous-turn"
+            assert second.execute("SELECT to_regclass('pg_temp.private_turn_state')").fetchone() == (None,)
+            assert second.execute("SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory'").fetchone() == (0,)
+            assert second.execute("SELECT 1").fetchone() == (1,)
+            # A second lease while the first is in use must not wait or share.
+            with reuse_turn_connection(idle=idle), service._transaction() as concurrent:
+                assert concurrent is not first
+        assert first.closed and not concurrent.closed
+        with pytest.raises(RuntimeError, match="rollback"):
+            with reuse_turn_connection(idle=idle), service._transaction() as failed:
+                assert failed is concurrent
+                raise RuntimeError("rollback")
+        assert failed.closed
+    finally:
+        idle.close()
+
+
+def test_idle_turn_disconnect_target_and_shutdown(application_state_dsn):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+    from application_state.engine import connect
+
+    idle = IdleTurnConnection()
+    service = AgentConversationService()
+    try:
+        with reuse_turn_connection(idle=idle), service._transaction() as first:
+            pid = first.info.backend_pid
+        with connect(application_state_dsn) as killer:
+            assert killer.execute("SELECT pg_terminate_backend(%s, 3000)", (pid,)).fetchone() == (True,)
+        with reuse_turn_connection(idle=idle), service._transaction() as replacement:
+            assert replacement is not first and first.closed
+        from psycopg.conninfo import make_conninfo
+        target = make_conninfo(application_state_dsn, application_name="another-target")
+        with reuse_turn_connection(idle=idle), service._transaction(target) as other:
+            assert replacement.closed and other is not replacement
+            idle.close()
+            assert other.execute("SELECT 1").fetchone() == (1,)
+        assert other.closed
+    finally:
+        idle.close()
+
+
+def test_idle_turn_reset_failure_preserves_commit(application_state_dsn, monkeypatch):
+    from psycopg import OperationalError
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+
+    idle = IdleTurnConnection()
+    service = AgentConversationService()
+    try:
+        with reuse_turn_connection(idle=idle), service._transaction() as first:
+            first.execute("CREATE TABLE reset_witness AS SELECT 1 AS value")
+            execute = first.execute
+
+            def fail_reset(query, *args, **kwargs):
+                if query == "DISCARD ALL":
+                    raise OperationalError("failed reset")
+                return execute(query, *args, **kwargs)
+
+            monkeypatch.setattr(first, "execute", fail_reset)
+        assert first.closed
+        with reuse_turn_connection(idle=idle), service._transaction() as second:
+            assert second is not first
+            assert second.execute("SELECT value FROM reset_witness").fetchall() == [(1,)]
+    finally:
+        idle.close()
+    assert second.closed

@@ -2624,8 +2624,13 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
 
 
-@reuse_turn_connection()
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
+    state = getattr(getattr(request, "app", None), "state", None)
+    with reuse_turn_connection(idle=getattr(state, "idle_turn_connection", None)):
+        return _execute_turn_in_session(body, request)
+
+
+def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
     # Authorization is a prerequisite for every turn, including Graph none.
     # It runs before World/receipt/DB resolution and before runtime lookup.
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)

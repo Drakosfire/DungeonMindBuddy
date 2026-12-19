@@ -1402,3 +1402,39 @@ def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkey
         else:
             store.assert_not_called()
             assert "context_trace_snapshot_start" not in offsets
+
+
+@pytest.mark.parametrize("hosted", [True, False])
+def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted):
+    from unittest.mock import AsyncMock, Mock
+    from application_state.agent_conversation import service
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from apps.live_control_server import main
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import build_jev_runtime, conversation_erasure
+
+    monkeypatch.delenv(APPLICATION_STATE_DSN_ENV, raising=False)
+    monkeypatch.setenv(DMS_API_ORIGIN_ENV, "https://example.invalid")
+    monkeypatch.setattr(main, "deployment_environment", lambda: "production" if hosted else "local")
+    monkeypatch.setattr(main, "validate_hosted_auth_configuration", lambda **kw: [])
+    monkeypatch.setattr(build_jev_runtime, "prepare_default_build_runtime", Mock())
+    monkeypatch.setattr(conversation_erasure, "recover_conversation_erasures", AsyncMock())
+    monkeypatch.setattr(agent, "_execute_turn_in_session", lambda *_: service._session.get().idle)
+
+    async def run():
+        app = FastAPI()
+        async with main.lifespan(app):
+            request = Request({"type": "http", "app": app})
+            slot = agent._execute_agent_turn(Mock(), request)
+            if hosted:
+                assert isinstance(slot, service.IdleTurnConnection)
+                assert slot is app.state.idle_turn_connection
+                close = Mock(wraps=slot.close)
+                monkeypatch.setattr(slot, "close", close)
+            else:
+                assert slot is None
+        if hosted:
+            close.assert_called_once_with()
+        assert getattr(app.state, "idle_turn_connection", None) is None
+
+    asyncio.run(run())

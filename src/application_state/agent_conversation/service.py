@@ -7,13 +7,13 @@ import json
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from threading import get_ident
+from threading import Lock, get_ident
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
-from psycopg import Connection
+from psycopg import Connection, Error as DatabaseError
 from psycopg.errors import CheckViolation
 from psycopg.pq import TransactionStatus
 
@@ -339,10 +339,61 @@ def _ready_dsn() -> str:
     return dsn
 
 
+class IdleTurnConnection:
+    """One reset session per host. Concurrent turns never wait for a lease."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._idle: tuple[str, Connection] | None = None
+        self._closed = False
+
+    def take(self, target: str) -> Connection:
+        with self._lock:
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            previous, conn = idle
+            if previous == target and not conn.closed:
+                try:
+                    # Detect a server-side idle disconnect before any turn SQL.
+                    with conn.transaction():
+                        conn.execute("SELECT 1")
+                    return conn
+                except DatabaseError:
+                    pass
+            conn.close()
+        conn = connect(target, observe_later=True)
+        # DISCARD ALL drops server statements. Never retain client-side names.
+        conn.prepare_threshold = None
+        return conn
+
+    def release(self, target: str, conn: Connection) -> None:
+        if not conn.closed and conn.info.transaction_status == TransactionStatus.IDLE:
+            try:
+                conn.autocommit = True
+                conn.execute("DISCARD ALL", prepare=False)
+                conn.autocommit = False
+            except DatabaseError:
+                pass
+            else:
+                with self._lock:
+                    if not self._closed and self._idle is None:
+                        self._idle = target, conn
+                        return
+        conn.close()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            idle[1].close()
+
+
 @dataclass(repr=False)
 class _ConversationSession:
     thread: int
     source_only: bool
+    idle: IdleTurnConnection | None
     active: bool = True
     dsn: str | None = None
     connection: Connection | None = None
@@ -352,17 +403,23 @@ _session = ContextVar("_conversation_session", default=None)
 
 
 @contextmanager
-def reuse_turn_connection(*, source_only=False):
+def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None = None):
     """Reuse PostgreSQL plans, never a transaction, across synchronous turn writes."""
-    session = _ConversationSession(get_ident(), source_only)
+    session = _ConversationSession(get_ident(), source_only, idle)
     token = _session.set(session)
     try:
         yield
+    except BaseException:
+        session.idle = None
+        raise
     finally:
         _session.reset(token)
         session.active = False
         if session.connection is not None:
-            session.connection.close()
+            if session.idle is not None and session.dsn is not None:
+                session.idle.release(session.dsn, session.connection)
+            else:
+                session.connection.close()
 
 
 @contextmanager
@@ -387,7 +444,8 @@ def _turn_write(dsn=None, *, source_append=False):
     target = dsn if dsn is not None else load_runtime_dsn()
     conn = session.connection
     if conn is None or conn.closed:
-        session.connection = conn = connect(target, observe_later=True)
+        session.connection = conn = (session.idle.take(target) if session.idle is not None
+                                     else connect(target, observe_later=True))
         session.dsn = target
     if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
         # A nested operation must still have its own commit, never a savepoint.

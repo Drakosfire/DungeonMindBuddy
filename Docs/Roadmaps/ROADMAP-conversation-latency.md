@@ -377,3 +377,31 @@ Require matching scope, work, message and request identity before starting
 live inspection. Test a foreign message with the right key and disconnect
 before readiness. Record both time to genuine live activity and actual
 usable and saved answer times. Earlier activity alone is not faster delivery.
+
+### Production activity and cross-turn database startup
+
+Release 3146390 (#7658 and #7659) ran the Adventure warmup once (417 ms).
+First/reload/repeat opening validation took 31/56/108 ms. The first
+activity read began within 2 ms of context readiness. Live activity
+preceded each answer. Browser automation observed the preparation fallback
+gone by 3335/2347/3157 ms. Context arrived at 1846/1867/2754 ms, usable
+answers at 4197/3399/4433 and saved answers at 4383/3775/4797 ms.
+All three traces loaded and answers retained both facts in two sentences
+despite the request for one. These samples do not establish a p95 change.
+
+Acceptance mutations still took 268/539/308 ms. The third turn also spent
+129 and 125 ms in acceptance and claim SELECTs. On disposable PostgreSQL,
+alternating separate Worlds with fresh sessions versus one fully reset
+session gave 55/51/52/51 ms fresh acceptance versus 63 ms initial and
+28/28/30 ms reused. Including setup, claim, trace start and cleanup, fresh
+took 81/78/76/76 ms versus 92 ms initial and 46/67/48 ms reused.
+
+Revise the earlier one-request connection lifetime only for hosted turn
+writes. Retain at most one idle connection per app. Use DISCARD ALL
+between requests and disable automatic statement preparation because the
+server forgets statement names on reset. A narrower reset measured 6–8 ms
+but leaves additional session state. Keep independent transactions,
+authorization and schema checks. Close failed or excess leases and
+discard stale or mismatched connections before use. Never replay turn
+work. Compare acceptance, claim and reply delivery live before attributing
+any savings to reuse.
