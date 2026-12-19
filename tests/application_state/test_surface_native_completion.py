@@ -549,10 +549,26 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         before = cache.cache_info()
         assert read(*scope) == [completed]
         assert cache.cache_info() == before
-        with monkeypatch.context() as small:
-            small.setattr(repo, "_OPENING_MAX_BYTES", 1)
-            assert read(*scope, opening=True) == [completed]
-            assert cache.cache_info() == before
+        # Valid JSON whitespace changes wire size without changing the turn.
+        encode = repo.to_json
+        for size in (80 * 1024, 80 * 1024 + 1):
+            def padded(value, *, width=size, **kwargs):
+                wire = encode(value, **kwargs)
+                if isinstance(value, dict) and "provenance" in value and "completion" in value:
+                    assert len(wire) < width
+                    return wire.ljust(width)
+                return wire
+
+            with monkeypatch.context() as patch:
+                patch.setattr(repo, "to_json", padded)
+                assert read(*scope, opening=True) == [completed]
+                assert read(*scope, opening=True) == [completed]
+            if size == 80 * 1024:
+                assert cache.cache_info().misses == before.misses + 1
+                assert cache.cache_info().hits == before.hits + 1
+                before = cache.cache_info()
+            else:
+                assert cache.cache_info() == before
 
         page = repo._turn_page_inputs
 
@@ -564,7 +580,7 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         monkeypatch.setattr(repo, "_turn_page_inputs", changed)
         with pytest.raises(ApplicationStateIntegrityError):
             read(*scope, opening=True)
-        assert cache.cache_info().misses == 2
+        assert cache.cache_info().misses == before.misses + 1
     finally:
         cache.cache_clear()
 

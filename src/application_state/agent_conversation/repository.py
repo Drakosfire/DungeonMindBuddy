@@ -770,7 +770,8 @@ def turn_provenance(row, references):
 
 # One recent 50-turn opening plus some overlap. Only the pure decoder is
 # memoized. Never expose its mutable result or bypass a fresh database read.
-_OPENING_MAX_BYTES = 32_768
+# Large native executions in the 50-turn Adventure sample reached 75,912 bytes.
+_OPENING_MAX_BYTES = 80 * 1024
 
 
 @lru_cache(maxsize=64)
