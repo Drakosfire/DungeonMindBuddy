@@ -328,3 +328,39 @@ def test_dynamic_owner_check_uses_one_fresh_statement(application_state_dsn, mon
         with pytest.raises(HTTPException) as transferred:
             _require_world_owner("alice", world)
         assert transferred.value.status_code == 403
+
+
+def test_turn_catalog_reads_reuse_connection_but_recheck_grants_and_schema(application_state_dsn):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection, _turn_write
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.storage_observation import observe_storage
+
+    _enable(application_state_dsn)
+    world = create_owned_world(subject="alice", name="Mill", request_key="request_key_0001").record.world_id
+    idle = IdleTurnConnection()
+    try:
+        with psycopg.connect(application_state_dsn, autocommit=True) as peer, reuse_turn_connection(idle=idle):
+            with observe_storage() as reads:
+                assert owner_admission("alice", requested_ids={world}) == (frozenset({world}), True)
+                assert catalog.get_world_owner(world) == "alice"
+                assert catalog.get_world(world).record.world_id == world
+                with _turn_write() as conn:
+                    assert conn.execute("SHOW transaction_read_only").fetchone()[0] == "off"
+            assert reads["connection"].count == 1
+            assert reads["commit"].count == 4
+            peer.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id=%s", (world,))
+            assert owner_admission("alice", requested_ids={world}) == (frozenset(), True)
+            with _turn_write() as conn:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                conn.execute("SELECT 1")
+                peer.execute("UPDATE workspace.managed_world SET owner_subject='bob' WHERE world_id=%s", (world,))
+                assert catalog.get_world_owner(world) == "bob"
+            assert catalog.get_world(world).record.owner_subject == "bob"
+            peer.execute("INSERT INTO application_state.schema_migrations(version_num) VALUES ('wrong_head')")
+            try:
+                with pytest.raises(ApplicationStateMigrationError):
+                    catalog.get_world_owner(world)
+            finally:
+                peer.execute("DELETE FROM application_state.schema_migrations WHERE version_num='wrong_head'")
+    finally:
+        idle.close()

@@ -404,11 +404,14 @@ _session = ContextVar("_conversation_session", default=None)
 
 @contextmanager
 def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None = None):
-    """Reuse PostgreSQL plans, never a transaction, across synchronous turn writes."""
+    """Reuse a session across independent turn writes and hosted catalog reads."""
+    from application_state.world_catalog.service import use_world_read_transaction
+
     session = _ConversationSession(get_ident(), source_only, idle)
     token = _session.set(session)
     try:
-        yield
+        with use_world_read_transaction(_turn_write) if idle is not None else nullcontext():
+            yield
     except BaseException:
         session.idle = None
         raise

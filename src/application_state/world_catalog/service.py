@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -175,6 +175,22 @@ def list_owned_worlds(subject: str, allowed_ids: list[str]) -> list[StoredWorld]
         return _records(conn, owner_scope=(subject, allowed_ids))
 
 
+_ReadTransaction = Callable[[], AbstractContextManager[psycopg.Connection]]
+_world_read_transaction: ContextVar[_ReadTransaction | None] = ContextVar(
+    "world_read_transaction", default=None,
+)
+
+
+@contextmanager
+def use_world_read_transaction(factory: _ReadTransaction) -> Iterator[None]:
+    """Borrow a transaction factory, never a prior authorization or snapshot."""
+    token = _world_read_transaction.set(factory)
+    try:
+        yield
+    finally:
+        _world_read_transaction.reset(token)
+
+
 _world_read_connection: ContextVar[Callable[[], psycopg.Connection] | None] = ContextVar(
     'world_read_connection', default=None,
 )
@@ -195,10 +211,18 @@ def reuse_world_read_connection() -> Iterator[None]:
             _world_read_connection.reset(token)
 
 
+def world_read_statement():
+    factory = _world_read_transaction.get()
+    if factory is not None:
+        return factory()
+    return connect_with_observation(load_runtime_dsn(), autocommit=True)
+
+
 def get_world(world_id: str) -> StoredWorld | None:
     open_connection = _world_read_connection.get()
     if open_connection is None:
-        with unit_of_work(load_runtime_dsn()) as conn:
+        factory = _world_read_transaction.get()
+        with (factory() if factory else unit_of_work(load_runtime_dsn())) as conn:
             return _read_world(conn, world_id)
     conn = open_connection()
     with conn.transaction():
@@ -253,7 +277,7 @@ def get_world_binding(world_id: str) -> StoredWorldBinding | None:
 def get_world_owner(world_id: str) -> str | None:
     """Read the current owner and schema stamp from one statement snapshot."""
     try:
-        with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+        with world_read_statement() as conn:
             revisions, owner = conn.execute(
                 "SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2), "
                 "(SELECT owner_subject FROM workspace.managed_world WHERE world_id=%s)",
