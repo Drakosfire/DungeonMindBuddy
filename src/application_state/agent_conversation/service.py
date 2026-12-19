@@ -339,6 +339,21 @@ def _ready_dsn() -> str:
     return dsn
 
 
+# PostgreSQL DISCARD ALL sequence except DISCARD PLANS. Keep internal
+# trigger plans, never named statements or the previous turn's session state.
+# https://www.postgresql.org/docs/current/sql-discard.html
+_RESET_TURN_SESSION = """
+    CLOSE ALL;
+    SET SESSION AUTHORIZATION DEFAULT;
+    RESET ALL;
+    DEALLOCATE ALL;
+    UNLISTEN *;
+    SELECT pg_catalog.pg_advisory_unlock_all();
+    DISCARD TEMP;
+    DISCARD SEQUENCES;
+"""
+
+
 class IdleTurnConnection:
     """One reset session per host. Concurrent turns never wait for a lease."""
 
@@ -362,7 +377,7 @@ class IdleTurnConnection:
                     pass
             conn.close()
         conn = connect(target, observe_later=True)
-        # DISCARD ALL drops server statements. Never retain client-side names.
+        # DEALLOCATE ALL drops server statements. Never retain client-side names.
         conn.prepare_threshold = None
         return conn
 
@@ -370,7 +385,7 @@ class IdleTurnConnection:
         if not conn.closed and conn.info.transaction_status == TransactionStatus.IDLE:
             try:
                 conn.autocommit = True
-                conn.execute("DISCARD ALL", prepare=False)
+                conn.execute(_RESET_TURN_SESSION, prepare=False)
                 conn.autocommit = False
             except DatabaseError:
                 pass

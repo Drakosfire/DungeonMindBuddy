@@ -683,3 +683,27 @@ Include those two in the authorized background task without constructing
 a runtime, opening a connection or requesting inference. Check actual
 production order and timing. The 190 ms phase also includes runtime
 construction and descriptor selection.
+
+### Preserve internal trigger plans across hosted turns
+
+On 20c3a49, Plan and Play imported in 26.7 and 1.1 ms before the
+first signed-in Adventure send. Runtime creation rounded to zero on all
+five sends. The first reached context at 1496 ms. Median visible wait,
+context, usable and saved were 1032/1147/2234/2883 ms. All five traces
+loaded with both facts cited in two sentences. Ten calls reported
+41331 input and 980 output tokens. The first-send difference spans
+several phases and cannot be attributed solely to imports.
+
+Admission mutations took 234/128/136/147/127 ms versus 3–5 ms of reads.
+On disposable PostgreSQL, repeat the same native Plan admission with
+rollback before commit, changing only the reset between attempts.
+Full reset A vs retaining internal plans B in order AAABBBABAB took
+60.26/29.31/27.25/7.91/8.75/27.80/31.20/7.46/29.35/7.91 ms, excluding
+reset itself. This is a small local diagnostic, with a cold first A.
+
+Use the [PostgreSQL reset sequence](https://www.postgresql.org/docs/current/sql-discard.html)
+except DISCARD PLANS. Keep the single idle slot, clear role and other
+session state including named prepared statements, and close on failure.
+Recheck this list when upgrading PostgreSQL. Each transaction retains
+fresh authorization and schema checks. Compare production admission
+writes separately from first-send and total latency.
