@@ -179,6 +179,7 @@ export function createConversation(
 
   return {
     snapshot: () => rows,
+    pointer: () => thread && {...thread},
     subscribe(listener: () => void) {
       if (!disposed) listeners.add(listener);
       return () => { listeners.delete(listener); };

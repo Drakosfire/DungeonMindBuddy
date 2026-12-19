@@ -1,11 +1,15 @@
-import {useLayoutEffect, useMemo, useState, useSyncExternalStore} from "react";
+import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
+import {selectThread,type Selection} from "./conversationSelection";
+import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
 import {observeRecovery} from "./recoverySchedule";
+
+const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
 
 export type WorkspaceBinding = Readonly<{
   account:string;
@@ -30,24 +34,49 @@ type Props = {account:string; world:string; workspace:WorkspaceBinding};
 
 // The parent keys this lifetime by principal and World, never by the active editor.
 export function WorldConversationSession(props:Props) {
-  const {account, world} = props;
-  const [owner,setOwner] = useState<Session>();
+  const {account,world} = props;
+  const [active,setActive] = useState<{owner:Session;selection?:Selection}>();
+  const sessions = useRef(new Set<Session>()).current;
+  function start(selection?:Selection) {
+    const owner:Session = createRecoveringConversation(account,world,
+      (a,w) => sessions.has(owner) && account === a && world === w, 60_000);
+    sessions.add(owner);
+    setActive({owner,selection});
+  }
   useLayoutEffect(() => {
-    let live = true;
-    const session = createRecoveringConversation(account,world,
-      (a,w) => live && account === a && world === w, 60_000);
-    setOwner(session);
+    start();
     return () => {
-      live = false;
-      session.dispose();
+      for (const session of sessions) session.dispose();
+      sessions.clear();
     };
   },[account,world]);
-  return owner ? <Conversation {...props} owner={owner}/> : null;
+
+  function select(next?:Selection) {
+    if (!active) return;
+    const previous = active.owner;
+    // A switch retires the view. Finish observing dispatched requests against
+    // their captured thread until they settle or exhaust the recovery budget.
+    const release = () => {
+      if (previous.snapshot().some(row => row.observation !== "settled"
+          && row.observation !== "cancelled" && row.recovery !== "paused")) return;
+      unsubscribe();
+      sessions.delete(previous);
+      previous.dispose();
+    };
+    const unsubscribe = previous.subscribe(release);
+    release();
+    start(next);
+  }
+  return active ? <Conversation key={active.selection?.key ?? "initial"} {...props} {...active} select={select}/> : null;
 }
 
-function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
+type SelectedProps = Props & {selection?:Selection;select:(next?:Selection)=>void};
+
+function Conversation({account,world,workspace,owner,selection,select}:SelectedProps & {owner:Session}) {
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   const [page,setPage] = useState<ActiveConversationMessages>();
+  const [library,setLibrary] = useState(false);
+  const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
   const {origin,draftKey,draftReader} = workspace;
@@ -65,7 +94,15 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
       const timer = setTimeout(() => abort.abort(), 10_000);
       try {
         const history = await Promise.race([
-          readActiveConversationMessages(world,undefined,abort.signal),
+          (async () => {
+            const intended = !bound && selection ? await selection.verify(abort.signal) : undefined;
+            if (abort.signal.aborted) throw abort.signal.reason;
+            const history = await readActiveConversationMessages(world,undefined,abort.signal);
+            if (intended && (intended.expected_pointer_revision !== history.pointer_revision
+                || intended.expected_active_conversation_id !== history.active_conversation_id))
+              throw new Error("Selected conversation is no longer active");
+            return history;
+          })(),
           new Promise<never>((_,reject) => abort.signal.addEventListener("abort",() => reject(abort.signal.reason),{once:true})),
         ]);
         if (!live || abort.signal.aborted) return;
@@ -73,6 +110,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
           if (!owner.bind({expected_active_conversation_id:history.active_conversation_id,
                            expected_pointer_revision:history.pointer_revision})) return;
           bound = history;
+          setUnconfirmed(false);
         } else {
           if (history.pointer_revision !== bound.pointer_revision || history.conversation_id !== bound.conversation_id)
             throw new Error("Conversation changed during recovery");
@@ -95,6 +133,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
           stop?.();
         }
       } catch {
+        if (live && selection && !bound) setUnconfirmed(true);
         if (live) stop ??= observeRecovery(read,setPaused);
       } finally {
         clearTimeout(timer);
@@ -103,7 +142,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     }
     void read();
     return () => { live = false; stop?.(); pending?.abort(); };
-  },[world,owner,attempt]);
+  },[world,owner,attempt,selection]);
 
   const transcript = useMemo(() => {
     const saved = new Map<string, {
@@ -123,7 +162,29 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
   },[page,rows]);
   const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
+  const pointer = owner.pointer();
+  const pending = () => owner.snapshot().some(row =>
+    row.observation === "queued" || row.observation === "held");
+  const switching = !!selection && !page;
+  function choose(command?:ResumeConversationCommand) {
+    if (!pointer || pending()) return;
+    select(selectThread(world,pointer,command));
+  }
   return <section aria-label="World conversation">
+    <nav aria-label="Conversation controls">
+      <button type="button" disabled={!pointer || pending()} onClick={() => choose()}>New conversation</button>
+      <button type="button" onClick={() => setLibrary(true)}>Saved conversations</button>
+    </nav>
+    {library && <Suspense fallback={<span role="status">Loading conversations…</span>}>
+      <Library worldId={world} onClose={() => setLibrary(false)}
+        pointer={pointer && {revision:pointer.expected_pointer_revision,activeId:pointer.expected_active_conversation_id}}
+        continueDisabledReason={!pointer || pending() ? "Checking the current conversation." : null}
+        onContinue={async command => choose(command)}/>
+    </Suspense>}
+    {switching && <span role="status">{unconfirmed
+      ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
+      : "Opening conversation…"}</span>}
+    {switching && unconfirmed && !pending() && <button type="button" onClick={() => select()}>Show active conversation</button>}
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
