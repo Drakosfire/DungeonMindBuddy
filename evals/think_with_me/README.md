@@ -77,3 +77,11 @@ If Send stays unavailable after filling a scripted follow-up, preserve blocked.j
 Timing version 2 starts at keyboard Send and ends after transport retention when the expected completed transcript reply is visible. Check browser.json visibleTurn against the durable history ID. A mismatch fails capture. A missing or hidden reply has null visible_ms. Count reopenedForReply separately from reopened before composing. Opening the normal launcher to read the result contributes to measured time. Keep earlier measurements separate because they selected a reply by article count.
 
 Run `node --test evals/think_with_me/page.test.cjs` with the UI Playwright dependencies and Chromium installed. DMB_BENCHMARK_CHROMIUM can select the pinned binary.
+
+### App write evidence
+
+After the ordinary mount, the worker installs temporary evidence collection only in each newly owned disposable App database. Each table has BEFORE row triggers for insert, update and delete and a BEFORE statement trigger for truncate. The triggers increment dedicated PostgreSQL sequences with cache size one. Sequence increments survive transaction and savepoint rollback. The worker verifies the trigger set and table identities at the boundaries and rejects unexplained changes between turns. The clone and its instrumentation are dropped together.
+
+Each db-effects.json records cumulative counters and their differences. Counts represent observed row operations, including failed attempts that reached the trigger. They do not prove commit or identify which row changed. Compare the saved action, request, trace, browser and protected state separately. A trigger cannot observe a client-only change, a statement rejected before row processing or a write outside the clone. Do not declare a complete action journal from counters alone.
+
+To exercise rollback with a disposable migrated local App template, set TWM_TEST_ADMIN to the loopback PostgreSQL admin URL ending in /postgres and TWM_TEST_TEMPLATE to its JSON database identity pin. Run tests/test_think_with_me_worker.py::test_effect_counters_across_rollback. The test creates its own child clone and leaves the template unchanged.
