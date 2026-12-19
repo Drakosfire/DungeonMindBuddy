@@ -1596,3 +1596,21 @@ live polling and focus. Defer fresh reads for offscreen terminal replies
 until they intersect the viewport. Check repeated sends with earlier
 traces open, scrolling back, credentials and reload. Compare request
 counts alongside reply times to separate inspection overhead from Send.
+
+### Coalesce automatic trace reads during a conversation request
+
+On #7745 six previously expanded traces followed by twenty signed-in
+Adventure sends gave median/p95/max ms from Send of 741/1043/1051
+to preparation cleared, 968/1451/1525 to context, 1768/2502/3787 to
+usable and 2069/2811/4136 to saved. All cited both facts once. Timing
+survived reload and revisiting the first retired panel loaded fresh
+Diagnostics. Combined usage 161960 input and 3760 output, cost unknown.
+Last six sends generated 30 trace reads for eight turns versus 256 for
+26 on #7744. Host load uncontrolled.
+
+Across all twenty sends, 16 turns each generated five trace reads.
+Transport invalidates at mutation start, response headers and stream
+settlement. Keep all invalidations. Wait for conversation settlement
+before automatically replacing a visible terminal observation. Preserve
+explicit opens, tab selection and running-turn polling. Compare twenty
+sends with the same six expanded traces and check reload and replay.
