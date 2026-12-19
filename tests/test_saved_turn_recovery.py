@@ -218,6 +218,75 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert len(chat.runtime.invocations) == 1
 
 
+def test_first_send_race_never_silently_redirects_a_second_tab(world_chat, monkeypatch):
+    from threading import Barrier
+
+    chat = world_chat
+    start = Barrier(2, timeout=15)
+    reserve = chat.service.new_conversation
+
+    def together(command):
+        start.wait()
+        return reserve(command)
+
+    monkeypatch.setattr(chat.service, "new_conversation", together)
+    messages = [chat.payload, {**chat.payload, "turn_id": str(uuid4()), "message": "What about the alley?"}]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda data: chat.client.post(TURN_URL, json=data, headers=PREFER_SAVED), messages))
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text[:300] for r in results]
+    winner = next(r.json()["saved_turn"] for r in results if r.status_code == 200)
+    loser = next(data for data, r in zip(messages, results) if r.status_code == 409)
+    conflict = next(r.json()["detail"] for r in results if r.status_code == 409)
+    assert conflict["code"] == "conversation_changed"
+    assert "refresh" not in conflict["message"].lower()
+    assert _outcome(chat.client, chat.world, loser["turn_id"]).json() == {"status": "unseen"}
+    assert _saved_history(chat.client, chat.world, winner["conversation_id"]) == [winner]
+    assert len(chat.runtime.invocations) == 1
+
+
+def test_distinct_sends_while_running_keep_admission_order_on_late_completion(world_chat, monkeypatch):
+    chat = world_chat
+    entered, release = Event(), Event()
+    run = chat.runtime.run
+
+    def hold_first(invocation):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(timeout=15)
+        return run(invocation)
+
+    monkeypatch.setattr(chat.runtime, "run", hold_first)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(chat.client.post, TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+        try:
+            assert entered.wait(timeout=15)
+            pointer = chat.service.get_world_pointer(chat.world)
+            scope = {"expected_active_conversation_id": str(pointer.active_conversation_id),
+                     "expected_pointer_revision": pointer.revision, "observed_reply_id": None}
+            correction = {**chat.payload, "turn_id": str(uuid4()), "conversation_baseline": scope,
+                          "message": "Correction. The water rises only when the players choose."}
+            second = chat.client.post(TURN_URL, json=correction, headers=PREFER_SAVED)
+            assert second.status_code == 200, second.text
+            repeated = {**correction, "turn_id": str(uuid4())}
+            third = chat.client.post(TURN_URL, json=repeated, headers=PREFER_SAVED)
+            assert third.status_code == 200, third.text
+            assert _status(chat.client, chat.world, chat.payload["turn_id"]).json()["status"] == "running"
+        finally:
+            release.set()
+        first = pending.result(timeout=15)
+    assert first.status_code == 200, first.text
+    rows = _saved_history(chat.client, chat.world, pointer.active_conversation_id)
+    assert [r["client_turn_id"] for r in rows] == [chat.payload["turn_id"], correction["turn_id"], repeated["turn_id"]]
+    assert [r["sequence"] for r in rows] == [1, 2, 3]
+    assert all(r["status"] == "completed" for r in rows)
+    assert len({r["turn_id"] for r in rows}) == 3
+    for data, saved in zip((chat.payload, correction, repeated), rows):
+        assert _outcome(chat.client, chat.world, data["turn_id"]).json()["saved_turn"] == saved
+    replay = chat.client.post(TURN_URL, json=correction, headers=PREFER_SAVED)
+    assert replay.json()["saved_turn"] == rows[1]
+    assert len(chat.runtime.invocations) == 3
+
+
 def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, monkeypatch, application_state_dsn):
     chat = world_chat
     entered = Event()
