@@ -1,12 +1,63 @@
 # Conversation latency
 
-Active · 2026-12-18 · Adventure first, then shared Build paths
+Production verification · 2026-12-19 · Adventure and shared Build paths
 
 Measure from desktop Send to the later of actual context readiness and the
 end of the visible preparation state. Halve the matched median, target under
 four seconds and pursue two where practical. Improve p95 and time to usable
 and saved replies. Keep answer quality, scene and revision accuracy, owner
 checks, recovery and editing capabilities intact.
+
+## Production findings
+
+On the same disposable Adventure scene, median readiness fell 51% and
+p95 fell 52% from #7669 to the pooled #7747 runs. Both 20-send runs
+independently cleared the 696.5 ms median threshold. These were warm
+repeated questions in a long conversation. Each answer cited both scene
+facts once. The verbatim excerpt used two sentences despite the request
+for one. The historical 8.51 s report was a different, two-decision turn.
+
+| From Send, ms | #7669 median / p95 (20) | #7747 median / p95 (40) |
+| --- | ---: | ---: |
+| Context ready | 1393 / 1845 | 681 / 881 |
+| First usable reply | 2399 / 3659 | 1545 / 2171 |
+| Saved reply | 2991 / 5385 | 1846 / 2560 |
+
+The visible preparation state cleared by 444 ms median and 597 ms p95
+on #7747, before actual readiness in all 40 cases. The largest remaining
+cost after readiness was writer generation. Keep authoritative revision
+and owner checks, the recovery commits and the second routing decision
+when the first cannot resolve scope. Expanded diagnostics reproduced
+an eight-second wait under load. The original durable trace accounts for
+the full interval with bounds, but cannot isolate ingress from scheduling
+or prove the same cause. See [the reconstruction](#original-adventure-delay-reconstructed-from-durable-observations).
+
+### Replacement worker and routing checks on #7758
+
+[Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50487274515)
+replaced the worker with the Adventure composer still focused. The first
+keystroke triggered one zero-body 204. The worker spent 528 ms warming
+before Send. The first Send then took 46 ms for history, including 4.3 ms
+decoding versus 392 ms in the cold #7756 observation. These are individual
+observations. They do not isolate total latency savings. An immediate
+paste and Send can still race the hint.
+
+| Single production checks, ms | Cleared | Ready | Usable | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| Scene question | 660 | 1109 | 2503 | 2836 |
+| Unspecified warning | 506 | 698 | 2302 | 3008 |
+| Explicit append | 511 | 1379 | 2937 | 3120 |
+| Explicit append with conditional clarification | 525 | 1222 | 2770 | 2985 |
+
+The question cited both scene facts. The unspecified warning received
+a focused question about wording through discussion. It did not reach
+placement, so the reply alone cannot establish an edit handoff. Both
+fully specified edits reached placement and finished retrieval there.
+Each showed one proposal. Dismissing both preserved the original scene.
+Requested and returned jev-1.14.0 and gpt-6-luna matched. Across the four
+turns 48378 input and 1208 output tokens were reported. Cache split and
+aggregate price were unavailable. These checks supplement the earlier
+distribution and do not replace it.
 
 ## Baseline in milliseconds
 
