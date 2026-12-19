@@ -7808,7 +7808,13 @@ def execute_agent_turn(
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
-    if request.retry_of is None and not answer and retained is None:
+    # An admitted GM can discuss work without a Graph write grant. Keep the
+    # optional effect out of the opening entirely, including legacy discovery.
+    # Explicit continuations and retries still verify their original authority.
+    if (request.retry_of is None and not answer and retained is None
+            and (not _governed_graph_turn(request)
+                 or getattr(native_principal, "role", None) != "gm"
+                 or conversation_graph_write.has_write_authority(request, native_principal))):
         graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):

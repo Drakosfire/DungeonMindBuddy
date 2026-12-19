@@ -7083,13 +7083,17 @@ def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_
         owner_scope={"kind": "world", "world_id": "test-world"},
         graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None, "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         message="Create a person named Witness and connect it to Tower as located in.",
+        conversation_baseline={"expected_active_conversation_id": None,
+                               "expected_pointer_revision": 0, "observed_reply_id": None},
     )
-    turn = SimpleNamespace(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1,
+    turn = service.Turn.model_construct(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1,
                            provenance=SimpleNamespace(graph_write_root_turn_id=None))
     completed = object()
     durable = SimpleNamespace(
         reconcile_turn=lambda *_args, **_kwargs: None,
         claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=turn),
+        admit_conversation=lambda *args, **kwargs: SimpleNamespace(
+            conversation=SimpleNamespace(conversation_id=turn.conversation_id), pointer_revision=0),
         complete_turn=lambda result: completed if result.assistant_text == "Saved in one commit." else None,
     )
     monkeypatch.setattr(service, "_accept_world_turn", lambda *_args, **_kwargs: turn)
@@ -7102,9 +7106,9 @@ def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_
 
     monkeypatch.setattr(conversation_graph_write, "execute", write)
     monkeypatch.setattr("apps.live_control_server.services.agent_context_trace_collector.ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
-    principal = SimpleNamespace(role="gm", auth_method="hosted_owner")
+    principal = SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner")
     result = service.execute_agent_turn(
-        request, root=tmp_path, pointer_store=None,
+        request, root=tmp_path, pointer_store=None, operator_subject=principal.subject,
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
         work_resolver=lambda *_: pytest.fail("work resolver ran for direct Graph command"),
         graph_resolver=lambda *_: pytest.fail("model Graph context resolver ran"),
@@ -7122,8 +7126,9 @@ def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_
     ("test-world", "hosted_guest", "gm"),
     ("test-world", "hosted_owner", "player"),
 ])
-def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, world_id, auth_method, role):
+def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(monkeypatch, tmp_path, world_id, auth_method, role):
     from types import SimpleNamespace
+    from apps.live_control_server.services import conversation_graph_write
 
     from apps.live_control_server.services import agent_turn_service as service
 
@@ -7140,7 +7145,28 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
             _request(**payload)
         # Index also checks scope at the command boundary.
         payload["surface"] = {"surface_id":"index", "instance_id":"home"}
-    request = _request(**payload)
+    request = _request(**payload, conversation_baseline={"expected_active_conversation_id": None,
+                       "expected_pointer_revision": 0, "observed_reply_id": None})
+    principal = SimpleNamespace(role=role, auth_method=auth_method, subject="test")
+    assert not conversation_graph_write.has_write_authority(request, principal)
+    if auth_method == "hosted_guest":
+        # A guest GM with conversation access may reach the ordinary admission
+        # check. Deny there and prove neither write discovery nor execution ran.
+        for name in ("command_for_turn", "execute"):
+            monkeypatch.setattr(conversation_graph_write, name, lambda *a, **kw: pytest.fail("Graph write"))
+
+        def refuse(*args, **kwargs):
+            raise service.ApplicationStateConflictError("Conversation unavailable")
+        with pytest.raises(service.AgentTurnServiceError) as denied:
+            service.execute_agent_turn(
+                request, root=tmp_path, pointer_store=None, operator_subject=principal.subject,
+                owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+                work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+                graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+                conversation_service=SimpleNamespace(reconcile_turn=refuse), native_principal=principal,
+            )
+        assert denied.value.status_code == 409
+        return
     with pytest.raises(service.AgentTurnServiceError) as denied:
         service.execute_agent_turn(
             request, root=tmp_path, pointer_store=None,
@@ -7148,7 +7174,7 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
             work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
             graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
             conversation_service=SimpleNamespace(reconcile_turn=lambda *_: None),
-            native_principal=SimpleNamespace(role=role, auth_method=auth_method),
+            native_principal=principal, operator_subject=principal.subject,
         )
     assert denied.value.code == "conversation_graph_write_denied"
 
@@ -7192,7 +7218,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
         turn_id=previous_id, conversation_id=conversation_id, revision=2,
         user_text=message, provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
     )
-    current = SimpleNamespace(
+    current = service.Turn.model_construct(
         turn_id=new_id, conversation_id=conversation_id, world_id="test-world", revision=1,
         provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
     )

@@ -267,7 +267,24 @@ def test_world_discussion_without_capabilities(application_state_dsn, monkeypatc
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
 
 
-def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
+@pytest.mark.parametrize("message", [
+    "Create Corvin Vale without any connections",
+    "Create a person named Witness and connect it to Tower as located in.",
+])
+def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch, tmp_path, surface, message, request):
+    from apps.live_control_server.services import conversation_graph_write
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("A conversation-only actor entered Graph execution")
+
+    monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected_write)
+    monkeypatch.setattr(conversation_graph_write, "execute", unexpected_write)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+                      message_override=message)
+
+
+def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *, message_override=None):
     from unittest.mock import Mock
     draft_offer = evidence.startswith("draft_")
     wants_draft = draft_offer and evidence != "draft_skipped"
@@ -366,7 +383,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="What feels off in the selected paragraph?" if wants_draft else
+        message=message_override if message_override is not None else
+                "What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
                 "Can you clarify what you need from me?" if evidence == "clarify" else
                 "Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
