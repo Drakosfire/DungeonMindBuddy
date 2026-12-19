@@ -5,6 +5,8 @@ it("restores completed reply timing only for the saved conversation, surface and
   const timing = new BrowserReplyTiming("plan", "private scope", "client", 1);
   timing.mark("context-ready", 50);
   timing.markSaved(101, "saved", "conversation");
+  timing.mark("terminal-received", 110);
+  timing.mark("reply-validated", 112);
   const play = new BrowserReplyTiming("play", "scope", "next", 1);
   play.markSaved(102, "played", "conversation");
   play.retainBeforePageHide();
@@ -13,6 +15,8 @@ it("restores completed reply timing only for the saved conversation, surface and
   sessionStorage.removeItem("dmb:completed-reply:v1:play");
   expect(read("plan", "conversation", "saved")).toContainEqual({phase: "context-ready", elapsedMs: 49});
   expect(read("plan", "conversation", "saved")).toContainEqual({phase: "saved-reply-render", elapsedMs: 100});
+  expect(read("plan", "conversation", "saved")).toContainEqual({phase: "terminal-received", elapsedMs: 109});
+  expect(read("plan", "conversation", "saved")).toContainEqual({phase: "reply-validated", elapsedMs: 111});
   expect(read("plan", "other", "saved")).toBeNull();
   expect(read("build", "conversation", "saved")).toBeNull();
   expect(read("plan", "conversation", "different")).toBeNull();

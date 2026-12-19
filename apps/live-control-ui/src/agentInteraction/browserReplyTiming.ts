@@ -133,10 +133,15 @@ export class BrowserReplyTiming {
     return now;
   }
 
+  private completed?: {conversationId: string; savedTurnId: string};
+
   markSaved(renderedAt: number, savedTurnId: string, conversationId: string | null) {
     if (!this.needs("saved-reply-render")) return;
+    if (conversationId) this.completed = {conversationId, savedTurnId};
     this.mark("saved-reply-render", renderedAt, savedTurnId);
-    if (!conversationId) return;
+  }
+
+  private retainCompleted({conversationId, savedTurnId}: {conversationId: string; savedTurnId: string}) {
     // A surface switch or the next send can discard this timing before pagehide.
     try {
       const values = this.elapsedFromSend()?.map(mark => mark.elapsedMs);
@@ -344,6 +349,7 @@ export class BrowserReplyTiming {
       startTime,
       detail: { turnId: this.turnId, ...(savedTurnId ? { savedTurnId } : {}) },
     });
+    if (this.completed) this.retainCompleted(this.completed);
   }
 
   elapsedFromSend() {
