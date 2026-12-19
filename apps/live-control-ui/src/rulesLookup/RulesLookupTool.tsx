@@ -1,3 +1,4 @@
+import { RulesLawyer } from "./RulesLawyer";
 import './rulesReader.css';
 import {useHostedAuthStatus} from '../auth/HostedAuthGate';
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
@@ -36,6 +37,7 @@ export default function RulesLookupTool({memory}: {memory?: RulesMemory} = {}) {
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : undefined;
   const owner = auth.status === 'local_operator' ? 'local' : auth.subject;
+  if (memory && auth.status === "authenticated" && owner && worldId) return <RulesLawyer key={JSON.stringify([owner,worldId])} owner={owner} world={worldId} />;
   const preference = owner && worldId ? JSON.stringify(['rules-source',auth.status,owner,worldId]) : null;
   return <RulesSession preference={preference} key={JSON.stringify([worldId, preference, !!memory])} worldId={worldId} memory={memory} />;
 }
