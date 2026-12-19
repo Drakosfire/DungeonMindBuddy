@@ -949,3 +949,25 @@ Compare current head and native source epoch directly on the existing
 journal shortcut. Keep scan cadence, explicit settlement, binding checks
 and fresh admission on version changes. Compare CPU during idle scans
 and signed-in delivery separately before attributing any tail improvement.
+
+### Reuse live sessions without an explicit probe transaction
+
+On #7695, a complete idle scan coincided with 1.34 Buddy CPU seconds
+versus 5.4 previously (one window each). Twenty signed-in Adventure sends
+in the same conversation gave median/p95/max milliseconds from Send of
+567/993/1020 to preparation cleared, 864/1498/1650 to context,
+1791/2950/3166 to usable and 2150/3650/3750 to saved. Both facts were
+cited and all traces opened. Worst waits shortened but preparation p95
+rose 50 ms. This does not isolate a latency effect. Twenty jev-1.14.0
+calls used 88800 input and 2720 output tokens with unknown cache split.
+Twenty gpt-6-luna calls used 72820 cached and 60 uncached input tokens
+and 1040 output tokens. Price unavailable.
+
+The shared idle slot checks liveness before starting authorized work.
+A SELECT 1 inside an explicit transaction requires separate BEGIN and
+COMMIT exchanges on each reuse, including the active-message reads.
+Run only that probe in autocommit, restore normal transaction mode
+before handing out the connection and retain reset and replacement on
+failure. Check actual probe mode and transaction state, disconnected
+sessions, reset failures and independent history snapshots. Verify live
+Send and saved delivery separately. Expect small savings per reuse.

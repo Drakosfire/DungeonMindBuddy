@@ -370,8 +370,11 @@ class IdleTurnConnection:
             if previous == target and not conn.closed:
                 try:
                     # Detect a server-side idle disconnect before any turn SQL.
-                    with conn.transaction():
-                        conn.execute("SELECT 1")
+                    # Avoid separate BEGIN and COMMIT round trips for the probe.
+                    # A failed connection is closed below and never handed out.
+                    conn.autocommit = True
+                    conn.execute("SELECT 1")
+                    conn.autocommit = False
                     return conn
                 except DatabaseError:
                     pass
