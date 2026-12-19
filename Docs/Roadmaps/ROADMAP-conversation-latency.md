@@ -733,3 +733,24 @@ the current open surface alongside context-ready and saved-reply marks.
 Do not infer clearance from a closed pane, recovered send or a server
 event. These are DOM commits before paint, not cumulative time across
 later appearances. Keep the indicator and activity transition unchanged.
+
+### Stream authorization connection reuse
+
+On #7679, desktop Adventure measured these milliseconds from Send to
+DOM changes before paint and arrival of the context event.
+
+| History | Sends | Preparation cleared | Context ready | Usable | Saved |
+|---|---:|---|---|---|---|
+| Fresh | 4 | 640/766/685/1350 | 993/1184/1096/1635 | 2265/2415/2032/2633 | 2699/2966/3850/3083 |
+| Long | 3 | 1025/661/675 | 1599/968/831 | 3282/2533/1747 | 3882/3033/2213 |
+
+All seven traces loaded and replies cited both facts in two sentences
+despite the one-sentence request. Four fresh traces survived export.
+Fourteen calls used 33131 input and 1316 output tokens. Price unavailable.
+
+HTTP entry to trace took 127 ms on the fresh opener and 424 ms on the
+slowest follow-up. Stream authorization alone took 26 and 106 ms.
+Borrow the worker's idle slot independently for preflight. Release it
+before starting the worker and repeat authorization there. Compare
+preflight timings and total delivery after release. This leaves middleware
+World access (54 and 239 ms) for separate investigation.
