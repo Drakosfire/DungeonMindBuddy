@@ -144,7 +144,11 @@ def current_markdown_reader_input(world_id: str, source_id: UUID, *, pending: Do
                 or saved.revision.work_revision_id != work.revision_id
                 or saved.revision.content_sha256 != work.content_sha256):
             return None
-        return work, saved
+        # Status reads need only the page. Dispatch must see its processing
+        # operation in the same snapshot and release the connection before IO.
+        from .processing_operation import get_operation
+        operation = get_operation(work.work_id, conn) if pending is not None else None
+        return work, saved, operation
 
 
 @contextmanager
