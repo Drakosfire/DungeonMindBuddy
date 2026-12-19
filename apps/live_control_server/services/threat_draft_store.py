@@ -240,18 +240,22 @@ def _purge_fences(root: Path) -> dict[str, str]:
     return rows
 
 
-def _require_writable_draft(root: Path, draft: ThreatDraft) -> None:
+@contextmanager
+def _draft_write(root: Path, draft: ThreatDraft) -> Iterator[None]:
     ref = draft.accepted_mechanics_ref
     fences = _purge_fences(root)
     if draft.draft_id in fences or (ref is not None and ref.statblock_id in fences.values()):
         raise ThreatDraftStoreError("This statblock is being deleted or has been deleted", status_code=409)
-    if (not isinstance(draft, ThreatDraftV2) and ref is None) or not os.getenv(APPLICATION_STATE_DSN_ENV):
+    if not os.getenv(APPLICATION_STATE_DSN_ENV):
+        yield
         return
     try:
-        purge.assert_draft_writable(
+        with purge.draft_write(
+            world_id=draft.world_id,
             draft_id=uuid.UUID(draft.draft_id),
             statblock_id=ref.statblock_id if ref is not None else None,
-        )
+        ):
+            yield
     except ApplicationStateConflictError as exc:
         raise ThreatDraftStoreError(str(exc), status_code=409) from exc
     except ApplicationStateError as exc:
@@ -266,8 +270,12 @@ def _save_draft_unlocked(root: Path, draft: ThreatDraft, *, as_draft_id: str) ->
             "threat draft identity mismatch",
             status_code=500,
         )
-    _require_writable_draft(root, draft)
-    path = _draft_path(root, cleaned)
+    with _draft_write(root, draft):
+        _write_draft_file(root, draft)
+
+
+def _write_draft_file(root: Path, draft: ThreatDraft) -> None:
+    path = _draft_path(root, draft.draft_id)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_json(path, draft.model_dump(mode="json", by_alias=True))
@@ -331,29 +339,30 @@ def create_threat_draft(
                 raise ThreatDraftStoreError("Draft creation identity belongs to another scope", status_code=409)
             if existing.creation_intent_sha256 != draft.creation_intent_sha256:
                 raise ThreatDraftStoreError("Draft creation intent changed", status_code=409)
-            _require_writable_draft(root, existing)
-            if draft.draft_id not in index.draft_ids:
-                index.draft_ids.append(draft.draft_id)
-                _save_index(root, index)
+            with _draft_write(root, existing):
+                if draft.draft_id not in index.draft_ids:
+                    index.draft_ids.append(draft.draft_id)
+                    _save_index(root, index)
             return existing
         if draft.draft_id in index.draft_ids:
             raise ThreatDraftStoreError(
                 "draft_id collision",
                 status_code=500,
             )
-        draft_written = False
-        try:
-            _save_draft_unlocked(root, draft, as_draft_id=draft.draft_id)
-            draft_written = True
-            index.draft_ids.append(draft.draft_id)
-            _save_index(root, index)
-        except ThreatDraftStoreError:
-            if draft_written:
-                try:
-                    _remove_draft_file(root, draft.draft_id)
-                except ThreatDraftStoreError:
-                    pass
-            raise
+        with _draft_write(root, draft):
+            draft_written = False
+            try:
+                _write_draft_file(root, draft)
+                draft_written = True
+                index.draft_ids.append(draft.draft_id)
+                _save_index(root, index)
+            except ThreatDraftStoreError:
+                if draft_written:
+                    try:
+                        _remove_draft_file(root, draft.draft_id)
+                    except ThreatDraftStoreError:
+                        pass
+                raise
     return draft
 
 
@@ -563,8 +572,9 @@ def archive_saved_threat_draft(
         if authorize_world is not None:
             authorize_world(draft.world_id)
         if draft_id not in index.archived_draft_ids:
-            index.archived_draft_ids.append(draft_id)
-            _save_index(root, index)
+            with _draft_write(root, draft):
+                index.archived_draft_ids.append(draft_id)
+                _save_index(root, index)
 
 
 def list_threat_drafts(

@@ -1,6 +1,7 @@
 """Identifier-only purge receipts sharing the saved revision write lock."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -40,16 +41,22 @@ def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] |
     return PurgeTarget(statblock_id, bound_world, bound_draft, draft_version, revision_id), complete
 
 
-def assert_draft_writable(*, draft_id: UUID, statblock_id: str | None) -> None:
-    """Use the durable receipt to exclude draft updates and new claims of its mechanics."""
+@contextmanager
+def draft_write(*, world_id: str, draft_id: UUID, statblock_id: str | None) -> Iterator[None]:
+    """Hold shared World admission through the file and index writes under the store lock."""
     with checked_unit_of_work() as conn:
-        blocked = conn.execute(
-            """SELECT 1 FROM mechanics_revision.purge
-               WHERE draft_id=%s OR statblock_id=%s LIMIT 1""",
-            (draft_id, statblock_id),
-        ).fetchone()
-    if blocked:
-        raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
+        try:
+            blocked, = conn.execute(
+                """SELECT EXISTS (SELECT FROM mechanics_revision.purge
+                                  WHERE draft_id=%s OR statblock_id=%s)
+                   FROM workspace.check_world_write(%s, false)""",
+                (draft_id, statblock_id, world_id),
+            ).fetchone()
+        except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+            raise ApplicationStateConflictError("World is being removed.") from exc
+        if blocked:
+            raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
+        yield
 
 
 def _lock(conn, statblock_id: str) -> None:
