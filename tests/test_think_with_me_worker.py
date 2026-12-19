@@ -557,6 +557,7 @@ def test_pair_rechecks_inputs_after_waiting(tmp_path, monkeypatch):
     monkeypatch.setenv("DMB_BENCHMARK_CHROMIUM", str(tmp_path / "chromium"))
     monkeypatch.setattr(admission, "git", lambda *args: "base")
     monkeypatch.setattr(admission, "inspect", lambda gate: ("runtime", "inputs"))
+    monkeypatch.setattr("shutil.which", lambda _: str(tmp_path / "node"))
     worker.spec = {"pins": worker.current_pins(gate)}
     verified = dict(
         actual="runtime",
@@ -576,3 +577,6 @@ def test_pair_rechecks_inputs_after_waiting(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="inputs changed"):
             worker.check_after_wait(gate, verified)
         path.write_bytes(original)
+    monkeypatch.setattr("shutil.which", lambda _: str(tmp_path / "other-node"))
+    with pytest.raises(ValueError, match="pinned Node"):
+        worker.check_after_wait(gate, verified)

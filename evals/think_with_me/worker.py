@@ -96,13 +96,6 @@ class Worker:
         workflow.verify_capture_environment(expected)
         if admission.git("status", "--porcelain", "--untracked-files=all"):
             raise ValueError("Capture requires a clean checkout")
-        import shutil
-
-        if (
-            Path(shutil.which("node") or "").resolve()
-            != Path(os.environ["DMB_BENCHMARK_NODE"]).resolve()
-        ):
-            raise ValueError("Scheduler and browser require the pinned Node")
         self.spec["pins_check"] = self.current_pins(gate)
         if self.spec["pins"] != self.spec["pins_check"]:
             raise ValueError("Unpinned runner or research checkout")
@@ -191,6 +184,13 @@ class Worker:
         return stack, session, directory
 
     def current_pins(self, gate):
+        import shutil
+
+        if (
+            Path(shutil.which("node") or "").resolve()
+            != Path(os.environ["DMB_BENCHMARK_NODE"]).resolve()
+        ):
+            raise ValueError("Scheduler and browser require the pinned Node")
         return dict(
             revision=admission.git("rev-parse", "HEAD"),
             plan=gate.digest(self.plan),
