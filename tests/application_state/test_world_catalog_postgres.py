@@ -1062,8 +1062,10 @@ def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn, 
         conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
         assert world_content_stamp(conn, binding) == expected
         assert not conn.execute("SELECT has_table_privilege('application_state.index_graph_bindings','SELECT')").fetchone()[0]
-        assert conn.execute("SELECT workspace.guest_graph_blocked('wrong','reviewed','native:reviewed')").fetchone() == (True,)
-        assert conn.execute("SELECT workspace.guest_graph_blocked('subject:owner','reviewed','wrong')").fetchone() == (True,)
+        for actor, native in (("wrong", record.native_graph_binding.native_world_id), ("subject:owner", "wrong")):
+            identity = (actor, record.world_id, native)
+            assert conn.execute("SELECT workspace.guest_graph_blocked(%s,%s,%s)", identity).fetchone() == (True,)
+            assert conn.execute("SELECT workspace.private_conversation_stamp(%s,%s,%s)", identity).fetchone() == (None,)
         conn.execute("RESET ROLE")
         conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
         conn.execute(sql.SQL("DROP ROLE {}").format(role))
