@@ -5,6 +5,7 @@ from hashlib import sha256
 import psycopg
 
 from application_state.errors import ApplicationStateConflictError
+from application_state.media_deletion import check_foreign_image_links
 from application_state.world_catalog.purge import PurgeBinding
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
@@ -162,6 +163,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
         digest.update(table.encode("ascii") + b"\0" + size.to_bytes(8, "big"))
         if size:
             digest.update(fingerprint)
+    check_foreign_image_links(conn, binding.managed_world_id)
     return digest.hexdigest()
 
 

@@ -137,3 +137,51 @@ def removal(asset_id: UUID, owner: str, created: datetime, state: str):
         raise ApplicationStateConflictError("An image link was added. Refresh the library and try again.") from exc
     finally:
         conn.close()
+
+
+def check_foreign_image_links(conn, world: str) -> None:
+    """Check the entire hosted set together, including revisions available for replay."""
+    owned = {row[0] for row in conn.execute(
+        "SELECT asset_id FROM media.asset WHERE owner_id=%s", ("hosted_world:" + world,)
+    )}
+    if not owned:
+        return
+    # Keep identifiers, foreign titles and private content out of error responses.
+    conflict = "A World image is still referenced outside this World."
+    linked = conn.execute("""
+        SELECT 1 FROM (
+            SELECT payload->>'asset_id' AS image FROM agent.build_proposal
+            WHERE world_id IS DISTINCT FROM %(world)s
+              AND payload->>'schema_version'='dmb_build_image_preparation_v2'
+            UNION ALL
+            SELECT p.intent->>'portrait_asset_id' FROM agent.conversation_variant_portrait p
+            JOIN agent.conversation_variant_review USING (review_id)
+            JOIN agent.conversation_draft_revision d USING (turn_id, revision)
+            WHERE d.world_id IS DISTINCT FROM %(world)s AND p.refusal IS NULL
+            UNION ALL
+            SELECT payload#>>'{request_body,accepted_through,buddy_portrait_asset_id}'
+            FROM mechanics_revision.operation
+            WHERE world_id IS DISTINCT FROM %(world)s AND state <> 'refused'
+        ) refs WHERE lower(image)=ANY(%(images)s::text[]) LIMIT 1
+    """, {"world": world, "images": [str(key) for key in owned]}).fetchone()
+    if linked:
+        raise ApplicationStateConflictError(conflict)
+
+    # Scan once regardless of the asset count. Stream candidates in bounded
+    # batches and use the writer's Markdown parser for references and entities.
+    with conn.cursor(name="world_image_links") as cursor:
+        cursor.itersize = 32
+        cursor.execute("""
+            SELECT markdown FROM (
+                SELECT markdown FROM content.work_revision WHERE world_id IS DISTINCT FROM %(world)s
+                UNION ALL
+                SELECT c.markdown FROM content.working_copy c
+                JOIN content.work_object w USING (work_object_id) WHERE w.world_id IS DISTINCT FROM %(world)s
+                UNION ALL
+                SELECT e.markdown FROM play.run_edition_revision e
+                JOIN play.run r USING (run_id) WHERE r.world_id IS DISTINCT FROM %(world)s
+            ) docs WHERE strpos(markdown,'dmb')>0 OR strpos(markdown,'&')>0
+        """, {"world": world})
+        for (markdown,) in cursor:
+            if not owned.isdisjoint(_references(markdown)):
+                raise ApplicationStateConflictError(conflict)
