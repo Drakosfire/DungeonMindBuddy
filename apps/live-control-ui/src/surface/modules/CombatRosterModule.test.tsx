@@ -1398,7 +1398,9 @@ describe("CombatRosterModule", () => {
     await click('Set Watch guard as current actor');
     await click('Done');
     await click('Defeated: Watch guard');
-    await click('Defeated: Geomantic Drake');
+    screen.getByRole('button',{name:'Defeated: Geomantic Drake'}).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button',{name:'Undo defeat of Geomantic Drake'})).toHaveFocus();
     await click('Save');
     await waitFor(()=>expect(save).toHaveBeenCalled());
     expect(save.mock.calls.at(-1)![3]).toMatchObject({round:2,active_turn_entity_id:null});

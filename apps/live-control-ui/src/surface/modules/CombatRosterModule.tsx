@@ -302,7 +302,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const [manualRecord,setManualRecord]=useState<ManualCombatRecord|null>(null);
   const [manualBlocked,setManualBlocked]=useState(false);
   const [draft, setDraft] = useState<CombatEncounterDraft | null>(null);
-  const [defeatUndo, setDefeatUndo] = useState<{before: CombatEncounterDraft; after: CombatEncounterDraft; name: string; trigger: Element | null} | null>(null);
+  const [defeatUndo, setDefeatUndo] = useState<{before: CombatEncounterDraft; after: CombatEncounterDraft; id: string; name: string; trigger: Element | null} | null>(null);
   const [sampleWorld, setSampleWorld] = useState<string | null>(null);
   const sampleTarget = useRef<CombatEncounterRecord | null>(null);
   const [setupSystem, setSetupSystem] = useState<"dnd5e" | "custom">("dnd5e");
@@ -465,7 +465,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       return {...next, round: defeated ? next.round : current.round, entities};
     });
     if (applied && before && defeated && draftRef.current) {
-      setDefeatUndo({before, after:draftRef.current, name:replacement.name, trigger:document.activeElement});
+      setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
     }
     return applied;
   }
@@ -913,7 +913,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                 <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  undo={defeatUndo?.after === visibleDraft && <button type="button" disabled={replacingDraft}
+                  undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
                     autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
                     onClick={() => {
                       const trigger = defeatUndo.trigger;
