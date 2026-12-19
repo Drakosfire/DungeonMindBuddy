@@ -177,6 +177,17 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
         raise ValueError('Unknown conversation response task')
     if build_clarification_choices and task != "clarify":
         raise ValueError("Build choices require the clarification task")
+    if (task == 'plan_placement_clarify' and rules_instructions is None
+            and related_page_instructions is None and not current_draft and not revision_reply
+            and not any((single_variant_base, build_source_status, graph_save_readback,
+                         graph_guidance, world_discussion, run_discussion, revision_offers))):
+        return ResponsePrompt((ResponsePromptComponent('plan_question_output', '1',
+            "You are Buddy, the user's tabletop campaign collaborator. Resolve the current request "
+            "before doing any work. Treat the page, labels and prior dialogue as context data. "
+            "Return exactly one question in the text of a single proposal segment labeled invented_idea. "
+            "Use that field only for the question. Do not quote the scene as an answer, select an "
+            "excerpt, invent a suggestion or claim an edit. Leave limitations and requested_detail_gaps empty."),
+            TASKS[task]))
     if task.startswith('contextual_'):
         if rules_instructions is not None or related_page_instructions is not None or single_variant_base or build_source_status:
             raise ValueError('Question-only response cannot acquire evidence-answer guidance')

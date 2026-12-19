@@ -652,3 +652,16 @@ def test_plan_clarification_announces_ready_without_streaming_text(monkeypatch, 
         asyncio.run(writer.run(transport=httpx.MockTransport(lambda request: pytest.fail()),
                                api_key="synthetic"))
     assert events == [None]
+
+
+def test_placement_question_omits_competing_answer_instructions():
+    question = compose_response_prompt(task="plan_placement_clarify", prior_dialogue=True)
+    assert [c.name for c in question.components] == [
+        "plan_question_output", "plan_placement_clarification_task"]
+    assert "single proposal segment" in question.instructions
+    assert "invented_idea" in question.instructions
+    assert "intended paragraph" in question.instructions
+    assert "authored_excerpt" not in question.instructions
+    assert "authored_excerpt" in compose_response_prompt(plan_discussion=True).instructions
+    mixed = compose_response_prompt(task="plan_placement_clarify", rules_instructions="Keep Rules")
+    assert "Keep Rules" in mixed.instructions and "single proposal segment" not in mixed.instructions
