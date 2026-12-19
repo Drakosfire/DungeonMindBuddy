@@ -52,7 +52,7 @@ from application_state.agent_conversation.types import (
     request_fingerprint as model_fingerprint,
 )
 from .rules_authority_reads import MixedCompletedTurnV1, MixedHistoryAttributionV1, TurnReadModel
-from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError
 from application_state.storage_observation import storage_phase
 
 _CONVERSATION_COLS = """
@@ -780,7 +780,7 @@ def _validated_opening_turn(wire: bytes) -> Turn:
 
 def _turn_from_row(
     conn: psycopg.Connection, row: dict[str, Any], *, references=None, proposal_payloads=None,
-    opening=False,
+    opening=False, project_only=False,
 ) -> TurnReadModel:
     from .rules_authority_reads import (
         CompletedTurnEnvelopeV1,
@@ -876,7 +876,9 @@ def _turn_from_row(
                 if (opening and row["status"] == "completed" and len(wire) <= _OPENING_MAX_BYTES
                         and matched_codecs.get("completion") is SurfaceNativeCompletionV1
                         and matched_codecs.get("graph_context_execution") is SurfaceNativeExecutionV1):
-                    shared_turn = _validated_opening_turn(wire).model_copy(deep=True)
+                    shared_turn = _validated_opening_turn(wire)
+                    if not project_only:
+                        shared_turn = shared_turn.model_copy(deep=True)
                 else:
                     shared_turn = Turn.model_validate_json(wire)
         except ValidationError as exc:
@@ -1556,6 +1558,28 @@ def list_turn_page(
                        opening=opening)
         for row in rows
     ], more
+
+
+def opening_context(conn, world_id, conversation_id, *, before_sequence):
+    """Project inside the repository. No mutable cached turn may escape."""
+    from copy import deepcopy
+    from .dialogue_projection import opening_dialogue
+    from .native_plan_opening import prior_graph_save
+    from .offer_lineage import WORLD_HISTORY_LIMIT
+
+    rows, references, proposals, _ = _turn_page_inputs(
+        conn, world_id, conversation_id, limit=WORLD_HISTORY_LIMIT,
+        before_sequence=before_sequence, lookahead=False, opening=True,
+    )
+    if not rows and get_conversation(conn, world_id, conversation_id) is None:
+        raise ApplicationStateNotFoundError("conversation not found in verified World")
+    turns = [_turn_from_row(conn, row, references=references[row["turn_id"]],
+                            proposal_payloads=proposals, opening=True, project_only=True)
+             for row in rows]
+    dialogue, objective = opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id)
+    # Dialogue contains fresh role/content dicts. An objective can reference
+    # retained execution evidence, so detach it before giving it to the caller.
+    return dialogue, deepcopy(objective), prior_graph_save(turns)
 
 
 def _offer_quote(row):

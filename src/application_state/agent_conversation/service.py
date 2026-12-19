@@ -1968,6 +1968,13 @@ class AgentConversationService:
         )
         return turns
 
+    def opening_context(self, world_id: str, conversation_id: UUID, *, before_sequence=None):
+        from .offer_lineage import WORLD_HISTORY_LIMIT
+        world_id = _world_id(world_id)
+        _validate_turn_page(WORLD_HISTORY_LIMIT, before_sequence)
+        with self._transaction(check_schema=True) as conn:
+            return repo.opening_context(conn, world_id, conversation_id, before_sequence=before_sequence)
+
     def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None):
         """Six recent slots plus cited answers for visible offers."""
         world_id = _world_id(world_id)

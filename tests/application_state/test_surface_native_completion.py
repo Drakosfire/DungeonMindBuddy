@@ -626,3 +626,38 @@ def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(
                             preview=lambda text: events.append(("preview", text)))
     assert result.assistant_text == case.normalized.assistant_text
     assert events == [(kind, result.assistant_text) for kind in (["context"] if used else ["context", "preview"])]
+
+
+@pytest.mark.parametrize("used", [False, True])
+def test_projected_opening_matches_history_without_lending_turns(application_state_dsn, monkeypatch, used):
+    from application_state.agent_conversation import repository as repo
+    from application_state.agent_conversation.dialogue_projection import opening_dialogue
+    from application_state.agent_conversation.native_plan_opening import prior_graph_save
+    from application_state.errors import ApplicationStateNotFoundError
+
+    case = completed_input(application_state_dsn, used=used)
+    finish(case)
+    service = AgentConversationService()
+    scope = case.turn.world_id, case.turn.conversation_id
+    turns = service.list_turns(*scope, opening=True)
+    expected = (*opening_dialogue(turns, world_id=scope[0], conversation_id=scope[1]), prior_graph_save(turns))
+    result = service.opening_context(*scope)
+    assert result == expected
+    result[0][0]["content"] = "caller change"
+    assert service.opening_context(*scope) == expected
+    assert service.list_turns(*scope, opening=True) == turns
+    assert service.opening_context(*scope, before_sequence=1) == ([], None, None)
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.opening_context(scope[0], uuid4())
+
+    if not used:
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["assistant_text"] = "Mismatched answer"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        with pytest.raises(ApplicationStateIntegrityError):
+            service.opening_context(*scope)

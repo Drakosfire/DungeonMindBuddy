@@ -601,8 +601,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         pytest.fail("World question loaded work or classic Graph")
 
     service = AgentConversationService()
-    history = Mock(wraps=service.list_turns)
-    monkeypatch.setattr(service, "list_turns", history)
+    history = Mock(wraps=service.opening_context)
+    monkeypatch.setattr(service, "opening_context", history)
     monkeypatch.setattr(agent, "_conversation_service", lambda _: service)
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
