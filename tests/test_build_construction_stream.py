@@ -262,6 +262,8 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
 
         def work():
             stream.observe({"sequence": 1})
+            if activity := stream.activity_sink.get():
+                activity()
             reply = stream.reply_sink.get()
             if reply is not None:
                 reply(None)
@@ -276,10 +278,10 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
         old = [parse(frame) async for frame in stream.turn_stream(work, "turn").body_iterator]
         assert [frame["kind"] for frame in old] == ["construction", "result"]
 
-        reader = stream.turn_stream(work, "turn", include_reply=True).body_iterator
-        first = [parse(await asyncio.wait_for(anext(reader), 2)) for _ in range(3)]
-        assert [frame["kind"] for frame in first] == ["construction", "reply_context_ready", "reply_text"]
-        assert first[2]["sequence"] == 1 and first[2]["text"] == "A lantern"
+        reader = stream.turn_stream(work, "turn", include_reply=True, include_activity=True).body_iterator
+        first = [parse(await asyncio.wait_for(anext(reader), 2)) for _ in range(4)]
+        assert [frame["kind"] for frame in first] == ["construction", "activity_available", "reply_context_ready", "reply_text"]
+        assert first[3]["sequence"] == 1 and first[3]["text"] == "A lantern"
         release.set()
         rest = [parse(frame) async for frame in reader]
         assert [(frame["kind"], frame.get("sequence")) for frame in rest] == [
@@ -637,7 +639,9 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
         calls.append(body.turn_id)
         stream.observe({'sequence': 1})
         stream.observe_retrieval({'stage': 'native_retrieval'})
-        assert stream.reply_sink.get() is None
+        assert (stream.reply_sink.get() is not None) == ('x-buddy-reply-stream' in request.headers)
+        if activity := stream.activity_sink.get():
+            activity()
         return {'answer': 'saved'}
 
     monkeypatch.setattr(agent, '_chat_turn_principal', authorize)
@@ -652,7 +656,7 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
 
     async def run():
         nonlocal authorized
-        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1'}
+        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1', 'x-buddy-activity-stream': '1'}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
             legacy = await client.post('/agent/turn', json=payload)
             assert legacy.json() == {'answer': 'saved'}
@@ -661,7 +665,8 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
             enabled = await client.post('/agent/turn', json=payload, headers=headers)
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
-            assert [frame['kind'] for frame in frames] == ['retrieval_trail', 'result']
+            assert [frame['kind'] for frame in frames if frame['kind'] != 'activity_available'] == ['retrieval_trail', 'result']
+            assert sum(frame['kind'] == 'activity_available' for frame in frames) == int(surface == 'plan')
             assert frames[-1]['response'] == legacy.json()
             authorized = False
             refused = await client.post('/agent/turn', json=payload, headers=headers)

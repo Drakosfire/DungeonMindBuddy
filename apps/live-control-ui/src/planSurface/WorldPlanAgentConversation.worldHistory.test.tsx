@@ -6705,7 +6705,7 @@ it('keeps a docked Adventure retry observable through a disconnect without strea
   }
 });
 
-it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
+it.each(['ready','claimed','foreign','disconnect'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
   const api=setupApi(history('00000000-0000-4000-8000-000000000228',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
   const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
@@ -6734,6 +6734,10 @@ it.each(['ready','foreign','disconnect'])('reads streamed Adventure activity wit
     api.setCurrent(await historyV3('00000000-0000-4000-8000-000000000228',4,[row]));
     api.getHistory.mockClear();
     expect(api.getMessages).not.toHaveBeenCalled();
+    if (mode !== 'ready') {
+      await act(async()=>post.mock.calls[0][3]!({kind:'activity_available'}));
+      await waitFor(()=>expect(api.getMessages).toHaveBeenCalledTimes(1));
+    }
     await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
     const read=vi.mocked(liveApi.getWorldAgentTurnContextTrace);
     if (mode === 'foreign') {

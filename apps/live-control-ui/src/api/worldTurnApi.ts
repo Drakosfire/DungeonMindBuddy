@@ -76,6 +76,7 @@ async function postWorldConversationTurn(
   try{
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
       {method:"POST",body:JSON.stringify(request),signal,headers: {
+        ...(onReply && request.primary_work?.kind === "plan" ? {"X-Buddy-Activity-Stream": "1"} : {}),
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},

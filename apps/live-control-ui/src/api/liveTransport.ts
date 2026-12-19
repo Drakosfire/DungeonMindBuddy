@@ -1377,7 +1377,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
         && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
-      || (["x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
+      || (["x-buddy-activity-stream", "x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
 
 function headerRecord(headers: HeadersInit | undefined): Record<string, string> {

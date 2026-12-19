@@ -4758,6 +4758,7 @@ export function WorldPlanAgentConversation({
     let retrievalInterrupted = false;
     let keepPreviewUntilHistory = false;
     const observeProse = Boolean(timing && presentationHosts);
+    let activityRequested = false;
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey: originScopeKey, conversationId: originConversationId,
@@ -4789,9 +4790,12 @@ export function WorldPlanAgentConversation({
         }));
       }, observeReplyTransport(timing), prosePaint ? event => {
         if (!canPresentProse()) return;
-        if (event.kind === "context_ready") {
-          timing?.mark("context-ready");
-          if (sharedConversation) refreshWorldHistory();
+        if (event.kind !== "text") {
+          if (event.kind === "context_ready") timing?.mark("context-ready");
+          if (sharedConversation && !activityRequested) {
+            activityRequested = true;
+            refreshWorldHistory();
+          }
           return;
         }
         if (event.text.trim()) streamedPlanTurn.current = envelope.request.turn_id;
@@ -5447,6 +5451,7 @@ export function WorldPlanAgentConversation({
       };
       const observeReply = (event: import("../../api/buildConstructionStream").BuildReplyEvent) => {
         if (!canPresentProse()) return;
+        if (event.kind === "activity_available") return;
         if (event.kind === "context_ready") {
           timing?.mark("context-ready");
           return;
@@ -6140,7 +6145,7 @@ export function WorldPlanAgentConversation({
       }, event => {
         if (!presenting()) return;
         if (event.kind === "context_ready") timing.mark("context-ready");
-        else paint.append(event);
+        else if (event.kind === "text") paint.append(event);
       }, {...observer, onDispatch: () => {
         dispatched = true;
         observer?.onDispatch();

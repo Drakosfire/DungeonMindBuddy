@@ -137,6 +137,8 @@ it('delivers ordered answer fragments independently of the authoritative result'
   const seen = vi.fn();
   const result = {answer: {text: "Saved text", citations: ["saved"]}};
   const wire = response([
+    frame("activity_available", {}),
+    frame("activity_available", {}),
     frame("reply_context_ready", {}),
     frame("reply_text", {sequence: 1, text: "A lantern"}),
     frame("reply_text", {sequence: 2, text: " lights the path."}),
@@ -144,6 +146,7 @@ it('delivers ordered answer fragments independently of the authoritative result'
   ], 3);
   expect(await readBuildConstructionStream(wire, request, vi.fn(), undefined, seen)).toEqual(result);
   expect(seen.mock.calls.flat()).toEqual([
+    {kind: "activity_available"},
     {kind: "context_ready"},
     {kind: "text", sequence: 1, text: "A lantern"},
     {kind: "text", sequence: 2, text: " lights the path."},
