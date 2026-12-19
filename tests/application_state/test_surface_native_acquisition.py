@@ -1611,3 +1611,29 @@ def test_idle_turn_disconnect_target_and_shutdown(application_state_dsn):
         assert other.closed
     finally:
         idle.close()
+
+
+def test_idle_turn_reset_failure_preserves_commit(application_state_dsn, monkeypatch):
+    from psycopg import OperationalError
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+
+    idle = IdleTurnConnection()
+    service = AgentConversationService()
+    try:
+        with reuse_turn_connection(idle=idle), service._transaction() as first:
+            first.execute("CREATE TABLE reset_witness AS SELECT 1 AS value")
+            execute = first.execute
+
+            def fail_reset(query, *args, **kwargs):
+                if query == "DISCARD ALL":
+                    raise OperationalError("failed reset")
+                return execute(query, *args, **kwargs)
+
+            monkeypatch.setattr(first, "execute", fail_reset)
+        assert first.closed
+        with reuse_turn_connection(idle=idle), service._transaction() as second:
+            assert second is not first
+            assert second.execute("SELECT value FROM reset_witness").fetchall() == [(1,)]
+    finally:
+        idle.close()
+    assert second.closed
