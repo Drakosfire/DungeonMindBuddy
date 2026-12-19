@@ -631,12 +631,16 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     if dms_http_client is not None:
         from application_state.agent_conversation.service import IdleTurnConnection
         _application.state.idle_turn_connection = IdleTurnConnection()
+        # An in-flight refresh must not replace the worker's warmed SQL session.
+        _application.state.idle_history_connection = IdleTurnConnection()
     try:
         yield
     finally:
         if dms_http_client is not None:
             _application.state.idle_turn_connection.close()
             _application.state.idle_turn_connection = None
+            _application.state.idle_history_connection.close()
+            _application.state.idle_history_connection = None
         stop_cleanup.set()
         if evidence_cleanup is not None:
             await evidence_cleanup

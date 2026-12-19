@@ -176,7 +176,7 @@ def active_messages(
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     # Release the catalog session before starting the read-only history snapshot.
-    with measure("route_scope"), _turn_connection(request):
+    with measure("route_scope"), _turn_connection(request, history=True):
         world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
     options = {"limit": limit, "before_sequence": before_sequence}
     if retry_lineage:

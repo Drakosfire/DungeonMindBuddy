@@ -2627,9 +2627,10 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
 
 
-def _turn_connection(request: Request):
+def _turn_connection(request: Request, *, history=False):
     app = request.scope.get("app") if isinstance(request, Request) else getattr(request, "app", None)
-    return reuse_turn_connection(idle=getattr(getattr(app, "state", None), "idle_turn_connection", None))
+    slot = "idle_history_connection" if history else "idle_turn_connection"
+    return reuse_turn_connection(idle=getattr(getattr(app, "state", None), slot, None))
 
 
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
