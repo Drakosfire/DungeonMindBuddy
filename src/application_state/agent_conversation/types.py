@@ -928,10 +928,13 @@ class WorkingText(StrictModel):
             raise ValueError("An excerpt with no primary work requires a local prose operation")
 
 
+WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
-    surface_id: Literal["build", "plan", "play", "workspace"]
+    surface_id: WorldDiscussionOrigin
     client_work_state: Literal["none", "new_unsaved"]
     primary_work: None = None
     playable_target: None = None
