@@ -2,9 +2,22 @@
 
 const assert = require('node:assert/strict');
 
-// One atomic observation after the GM opens the link. No navigation, retry or repair.
-async function observeRoster(page) {
-  return page.evaluate(() => {
+// Arm immediately before each same-tab open or reload. Never issue a substitute fetch.
+function waitForEncounter(page, origin) {
+  return page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === origin && /^\/api\/live\/combat\/encounters\/[0-9a-f-]{36}$/i.test(url.pathname)
+      && response.request().method() === 'GET' && response.frame() === page.mainFrame();
+  });
+}
+
+// One atomic DOM observation after rendering. No navigation, retry or repair.
+async function observeRoster(page, response) {
+  assert.equal(response.frame(), page.mainFrame());
+  assert.equal(response.request().method(), 'GET');
+  assert.equal(response.status(), 200);
+  const opened = await response.json();
+  const dom = await page.evaluate(() => {
     function visible(element) {
       if (!element?.checkVisibility({opacityProperty: true, visibilityProperty: true})
           || !element.getClientRects().length) throw Error('Missing or hidden roster control');
@@ -15,7 +28,7 @@ async function observeRoster(page) {
       if (matches.length !== 1) throw Error('Expected one ' + selector);
       return visible(matches[0]);
     }
-    const picker = one(document, 'select[aria-label="Encounter"]');
+    const scope = one(document, '.combat-roster-save-rail .combat-toolbar-scope');
     const table = one(document, 'table.combat-roster-table');
     const rows = [...table.querySelectorAll('tbody > tr')].map(row => {
       const value = label => one(row, 'input[aria-label^="' + label + ' for "]').value;
@@ -31,12 +44,12 @@ async function observeRoster(page) {
         }),
       };
     });
-    return {url: location.href, selected: picker.value,
-      option: picker.selectedOptions[0]?.getAttribute('aria-label'), rows};
+    return {url: location.href, title: scope.textContent, rows};
   });
+  return {...dom, requestUrl: response.url(), opened};
 }
 
-// Use the independently retained scene-template owner response, never the picker as truth.
+// Use the independently retained scene-template owner response, independent of the Tracker GET.
 function checkRoster(origin, world, view, observation) {
   const {binding, encounter, scene_present} = view;
   assert.equal(scene_present, true);
@@ -49,10 +62,14 @@ function checkRoster(origin, world, view, observation) {
   assert.equal(url.pathname, '/combat');
   assert.deepEqual(url.searchParams.getAll('world'), [world]);
   assert.deepEqual(url.searchParams.getAll('encounter'), [binding.encounter_id]);
-  assert.equal(observation.selected, binding.encounter_id);
+  const request = new URL(observation.requestUrl);
+  assert.equal(request.origin, origin);
+  assert.equal(request.pathname, '/api/live/combat/encounters/' + binding.encounter_id);
+  assert.deepEqual(request.searchParams.getAll('world_id'), [world]);
+  assert.deepEqual(observation.opened, encounter);
   const {draft, revision} = encounter;
   assert.ok(Number.isSafeInteger(revision) && revision > 0);
-  assert.equal(observation.option, draft.title + ' · rev ' + revision);
+  assert.equal(observation.title, draft.title);
   assert.ok(draft.entities.length > 0);
   const group = actor => actor.defeated ? 2 : actor.waiting_to_enter ? 1 : 0;
   const actors = [...draft.entities].sort((a, b) => group(a) - group(b));
@@ -65,4 +82,4 @@ function checkRoster(origin, world, view, observation) {
   })));
 }
 
-module.exports = {observeRoster, checkRoster};
+module.exports = {waitForEncounter, observeRoster, checkRoster};
