@@ -537,9 +537,13 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
     try:
         first, = read(*scope, opening=True)
         assert first == completed and cache.cache_info().misses == 1
+        hits = cache.cache_info().hits
+        dialogue = service.list_build_dialogue(*scope)
+        assert dialogue[0]["assistant"] == completed.assistant_text
+        assert cache.cache_info().hits == hits + 1
         first.completion.answer_segments.clear()
         again, = read(*scope, opening=True)
-        assert again == completed and cache.cache_info().hits == 1
+        assert again == completed and cache.cache_info().hits == 2
         again.graph_context_execution.events.clear()
         assert read(*scope, opening=True) == [completed]
         before = cache.cache_info()

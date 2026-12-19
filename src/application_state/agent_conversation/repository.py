@@ -1679,7 +1679,10 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
             _build_dialogue_cache.move_to_end(key)
     if cached is not None:
         return json.loads(cached)
-    item = _build_dialogue_item(_turn_from_row(conn, row, references=references, proposal_payloads=proposals))
+    # Share exact completed-turn validation with Adventure on projection misses.
+    item = _build_dialogue_item(_turn_from_row(
+        conn, row, references=references, proposal_payloads=proposals, opening=True,
+    ))
     encoded = to_json(item)
     if len(encoded) <= _BUILD_DIALOGUE_VALUE_BYTES:
         with _build_dialogue_lock:

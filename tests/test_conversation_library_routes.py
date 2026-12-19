@@ -437,3 +437,28 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     read()
     assert service.list_turns.call_count == 4
     assert service.list_build_dialogue.call_count == 2
+
+
+def test_mixed_opening_primes_adventure_beyond_build_window(client, monkeypatch):
+    cid = uuid4()
+    def message(surface):
+        return {"turn_id": str(uuid4()), "revision": 2, "status": "completed",
+                "provenance": {"surface_id": surface}}
+
+    rows = [message("plan")] + [message("build") for _ in range(6)]
+    page = {"active_conversation_id": str(cid), "pointer_revision": 4, "messages": rows}
+    client.service.read_active_messages.return_value = page
+    service = Mock()
+    service.get_world_pointer.return_value = SimpleNamespace(active_conversation_id=cid, revision=4)
+    monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
+    monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
+    url = "/api/live/agent/worlds/world-one/conversations/active/messages"
+    rows[-1]["status"] = "running"
+    assert client.client.get(url).json() == page
+    service.get_world_pointer.assert_not_called()
+    rows[-1]["status"] = "completed"
+    assert client.client.get(url).json() == page
+    rows.append(message("build"))
+    assert client.client.get(url).json() == page
+    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    assert service.list_build_dialogue.call_count == 2
