@@ -54,7 +54,11 @@ it('loads each World on a prop change and rejects a retired World setter',()=>{
  expect(hook.result.current.composerDrafts).toEqual({'build:doc':'A only'});
 });
 
-it.each(['not json',JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':'original'},unknown_future_state:'preserve'}),JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'other',drafts:{'build:doc':'foreign'}}),
+it.each(['not json',
+ ...['["registered","combat","plan:foreign"]','["registered",42,"workspace:atlas"]',
+  '["registered",null,"workspace:atlas","unknown"]','["registered",'].map(key=>
+  JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{[key]:'preserve'}})),
+ JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':'original'},unknown_future_state:'preserve'}),JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'other',drafts:{'build:doc':'foreign'}}),
  JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':42}})])('preserves unreadable or foreign bytes without exposing them: %s',raw=>{
  const key=composerDraftStorageKey('world');sessionStorage.setItem(key,raw);
  const hook=renderHook(()=>useConversationComposerDrafts('world'));
