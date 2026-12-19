@@ -1342,3 +1342,37 @@ capture included 11 and 10 ms of setup. Reuse only the idle connection
 from this thread, turn and database. Preserve the separate registration
 commit before file creation and the parent lock during creation. Test
 rollback, erasure and a busy worker. Compare counts and reply timings.
+
+### Production checkpoint after #7731 · 2026-12-19
+
+Deployment 50464369927 served a738a25c147. On a retained Build tab,
+focus before the first Send warmed the replacement worker in 167 ms
+(204, no body). Opening dialogue took 12/9/13 ms. Measured connections
+fell from three to two per turn. Both model requests reopened on the
+first trace. All three replies cited the correct revision.
+
+| Signed-in Send, ms | Dispatch | Preparation cleared | Context ready | Usable | Saved |
+| --- | --- | --- | --- | --- | --- |
+| Build, n=3 | — | 798/661/564 | 1375/1107/959 | 4186/2802/1951 | 5214/3885/2986 |
+| Adventure after Build, n=3 | 19/17/17 | 643/937/662 | 1137/1406/931 | 2072/2369/1970 | 2736/2786/2471 |
+
+The Adventure test switched surfaces in a 400-turn conversation. This
+was a running worker. The preparation label disappeared 269–495 ms
+before context, so use context for readiness. All three traces opened.
+All three answers cited both facts in a two-sentence excerpt despite
+the one-sentence request. The first also paraphrased them separately.
+Preserve the exact excerpt when evaluating answer presentation.
+
+Adventure opening history took 88/76/104 ms including 41/21/42 ms
+for three SELECTs and 15/16/18 ms validating 50 turns. Keep the full
+window. Earlier warming cannot remove the fresh reads. Writer completion
+took 92/153/90 ms. Terminal to saved DOM added 245/248/379 ms. Keep
+this separate from provider time when investigating the larger Build
+usable-to-saved gap (1028/1083/1035 ms).
+
+Build used 5814/708 input/output tokens on jev-1.14.0 (estimated
+$0.000243) and 5942/614 on gpt-6-luna. Adventure used 13423/408 on
+jev-1.14.0 (estimated $0.000564) and 10629/176 on gpt-6-luna. Writer
+pricing unavailable. Provider durations varied. These checks establish
+workflow behavior only. Retain the 20-repeat sample on #7696 for tail
+timings. The original single report has no recoverable server breakdown.
