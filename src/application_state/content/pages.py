@@ -824,30 +824,33 @@ def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedPros
     return None if row is None else _checked_prose(row)
 
 
-def saved_paragraph_matches(world_id, revisions, words, *, tokenize):
-    """Navigation only. Return query tokens, never the matched prose or drafts."""
+def saved_paragraph_matches(world_id, revisions, words):
+    """Only request words can leave storage. A match is never a passage grant."""
     if not revisions or not words:
         return {}
-    matches = {}
     with page_read_snapshot() as conn:
-        with conn.cursor(name="navigation_" + uuid4().hex, row_factory=dict_row) as cur:
-            cur.itersize = 4
-            cur.execute("""
-                SELECT page.work_object_id, page.object_revision, revision.markdown, revision.content_sha256
-            """ + _PROSE_SEARCH_SCOPE + """
-                AND page.work_object_id = ANY(%s)
+        conn.execute("SET LOCAL statement_timeout = '250ms'")
+        rows = conn.execute(r"""
+            WITH offered AS (
+                SELECT page.work_object_id AS id, page.object_revision AS rev, revision.markdown
+        """ + _PROSE_SEARCH_SCOPE + r"""
+                  AND page.work_object_id = ANY(%s)
                   AND octet_length(revision.markdown) <= 262144
-            """, (world_id, list(revisions)))
-            for row in cur:
-                key = row["work_object_id"]
-                if (row["object_revision"] != revisions[key]
-                        or sha256_utf8(row["markdown"]) != row["content_sha256"]):
-                    continue
-                best = max((words.intersection(tokenize(p)) for p in row["markdown"].split("\n\n")),
-                           key=len, default=set())
-                if best:
-                    matches[key] = sorted(best)[:8]
-    return matches
+                  AND encode(sha256(convert_to(revision.markdown, 'UTF8')), 'hex') = revision.content_sha256
+            )
+            SELECT id, rev, best.hits[1:8]
+            FROM offered CROSS JOIN LATERAL (
+                SELECT hits FROM (
+                    SELECT n, ARRAY(
+                        SELECT unnest(%s::text[])
+                        INTERSECT SELECT unnest(regexp_split_to_array(lower(paragraph), '\W+'))
+                        ORDER BY 1
+                    ) AS hits
+                    FROM unnest(string_to_array(markdown, E'\n\n')) WITH ORDINALITY AS p(paragraph, n)
+                ) AS matched ORDER BY cardinality(hits) DESC, n LIMIT 1
+            ) AS best
+        """, (world_id, list(revisions), sorted(words)))
+        return {key: hits for key, revision, hits in rows if hits and revisions[key] == revision}
 
 
 def search_saved_prose(conn, world_id, words, *, tokenize, limit):

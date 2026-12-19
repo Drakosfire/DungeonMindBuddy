@@ -1990,6 +1990,32 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         assert not full_frame_validation
 
 
+def test_plan_metadata_offer_does_not_search_until_source_request(monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import build_related_pages as service
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    driver = object.__new__(PlanJevDriver)
+    scope = SimpleNamespace(requested_work='discuss', source_use='conversation_only')
+    execution = SimpleNamespace(events=[NativePlanAuthorScopeObservedV1.model_construct(scope_observation=scope)])
+    driver.adapter = SimpleNamespace(request=SimpleNamespace(surface=SimpleNamespace(surface_id="plan")),
+                                     _broker_execution=lambda: execution)
+    driver.related_saved_pages = {"page": SimpleNamespace(title="Ledger", document_id="id", registry_revision=1)}
+    driver.shared_build_pages = False
+    driver.attempted_related_pages = set()
+    driver.page_matches = None
+    calls = []
+    monkeypatch.setattr(service, "navigation_matches",
+                        lambda *_: calls.append(scope.source_use) or {("id", 1): ["copper"]})
+    assert "copper" not in driver._related_saved_page_candidates()[0].kind
+    assert calls == []
+    scope.source_use = 'source_needed'
+    for _ in range(2):
+        assert "copper" in driver._related_saved_page_candidates()[0].kind
+    assert calls == ['source_needed']
+
+
 def test_saved_navigation_stays_on_offered_revision_and_survives_lookup_failure(lane, monkeypatch):
     from types import SimpleNamespace
     from application_state.content import pages

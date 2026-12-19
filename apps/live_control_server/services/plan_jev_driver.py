@@ -191,9 +191,15 @@ class PlanJevDriver:
         kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
                 "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
                 "New connected-page review needs a relevant saved page origin.")
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
         pages = self.related_saved_pages
         if (pages and not self.shared_build_pages and self.adapter.request.surface.surface_id == "plan"
-                and self.page_matches is None):
+                and self.page_matches is None and any(
+                    type(event) is NativePlanAuthorScopeObservedV1
+                    and event.scope_observation.requested_work == "discuss"
+                    and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
+                    for event in self.adapter._broker_execution().events)):
             from .build_related_pages import navigation_matches
             self.page_matches = navigation_matches(self.adapter.request, pages.values())
 

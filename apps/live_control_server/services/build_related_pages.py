@@ -70,7 +70,7 @@ def navigation_matches(request, catalog):
     if len(revisions) > 128:
         return {}
     try:
-        matches = saved_paragraph_matches(world, revisions, words, tokenize=tokenize)
+        matches = saved_paragraph_matches(world, revisions, words)
     except (ApplicationStateError, psycopg.Error):
         logging.getLogger(__name__).warning("Saved paragraph navigation unavailable")
         return {}
