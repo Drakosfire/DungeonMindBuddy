@@ -28,8 +28,12 @@ export function SheetActions({world,record}:{world:string;record:Snapshot}){
     let active=true,dispose:(()=>Promise<void>)|undefined;
     async function load(){
       const file=await original(world,record);
-      const lib=await import("pdfjs-dist");
       const data=await file.arrayBuffer();
+      if(!active)return;
+      const hash=await crypto.subtle.digest("SHA-256",data);
+      const digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+      if(digest!==record.digest)throw Error("Source changed");
+      const lib=await import("pdfjs-dist");
       if(!active)return;
       lib.GlobalWorkerOptions.workerSrc=worker;
       const task=lib.getDocument({data,enableXfa:false});
