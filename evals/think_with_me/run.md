@@ -58,14 +58,17 @@ card. Retain each observation privately before asserting. Use the independently
 validated scene-template response as view and the expected app origin and World.
 
 ```js
-const {observeRoster, checkRoster} = require('./roster.cjs');
-const observation = await observeRoster(page);
+const {waitForEncounter, observeRoster, checkRoster} = require('./roster.cjs');
+// Arm before the GM follows the link or reloads in this tab.
+const response = await waitForEncounter(page, origin);
+// Observe once the roster has rendered.
+const observation = await observeRoster(page, response);
 require('node:fs').writeFileSync(privatePath, JSON.stringify(observation), {flag: 'wx', mode: 0o600});
 checkRoster(origin, world, view, observation);
 ```
 
 Use a new path per observation. Keep notes and assertion output out of provider
-inputs and public reports. This checks the route, picker and displayed field values.
+inputs and public reports. This checks the route, Tracker GET, scoped title and displayed fields. Direct encounter links omit the standalone picker.
 It cannot establish actor identity for identical rows, the source of a click,
 lack of assistance or GM usefulness. Review the continuous interaction separately.
 Record decisions kept, corrections, external tools, handoff failures and the GM's

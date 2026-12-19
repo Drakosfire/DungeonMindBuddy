@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {chromium} = require('../../apps/live-control-ui/node_modules/playwright');
-const {observeRoster, checkRoster} = require('./roster.cjs');
+const {waitForEncounter, observeRoster, checkRoster} = require('./roster.cjs');
 
 test('compare the rendered Tracker with the bound record on open and reload', async t => {
   const browser = await chromium.launch({executablePath: process.env.DMB_BENCHMARK_CHROMIUM});
@@ -28,22 +28,28 @@ test('compare the rendered Tracker with the bound record on open and reload', as
       <button aria-label="Defeated: ${name}" aria-pressed="${defeated}">X</button></td></tr>`;
   }
   await page.route(origin + '/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `
-    <select aria-label="Encounter"><option value="${binding.encounter_id}" aria-label="Watch · rev 3">Watch</option>
-    <option value="${randomUUID()}" aria-label="Watch · rev 3">Watch</option></select>
+    <div class="combat-roster-save-rail"><span class="combat-toolbar-scope">Watch</span></div>
+    <script>fetch('/api/live/combat/encounters/${binding.encounter_id}?world_id=pool')</script>
     <table class="combat-roster-table"><tbody>${row('Scout', 8, 0, false)}${row("Reserve", 12, "", false)}${row('Guard', 0, '', true)}</tbody></table>`}));
+  await page.route(origin + '/api/**', route => route.fulfill({json: view.encounter}));
+  const opening = waitForEncounter(page, origin);
   await page.goto(origin + '/combat?world=pool&encounter=' + binding.encounter_id);
-  const first = await observeRoster(page);
+  const response = await opening;
+  const first = await observeRoster(page, response);
   check(first);
   assert.throws(() => check({...first, url: first.url + '&world=other'}));
-  assert.throws(() => check({...first, option: 'Watch · rev 2'}));
-  await page.locator('select[aria-label="Encounter"]').selectOption({index: 1});
-  const wrong = await observeRoster(page);
-  assert.throws(() => check(wrong));
+  assert.throws(() => check({...first, title: 'Wrong'}));
+  assert.throws(() => check({...first, requestUrl: first.requestUrl.replace(binding.encounter_id, randomUUID())}));
+  assert.throws(() => check({...first, requestUrl: first.requestUrl + '&world_id=other'}));
+  assert.throws(() => check({...first, opened: {...first.opened, encounter_id: randomUUID()}}));
+  assert.throws(() => check({...first, opened: {...first.opened, revision: 2}}));
+  const reopening = waitForEncounter(page, origin);
   await page.reload();
-  check(await observeRoster(page));
+  const fresh = await reopening;
+  check(await observeRoster(page, fresh));
   await page.getByLabel('HP for Scout', {exact: true}).fill('9');
-  const stale = await observeRoster(page);
+  const stale = await observeRoster(page, fresh);
   assert.throws(() => check(stale));
   await page.locator('tr').last().evaluate(row => row.style.opacity = '0');
-  await assert.rejects(observeRoster(page), /hidden roster control/);
+  await assert.rejects(observeRoster(page, fresh), /hidden roster control/);
 });
