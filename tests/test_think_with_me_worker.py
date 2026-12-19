@@ -474,3 +474,109 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
             conn.execute("ALTER TABLE public.effect_probe DISABLE TRIGGER twm_row")
         with pytest.raises(ValueError, match="Missing effect guard"):
             journal.read()
+
+
+@pytest.mark.parametrize("first", ["control", "candidate"])
+@pytest.mark.parametrize("failure", [None, "mismatch", "interrupt", "disconnect"])
+def test_counterbalanced_worker_blocks(tmp_path, first, failure):
+    from concurrent.futures import ThreadPoolExecutor
+    import socket
+    from evals.think_with_me.paired import run_pair
+
+    order = []
+    plans = {"control": "a" * 64, "candidate": "b" * 64}
+
+    def run(arm, peer, channel):
+        with channel:
+
+            def record(index):
+                order.append((arm, index))
+                if failure == "disconnect" and index == 0:
+                    (b if channel is a else a).shutdown(socket.SHUT_RDWR)
+                if failure == "interrupt" and index == 1:
+                    raise RuntimeError("capture stopped")
+
+            pins = dict(plan=plans[arm], catalog="c" * 64, gate="d" * 64)
+            spec = dict(arm=arm, first=first, peer_plan=plans[peer])
+            if failure == "mismatch" and arm == "control":
+                spec["peer_plan"] = "e" * 64
+            run_pair(channel, spec, pins, tmp_path / arm, record)
+
+    a, b = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = [
+            pool.submit(run, "control", "candidate", a),
+            pool.submit(run, "candidate", "control", b),
+        ]
+        for task in tasks:
+            if failure:
+                with pytest.raises((ValueError, RuntimeError, ConnectionError)):
+                    task.result(timeout=5)
+            else:
+                task.result(timeout=5)
+    second = "candidate" if first == "control" else "control"
+    if failure == "mismatch":
+        assert order == []
+    elif failure == "disconnect":
+        assert order == [(first, 0)]
+    elif failure:
+        assert order == [(first, 0), (first, 1)]
+        assert not list(tmp_path.glob("*/pair-*.json"))
+    else:
+        expected = []
+        for i in range(0, 10, 2):
+            for arm in (first, second) if i % 4 == 0 else (second, first):
+                expected.extend([(arm, i), (arm, i + 1)])
+        assert order == expected + [(second, 10), (first, 10)]
+        assert len(list(tmp_path.glob("*/pair-*.json"))) == 12
+
+
+def test_pair_rechecks_inputs_after_waiting(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from evals.think_with_me.worker import Worker
+
+    gate = SimpleNamespace(
+        ROOT=tmp_path, digest=lambda p: sha256((tmp_path / p).read_bytes()).hexdigest()
+    )
+    worker = Worker(tmp_path / "plan.json", None, tmp_path, None)
+    scheduler = tmp_path / "apps/pi-worker/dist/worker.mjs"
+    scheduler.parent.mkdir(parents=True)
+    for name in (
+        "plan.json",
+        "catalog.json",
+        "gate.py",
+        "node",
+        "chromium",
+        "evidence",
+        scheduler,
+    ):
+        (tmp_path / name).write_text(str(name))
+    monkeypatch.setattr(admission, "ROOT", tmp_path)
+    monkeypatch.setattr(admission, "EVIDENCE", tmp_path / "evidence")
+    monkeypatch.setenv("DMB_BENCHMARK_NODE", str(tmp_path / "node"))
+    monkeypatch.setenv("DMB_BENCHMARK_CHROMIUM", str(tmp_path / "chromium"))
+    monkeypatch.setattr(admission, "git", lambda *args: "base")
+    monkeypatch.setattr(admission, "inspect", lambda gate: ("runtime", "inputs"))
+    monkeypatch.setattr("shutil.which", lambda _: str(tmp_path / "node"))
+    worker.spec = {"pins": worker.current_pins(gate)}
+    verified = dict(
+        actual="runtime",
+        frozen="inputs",
+        plan=dict(evidence_sha256=gate.digest(admission.EVIDENCE)),
+    )
+    worker.check_after_wait(gate, verified)
+    for path in (
+        worker.plan,
+        scheduler,
+        admission.EVIDENCE,
+        tmp_path / "node",
+        tmp_path / "chromium",
+    ):
+        original = path.read_bytes()
+        path.write_text("changed")
+        with pytest.raises(ValueError, match="inputs changed"):
+            worker.check_after_wait(gate, verified)
+        path.write_bytes(original)
+    monkeypatch.setattr("shutil.which", lambda _: str(tmp_path / "other-node"))
+    with pytest.raises(ValueError, match="pinned Node"):
+        worker.check_after_wait(gate, verified)
