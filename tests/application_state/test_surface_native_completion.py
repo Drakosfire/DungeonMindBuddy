@@ -565,8 +565,10 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         cache.cache_clear()
 
 
-@pytest.mark.parametrize("used", [False, True])
-def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(application_state_dsn, used):
+@pytest.mark.parametrize("used, pending", [(False, False), (True, False), (False, True)])
+def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(
+    application_state_dsn, monkeypatch, used, pending,
+):
     from types import SimpleNamespace
     from apps.live_control_server.services.native_rules_runtime import NativeRulesRuntime
     from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
@@ -590,6 +592,32 @@ def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(applicatio
     owner.authoring = None
     owner.adapter = runtime.adapter
     owner._initialize = lambda: runtime
+    if pending:
+        from application_state.agent_conversation import native_execution, native_rules_output, revision_output
+
+        # Isolate the publication gate after normalization and before current access.
+        turn = case.turn.model_copy(update={
+            "graph_context_execution": native_execution.BuildPendingExecutionV1.model_construct(),
+        })
+        monkeypatch.setattr(revision_output, "eligible", lambda execution: False)
+        monkeypatch.setattr(native_rules_output, "normalize_unused_native_output", lambda *args, **kw: (
+            case.normalized.base_completion, {}, case.normalized.assistant_text, None,
+        ))
+
+        def deny():
+            events.append(("access", "denied"))
+            raise PermissionError("source access revoked")
+
+        def settle(result, *, authorize_current_access, **kwargs):
+            authorize_current_access()
+
+        runtime.adapter.pending_build_access = deny
+        monkeypatch.setattr(case.service, "complete_pending_native_base_turn", settle)
+        with pytest.raises(PermissionError, match="source access revoked"):
+            owner.complete(turn, case.capture, work_proof=case.work_proof,
+                           preview=lambda text: events.append(("preview", text)))
+        assert events == [("context", case.normalized.assistant_text), ("access", "denied")]
+        return
     result = owner.complete(case.turn, case.capture, work_proof=case.work_proof,
                             preview=lambda text: events.append(("preview", text)))
     assert result.assistant_text == case.normalized.assistant_text
