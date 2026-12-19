@@ -1,6 +1,6 @@
 # Think with me experiment record
 
-Copy once per comparison into the private evidence directory. Publish only reviewed aggregate findings. No runs recorded yet.
+Copy once per comparison into the private evidence directory. Publish only reviewed aggregate findings. See the [first measurement](results-2026-12-19.md).
 
 ## Before capture
 
