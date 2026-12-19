@@ -210,7 +210,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
       {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef}>
         {["index", "players", "graph", "surface", "ingest", "statblock"].includes(activeRoute) && !localOnly &&
           (auth.status === "authenticated" || auth.status === "local_operator") &&
-          <RulesToolbox key={JSON.stringify([activeRoute, auth.status, auth.subject, world.kind === "managed" && world.worldId])} />}
+          <RulesToolbox chooseWorld={auth.status === "authenticated" && world.kind !== "managed" ? () => switchRef.current?.click() : undefined} key={JSON.stringify([activeRoute, auth.status, auth.subject, world.kind === "managed" && world.worldId])} />}
       </div>}
       {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef}>
         {(activeRoute !== "build" || world.kind === "legacy" && localOnly) &&

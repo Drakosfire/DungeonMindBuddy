@@ -374,3 +374,22 @@ it.each(["index","players","graph"] as const)("opens the shared Rules Lawyer fro
   view.rerender(<CompactAppNavigation activeRoute="combat" toolboxActionsRef={host}/>);
   expect(screen.queryByRole("button",{name:"Toolbox"})).toBeNull();
 });
+
+it("asks for a World before fetching hosted Home rules", async () => {
+  const auth = vi.spyOn(await import("../auth/HostedAuthGate"),"useHostedAuthStatus")
+    .mockReturnValue({status:"authenticated",subject:"owner",displayName:null});
+  const catalog = vi.spyOn(await import("../api/liveApi"),"getRulesCatalog");
+  try {
+    selection = {kind:"legacy"};
+    render(<CompactAppNavigation activeRoute="index" toolboxActionsRef={vi.fn()} />);
+    const selector = screen.getByRole("button",{name:/Switch World/});
+    const choose = vi.spyOn(selector,"click");
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.rules-toolbox")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    fireEvent.click(screen.getByRole("button",{name:"Toolbox"}));
+    fireEvent.click(within(dialog).getByRole("button",{name:"Choose World"}));
+    expect(choose).toHaveBeenCalledOnce();
+    expect(catalog).not.toHaveBeenCalled();
+  } finally { auth.mockRestore(); catalog.mockRestore(); }
+});
