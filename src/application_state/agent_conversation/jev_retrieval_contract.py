@@ -110,10 +110,13 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
     world_opening_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.saved_origin and (not self.world_opening_version or self.draft_origin not in (None, self.saved_origin)):
+            raise ValueError("Saved and draft capabilities must share the original World opening")
         if (self.world_opening_version or self.draft_origin) and (type(self) is not NativeRetrievalDecisionInputV2 or self.recorded_menu
                 or self.candidates or self.examined_candidates
                 or self.allowed_operations != ("discover_more", "finish_retrieval")):
@@ -336,7 +339,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         if history:
             state["prior_dialogue"] = history
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
-                                          draft_origin=request.draft_origin)
+                                          draft_origin=request.draft_origin, saved_origin=request.saved_origin)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -579,29 +582,41 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
-        from .surface_action_catalog import DRAFT_WITH_SOURCE, GRAPH_LOOKUP, opening_action_menu
+        from .surface_action_catalog import DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, opening_action_menu
 
         work = choices["requested_work"]
-        if work not in opening_action_menu("world", capabilities=request.opening_menu, draft_origin=request.draft_origin):
+        if work not in opening_action_menu("world", capabilities=request.opening_menu,
+                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
-            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE) else "finish_retrieval",
+            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE) else "finish_retrieval",
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)
 
 
+def _selected_context(request, result, origin, options):
+    if type(request) is not NativeRetrievalDecisionInputV2 or not origin:
+        return None
+    if result.answers["requested_work"].selected not in options:
+        return None
+    if request.revision_objective is not None:
+        from .native_retrieval import revision_response
+        if revision_response(request, result).relation != "new_topic":
+            return None
+    return origin
+
+
 def selected_draft_origin(request, result):
     """A verified context request carries no authority to edit or publish."""
     from .surface_action_catalog import DRAFT_ONLY, DRAFT_WITH_SOURCE
-    if type(request) is NativeRetrievalDecisionInputV2 and request.draft_origin:
-        if result.answers["requested_work"].selected in (DRAFT_ONLY, DRAFT_WITH_SOURCE):
-            if request.revision_objective is not None:
-                from .native_retrieval import revision_response
-                if revision_response(request, result).relation != "new_topic":
-                    return None
-            return request.draft_origin
-    return None
+    return _selected_context(request, result, getattr(request, "draft_origin", None), (DRAFT_ONLY, DRAFT_WITH_SOURCE))
+
+
+def selected_saved_origin(request, result):
+    """A saved read cannot change the target of a pending revision."""
+    from .surface_action_catalog import SAVED_ONLY, SAVED_WITH_SOURCE
+    return _selected_context(request, result, getattr(request, "saved_origin", None), (SAVED_ONLY, SAVED_WITH_SOURCE))
 
 
 def selected_world_action(request, result):

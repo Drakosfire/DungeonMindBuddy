@@ -11,6 +11,39 @@ from application_state.agent_conversation.jev_retrieval_contract import (
 )
 
 
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_saved_work_is_a_distinct_optional_world_read(surface):
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativeRetrievalDecisionInputV2, selected_draft_origin, selected_saved_origin, selected_world_action,
+    )
+    values = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0"*64,
+        question="What happens here?", candidates=(), source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v1")
+    empty = NativeRetrievalDecisionInputV2(**values)
+    offered = NativeRetrievalDecisionInputV2(**values, saved_origin=surface, draft_origin=surface)
+    opening = prepare_decision(offered)
+    assert opening.state == {"surface": "world", "user_utterance": values["question"]}
+    assert [q.name for q in opening.questions] == ["requested_work"]
+    for work, saved, draft, search in (
+        ("discuss", False, False, False), ("read_source", False, False, True),
+        ("read_saved_work", True, False, False), ("read_saved_work_and_source", True, False, True),
+        ("read_current_draft", False, True, False), ("read_draft_and_source", False, True, True),
+    ):
+        answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work)})
+        selection = decode_selection(offered, answer)
+        assert selection.operation == ("discover_more" if search else "finish_retrieval")
+        assert selected_saved_origin(offered, answer) == (surface if saved else None)
+        assert selected_draft_origin(offered, answer) == (surface if draft else None)
+        assert selected_world_action(offered, answer) is None
+        if saved or draft:
+            with pytest.raises(ValueError, match="did not offer"):
+                decode_selection(empty, answer)
+    for update in ({"world_opening_version": None}, {"draft_origin": "workspace"}, {"saved_origin": "workspace"}):
+        with pytest.raises(ValidationError):
+            NativeRetrievalDecisionInputV2.model_validate({**offered.model_dump(by_alias=True), **update})
+
+
 def request():
     return RetrievalDecisionInput(request_id=uuid4(), parent_attempt_id=uuid4(),
         scope_sha256="a" * 64, revision="graph:1", question="Ground an image of the swamp road near Edge.",

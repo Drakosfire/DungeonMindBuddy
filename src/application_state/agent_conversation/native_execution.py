@@ -342,6 +342,27 @@ class BuildPendingExecutionPolicyV1(Strict):
         return self
 
 
+class SavedDiscussionExcerpt(Strict):
+    """Bounded projection of one authorized saved original. Only prose reaches the writer."""
+    world_id: str = Field(min_length=1)
+    target: t.DiscussionOriginWorkV1
+    title: str = Field(max_length=512)
+    text: str = Field(min_length=1, max_length=8000)
+    truncated: bool = Field(strict=True)
+
+    def require_target(self, intent):
+        if self.world_id != intent.world_id or self.target != intent.origin_work:
+            raise ValueError("Saved discussion excerpt changed its World or origin")
+
+
+def requested_saved_origin(execution):
+    if execution.policy.action.surface_id == "world":
+        for event in execution.events:
+            if isinstance(event, NativeRetrievalSelectedV1) and event.saved_origin:
+                return event.saved_origin
+    return None
+
+
 def requested_draft_origin(execution):
     if execution.policy.action.surface_id == "world":
         for event in execution.events:
@@ -357,6 +378,8 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     discussion_draft: t.WorkingText | Literal["unavailable"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     prior_empty_wording: str | None = Field(default=None, max_length=512, exclude_if=lambda value: value is None)
@@ -887,7 +910,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 t.RelatedPagesSelection, t.RelatedPageRead) and any(
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
-        if type(event) in NATIVE_WRITER_TYPES and event.discussion_draft is not None:
+        if type(event) in NATIVE_WRITER_TYPES and (event.discussion_draft is not None or event.discussion_saved is not None):
             raise ValueError("Build writer cannot carry a World discussion draft")
         if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
             from .revision_output import producing_writer
@@ -1197,6 +1220,16 @@ class SurfaceNativeExecutionV1(Strict):
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
                     prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    saved_origin = requested_saved_origin(prefix)
+                    if bool(saved_origin) != (event.discussion_saved is not None):
+                        raise ValueError("Saved discussion text must match the preceding World choice")
+                    if saved_origin:
+                        intent = self.policy.action.intent
+                        if (not intent.origin_work or saved_origin != intent.surface_id or intent.working_text
+                                or event.discussion_draft is not None):
+                            raise ValueError("Saved discussion requires its original target alone")
+                        if isinstance(event.discussion_saved, SavedDiscussionExcerpt):
+                            event.discussion_saved.require_target(intent)
                     if bool(requested_draft_origin(prefix)) != (event.discussion_draft is not None):
                         raise ValueError("Discussion draft must match the preceding World draft choice")
                     writer_role = roles.writer

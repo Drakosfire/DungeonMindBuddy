@@ -225,11 +225,13 @@ def conversation_work(choice, probabilities):
 
 
 _DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene", "workspace": "document"}
+SAVED_ONLY = "read_saved_work"
+SAVED_WITH_SOURCE = "read_saved_work_and_source"
 DRAFT_ONLY = "read_current_draft"
 DRAFT_WITH_SOURCE = "read_draft_and_source"
 
 
-def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None):
+def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
@@ -248,6 +250,18 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
         })
     else:
         raise ValueError(f"No opening action catalog registered for {surface!r}")
+    if saved_origin:
+        if surface != "world" or saved_origin not in ("build", "plan", "play"):
+            raise ValueError("Saved context requires a World opening with an original target")
+        subject = _DRAFT_LABELS[saved_origin]
+        menu[SAVED_ONLY] = (
+            f"Use the saved {subject} in focus when the user asked. This covers questions about "
+            "what is here or about this content. General advice and new ideas need no read."
+        )
+        menu[SAVED_WITH_SOURCE] = (
+            f"Use both the focused saved {subject} and other World evidence, such as a comparison. "
+            "A saved passage alone cannot prove what the group played."
+        )
     if draft_origin:
         subject = _DRAFT_LABELS[draft_origin]
         menu[DRAFT_ONLY] = (
@@ -263,12 +277,13 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
     return menu
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=(), draft_origin=None):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=(), draft_origin=None, saved_origin=None):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
-    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities, draft_origin=draft_origin)
+    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
+                               draft_origin=draft_origin, saved_origin=saved_origin)
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
