@@ -918,7 +918,6 @@ def test_world_content_stamp_classifies_app_tables(application_state_dsn):
         "workspace.guest_release_evidence_binding", "workspace.guest_release_node_binding",
         "workspace.world_access_grant",
         # Require separate ownership / sharing checks before confirmation.
-        "media.asset", "media.storage", "media.map_original", "media.visual_reading",
         "application_state.index_graph_sessions", "application_state.index_graph_bindings",
         "application_state.index_graph_operations", "application_state.index_graph_reservations",
     }
@@ -1307,4 +1306,63 @@ def test_world_content_stamp_extraction_ownership(stamp_dsn):
         conn.execute("UPDATE ingest.run SET superseded_by_run_id='a' WHERE run_id='standalone'")
         conn.commit()
         with pytest.raises(ApplicationStateConflictError, match="Extraction history"):
+            stamp()
+
+
+def test_world_content_stamp_media_ownership(stamp_dsn):
+    from application_state import media
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.integration.test_media_catalog_postgres import png
+
+    for record in (_catalog().records[-1], _catalog().records[0]):
+        service.save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            return world_content_stamp(conn, binding)
+
+    before = stamp()
+    for owner in ("hosted_world:reviewed-copy", "subject:owner"):
+        media.stage_image(png(), owner, {}, dsn=stamp_dsn, map_original=True)
+    assert stamp() == before
+    asset = media.stage_image(png(), "hosted_world:reviewed", {}, dsn=stamp_dsn,
+                              map_original=True, read_visual_evidence=True)["asset_id"]
+    current = stamp()
+    assert current != before
+    with psycopg.connect(stamp_dsn, autocommit=True) as conn:
+        for change in (
+            "DELETE FROM media.map_original WHERE asset_id=%s",
+            "DELETE FROM media.visual_reading WHERE asset_id=%s",
+            "UPDATE media.storage SET staged_bytes=set_byte(staged_bytes,0,0) WHERE asset_id=%s",
+        ):
+            conn.execute(change, (asset,))
+            previous, current = current, stamp()
+            assert current != previous
+        conn.execute("""INSERT INTO media.graph_depiction
+            (world_id,native_world_id,binding_version,entity_id,asset_id)
+            VALUES ('elderwyld','native:eldyrwild',7,'tower',%s)""", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
+            stamp()
+        conn.execute("DELETE FROM media.graph_depiction WHERE asset_id=%s", (asset,))
+        assert stamp() == current
+        conn.execute("UPDATE media.storage SET state='unknown', fence=gen_random_uuid() WHERE asset_id=%s", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
+            stamp()
+        conn.execute("""UPDATE media.storage SET state='ready', receipt='{"account_id":"first"}'
+                        WHERE asset_id=%s""", (asset,))
+        ready = stamp()
+        conn.execute("""UPDATE media.storage SET receipt='{"account_id":"other"}'
+                        WHERE asset_id=%s""", (asset,))
+        assert stamp() != ready
+        conn.execute("""INSERT INTO media.map_publication
+            (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+             content_sha256,region_id,state,parent_revision_id)
+            VALUES ('elderwyld','native:eldyrwild',7,'tower',%s,'origin',
+                    repeat('a',64),repeat('b',64),'held','parent')""", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
+            stamp()
+        conn.execute("DELETE FROM media.map_publication WHERE asset_id=%s", (asset,))
+        conn.execute("DELETE FROM media.storage WHERE asset_id=%s", (asset,))
+        with pytest.raises(ApplicationStateConflictError, match="World image"):
             stamp()
