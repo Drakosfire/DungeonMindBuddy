@@ -623,19 +623,21 @@ def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledg
         assert events == [None]
 
 
-@pytest.mark.parametrize("placement", [False, True])
-def test_plan_clarification_announces_ready_without_streaming_text(monkeypatch, placement):
+@pytest.mark.parametrize("path", ["clarify", "placement", "rules"])
+def test_plan_announces_ready_without_streaming_text(monkeypatch, path):
     from generationengine import GenerationClient
     from unittest.mock import Mock
     from apps.live_control_server.services.build_construction_stream import reply_sink
 
-    if placement:
+    if path == "placement":
         from apps.live_control_server.services import plan_jev_writer
         monkeypatch.setattr(plan_jev_writer, '_conversation_response_task', lambda _: 'plan_placement_clarify')
     events = []
     token = reply_sink.set(events.append)
     try:
-        writer, _ = staged('plan', requested='clarify', current_plan=True)
+        requested = "discuss" if path == "rules" else "clarify"
+        writer, _ = staged('plan', requested=requested, current_plan=True,
+                           rules=path == "rules")
     finally:
         reply_sink.reset(token)
     assert writer._reply_sink is None

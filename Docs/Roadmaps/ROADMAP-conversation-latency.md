@@ -1803,3 +1803,24 @@ guidance. Preserve Rules, related-page instructions, other specialized
 tasks and saved schema validation. This is a prompt constraint, not a
 new guarantee on generated text. Check live question form, timing before
 terminal and a normal factual answer with a saved citation.
+
+### Include nonstreaming Plan suggestions in readiness
+
+On #7753 a signed-in two-decision clarification asked one question,
+cleared at 535 ms, reached context at 1280, usable at 2636 and saved
+at 2790. Reload preserved the timing. The next factual answer followed
+the original clarify to discuss route, finished retrieval and cited both
+facts once. It cleared at 453 ms, context 1102, usable 2151, saved 2485.
+Second uploads took 1.3 and 1.1 ms respectively. Different scene and
+question from the historical report. A direct discussion took 1271 ms
+to context. Four turns including the suggestion below used 53937 input
+and 1412 output tokens across Jev and writer. Combined cost unavailable.
+
+The edit suggestion cleared preparation at 467 ms. Its writer recorded
+readiness 1682 ms from trace start and dispatch at 1719. The browser
+had no context mark. First usable was 4072 and saved 4271 from Send.
+Report prepared context on the shared Plan writer path independently
+of text streaming. Preserve revision-specific handoff, placement,
+draft validation and review. Check exactly one notice across committed
+proposal and replay, no premature prose, and readiness before terminal
+on signed-in production. Discard the test suggestion without applying it.
