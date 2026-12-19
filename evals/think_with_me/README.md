@@ -1,6 +1,6 @@
 # Think with me
 
-Development protocol v1 · [Baseline and first comparison](results-2026-12-19.md)
+Development protocol v1 · [Baseline and first comparison](results-2026-12-19.md) · [Edit authorization comparison](authorization-2026-12-19.md)
 
 Can a GM take the next creative step using Buddy's reply, keep control of the idea, and come back to it without repeating decisions? Session 32 succeeded in ChatGPT. That workflow informs the tasks. It supplies neither Buddy scores nor a required story ending.
 
