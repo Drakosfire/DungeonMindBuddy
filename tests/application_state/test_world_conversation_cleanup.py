@@ -124,3 +124,18 @@ def test_busy_world_can_finish_reply_before_retrying_claim(application_state_dsn
         assert not conn.execute("SELECT FROM workspace.purge_operation WHERE world_id='world-one'").fetchone()
         _finish(service, "world-one", cid, running)
         _insert(conn, "world-one", target_kind="world")
+
+
+def test_standalone_plan_lease_blocks_claim_until_expiry(application_state_dsn):
+    from tests.application_state.test_plan_action_dialogue_postgres import PlanActionDialogueService, _reservation
+
+    request = _reservation()
+    action, _ = PlanActionDialogueService().reserve(request)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        assert not conn.execute("SELECT FROM agent.conversation").fetchone()
+        with pytest.raises(psycopg.errors.CheckViolation, match="reply or save"):
+            _insert(conn, request.basis.world_id, target_kind="world")
+        assert not conn.execute("SELECT FROM workspace.purge_operation").fetchone()
+        conn.execute("""UPDATE plan_action.action SET lease_expires_at=clock_timestamp()-interval '1 second'
+                        WHERE action_id=%s""", (action.action_id,))
+        _insert(conn, request.basis.world_id, target_kind="world")
