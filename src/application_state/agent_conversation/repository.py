@@ -1708,9 +1708,10 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
             _build_dialogue_cache.move_to_end(key)
     if cached is not None:
         return json.loads(cached)
-    # Share exact completed-turn validation with Adventure on projection misses.
+    # completed_pair returns fresh dialogue and serializes cards. Keep the
+    # execution private like opening_context, without copying it to discard it.
     item = _build_dialogue_item(_turn_from_row(
-        conn, row, references=references, proposal_payloads=proposals, opening=True,
+        conn, row, references=references, proposal_payloads=proposals, opening=True, project_only=True,
     ))
     encoded = to_json(item)
     if len(encoded) <= _BUILD_DIALOGUE_VALUE_BYTES:
