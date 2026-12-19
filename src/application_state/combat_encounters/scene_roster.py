@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
+from hashlib import sha256
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -18,7 +19,7 @@ from apps.live_control_server.services import combat_mechanics
 from apps.live_control_server.services.plan_playable_body_target import (
     PlayableBodyTargetError,
     PlayableTarget,
-    resolve_playable_body_target,
+    selected_playable_source_for_read,
 )
 
 
@@ -52,7 +53,11 @@ class PrepareSceneRosterRequest(_Frozen):
 
     @model_validator(mode="after")
     def check_rows(self):
-        if not self.title.strip() or sum(row.count for row in self.rows) > 100:
+        if (
+            not self.title.strip()
+            or self.title != self.title.strip()
+            or sum(row.count for row in self.rows) > 100
+        ):
             raise ValueError("Require a title and at most 100 combatants")
         if len({r.locator.statblock_id for r in self.rows}) != len(self.rows):
             raise ValueError("Specify each saved statblock once")
@@ -66,6 +71,12 @@ class PrepareSceneRosterRequest(_Frozen):
                 raise ValueError("Use separate exact card passages for roster rows")
             end = row.end
         return self
+
+
+def roster_body(markdown: str, scene_id: str) -> str:
+    """Read just the committed card, with one terminal LF and no edge blank lines."""
+    raw = selected_playable_source_for_read(markdown, PlayableTarget("scene", scene_id))
+    return raw.strip("\n") + "\n"
 
 
 def verify_card(conn, world_id, request):
@@ -93,16 +104,13 @@ def verify_card(conn, world_id, request):
             "The selected card is no longer in this Adventure"
         )
     try:
-        target = resolve_playable_body_target(
-            revision.markdown, PlayableTarget("scene", pin.scene_id)
-        )
+        body = roster_body(revision.markdown, pin.scene_id)
     except PlayableBodyTargetError as exc:
         raise ApplicationStateConflictError(
             "Cannot verify the saved card body"
         ) from exc
-    if request.body_sha256 != target.target_body_sha256 or any(
-        target.target_body_markdown[row.start : row.end] != row.quote
-        for row in request.rows
+    if request.body_sha256 != sha256(body.encode()).hexdigest() or any(
+        body[row.start : row.end] != row.quote for row in request.rows
     ):
         raise ApplicationStateConflictError(
             "Roster passages do not match the saved card"

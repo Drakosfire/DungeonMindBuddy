@@ -34,6 +34,7 @@ def selected(scene_case, revision_case):  # noqa: F811
     quote = "Two stronger keepers"
     body = "🐉 " + quote + " stand guard. More might arrive.\n"
     markdown = V2_SOURCE_MARKDOWN.replace("### The Gate\n", "### The Gate\n\n" + body)
+    markdown += "\n<!-- dmb-playable-element:v2 kind=scene id=scene:bridge -->\n### Bridge\n\n[Map](https://example.org/map)\n"
     p.obj, p.rev = commit_plan(
         str(p.obj.work_object_id),
         markdown,
@@ -119,7 +120,11 @@ def test_roster_rows_require_unique_sources_exact_spans_and_bounded_counts(selec
     other = dict(row, locator=dict(row["locator"], statblock_id="sb_other"))
     for rows in (
         [],
-        [row, row],
+        [row, dict(row, start=40, end=40 + len(row["quote"]))],
+        [
+            dict(row, count=60),
+            dict(other, count=41, start=40, end=40 + len(row["quote"])),
+        ],
         [row, other],
         [dict(row, count=True)],
         [dict(row, count=101)],
@@ -141,7 +146,10 @@ def test_card_changed_after_roster_interpretation(selected):
         expected_world_id=WORLD,
         expected_revision=selected.obj.object_revision,
     )
-    with pytest.raises(ApplicationStateConflictError), unit_of_work(selected.dsn) as conn:
+    with (
+        pytest.raises(ApplicationStateConflictError),
+        unit_of_work(selected.dsn) as conn,
+    ):
         roster.verify_card(conn, WORLD, selected.selection)
 
 
@@ -152,7 +160,10 @@ def test_recheck_access_after_mechanics_read(selected):
         if not next(decisions):
             raise PermissionError("revoked")
 
-    with pytest.raises(PermissionError, match="revoked"), roster.verified_sources(
-        world_id=WORLD, request=selected.selection, authorize=authorize
+    with (
+        pytest.raises(PermissionError, match="revoked"),
+        roster.verified_sources(
+            world_id=WORLD, request=selected.selection, authorize=authorize
+        ),
     ):
         pytest.fail("stale authority admitted")
