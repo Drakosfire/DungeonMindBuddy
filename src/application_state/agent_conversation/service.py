@@ -1887,13 +1887,18 @@ class AgentConversationService:
         from .native_execution import NativeBuildSourceSettledV1
         from .build_intentional_response import is_anchored_discussion
         from .native_corpus import prior_conversation_work
-        from .types import BuildPriorBodyEvidenceAdmittedV3
+        from .types import BuildPriorBodyEvidenceAdmittedV3, RelatedPageRead
+        from .build_source_free import current_page_only
         if (not callable(authorize_current_access) or type(expected_turn_revision) is not int
                 or expected_turn_revision < 1 or type(scope.product_attempt) is not int or scope.product_attempt < 1):
             raise ApplicationStateValidationError('Pending Rules requires exact revision/attempt and current App access')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             scope.world_id, scope.conversation_id, scope.turn_id, expected_turn_revision, scope.product_attempt,
-            final_event_types=(NativeBuildSourceSettledV1, BuildPriorBodyEvidenceAdmittedV3))
+            final_event_types=(NativeBuildSourceSettledV1, BuildPriorBodyEvidenceAdmittedV3, RelatedPageRead))
+        if guarded_prefix is not None:
+            events = guarded_prefix[0].graph_context_execution.events
+            if type(events[-1]) is RelatedPageRead and not current_page_only(events):
+                guarded_prefix = None
         if (guarded_prefix is not None
                 and type(guarded_prefix[0].graph_context_execution.events[-1]) is BuildPriorBodyEvidenceAdmittedV3
                 and not is_anchored_discussion(prior_conversation_work(
@@ -3738,14 +3743,17 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            from .build_source_free import current_page_only
             from .build_intentional_response import is_anchored_discussion
-            from .types import BuildPriorBodyEvidenceAdmittedV3, BuildWriterEvidenceSelectionV2
+            from .types import BuildPriorBodyEvidenceAdmittedV3, BuildWriterEvidenceSelectionV2, RelatedPageRead
             from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
             owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 events = owned[0].graph_context_execution.events
-                if events and (is_anchored_discussion(events[-1]) or type(events[-1]) in (
+                if events and (is_anchored_discussion(events[-1])
+                        or (type(events[-1]) is RelatedPageRead and current_page_only(events))
+                        or type(events[-1]) in (
                         BuildWriterEvidenceSelectionV2, BuildPriorBodyEvidenceAdmittedV3, NativeReadBatchConcludedV1,
                         NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)):
                     guarded_prefix = owned

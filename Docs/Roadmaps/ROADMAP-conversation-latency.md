@@ -1191,3 +1191,19 @@ resolved identity twice around local field copies. Keep the second check
 around every Core head read, including missing heads. Keep both World
 access checks and subsequent source authorization. Compare the binding
 span and full delivery separately after deployment.
+
+### Keep the current page checkpoint through Rules and writer authorization
+
+On #7716 three signed-in repeats cited the saved revision. Binding took
+76/68/187 ms. Preparation ended at 2560/1864/1884, context arrived at
+3622/2795/3006, usable at 6099/4287/4920 and saved at 8007/5805/7138 ms.
+Median usable time was flat and saved delivery slower. Jev 1.14.0 used
+5836 input and 708 output tokens ($0.000246 estimate), gpt-6-luna
+5959 and 662 (price unavailable).
+
+Writer authorization took 354/314/337 ms. Rules opening discarded the
+private page checkpoint and the writer reloaded the turn. Reuse the
+checkpoint for current_page_only at both boundaries. Lock and verify
+storage each time, refresh the image after Rules open, retain access and
+claim checks, and reject storage changes before dispatch. Compare live
+authorization separately from reply capture (664/479/523 ms).
