@@ -266,6 +266,44 @@ def test_create_repeat_and_revise_after_manual_edit(selected, monkeypatch):
     assert latest["encounter"]["draft"]["entities"][:2] == draft["entities"]
 
 
+def test_outer_turn_failure_rolls_back_roster_and_receipt(selected):
+    from application_state.combat_encounters import scene_roster_store as store
+
+    req = selected.selection
+    with store.guarded_roster(world_id=WORLD, request=req, authorize=lambda: None):
+        with pytest.raises(RuntimeError, match="turn failed"), unit_of_work(selected.dsn) as conn:
+            result = store.prepare_in_transaction(conn, world_id=WORLD, request=req)
+            assert result.roster_count == 2
+            raise RuntimeError("turn failed")
+    assert read(selected).json() is None
+    with unit_of_work(selected.dsn) as conn:
+        assert not conn.execute("SELECT 1 FROM combat.scene_roster_receipt WHERE operation_id=%s",
+                                (req.operation_id,)).fetchone()
+        with pytest.raises(ApplicationStateConflictError, match="guarded roster"):
+            store.prepare_in_transaction(conn, world_id=WORLD, request=req)
+    assert prepare(req).outcome == "created"
+
+
+def test_turn_cannot_replace_guarded_selection_or_retain_revoked_access(selected):
+    from application_state.combat_encounters import scene_roster_store as store
+
+    allowed = True
+
+    def authorize():
+        if not allowed:
+            raise PermissionError("revoked")
+
+    req = selected.selection
+    with (store.guarded_roster(world_id=WORLD, request=req, authorize=authorize),
+          unit_of_work(selected.dsn) as conn):
+        with pytest.raises(ApplicationStateConflictError, match="guarded roster"):
+            store.prepare_in_transaction(conn, world_id=WORLD, request=req.model_copy(update={"title": "Other"}))
+        allowed = False
+        with pytest.raises(PermissionError, match="revoked"):
+            store.prepare_in_transaction(conn, world_id=WORLD, request=req)
+    assert read(selected).json() is None
+
+
 def test_receipt_failure_rolls_back_entire_preparation(selected, monkeypatch):
     from application_state.combat_encounters import scene_roster_store as store
 

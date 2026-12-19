@@ -1,6 +1,9 @@
 """One APP transaction per authorized preparation. No Run or turn mutation."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
+from threading import get_ident
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
@@ -199,24 +202,41 @@ def _receipt(conn, request, digest, result, actors):
     )
 
 
-def prepare(world_id, request, authorize):
-    from .scene_roster import PrepareSceneRosterResult, verified_sources, verify_card
+_guarded = ContextVar("scene_roster_sources", default=None)
+
+
+@contextmanager
+def guarded_roster(*, world_id, request, authorize):
+    """Acquire mechanics before the turn transaction and retain their guard through commit."""
+    from .scene_roster import PrepareSceneRosterRequest, verified_sources
+
+    request = PrepareSceneRosterRequest.model_validate(request.model_dump(mode="python"))
+    with verified_sources(world_id=world_id, request=request, authorize=authorize) as rows:
+        state = [get_ident(), world_id, request, rows, authorize]
+        token = _guarded.set(state)
+        try:
+            yield request
+        finally:
+            state.clear()  # Invalidate copied contexts too.
+            _guarded.reset(token)
+
+
+def prepare_in_transaction(conn, *, world_id, request):
+    """Use only the exact source selection held by the enclosing owner."""
+    from psycopg.pq import TransactionStatus
+    from .scene_roster import PrepareSceneRosterResult, verify_card
+
+    active = _guarded.get()
+    if (not active or active[:3] != [get_ident(), world_id, request]
+            or conn.info.transaction_status != TransactionStatus.INTRANS):
+        raise Conflict("A guarded roster and active transaction are required")
+    _, _, request, rows, authorize = active
 
     digest = templates.digest(
         dict(world_id=world_id, request=request.model_dump(mode="json"))
     )
     authorize()
-    # An acknowledged command remains replayable if the card or source later changes.
-    with checked_unit_of_work() as conn:
-        prior = _replay(conn, world_id, request, digest)
-        if prior:
-            return prior
-    with (
-        verified_sources(
-            world_id=world_id, request=request, authorize=authorize
-        ) as rows,
-        checked_unit_of_work() as conn,
-    ):
+    with conn.transaction():
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("scene-template:" + str(request.operation_id),),
@@ -312,3 +332,20 @@ def prepare(world_id, request, authorize):
         )
         _receipt(conn, request, digest, result, actors)
         return result
+
+
+def prepare(world_id, request, authorize):
+    # An acknowledged command remains replayable if the card or source later changes.
+    digest = templates.digest(
+        dict(world_id=world_id, request=request.model_dump(mode="json"))
+    )
+    authorize()
+    with checked_unit_of_work() as conn:
+        prior = _replay(conn, world_id, request, digest)
+        if prior:
+            return prior
+    with (
+        guarded_roster(world_id=world_id, request=request, authorize=authorize) as checked,
+        checked_unit_of_work() as conn,
+    ):
+        return prepare_in_transaction(conn, world_id=world_id, request=checked)
