@@ -45,6 +45,10 @@ Check exact selection and linked-page requests separately.
 
 [Revision responses](../src/application_state/agent_conversation/revision_objective.py) record the relation to the pending correction in the first World or saved Build decision. Reopen the saved offer and compare every supporting source revision. In Build, conflict an acceptance with an open-page edit vote and check that the editor stays untouched. Score acceptance, explanation, preview, amendment, redirection, cancellation, topic change and uncertainty separately. Check that earlier instructions, hypothetical replies and quoted acceptances cannot authorize an edit. Run the [revision reply contrasts](right-action-short-followup.md#revision-replies) and check the stored relation even when the answer looks right. A classification is never a pass for a DO-IT save.
 
+Repeat a factual question about the open Build page with identical saved evidence. Verify that
+both replies cite supporting saved text even when the draft or prior reply repeats it.
+Change only the draft and check that a draft-only detail never inherits a saved citation.
+
 In saved Build, contrast a request to cite the saved page with a question restricted to the draft or earlier reads. Only the former requires lookup. A supplied correction or request for an offer stays in discussion. Contrast an explicit current-page edit and a request for an editable chat draft. Check both the work choice and actual source access. When no search was requested, verify that partial-retrieval warnings appear in neither the response nor the stored chat draft. Failed searches and unresolved conflicts must retain their qualifications.
 
 [World and Build revision offers](../src/application_state/agent_conversation/revision_offer.py) must quote the current correction and an earlier assistant account or a cited claim. Verify the same proposal after reload. Neither quote establishes an editable destination, authorizes a write or creates a draft insertion. Score DO-IT separately against the saved result.

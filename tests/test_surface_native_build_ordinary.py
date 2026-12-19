@@ -4913,6 +4913,7 @@ def test_ordinary_build_source_status_guidance_reaches_the_provider(lane, tmp_pa
     assert "build_encounter" in opening_work_question(MENU_DIGEST)["criteria"]
     assert len(case.writer.calls) == 1
     request = json.loads(case.writer.calls[0].content)
+    assert "cite the offered saved page evidence" in request["instructions"]
     assert "next-session pickup or resume instruction" in request["instructions"]
     assert "Report supported completed events as completed" in request["instructions"].replace("\n", " ")
     assert case.turn.completion is not None
