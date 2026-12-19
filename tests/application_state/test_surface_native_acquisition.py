@@ -1558,6 +1558,7 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
 
 
 def test_idle_turn_connection_resets_between_authorized_transactions(application_state_dsn):
+    import psycopg
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
 
     idle = IdleTurnConnection()
@@ -1565,13 +1566,27 @@ def test_idle_turn_connection_resets_between_authorized_transactions(application
     service = AgentConversationService(authorize_transaction=lambda conn, **kw: authorized.append(conn))
     try:
         with reuse_turn_connection(idle=idle), service._transaction(check_schema=True) as first:
+            original_user = first.execute("SELECT current_user, session_user").fetchone()
             first.execute("SET application_name = 'previous-turn'")
             first.execute("CREATE TEMP TABLE private_turn_state (id integer)")
             first.execute("SELECT pg_advisory_lock(9867)")
+            first.execute("PREPARE previous_turn AS SELECT 1")
+            first.execute("LISTEN previous_turn")
+            first.execute("DECLARE previous_cursor CURSOR WITH HOLD FOR SELECT 1")
+            first.execute("CREATE SEQUENCE previous_turn_seq")
+            first.execute("SELECT nextval('previous_turn_seq')")
             for _ in range(8):
                 first.execute("SELECT 1")
+            first.execute("SET ROLE pg_read_all_data")
+            assert first.execute("SELECT current_user").fetchone()[0] != original_user[0]
         with reuse_turn_connection(idle=idle), service._transaction(check_schema=True) as second:
             assert first is second and authorized == [first, second]
+            assert second.execute("SELECT current_user, session_user").fetchone() == original_user
+            assert second.execute("SELECT count(*) FROM pg_prepared_statements").fetchone() == (0,)
+            assert second.execute("SELECT count(*) FROM pg_listening_channels()").fetchone() == (0,)
+            assert second.execute("SELECT count(*) FROM pg_cursors WHERE name='previous_cursor'").fetchone() == (0,)
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState), second.transaction():
+                second.execute("SELECT currval('previous_turn_seq')")
             assert second.execute("SHOW application_name").fetchone()[0] != "previous-turn"
             assert second.execute("SELECT to_regclass('pg_temp.private_turn_state')").fetchone() == (None,)
             assert second.execute("SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory'").fetchone() == (0,)
@@ -1625,7 +1640,8 @@ def test_idle_turn_reset_failure_preserves_commit(application_state_dsn, monkeyp
             execute = first.execute
 
             def fail_reset(query, *args, **kwargs):
-                if query == "DISCARD ALL":
+                from application_state.agent_conversation.service import _RESET_TURN_SESSION
+                if query == _RESET_TURN_SESSION:
                     raise OperationalError("failed reset")
                 return execute(query, *args, **kwargs)
 
