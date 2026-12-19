@@ -663,7 +663,7 @@ class PlanJevWriter:
         # A clarification has its context before generation, but its answer
         # still needs terminal validation before any text can be displayed.
         self._ready_sink = (reply_sink.get() if self.shared and receipt.work_context.surface_id == "plan"
-                            and task == "clarify" else self._reply_sink)
+                            and task in {"clarify", "plan_placement_clarify"} else self._reply_sink)
         single_variant_base = self.shared and variant_format and len(variant_sources(self.work_frame)) == 1
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
 
