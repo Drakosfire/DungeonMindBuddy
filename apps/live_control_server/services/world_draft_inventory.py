@@ -18,6 +18,7 @@ class DraftFile:
     indexed: bool
     archived: bool
     statblock_id: str | None
+    candidates: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -28,13 +29,19 @@ class WorldDraftInventory:
 
 
 def review_world_drafts(root: Path, world_ids: set[str]) -> dict[str, WorldDraftInventory]:
+    return review_draft_batch(root, world_ids)[0]
+
+
+def review_draft_batch(
+    root: Path, world_ids: set[str],
+) -> tuple[dict[str, WorldDraftInventory], dict[str, set[str]]]:
     """Use only after ownership checks. Repeat under exclusive World admission.
 
     Do not acquire acceptance locks here. Return identifiers and hashes so
     the caller can check provider history after releasing the draft lock.
     """
     if not world_ids:
-        return {}
+        return {}, {}
     directory = store.threat_drafts_root(root)
     try:
         component = root
@@ -50,7 +57,9 @@ def review_world_drafts(root: Path, world_ids: set[str]) -> dict[str, WorldDraft
         raise store.ThreatDraftStoreError("Cannot verify draft storage", status_code=500) from exc
 
 
-def _scan(root: Path, directory: Path, world_ids: set[str]) -> dict[str, WorldDraftInventory]:
+def _scan(
+    root: Path, directory: Path, world_ids: set[str],
+) -> tuple[dict[str, WorldDraftInventory], dict[str, set[str]]]:
     paths = {}
     for path in directory.iterdir():
         info = path.lstat()
@@ -70,6 +79,7 @@ def _scan(root: Path, directory: Path, world_ids: set[str]) -> dict[str, WorldDr
     fences = store._purge_fences(root)
     fenced_ids = set(fences.values())
     claims = Counter()
+    uses: dict[str, set[str]] = {}
     files = {world: [] for world in world_ids}
     blockers = {world: set() for world in world_ids}
     for key, path in sorted(paths.items()):
@@ -81,6 +91,12 @@ def _scan(root: Path, directory: Path, world_ids: set[str]) -> dict[str, WorldDr
         statblock = ref.statblock_id if ref else None
         if statblock is not None:
             claims[statblock] += 1
+        for candidate in draft.candidate_refs:
+            uses.setdefault(candidate.candidate_id, set()).add(key)
+            if candidate.lineage and candidate.lineage.candidate:
+                uses.setdefault(candidate.lineage.candidate.source_candidate_id, set()).add(key)
+        if ref and ref.accepted_from_candidate_id:
+            uses.setdefault(ref.accepted_from_candidate_id, set()).add(key)
         world = draft.world_id
         if world not in files:
             continue
@@ -90,6 +106,7 @@ def _scan(root: Path, directory: Path, world_ids: set[str]) -> dict[str, WorldDr
             blockers[world].add("Verify the saved statblock origin before deletion.")
         files[world].append(DraftFile(
             key, draft.version, sha256(data).hexdigest(), key in indexed, key in archived, statblock,
+            tuple((item.candidate_id, item.request_id) for item in draft.candidate_refs),
         ))
 
     result = {}
@@ -97,4 +114,4 @@ def _scan(root: Path, directory: Path, world_ids: set[str]) -> dict[str, WorldDr
         if any(claims[entry.statblock_id] > 1 for entry in entries):
             blockers[world].add("Multiple drafts claim the same statblock.")
         result[world] = WorldDraftInventory(world, tuple(entries), tuple(sorted(blockers[world])))
-    return result
+    return result, uses
