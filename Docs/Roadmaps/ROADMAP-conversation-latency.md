@@ -1146,3 +1146,18 @@ only the captured revision via the shared saved page reader, with no World
 catalog discovery or native settlement. Require the same World, page,
 visibility, revision and content digest. Keep broader and draft-only work
 separate. Check the actual source, number of ballots and delivery times.
+
+### Bind the read directly to the opening decision
+
+On #7711 both signed-in sends selected current_page_only. A redundant
+second controller call then excluded the sole page twice. Both answers
+were factually correct but showed Evidence limitation without a citation.
+Preparation ended at 2235.8/1924.8 ms, context arrived at 4043.1/3432.3,
+usable at 6521/5987 and saved at 7970.9/7851.7. Jev used 3392/352 and
+3376/352 input/output ($0.000143/$0.000142 list estimates), writer
+1807/138 and 1797/199 (price unavailable).
+
+Use the recorded work resolution to select its only saved page. Keep the
+catalog and read checkpoints, access checks, digest and revision checks.
+Resume from either checkpoint. An existing retrieval authorization keeps
+its own selection semantics. Verify attribution and timing together.
