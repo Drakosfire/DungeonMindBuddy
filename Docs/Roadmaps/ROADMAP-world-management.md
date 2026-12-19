@@ -295,3 +295,10 @@ objects. Recovery checks for the exact provider missing-object response
 after a lost acknowledgement. The disposable integration checks use
 PostgreSQL and a simulated Cloudflare transport. Coordinator wiring and
 live verification remain open.
+
+### D4 · Explorer dispatch checkpoint
+
+Both source preparation and graph publication persist an unknown outcome
+before dispatch. Require that write to affect the exact journal row.
+A missing operation after a prior read stops dispatch. The disposable
+PostgreSQL check retires the observed row on a second connection.

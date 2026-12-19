@@ -401,3 +401,26 @@ def test_migrated_journal_rejects_invalid_rows(
         assert record is not None and record["status"] == "reserved"
     finally:
         store.close()
+
+
+def test_dispatch_stops_if_world_cleanup_retires_observed_operation(application_state_dsn):
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStoreUnavailable
+
+    operation = str(uuid4())
+    store = NativeGraphExplorerStore("owner", "selected")
+    try:
+        with store.atomic():
+            _reserve(store, operation)
+        with pytest.raises(NativeGraphExplorerStoreUnavailable, match="no longer available"):
+            with store.atomic():
+                assert store.get_operation(operation) is not None
+                with psycopg.connect(application_state_dsn) as other:
+                    other.execute("""DELETE FROM application_state.native_graph_explorer_operations
+                                     WHERE managed_world_id='selected' AND operation_id=%s""", (operation,))
+                store.mark_unknown(operation, updated_at=datetime.now(UTC))
+                store.checkpoint()
+                pytest.fail("Native dispatch allowed without a recovery record")
+        with store.atomic():
+            assert store.get_operation(operation) is None
+    finally:
+        store.close()
