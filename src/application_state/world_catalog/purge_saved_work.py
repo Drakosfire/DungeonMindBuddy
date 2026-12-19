@@ -5,6 +5,7 @@ from uuid import UUID
 import psycopg
 
 from application_state.errors import ApplicationStateConflictError
+from application_state.media_deletion import check_foreign_image_links
 from application_state.world_catalog.purge import PurgeBinding
 from application_state.world_catalog.purge_content import CONVERSATION_CONFLICT
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
@@ -31,6 +32,9 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
          binding.binding_version, binding.catalog_revision),
     ).fetchone():
         raise ApplicationStateConflictError("Expected the current World cleanup transaction.")
+
+    check_foreign_image_links(conn, world)
+    conn.execute("SELECT workspace.remove_world_images(%s,%s,%s)", (operation_id, binding.owner_subject, world))
 
     # Exclude new inbound foreign keys. A fresh snapshot after the parent
     # locks sees children committed while acquiring them. Lock existing

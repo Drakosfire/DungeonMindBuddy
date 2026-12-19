@@ -395,3 +395,59 @@ def test_world_source_cleanup_and_late_writes(application_state_dsn):
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="Source has been removed"):
             conn.execute(insert, ('late', 'a'))
         conn.execute(insert, ('unrelated', 'standalone'))
+
+
+def test_world_image_cleanup_requires_exact_ack_and_retains_other_owners(work):
+    from psycopg.types.json import Jsonb
+    from application_state import media
+    from tests.integration.test_media_catalog_postgres import png, receipt
+
+    dsn = work[0]
+    owner = "hosted_world:reviewed"
+    ready = media.stage_image(png(), owner, {}, read_visual_evidence=True, map_original=True)
+    aid = ready["asset_id"]
+    original = receipt(ready)
+    media.complete_upload(aid, owner, media.claim_upload(aid, owner), original)
+    media.stage_image(png(), owner, {})
+    other = media.stage_image(png(), "owner", {})["asset_id"]
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("""INSERT INTO media.graph_depiction
+            (world_id,native_world_id,binding_version,entity_id,asset_id)
+            VALUES ('reviewed','native:reviewed',7,'tower',%s)""", (other,))
+        conn.execute("""INSERT INTO media.map_publication
+            (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+             content_sha256,region_id,state,parent_revision_id)
+            VALUES ('reviewed','native:reviewed',7,'tower',%s,'origin',
+                    repeat('a',64),repeat('b',64),'held','parent')""", (aid,))
+        op = _receipt(dsn)
+        terminal = "UPDATE workspace.purge_operation SET cleaned_at=now()"
+        with pytest.raises(psycopg.errors.CheckViolation, match="image removal is incomplete"):
+            with _guard() as (tx, binding):
+                tx.execute(terminal)
+                remove_saved_work(tx, binding, op)
+        ack = "SELECT workspace.ack_world_image(%s,%s,'reviewed',%s,%s)"
+        for actor, asset, value in [
+            ("foreign", aid, original), ("owner", other, original), ("owner", aid, dict(original, account_id="other")),
+        ]:
+            with pytest.raises(psycopg.errors.CheckViolation, match="exact image receipt"):
+                conn.execute(ack, (op, actor, asset, Jsonb(value)))
+        for _ in range(2):
+            conn.execute(ack, (op, "owner", aid, Jsonb(original)))
+        with pytest.raises(psycopg.errors.CheckViolation, match="terminal World"):
+            conn.execute("SELECT workspace.remove_world_images(%s,'owner','reviewed')", (op,))
+        with pytest.raises(RuntimeError, match="interrupt"):
+            with _guard() as (tx, binding):
+                tx.execute(terminal)
+                remove_saved_work(tx, binding, op)
+                assert tx.execute("SELECT asset_id FROM media.asset").fetchall() == [(other,)]
+                raise RuntimeError("interrupt")
+        assert conn.execute("SELECT asset_id FROM workspace.image_erasure_ack").fetchall() == [(aid,)]
+        assert conn.execute("SELECT count(*) FROM media.storage").fetchone() == (3,)
+        with _guard() as (tx, binding):
+            tx.execute(terminal)
+            remove_saved_work(tx, binding, op)
+        for table in ("media.storage", "media.asset"):
+            assert conn.execute(f"SELECT asset_id FROM {table}").fetchall() == [(other,)]
+        for table in ("workspace.image_erasure_ack", "media.map_publication", "media.map_original",
+                      "media.graph_depiction", "media.visual_reading"):
+            assert conn.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
