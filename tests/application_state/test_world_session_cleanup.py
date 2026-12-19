@@ -144,3 +144,22 @@ def test_foreign_pin_writer_cannot_race_terminal_check(scene_case):
                 conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
                 remove_saved_work(conn, binding, operation)
         assert writer.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+
+
+def test_cancellation_alone_prevents_premature_completion(application_state_dsn):
+    from application_state.world_catalog import service
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    world = _catalog().records[0].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    run_id = uuid4()
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO play.session_creation_cancellation(run_id,world_id,request_digest,request)
+                        VALUES (%s,'elderwyld',repeat('a',64),'{}')""", (run_id,))
+    _claim(application_state_dsn)
+    with pytest.raises(psycopg.errors.CheckViolation, match="World session or encounter remains"):
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+        assert conn.execute("SELECT run_id FROM play.session_creation_cancellation").fetchall() == [(run_id,)]
