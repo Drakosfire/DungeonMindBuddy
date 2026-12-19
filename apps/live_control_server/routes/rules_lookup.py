@@ -1,4 +1,4 @@
-"""Authenticated passive rules lookup; no source paths or remote fetches."""
+"""Authenticated rules lookup and published book metadata."""
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -44,3 +44,13 @@ def get_passage(request: Request, response: Response, citation_id: str, corpus: 
     if result is None:
         raise HTTPException(404, detail="This exact rules passage is unavailable.", headers={"Cache-Control": "no-store"})
     return result
+
+
+@router.get("/books")
+def get_books(request: Request, response: Response):
+    from apps.live_control_server.services import published_rules
+    try:
+        return _read(request, response, published_rules.catalog)
+    except published_rules.Unavailable:
+        raise HTTPException(503, detail="Rulebooks unavailable. Please try again.",
+                            headers={"Cache-Control": "no-store"}) from None

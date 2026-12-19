@@ -1343,7 +1343,7 @@ async def resolve_hosted_rules_lookup(request: Request) -> str:
     keys = {"world_id"}
     if request.url.path.endswith("/query"):
         keys |= {"corpus", "question", "limit"}
-    elif not request.url.path.endswith("/catalog"):
+    elif not request.url.path.endswith(("/catalog", "/books")):
         keys.add("corpus")
     if not world_id or set(query) != keys or len(query.multi_items()) != len(keys) or await request.body():
         raise _denied()
