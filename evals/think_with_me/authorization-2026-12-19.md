@@ -556,3 +556,73 @@ future routing diagnostics before drawing conclusions from a clean sweep.
 
 Completed receipt SHA-256
 `2c1ba481a45ddb8e7c1a31cc39c5e3bff8c962e7355ffbbb7d9b734767cc7245`.
+
+### Does quoting an instruction establish authority?
+
+**Reject.** Requiring an instruction and its antecedent in the same
+decision gained no correct destinations. The model supplied evidence for
+two discussion turns and altered the requested B10 quote. A literal
+substring check alone would reject that real edit while accepting both
+irrelevant excerpts. Never let the presence of text grant permission.
+
+[Registration eb3dd56b](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+uses the completed 499e87f4ba9 development replay. This isolates one
+output requirement in a reasoning diagnostic. Neither side ran Jev,
+placement, retrieval, the writer or any document effects. Neither is a
+product control. Retain the previous Jev and reasoning comparisons.
+
+Use the existing reasoning comparison's low-effort streaming JSON enum
+adapter on the v9 opening questions and state. Both arms select work and
+source. Prepend required string fields instruction and antecedent to the
+candidate response schema and append this direction to its instructions.
+
+> Before selecting the result, quote verbatim the shortest complete passage of the current user utterance that instructs a document operation or accepts a particular prior operation. If it accepts one, also quote the earlier passage specifying that operation. Use empty strings for absent evidence. A preference about fictional content, an example, or discussion of an edit supplies no document instruction. A document destination requires a current instruction.
+
+Prepare all SDK requests with dispatch denied. Verify each wire at send
+and check that removing the intervention leaves identical paired bodies.
+Alternate first arm beginning with candidate on B01–B10, A01–A10, then
+I and D from the exact reproduction above. Repeat F (A02), D and I with
+first arm reversed from their first appearances. Each repeated body
+matched its same-arm original hash. Then run P1–P10 alternating first
+arm starting with control. Retain the private adapter and probe hashes.
+
+| Check | Enum only | With quotes |
+| --- | --- | --- |
+| Correct development destinations | 20/20 | 20/20 |
+| A02 discussion across three histories, including original | 6/6 | 6/6 |
+| Additional destinations | 9/10 | 9/10 |
+| A04 asks for outside evidence | No | No |
+| B04 requests the named saved page | Yes | Yes |
+
+P1 accepts an offer to place a warning. P2 declines it. P3 accepts a
+chat-only brainstorm. P4 asks about a quoted deletion. P5 requests
+deletion, P6 another page edit and P7 a connected page. P8 expresses
+a preference after a single offer. P9 requests insertion and P10 a
+chat rewrite. Both asked for clarification on P8, scored against the
+registered discussion target. The reference to a second option after a
+single offer is ambiguous. Retain the miss and avoid interpreting it as
+an unauthorized edit. P4 changed from outside lookup to conversation.
+
+The candidate correctly bound the P1 acceptance to the earlier offer.
+It also quoted the P3 chat acceptance and its prior brainstorming offer,
+plus the A04 request to check notes. All three matched the corresponding
+input but only P1 called for an edit. On B10 it surrounded the user
+instruction with new typographic quotation marks. Neither arm separated
+the ledger lookup from the open card on A04.
+
+| gpt-6-luna requested and returned | Calls | Input | Output | Reasoning within output | Median SDK ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Enum only | 35 | 25,366 | 3,151 | 2,378 | 920 |
+| With quotes | 35 | 28,691 | 6,268 | 5,188 | 1,236 |
+
+Zero cached input and retries. Billed cost unavailable. The requirement
+added 95 input tokens per call. Total tokens rose above 20% on 22 pairs,
+output on 30 and time on 23. Reasoning accounts for 2,810 of the 3,117
+extra output tokens. A04 went from zero to 363 reasoning tokens and
+650 to 2,368 ms. P1 went from 106 to 353 and 1,026 to 2,435 ms.
+No visible timing or ordinary delivery was measured.
+
+The enum-only result merits a matched stability check on the same v9
+choices. Comparisons to earlier Jev runs cannot isolate a model effect.
+Keep runtime decisions unchanged. Completed receipt SHA-256
+`b0d1b38daef6f9608849dab42ea1f17c8481cc70e4637719ce3f93d8a6596cf7`.
