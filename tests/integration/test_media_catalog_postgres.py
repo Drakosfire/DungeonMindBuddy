@@ -358,7 +358,8 @@ def test_world_claim_excludes_image_removal_and_link_writes(database):
         assert media.get_asset(row["asset_id"], row["owner_id"])["state"] == "staged"
 
 
-def test_world_claim_media_workers_and_owner_boundaries(database):
+@pytest.mark.parametrize("attempts", [1, 3])
+def test_world_claim_media_workers_and_owner_boundaries(database, attempts):
     from application_state.graph_depictions import GraphDepictionTarget
     from application_state.map_publication import MapRegionWork, lock_map_publication
     from application_state.visual_evidence import claim_visual_reading
@@ -380,12 +381,15 @@ def test_world_claim_media_workers_and_owner_boundaries(database):
         assert claim_visual_reading().asset_id == asset
         with pytest.raises(psycopg.errors.CheckViolation, match="World image"):
             _insert(conn, "managed", target_kind="world")
-        conn.execute("UPDATE media.visual_reading SET due_at=now()-interval '1 hour' WHERE asset_id=%s", (asset,))
+        conn.execute("""UPDATE media.visual_reading SET due_at=now()-interval '1 hour', attempts=%s
+                        WHERE asset_id=%s""", (attempts, asset))
         _insert(conn, "managed", target_kind="world")
         with lock_map_publication(work) as granted:
             assert not granted
         other = media.stage_image(png(), "hosted_world:other", {}, read_visual_evidence=True)
         assert claim_visual_reading().asset_id == other["asset_id"]
+        assert conn.execute("SELECT state, attempts FROM media.visual_reading WHERE asset_id=%s",
+                            (asset,)).fetchone() == ("running", attempts)
         for query in [
             "UPDATE media.asset SET owner_id='other' WHERE asset_id=%s",
             "UPDATE media.storage SET updated_at=now() WHERE asset_id=%s",
