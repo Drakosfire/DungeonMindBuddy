@@ -7,6 +7,7 @@ import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {selectThread,type Selection} from "./conversationSelection";
 import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
+import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
 
 const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
@@ -165,11 +166,12 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     return () => { live = false; stop?.(); pending?.abort(); };
   },[world,owner,attempt,selection]);
 
+  const earlier = useEarlierMessages(world,rows,page);
   const transcript = useMemo(() => {
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
     }>();
-    for (const turn of page?.messages ?? []) {
+    for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         answer:turn.assistant_text,status:turn.status});
     }
@@ -181,7 +183,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         answer:row.saved.answer,status:row.saved.status,row});
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
-  },[page,rows]);
+  },[earlier.messages,rows]);
   const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
   const pointer = owner.pointer();
   const switching = !!selection && !page;
@@ -204,6 +206,11 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}
     {switching && unconfirmed && <button type="button" onClick={() => select(undefined,Object.values(staged))}>Show active conversation</button>}
+    <div ref={earlier.viewport} onScroll={earlier.onScroll} tabIndex={0} role="region" aria-label="Message history" style={{maxHeight:"60dvh",overflowY:"auto",overflowAnchor:"none"}}>
+    {earlier.error && <p role="status">Buddy couldn’t load earlier messages. Your current conversation is still here.</p>}
+    {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
+      {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
+    </button>}
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
@@ -221,6 +228,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol>
+    </div>
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}

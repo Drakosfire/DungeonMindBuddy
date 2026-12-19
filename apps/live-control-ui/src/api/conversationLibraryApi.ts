@@ -374,9 +374,15 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
     t.citation_preview=t.status==='completed'?readSavedCitationPreview(t.citation_preview,world,t.provenance.surface_id,t.assistant_text):null;
     last = t.sequence;
 }
-  const byId=new Map<string,typeof v.messages[number]>(v.messages.map((row:typeof v.messages[number])=>[row.turn_id,row]));
-  if (byId.size!==v.messages.length) throw new Error('Saved message identities are duplicated.');
-  for (const row of v.messages) {
+  validateMessageLinks(v.messages);
+  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
+  return v;
+}
+
+export function validateMessageLinks(messages:ActiveConversationMessages["messages"]) {
+  const byId=new Map<string,typeof messages[number]>(messages.map((row:typeof messages[number])=>[row.turn_id,row]));
+  if (byId.size!==messages.length) throw new Error('Saved message identities are duplicated.');
+  for (const row of messages) {
     const r=row.retry_lineage;
     if (!r) continue;
     const predecessor=r.predecessor_id ? byId.get(r.predecessor_id) : null;
@@ -388,8 +394,6 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || successor.retry_lineage.predecessor_id!==row.turn_id || successor.retry_lineage.ordinal!==r.ordinal+1
       || successor.sequence<=row.sequence)) throw new Error('Saved retry lineage does not match its successor.');
   }
-  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
-  return v;
 }
 
 function validSavedStatblockPdfSources(value: unknown, world: string): boolean {
