@@ -515,3 +515,39 @@ On disposable PostgreSQL the grant, owner, World and write transactions
 committed independently on one connection. Test transfer inside an older
 snapshot, revocation and schema drift. Compare live worker auth and owner
 phases separately from preflight and delivery.
+
+### Production distribution after #7669
+
+Release d67bb34d0d3, deployment 50424573789. Twenty signed-in desktop
+sends of the same saved-scene question in one mixed conversation starting
+with 48 turns, first after cutover and 19 repeats. Loaded earlier messages
+as needed to verify the test label. All 20 traces loaded and both facts
+matched the cited source. The exact excerpt still spans two sentences
+despite a one-sentence request. No independent first-chat distribution.
+
+| From Send, ms | Median | Nearest-rank p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Dispatch | 14.9 | 16.1 | 16.2 |
+| Visible fallback gone, approximate | 1157 | 1466 | 2604 |
+| Context ready | 1393 | 1845 | 4171 |
+| First usable DOM | 2399 | 3659 | 6018 |
+| Terminal | 2603 | 4233 | 6160 |
+| Saved DOM | 2991 | 5385 | 6519 |
+
+The browser measured the first transition from the fallback to activity
+using the automation click clock. On the first sample opening live Trace
+briefly showed the fallback again. Subsequent checks opened Trace after
+settlement. Context was later than the first transition on all samples.
+19/20 reached context under two seconds. The earlier single observations
+cannot establish a matched median or p95 reduction. At n=20 the p95 is
+the second slowest observation, so retain the maximum.
+
+The 20 correlated traces showed median worker authorization 3 ms and
+World resolution 2 ms, maxima 17 and 5 ms. Acceptance and claim medians
+were 162 and 38 ms. The 4171 ms outlier included opening decode 814 ms
+and 612 ms of SELECT work in one pre-dispatch storage phase. Across turns
+the medians of those per-turn pre-dispatch maxima were 156 and 16 ms.
+Several unrelated operations slowed together. Investigate shared load and
+repeated decoding before attributing the outlier to any single query.
+The 40 reported model calls used 160861 input and 3820 output tokens.
+Pricing and cache breakdown were unavailable.
