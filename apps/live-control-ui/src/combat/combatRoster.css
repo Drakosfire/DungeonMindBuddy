@@ -501,3 +501,10 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .combat-sheet-nav button[aria-current] { text-decoration: underline; text-underline-offset: .25em; }
 .combat-statblock-projection .statblock-renderer--campaign .statblock-campaign-grid { grid-template-columns: minmax(0, 1fr); }
 .combat-sheet-controls { display:flex; gap:.25rem; padding-right:.4rem; border-right:1px solid var(--ui-border-subtle); }
+.combat-roster-workspace .combat-roster-table tr.combat-defeated-heading td {
+  grid-column: 1 / -1;
+  padding: .35rem;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.combat-defeated-heading button { margin-right: .5rem; }
+.combat-roster-defeated-row .combat-roster-row-actions button[aria-pressed=true]:first-child { width:auto; }

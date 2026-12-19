@@ -7,6 +7,7 @@ import {MarkdownDocumentReader} from '../markdownReader/MarkdownDocumentReader';
 import {getWorldCombatCorpusSheet} from './combatApi';
 
 export type CombatProjectionControl = {
+  hidden: boolean;
   available: boolean;
   selected: boolean;
   regionId: string;
@@ -14,7 +15,9 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
+export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+  visibilityKey?: string;
+  undo?: ReactNode;
   footer?: ReactNode;
   draft: CombatEncounterDraft;
   renderRow: (entity: CombatEntity, projection: CombatProjectionControl) => ReactNode;
@@ -109,8 +112,9 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
             aria-label={`Projected statblock for ${selected?.name}`}>
             {sheet}
           </aside>)}
-      <CombatRosterTable footer={footer} draft={draft}
-        renderRow={entity => renderRow(entity, {
+      <CombatRosterTable visibilityKey={visibilityKey} undo={undo} footer={footer} draft={draft}
+        renderRow={(entity, hidden) => renderRow(entity, {
+          hidden,
           available: Boolean(entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
