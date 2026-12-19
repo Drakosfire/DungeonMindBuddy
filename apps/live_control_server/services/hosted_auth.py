@@ -749,13 +749,22 @@ def install_hosted_request_boundary(
                         status_code=403,
                         detail={"code": "hosted_world_context_mismatch"},
                     )
-                principal = getattr(request.state, "dms_principal", None)
-                await run_in_threadpool(
-                    authorize_world_access,
-                    principal.subject if principal is not None else "",
-                    frozenset({resolved_world_id}),
-                    access=hosted_world_access(),
-                )
+                # This exact resolver already authorized the resolved World and
+                # checked ownership. Alternate resolvers still need the grant.
+                if (method, route_path) == ("POST", "/api/live/agent/turn"):
+                    from .hosted_native_graph_access import resolve_hosted_chat_turn
+
+                    grant_checked = resolver is resolve_hosted_chat_turn
+                else:
+                    grant_checked = False
+                if not grant_checked:
+                    principal = getattr(request.state, "dms_principal", None)
+                    await run_in_threadpool(
+                        authorize_world_access,
+                        principal.subject if principal is not None else "",
+                        frozenset({resolved_world_id}),
+                        access=hosted_world_access(),
+                    )
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         response = await call_next(request)

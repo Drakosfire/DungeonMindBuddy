@@ -754,3 +754,17 @@ Borrow the worker's idle slot independently for preflight. Release it
 before starting the worker and repeat authorization there. Compare
 preflight timings and total delivery after release. This leaves middleware
 World access (54 and 239 ms) for separate investigation.
+
+### One grant check per chat authorization boundary
+
+On #7681 the long conversation cleared preparation at 1013/630/968 ms,
+reached context at 1651/864/1347 ms, usable text at 3767/1981/2483 ms
+and saved text at 4352/2684/2983 ms. Three traces loaded with both
+facts cited in two sentences. Six calls used 24486 input and 564 output
+tokens. Price unavailable. Preflight took 18/4/12 ms. Middleware World
+access took 40/36/65 ms. These small samples cannot establish a p95 change.
+
+The built-in chat resolver performs the full grant and current owner
+check. Avoid repeating the grant within middleware after selector matching.
+Keep independent stream and worker checks, and retain the generic check for
+any other resolver. Compare live World access and delivery after deployment.
