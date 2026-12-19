@@ -412,3 +412,13 @@ draft and hold shared World admission through cache publication. A direct
 provider read can refill a missing file only while a current draft lists
 that candidate. Mismatched provider IDs cannot populate the cache.
 Shared file ownership still needs review before erasure.
+
+D4 · Candidate review combines direct draft references, source lineage,
+acceptance and generation or revision history. Only direct references or
+provider jobs can nominate cache files. Other references protect them,
+including unindexed drafts and journals left after a draft disappeared.
+Check other histories once per batch when a cache file exists. Validate
+the request receipt and hash the same bytes. A missing disposable cache
+is acceptable. Shared or uncertain files block removal. The cleanup
+coordinator still needs to exclude concurrent new references and
+recheck ownership before erasure.

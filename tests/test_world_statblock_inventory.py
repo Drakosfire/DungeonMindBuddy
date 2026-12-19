@@ -134,3 +134,87 @@ def test_world_statblock_inventory_checks_settled_acceptance(tmp_path, mismatch)
     assert bool(batch[draft.world_id].blockers) == (mismatch is not None)
     if mismatch is None:
         assert batch[draft.world_id].jobs[0].state == "reconciled"
+
+
+def _generated(root, world):
+    from apps.live_control_server.services import threat_draft_store as store
+    from tests.test_statblock_candidate_generation import FakeClient, _candidate_payload
+    from tests.test_threat_draft_store import _world_create_request
+
+    draft = store.create_threat_draft(root, _world_create_request(world_id=world))
+    result = generation.generate_candidate_from_draft(
+        root, draft_id=draft.draft_id,
+        request=generation.GenerateThreatDraftCandidateRequestV1(expected_draft_version=1, client_request_id="req-fixed"),
+        client=FakeClient(payload=_candidate_payload()),
+    )
+    assert result.cache_status == "stored"
+    return draft
+
+
+def test_world_statblock_inventory_checks_shared_and_detached_candidates(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+    from apps.live_control_server.services import statblock_candidate_cache as cache
+
+    selected = _generated(tmp_path, "selected")
+    path = cache._candidate_path(tmp_path, "cand_fixture1")
+    first = review_world_statblocks(tmp_path, {"selected"})["selected"]
+    assert not first.blockers
+    assert [file.candidate_id for file in first.candidates] == ["cand_fixture1"]
+    path.write_bytes(path.read_bytes() + b" ")
+    assert review_world_statblocks(tmp_path, {"selected"})["selected"].candidates != first.candidates
+
+    other = _generated(tmp_path, "other")
+    batch = review_world_statblocks(tmp_path, {"selected", "other", "empty"})
+    for world in ("selected", "other"):
+        assert batch[world].blockers and not batch[world].candidates
+    assert not batch["empty"].blockers
+    assert review_world_statblocks(tmp_path, {"selected"})["selected"].blockers
+
+    with store._store_lock(tmp_path):
+        index = store._load_index(tmp_path)
+        index.draft_ids.remove(other.draft_id)
+        store._save_index(tmp_path, index)
+        store._remove_draft_file(tmp_path, other.draft_id)
+    detached = review_world_statblocks(tmp_path, {"selected"})["selected"]
+    assert detached.blockers and not detached.candidates
+    assert journal.read_reconciliation(
+        tmp_path, draft_id=other.draft_id, draft_version=1, request_id="req-fixed",
+    ).candidate_id == "cand_fixture1"
+    assert path.is_file() and store.get_threat_draft(tmp_path, selected.draft_id)
+
+
+@pytest.mark.parametrize("damage", ["missing", "linked", "wrong_request", "corrupt"])
+def test_world_statblock_inventory_candidate_verification(tmp_path, damage):
+    from apps.live_control_server.services import statblock_candidate_cache as cache
+    from tests.test_statblock_candidate_generation import _candidate_payload
+
+    draft = _generated(tmp_path, "selected")
+    path = cache._candidate_path(tmp_path, "cand_fixture1")
+    path.unlink()
+    if damage == "linked":
+        path.symlink_to(tmp_path / "elsewhere")
+    elif damage == "wrong_request":
+        cache.store_candidate_payload(tmp_path, _candidate_payload(request_id="other"), draft_id=draft.draft_id)
+    elif damage == "corrupt":
+        path.write_text("{}")
+    batch = review_world_statblocks(tmp_path, {"selected", "empty"})
+    assert not batch["selected"].candidates
+    assert bool(batch["selected"].blockers) == (damage != "missing")
+    assert not batch["empty"].blockers
+
+
+def test_world_statblock_inventory_protects_unindexed_candidate_reference(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+    from tests.test_threat_draft_store import _world_create_request
+
+    selected = _generated(tmp_path, "first")
+    other = store.create_threat_draft(tmp_path, _world_create_request(world_id="second"))
+    ref, = store.get_threat_draft(tmp_path, selected.draft_id).candidate_refs
+    store.append_candidate_ref(tmp_path, draft_id=other.draft_id, expected_version=1, candidate_ref=ref)
+    with store._store_lock(tmp_path):
+        index = store._load_index(tmp_path)
+        index.draft_ids.remove(other.draft_id)
+        store._save_index(tmp_path, index)
+    review = review_world_statblocks(tmp_path, {"first"})["first"]
+    assert review.blockers == ("Verify shared candidate references before deletion.",)
+    assert not review.candidates
