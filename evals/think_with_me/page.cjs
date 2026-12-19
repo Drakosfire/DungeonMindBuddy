@@ -12,7 +12,31 @@ async function readyToSend(composer, send, message) {
   if (!await send.isEnabled() || await composer.inputValue() !== message)
     throw new Error("Send unavailable or draft changed");
 }
-module.exports = { ensureComposer, readyToSend };
+async function measureReply(page, launcher, sequence, started, timeout=10000) {
+  if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error("Invalid sequence");
+  const article = page.locator(
+    'article.world-plan-agent-conversation__turn--complete[data-turn-id][data-sequence="' + sequence + '"]'
+  );
+  const reply = article.locator(".world-plan-agent-conversation__message--assistant");
+  const button = launcher.filter({visible:true});
+  let reopenedForReply = false;
+  try {
+    await reply.filter({visible:true}).or(button).first().waitFor({timeout});
+    if (!await reply.isVisible() && await button.isVisible()) {
+      await button.click({timeout});
+      reopenedForReply = true;
+    }
+    await reply.waitFor({timeout});
+    const visibleTurn = await reply.evaluate(node =>
+      node.checkVisibility({visibilityProperty:true,opacityProperty:true})
+        ? node.closest("article").dataset.turnId : null);
+    if (visibleTurn) return {visibleTurn, visible_ms:performance.now()-started, reopenedForReply};
+  } catch (error) {
+    if (error.name !== "TimeoutError") throw error;
+  }
+  return {visibleTurn:null,visible_ms:null,reopenedForReply};
+}
+module.exports = { ensureComposer, readyToSend, measureReply };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -65,7 +89,6 @@ async function main() {
           if (draft && draft !== cmd.message) throw new Error("Unexpected draft");
           return {blockedBeforeActivation:true, reopened, draftPresent:Boolean(draft)};
         }
-        const before = await turns.count();
         const started = performance.now();
         const [response] = await Promise.all([
           page.waitForResponse(r => new URL(r.url()).pathname === "/api/live/agent/turn" &&
@@ -75,14 +98,8 @@ async function main() {
         await page.waitForFunction(async () =>
           await (await fetch("/__benchmark/retained", {cache:"no-store"})).text() === "yes",
           null, {polling:150,timeout:150000});
-        const latest = turns.nth(before);
-        let visible_ms = null;
-        try {
-          await latest.locator(".world-plan-agent-conversation__message--assistant, [data-proposal-turn-id]").first()
-            .waitFor({timeout:10000});
-          visible_ms = performance.now() - started;
-        } catch { /* Retain missing rendered replies for independent inspection. */ }
-        return {status:response.status(),visible_ms,reopened};
+        const timing = await measureReply(page, launcher, cmd.sequence, started);
+        return {status:response.status(),reopened,...timing};
       }
       return {};
     }
