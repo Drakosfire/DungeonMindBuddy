@@ -262,7 +262,7 @@ def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surfa
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
 
 
-@pytest.mark.parametrize("evidence", ["direct", "source"])
+@pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
 
