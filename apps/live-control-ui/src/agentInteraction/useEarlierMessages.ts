@@ -5,7 +5,7 @@ import {readActiveConversationMessages,validateMessageLinks,type ActiveConversat
 
 // The caller is keyed to a single selection. Keep older pages independent
 // of both live rows and the latest-page poll for previously running replies.
-export function useEarlierMessages(world:string,updates:readonly unknown[],page?:ActiveConversationMessages) {
+export function useEarlierMessages(world:string,updates:readonly unknown[],page?:ActiveConversationMessages,visible=true) {
   const [older,setOlder] = useState<ActiveConversationMessages[]>([]);
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState(false);
@@ -63,6 +63,7 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
     if (node) following.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 4;
   }
   useLayoutEffect(() => {
+    if (!visible) return;
     const saved = anchor.current;
     anchor.current = undefined;
     const node = viewport.current;
@@ -71,7 +72,7 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
       node.scrollTop += saved.element.getBoundingClientRect().top - saved.top;
       onScroll();
     } else if (following.current) node.scrollTop = Math.max(0,node.scrollHeight - node.clientHeight);
-  },[older,page,updates]);
+  },[older,page,updates,visible]);
 
   async function load() {
     if (!page || !cursor || pending.current) return;

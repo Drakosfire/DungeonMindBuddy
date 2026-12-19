@@ -1,3 +1,4 @@
+import {DockComposer} from "./WorldConversationDock";
 import {useRef} from "react";
 import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
@@ -14,7 +15,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
   observedReply?:string|null;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  return <form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
+  return <DockComposer><form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
     onSubmit={event => {
       event.preventDefault();
       const element = input.current;
@@ -26,7 +27,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
       element.focus({preventScroll:true});
     }}>
     <textarea aria-label="Message DungeonBuddy" autoFocus={restoreFocus} rows={1} ref={input} value={text}
-      placeholder="Ask Buddy, or tell it what to change…"
+      placeholder="Message Buddy…"
       onChange={event => setText(event.currentTarget.value)}
       onKeyDown={event => {
         if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.ctrlKey
@@ -37,7 +38,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
     <div className="world-plan-agent-conversation__composer-footer">
       <button type="submit" aria-label="Send message" disabled={!text.trim()}>Send</button>
     </div>
-  </form>;
+  </form></DockComposer>;
 }
 
 function status(row:Row) {
