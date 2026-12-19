@@ -52,3 +52,51 @@ def test_exact_passages_and_stale_selection(server):
     for _ in range(2):
         with pytest.raises(rules.EditionChanged):
             rules.retrieve(selection, "Check?")
+
+
+def test_published_rules_stream_uses_fast_writer_and_bound_refs():
+    import asyncio
+    from apps.live_control_server.services import rules_lawyer as lawyer
+    from apps.live_control_server.services.build_jev_writer import MODEL
+
+    ask = lawyer.Ask(**selection.model_dump(), question="And when shoved?", history=[
+        {"question": "Leaving reach?", "answer": "Check movement."}])
+    passage = rules.Passage(id="c"*64, page="III", section="Movement", text="Example")
+    sources = {"R1": passage}
+    text = json.dumps({"answer_segments": [{"text": "First line.", "sources": ["R1"]}]})
+    seen = []
+    calls = []
+
+    class Events(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            item = dict(type="message", role="assistant", id="reply", status="in_progress",
+                        phase="final_answer", content=[])
+            final = {**item, "status":"completed",
+                     "content":[{"type":"output_text","text":text,"annotations":[]}]}
+            frames = [
+                ("response.output_item.added", dict(item=item, output_index=0)),
+                ("response.output_text.delta", dict(item_id="reply", output_index=0,
+                                                     content_index=0, delta=text)),
+                ("response.completed", dict(response=dict(id="rsp", object="response", created_at=1,
+                                                          status="completed", model=MODEL, output=[final]))),
+            ]
+            for n, (kind, data) in enumerate(frames):
+                yield ("data: " + json.dumps(dict(type=kind, sequence_number=n, **data)) + "\n\n").encode()
+
+    def send(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, headers={"content-type":"text/event-stream"}, stream=Events())
+
+    async def check():
+        seen.append("admitted")
+    answer = asyncio.run(lawyer.write(ask, sources, seen.append, check,
+                                     transport=httpx.MockTransport(send), api_key="test-fixture"))
+    assert seen == ["admitted", {"kind":"draft", "text":"First line."}]
+    wire, = calls
+    assert wire["service_tier"] == "fast" and wire["stream"]
+    assert "Leaving reach?" in str(wire["input"])
+    assert passage.id not in str(wire) and selection.edition not in str(wire)
+    assert answer["passages"] == [passage.model_dump()]
+    assert answer["segments"][0]["sources"] == [passage.id]
+    with pytest.raises(KeyError):
+        lawyer.resolve(text.replace("R1", "R2"), sources)

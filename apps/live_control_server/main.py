@@ -347,6 +347,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/media/images/preparations/list"): resolve_hosted_image_history,
     ("GET", "/api/live/rules/catalog"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/books"): resolve_hosted_rules_lookup,
+    ("POST", "/api/live/rules/worlds/{world_id}/ask"): resolve_hosted_conversation_world,
     ("GET", "/api/live/rules/query"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/passages/{citation_id}"): resolve_hosted_rules_lookup,
 
