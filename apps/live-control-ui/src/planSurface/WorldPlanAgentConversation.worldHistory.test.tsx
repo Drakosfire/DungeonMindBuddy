@@ -6793,6 +6793,12 @@ it.each(['ready','claimed','foreign','disconnect','unreserved','stream','wrong-k
     expect(screen.queryByText('Waiting for this reply…')).not.toBeInTheDocument();
     expect(document.querySelector('[data-turn-id="'+durable+'"] .world-plan-agent-conversation__message--assistant')).toBeNull();
     expect(api.getMessages).toHaveBeenCalledTimes(mode === 'stream' ? 0 : 1);
+    if (mode === 'stream') {
+      fireEvent.click(screen.getByText('Getting the notes together…'));
+      await waitFor(() => expect(document.getElementById('buddy-details-'+durable)).toHaveAttribute('open'));
+      expect(api.getMessages).toHaveBeenCalledTimes(1);
+      return;
+    }
     expect(api.getHistory).not.toHaveBeenCalled();
   } finally {
     view.unmount();

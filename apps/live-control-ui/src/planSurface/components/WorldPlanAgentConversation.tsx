@@ -7432,6 +7432,19 @@ export function WorldPlanAgentConversation({
     ? submittedMessage.planActivityTurnId : undefined;
   const activityTurnId = activityTurn?.turn_id ?? streamedPlanTurnId;
   const activityLifecycle = activityTurn?.lifecycle_status ?? 'running';
+  const inspectWhenLoaded = useRef<string | null>(null);
+  const openActivity = (turnId: string) => {
+    setOpenedTraceTurns(current => ({...current, [`${verifiedWorldId}\u001f${turnId}`]: true}));
+    requestAnimationFrame(() => document.getElementById(`buddy-details-${turnId}`)?.scrollIntoView?.({block: 'nearest'}));
+  };
+  useLayoutEffect(() => {
+    if (!inspectWhenLoaded.current) return;
+    if (!visible || inspectWhenLoaded.current !== activityTurnId) inspectWhenLoaded.current = null;
+    else if (activityTurn && document.getElementById(`buddy-details-${activityTurn.turn_id}`)) {
+      inspectWhenLoaded.current = null;
+      openActivity(activityTurn.turn_id);
+    }
+  });
 
 
   if (!visible) return null;
@@ -8271,8 +8284,10 @@ export function WorldPlanAgentConversation({
     lifecycle={activityLifecycle}>
     <BuddyActivity worldId={verifiedWorldId} conversationId={activityHistory.conversation_id} turnId={activityTurnId} lifecycle={activityLifecycle}
       onInspect={() => {
-        setOpenedTraceTurns(current => ({...current, [`${verifiedWorldId}\u001f${activityTurnId}`]: true}));
-        requestAnimationFrame(() => document.getElementById(`buddy-details-${activityTurnId}`)?.scrollIntoView?.({block: 'nearest'}));
+        if (streamedPlanTurnId) {
+          inspectWhenLoaded.current = streamedPlanTurnId;
+          refreshWorldHistory();
+        } else openActivity(activityTurnId);
       }} />
   </BuddyTurnInspection> : activityBusy ? <div ref={preparingNode} className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
