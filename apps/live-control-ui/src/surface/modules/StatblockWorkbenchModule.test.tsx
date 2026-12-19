@@ -1254,6 +1254,31 @@ describe("StatblockWorkbenchModule", () => {
     },
   );
 
+  it("revalidates the Homebrew working copy after a rejected proposal", async () => {
+    const proposal = structuredClone(candidate);
+    proposal.definition.challenge = {rating:"37",proficiency_bonus:9};
+    const root = proposal.definition.rule_elements[0];
+    const combo = (key:string, target:string) => ({
+      ...root,key,mechanic:{kind:"multiattack" as const,sequences:[{count:2,element_key:target}]},
+    });
+    proposal.definition.rule_elements.push(combo("pair",root.key),combo("extra","pair"));
+    vi.spyOn(liveApi,"getStatblockCandidate").mockResolvedValue({...activeResponse,candidate:proposal});
+    const validate = vi.spyOn(liveApi,"validateStatblockDefinition")
+      .mockResolvedValueOnce(successValidate("invalid")).mockResolvedValueOnce(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    const button = await screen.findByRole("button",{name:"Validate working copy"});
+    await user.click(button);
+    await waitFor(()=>expect(screen.getByTestId("editor-ui-status")).toHaveTextContent("validated_with_errors"));
+    await user.click(screen.getByRole("switch",{name:"Homebrew"}));
+    expect(screen.getByTestId("editor-ui-status")).toHaveTextContent("dirty_unvalidated");
+    await user.click(button);
+    const sent = validate.mock.calls[1][0].definition;
+    expect(sent.challenge.rating).toBe("30");
+    expect(sent.rule_elements.find(e=>e.key==="extra")?.mechanic.kind).toBe("human_adjudicated");
+    expect(sent.rule_elements.find(e=>e.key==="buddy_homebrew_cr")?.rules_text).toBe("37");
+    expect(proposal.definition.challenge.rating).toBe("37");
+  });
+
   it.each(["generated", "restored"])("validates the visible HP average for a %s proposal", async (origin) => {
     const proposal = structuredClone(candidate);
     const formula = { count: 5, die: 10, modifier: 10 };

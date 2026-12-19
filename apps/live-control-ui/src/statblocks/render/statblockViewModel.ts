@@ -1,3 +1,4 @@
+import { homebrewTrait, manualBonus } from "../homebrew";
 import type {
   AbilityScores,
   Activation,
@@ -459,6 +460,8 @@ function buildViewModelFromDefinition(
 
   const { errors, warnings } = partitionIssues(metadata.validationReceipt);
 
+  const custom = homebrewTrait(definition);
+  const pb = definition.challenge.proficiency_bonus ?? manualBonus(definition);
   return {
     recordKind: metadata.recordKind,
     candidateId: metadata.recordId,
@@ -471,7 +474,7 @@ function buildViewModelFromDefinition(
     armorClassSummary: acParts.length ? acParts.join("; ") : "—",
     hitPointsSummary: formatHitPoints(definition.vitality.hit_points),
     speedSummary: speedParts.length ? speedParts.join(", ") : "—",
-    challengeSummary: `CR ${definition.challenge.rating} (PB ${definition.challenge.proficiency_bonus == null ? "unspecified" : formatModifier(definition.challenge.proficiency_bonus)})`,
+    challengeSummary: `CR ${custom?.rules_text ?? definition.challenge.rating}${custom ? " · Homebrew" : ""} (PB ${pb == null ? "unspecified" : formatModifier(pb)})`,
     abilities: ABILITY_ORDER.map((ability) => ({
       ability,
       score: definition.abilities[ability],
@@ -494,7 +497,7 @@ function buildViewModelFromDefinition(
     phases: (definition.phases ?? []).map(formatPhase),
     lair: formatLair(definition.lair),
     flavorSummary: definition.flavor_text?.summary ?? definition.flavor_text?.description ?? null,
-    ruleElements: definition.rule_elements.map(formatRuleElement),
+    ruleElements: definition.rule_elements.filter(e=>e!==custom).map(formatRuleElement),
     validation: metadata.validationReceipt
       ? {
           status: metadata.validationReceipt.status,

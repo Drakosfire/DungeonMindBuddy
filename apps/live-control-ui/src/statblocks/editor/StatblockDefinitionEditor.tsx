@@ -1,3 +1,4 @@
+import {homebrewTrait, manualBonus, marker, nestedActions, referenceRatings, suggestedRating, toggleHomebrew} from "../homebrew";
 import type { AbilityName, RuleSection, StatblockDefinitionV1_Input } from "../../contracts/dungeonbuddy-statblocks-v1/client";
 import { useState } from "react";
 import { ProtectedStructureBlock } from "./ProtectedStructureBlock";
@@ -97,6 +98,12 @@ export function StatblockDefinitionEditor<D extends EditableStatblockDefinition>
     ? "Primary AC value (default armor_classes entry)"
     : "Primary AC value (armor_classes[0]; no default flagged)";
   const hp = workingCopy.vitality.hit_points;
+  const custom = homebrewTrait(workingCopy);
+  const manualPB = manualBonus(workingCopy);
+  const options = referenceRatings(workingCopy.challenge.proficiency_bonus);
+  const suggested = suggestedRating(workingCopy.challenge);
+  const nested = nestedActions(workingCopy);
+  const conflict = !custom && workingCopy.rule_elements.some(e=>e.key===marker);
 
   return (
     <div className="statblock-definition-editor" data-testid="statblock-definition-editor">
@@ -106,6 +113,35 @@ export function StatblockDefinitionEditor<D extends EditableStatblockDefinition>
       <p className="statblock-definition-editor__status" data-testid="editor-ui-status">
         Status: {uiStatus}
       </p>
+
+      <section className="statblock-definition-editor__section homebrew-settings" aria-label="Challenge rating">
+        <label className="homebrew-toggle">
+          <input type="checkbox" role="switch" checked={!!custom} disabled={!custom && conflict}
+            onChange={()=>commit(updateWorkingCopy(state, toggleHomebrew))}/>
+          Homebrew
+        </label>
+        {custom ? <>
+          <div className="statblock-definition-editor__grid">
+            <label>Homebrew CR
+              <input value={custom.rules_text} onChange={e=>commit(setRuleElementRulesText(state,custom.key,e.target.value))}/>
+            </label>
+            <label>Standard CR stored for compatibility
+              <select value={workingCopy.challenge.rating} onChange={e=>{
+                const rating=e.currentTarget.value;
+                commit(updateWorkingCopy(state,d=>({...d,challenge:{...d.challenge,rating}})));
+              }}>
+                {options.map(r=><option key={r}>{r}</option>)}
+              </select>
+            </label>
+          </div>
+          <small>Nested multiattacks use manual resolution. Validate again before saving.</small>
+        </> : <>
+          <small>{conflict ? "A rule already uses the reserved homebrew CR key." :
+            <>Keep CR {workingCopy.challenge.rating} on the sheet and use standard CR {suggested} for compatibility.
+              {!!nested.length && <> Resolve manually in play — {nested.map(e=>e.name).join(", ")}.</>}</>}</small>
+        </>}
+        {manualPB!=null && <small>Homebrew keeps PB +{manualPB} as a manual value. The standard proficiency bonus is unspecified.</small>}
+      </section>
 
       <section className="statblock-definition-editor__section" aria-label="Identity">
         <h3>Identity</h3>
@@ -169,7 +205,7 @@ export function StatblockDefinitionEditor<D extends EditableStatblockDefinition>
 
       <section className="statblock-definition-editor__section" aria-label="Rule elements">
         <h3>Rule elements</h3>
-        {workingCopy.rule_elements.map((element) => (
+        {workingCopy.rule_elements.filter(e=>e!==custom).map((element) => (
           <article key={element.key} className="statblock-definition-editor__rule-element">
             <label>
               Element name ({element.key})
@@ -264,7 +300,7 @@ export function StatblockDefinitionEditor<D extends EditableStatblockDefinition>
         <ProtectedStructureBlock path="proficiencies" title="Proficiencies" value={workingCopy.proficiencies} />
         <ProtectedStructureBlock path="senses" title="Senses" value={workingCopy.senses} />
         <ProtectedStructureBlock path="communication" title="Communication" value={workingCopy.communication} />
-        <ProtectedStructureBlock path="challenge" title="Challenge" value={workingCopy.challenge} />
+        <ProtectedStructureBlock path="challenge" title="Challenge" editableFieldsAbove={custom?"standard CR":undefined} value={workingCopy.challenge} />
 
         {workingCopy.resources !== undefined ? (
           <ProtectedStructureBlock path="resources" title="Resources" value={workingCopy.resources} />
