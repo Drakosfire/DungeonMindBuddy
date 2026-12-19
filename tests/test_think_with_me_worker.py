@@ -474,3 +474,77 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
             conn.execute("ALTER TABLE public.effect_probe DISABLE TRIGGER twm_row")
         with pytest.raises(ValueError, match="Missing effect guard"):
             journal.read()
+
+
+@pytest.mark.parametrize("first", ["control", "candidate"])
+@pytest.mark.parametrize("failure", [None, "mismatch", "interrupt"])
+def test_counterbalanced_worker_blocks(tmp_path, first, failure):
+    from concurrent.futures import ThreadPoolExecutor
+    import socket
+    from evals.think_with_me.paired import run_pair
+
+    order = []
+    plans = {"control": "a" * 64, "candidate": "b" * 64}
+
+    def run(arm, peer, channel):
+        with channel:
+
+            def record(index):
+                order.append((arm, index))
+                if failure == "interrupt" and index == 1:
+                    raise RuntimeError("capture stopped")
+
+            pins = dict(plan=plans[arm], catalog="c" * 64, gate="d" * 64)
+            spec = dict(arm=arm, first=first, peer_plan=plans[peer])
+            if failure == "mismatch" and arm == "control":
+                spec["peer_plan"] = "e" * 64
+            run_pair(channel, spec, pins, tmp_path / arm, record)
+
+    a, b = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = [
+            pool.submit(run, "control", "candidate", a),
+            pool.submit(run, "candidate", "control", b),
+        ]
+        for task in tasks:
+            if failure:
+                with pytest.raises((ValueError, RuntimeError, ConnectionError)):
+                    task.result(timeout=5)
+            else:
+                task.result(timeout=5)
+    second = "candidate" if first == "control" else "control"
+    if failure == "mismatch":
+        assert order == []
+    elif failure:
+        assert order == [(first, 0), (first, 1)]
+        assert not list(tmp_path.glob("*/pair-*.json"))
+    else:
+        expected = []
+        for i in range(0, 10, 2):
+            for arm in (first, second) if i % 4 == 0 else (second, first):
+                expected.extend([(arm, i), (arm, i + 1)])
+        assert order == expected + [(second, 10), (first, 10)]
+        assert len(list(tmp_path.glob("*/pair-*.json"))) == 12
+
+
+def test_pair_rechecks_inputs_after_waiting(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from evals.think_with_me.worker import Worker
+
+    gate = SimpleNamespace(
+        ROOT=tmp_path, digest=lambda p: sha256(p.read_bytes()).hexdigest()
+    )
+    worker = Worker(tmp_path / "plan.json", None, tmp_path, None)
+    pins = {"revision": "base"}
+    for name in ("plan.json", "catalog.json", "gate.py"):
+        path = tmp_path / name
+        path.write_text(name)
+        pins[path.stem] = gate.digest(path)
+    worker.spec = {"pins": pins}
+    monkeypatch.setattr(admission, "git", lambda *args: "base")
+    monkeypatch.setattr(admission, "inspect", lambda gate: ("runtime", "inputs"))
+    verified = dict(actual="runtime", frozen="inputs")
+    worker.check_after_wait(gate, verified)
+    worker.plan.write_text("changed")
+    with pytest.raises(ValueError, match="inputs changed"):
+        worker.check_after_wait(gate, verified)

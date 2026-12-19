@@ -5,6 +5,7 @@ import asyncio
 from contextlib import ExitStack
 import json
 import os
+import socket
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -18,6 +19,7 @@ from . import admission, fixture, native
 from .mount import browser
 from .turns import record_group
 from .journal import install
+from .paired import run_pair
 
 
 async def clients():
@@ -66,7 +68,8 @@ async def clients():
 
 
 class Worker:
-    def __init__(self, plan, recipe, output, stack):
+    def __init__(self, plan, recipe, output, stack, channel=None):
+        self.channel = channel
         self.plan = plan
         self.recipe = recipe
         self.output = output
@@ -80,6 +83,8 @@ class Worker:
         gate = admission.policy()
         self.output.mkdir(parents=True, mode=0o700, exist_ok=False)
         self.spec = gate.load(self.recipe)
+        if ("pair" in self.spec) != (self.channel is not None):
+            raise ValueError("Paired recipe and channel must be supplied together")
         self.principal = NativeGraphPrincipal("operator", "gm", "local_operator")
         self.base = self.recipe.parent
         expected = {
@@ -193,6 +198,17 @@ class Worker:
         immutable_save(directory, "clone", clone)
         return stack, session, directory
 
+    def check_after_wait(self, gate, verified):
+        pins = self.spec["pins"]
+        if (
+            gate.digest(self.plan) != pins["plan"]
+            or gate.digest(gate.ROOT / "catalog.json") != pins["catalog"]
+            or gate.digest(gate.ROOT / "gate.py") != pins["gate"]
+            or admission.git("rev-parse", "HEAD") != pins["revision"]
+            or admission.inspect(gate) != (verified["actual"], verified["frozen"])
+        ):
+            raise ValueError("Paired worker inputs changed while waiting")
+
     def run(self, receipt, turns):
         verified = json.loads(receipt.read_bytes())
         gate = admission.policy()
@@ -206,22 +222,44 @@ class Worker:
             raise ValueError("Expected verified Think with me worker")
         immutable_save(self.output, "verified", verified)
         immutable_save(self.output, "receipt", dict(path=str(receipt)))
-        for i, group in enumerate(turns):
+
+        def run_group(i):
+            if self.channel is not None:
+                self.check_after_wait(gate, verified)
             stack, session, directory = self.current if i == 0 else self.open_group(i)
             try:
-                record_group(session, group, directory)
+                record_group(session, turns[i], directory)
             finally:
                 stack.close()
             self.inventory()
+
+        if self.channel is not None:
+            run_pair(
+                self.channel,
+                self.spec["pair"],
+                self.spec["pins"],
+                self.output,
+                run_group,
+            )
+        else:
+            for i in range(len(turns)):
+                run_group(i)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("plan", "recipe", "output"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--pair-fd", type=int)
     args = parser.parse_args()
     with ExitStack() as stack:
-        admission.execute(args.plan, Worker(args.plan, args.recipe, args.output, stack))
+        channel = None
+        if args.pair_fd is not None:
+            channel = stack.enter_context(socket.socket(fileno=args.pair_fd))
+            channel.set_inheritable(False)
+        admission.execute(
+            args.plan, Worker(args.plan, args.recipe, args.output, stack, channel)
+        )
 
 
 if __name__ == "__main__":
