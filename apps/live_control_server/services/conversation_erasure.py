@@ -41,7 +41,7 @@ def register_private_evidence(
             """, (world_id, conversation_id, evidence_id, kind))
         with conn.transaction():
             parent = conn.execute("""
-                SELECT 1 FROM agent.conversation
+                SELECT workspace.check_world_write(world_id, false) FROM agent.conversation
                 WHERE world_id=%s AND conversation_id=%s FOR KEY SHARE
             """, (world_id, conversation_id)).fetchone()
             if parent is None:
