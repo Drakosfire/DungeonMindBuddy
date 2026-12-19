@@ -324,6 +324,25 @@ _VARIANT_APPROVAL_PREVIEW_SELECT = """(
 ) AS variant_approval_requested"""
 
 
+_PENDING_QUESTION = """(SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending, 'preview', c.grant_basis='preview')
+           FROM agent.objective_transition q JOIN agent.capability_claim c USING (turn_id)
+           WHERE t.turn_id=q.turn_id AND q.outcome='question'
+             AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
+        )"""
+
+
+def _question_card(question, turn_id):
+    from .surface_action_catalog import CAPABILITIES
+
+    owner = CAPABILITIES.get(question["capability"])
+    if owner is None:
+        return None
+    pending = owner.restore(question["payload"])
+    if pending.question_turn != turn_id:
+        raise ApplicationStateIntegrityError("Question belongs to a different turn")
+    return {**pending.card(preview=question["preview"]), "surfaces": list(owner.surfaces)}
+
+
 def _message_page(conn, world, conversation, limit, before_sequence, *, metadata=False, retry_lineage=False):
     """Bounded message display; never load execution or a full context receipt."""
     from . import repository as repo
@@ -333,11 +352,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
-        (SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending, 'preview', c.grant_basis='preview')
-           FROM agent.objective_transition q JOIN agent.capability_claim c USING (turn_id)
-           WHERE t.turn_id=q.turn_id AND q.outcome='question'
-             AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
-        ) AS pending_question,
+        """ + _PENDING_QUESTION + """ AS pending_question,
         CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
             THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,
         CASE WHEN t.status='completed' AND t.assistant_text=%s
@@ -434,14 +449,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":
-                from .surface_action_catalog import CAPABILITIES
-                question = row["pending_question"]
-                owner = CAPABILITIES.get(question["capability"])
-                if owner is not None:
-                    message["user_question"] = {
-                        **owner.restore(question["payload"]).card(preview=question["preview"]),
-                        "surfaces": list(owner.surfaces),
-                    }
+                if card := _question_card(row["pending_question"], row["turn_id"]):
+                    message["user_question"] = card
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])
@@ -627,6 +636,22 @@ def _project_saved_turns(conn, world, owner, turns):
         client_key = client_turn_ids.get(meta.turn_id)
         if client_key is not None and world_turn_key(world, client_key) != meta.idempotency_key:
             raise ApplicationStateIntegrityError("Stored client identity differs from its World turn")
+    # Ordinary discussion incurs no question lookup. Project live controls
+    # only for completed owner turns in the same history snapshot.
+    owner_turns = [m.turn_id for m in metadata if m.status == "completed" and m.provenance.owner_reply]
+    questions = {}
+    if owner_turns:
+        for turn_id, previous, pending in conn.execute(
+            """SELECT t.turn_id, t.previous_question, """ + _PENDING_QUESTION + """
+                 FROM agent.objective_transition t WHERE t.turn_id = ANY(%s)""",
+            (owner_turns,),
+        ).fetchall():
+            question = {}
+            if previous is not None:
+                question["previous_question"] = str(previous)
+            if pending and (card := _question_card(pending, turn_id)):
+                question["user_question"] = card
+            questions[turn_id] = question
     draft_candidates = [
         turn.turn_id for turn in metadata
         if turn.status == "completed" and turn.provenance.surface_id == "build"
@@ -649,6 +674,7 @@ def _project_saved_turns(conn, world, owner, turns):
             delivery_status=delivery.get(meta.turn_id),
             client_turn_id=client_turn_ids.get(meta.turn_id),
             client_thread_id=threads.get(meta.turn_id),
+            **questions.get(meta.turn_id, {}),
             retry_context=retry_context,
             retry_lineage=lineage,
             plan_action_id=plan_authoring_action_id(conn, turn),

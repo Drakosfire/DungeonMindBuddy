@@ -199,6 +199,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
     plan_action_id=None, draft_available=False, delivery_status=None, client_thread_id=None,
+    user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
     meta, base = turn_parts(turn)
@@ -220,6 +221,8 @@ def project_saved_turn(
            if getattr(meta, "graph_write_receipt", None) else {}),
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
+        **({"user_question": user_question} if user_question else {}),
+        **({"previous_question": previous_question} if previous_question else {}),
         "sequence": meta.sequence,
         "revision": meta.revision,
         "status": delivery_status or meta.status,
