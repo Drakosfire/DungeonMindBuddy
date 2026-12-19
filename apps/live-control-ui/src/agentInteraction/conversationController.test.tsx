@@ -42,7 +42,8 @@ function Dock({controller, origin}: {controller:ReturnType<typeof owner>; origin
   const [text, setText] = useState("");
   const send = () => { if (controller.accept(text, origin)) setText(""); };
   return <>
-    <ul>{rows.map(row => <li key={row.key}>{row.text}<output>{row.saved?.answer ?? row.preview ?? row.observation}</output></li>)}</ul>
+    <ul>{rows.map(row => <li key={row.key}>{row.text}<span>{row.saved?.answer ?? row.preview}</span>
+      <output>{row.observation}</output></li>)}</ul>
     <textarea aria-label="Message" value={text} onChange={event => setText(event.target.value)}
       onKeyDown={event => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -197,4 +198,25 @@ it("accepts text without secure-context randomUUID or persistent storage", () =>
   } finally {
     vi.unstubAllGlobals();
   }
+});
+it("keeps uncertainty visible beside partial prose and reorders late admissions", async () => {
+  vi.useFakeTimers();
+  const {controller, calls} = deferred();
+  controller.bind(bound);
+  render(<Dock controller={controller} origin={build}/>);
+  await act(async () => { controller.accept("First local", build); });
+  const first = calls[0]!;
+  act(() => first.preview("Partial answer"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+  expect(screen.getByText("Partial answer")).toBeVisible();
+  expect(screen.getByText("uncertain")).toBeVisible();
+  await act(async () => { controller.accept("Second local", prep); });
+  await act(async () => calls[1]!.resolve(saved(calls[1]!.delivery, 1)));
+  await act(async () => { controller.reconcile(saved(first.delivery, 2)); });
+  expect(screen.queryByText("Partial answer")).toBeNull();
+  expect(screen.queryByText("uncertain")).toBeNull();
+  const items = screen.getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Second localAnswer 1");
+  expect(items[1]).toHaveTextContent("First localAnswer 2");
+  expect(calls).toHaveLength(2);
 });

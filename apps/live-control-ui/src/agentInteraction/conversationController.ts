@@ -69,7 +69,20 @@ export function createConversation(
     listeners.forEach(listener => listener());
   };
   function replace(row: Row) {
-    publish(rows.map(old => old.key === row.key ? row : old));
+    const index = rows.findIndex(old => old.key === row.key);
+    if (index < 0) return;
+    const next = rows.slice();
+    next[index] = row;
+    // Only a newly learned sequence can change order. Leave local rows
+    // in place and move saved rows into their durable order.
+    if (row.saved && !rows[index]!.saved) {
+      const saved = next.filter(item => item.saved).sort((a,b) => a.saved!.sequence - b.saved!.sequence);
+      let cursor = 0;
+      for (let i = 0; i < next.length; i++) {
+        if (next[i]!.saved) next[i] = saved[cursor++]!;
+      }
+    }
+    publish(next);
   }
   function clearDeadline(key: string) {
     clearTimeout(deadlines.get(key));
