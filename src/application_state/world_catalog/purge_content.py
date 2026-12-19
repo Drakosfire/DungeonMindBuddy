@@ -72,7 +72,33 @@ def _paths() -> dict[str, str]:
         WHERE parent.world_id = %(world)s"""
     paths["application_state.native_graph_explorer_operations"] = """
         WHERE item.managed_world_id = %(world)s"""
+    # A source ID with conflicting scope blocks the entire review below.
+    paths["ingest.run"] = """
+        JOIN source.artifact parent USING (source_artifact_id)
+        WHERE parent.world_id = %(world)s"""
+    paths["ingest.component_payload"] = """
+        JOIN ingest.run r USING (run_id)
+        JOIN source.artifact parent USING (source_artifact_id)
+        WHERE parent.world_id = %(world)s"""
     return paths
+
+
+# Standalone runs are legal. Neither a shared digest nor a supersession
+# pointer confers ownership. Check incoming links even without reciprocity.
+EXTRACTION_CONFLICT = """
+    SELECT 1 FROM ingest.run r
+    JOIN source.artifact a USING (source_artifact_id)
+    WHERE a.world_id = %(world)s AND
+        (r.source_domain, r.campaign_id, r.session_id) IS DISTINCT FROM
+        (a.source_domain, a.campaign_id, a.session_id)
+    UNION ALL
+    SELECT 1 FROM ingest.run r
+    JOIN ingest.run peer ON peer.run_id IN (r.supersedes_run_id, r.superseded_by_run_id)
+    LEFT JOIN source.artifact a ON a.source_artifact_id = r.source_artifact_id
+    LEFT JOIN source.artifact b ON b.source_artifact_id = peer.source_artifact_id
+    WHERE (a.world_id = %(world)s OR b.world_id = %(world)s)
+      AND a.world_id IS DISTINCT FROM b.world_id
+"""
 
 
 # These cascades do not include world_id in the foreign key. Check both
@@ -116,11 +142,12 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     """Call inside locked_purge_binding, once per preview and again under writer exclusion.
 
     Scoped to the current APP database. Does not prove exclusive ownership of
-    media, ingestion payloads, native graph state or external files.
+    media, native graph state or external files.
     """
     rows = conn.execute(
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
+        + "SELECT 'extraction', 1, NULL::bytea WHERE EXISTS (" + EXTRACTION_CONFLICT + ") UNION ALL "
         + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
         + "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
         + "WHERE reason IS NOT NULL UNION ALL "
@@ -132,6 +159,8 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     for table, size, fingerprint in sorted(rows):
         if table.startswith("mechanics:"):
             raise ApplicationStateConflictError(table.removeprefix("mechanics:"))
+        if table == "extraction":
+            raise ApplicationStateConflictError("Extraction history conflicts with World ownership.")
         if table == "foreign_draft":
             raise ApplicationStateConflictError("Private character draft belongs to another owner.")
         if table == "crossing":
