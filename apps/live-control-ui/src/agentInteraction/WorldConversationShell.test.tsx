@@ -641,6 +641,41 @@ it.each(["build","plan","play","fourth"] as const)("reopens the original %s sour
   expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
 });
 
+it.each([false,true])("clears cited text on tab hiding, including an in-flight read (%s)",async pending=>{
+  const fixture=await savedCitationPreviewFixture("plan");
+  cited=fixture;
+  render(shell("plan"));
+  send("What happened here?");
+  const open=await screen.findByRole("button",{name:"Read source · Full document"});
+  const read=vi.mocked(getAgentNativeBodyExcerpt);
+  const result={schema:"dmb_agent_native_body_excerpt_read_v2" as const,world_id:"world",turn_id:String(saved[0].turn_id),
+    citation_index:0,citation:fixture.citation,content:fixture.body,display_label:"Bridge recap"};
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  read.mockImplementationOnce(async()=>{if(pending)await wait;return result;}).mockResolvedValue(result);
+  fireEvent.focus(open);
+  fireEvent.mouseEnter(open);
+  await act(async()=>{});
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  if(!pending)await screen.findByText(fixture.body);
+  const hidden=vi.spyOn(document,"hidden","get").mockReturnValue(true);
+  try {
+    fireEvent(document,new Event("visibilitychange"));
+    expect(screen.queryByRole("button",{name:"Close section"})).toBeNull();
+    await act(async()=>release());
+    expect(screen.queryByText(fixture.body)).toBeNull();
+    expect(screen.getByText(fixture.answer)).toBeVisible();
+    hidden.mockReturnValue(false);
+    fireEvent(document,new Event("visibilitychange"));
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(open);
+    await screen.findByText(fixture.body);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { hidden.mockRestore(); }
+});
+
 it("keeps the reply and next Send when source metadata belongs to another surface",async()=>{
   cited=await savedCitationPreviewFixture("play");
   render(shell("build"));
