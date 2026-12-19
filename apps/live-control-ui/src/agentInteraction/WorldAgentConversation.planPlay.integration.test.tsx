@@ -3982,6 +3982,22 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
+  it("times preparation during Build editor capture before dispatch", async () => {
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history());
+    const bridge = retryBridge();
+    vi.mocked(bridge.captureContext).mockReturnValue(new Promise<never>(() => {}));
+    render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
+    await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target: {value: "Read this page."}});
+    fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+    await screen.findByText("Getting things ready…");
+    expect(bridge.captureContext).toHaveBeenCalled();
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    expect(performance.getEntriesByName("buddy-reply:build:preparation-shown")).toHaveLength(1);
+    expect(performance.getEntriesByName("buddy-reply:build:preparation-ended")).toHaveLength(0);
+  });
+
   it("waits for admission instead of polling the client request UUID", async()=>{
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history());
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));

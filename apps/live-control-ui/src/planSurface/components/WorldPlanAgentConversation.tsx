@@ -5879,6 +5879,7 @@ export function WorldPlanAgentConversation({
       if (!token) return;
       try {
       const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
+      replyTiming.current = timing;
       if (timing) captureReplyFollowOrigin(request.turn_id, "build");
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
@@ -5946,7 +5947,6 @@ export function WorldPlanAgentConversation({
       }
       if(explicitRequest&&!ownsSurfaceConversationRequest(explicitRequest))return;
       setBuildPlacementFailure(null);
-      replyTiming.current = timing;
       const recoverySaved = timing?.startSendWork("recovery-envelope");
       const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
       const originConversationId = historySnapshotRef.current?.conversation_id ?? undefined;
