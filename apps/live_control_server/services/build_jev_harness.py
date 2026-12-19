@@ -713,13 +713,6 @@ class BuildJevHarness:
             if adapter.fence is not None:
                 adapter.stop()
 
-    async def _dispatch_decision(self, decide, *, opening):
-        if opening and self.idle_jev is not None and self.decision_transport is None:
-            # Run the slot's loop outside this loop. Finish the lease before
-            # downstream searches, writing or further decisions.
-            return await asyncio.to_thread(self.idle_jev.run, decide)
-        return await decide(self.decision_transport)
-
     async def _decide(self, adapter, driver):
         from .build_jev_writer_selection import WriterSelectionDriver
 
@@ -809,38 +802,35 @@ class BuildJevHarness:
             driver.claim_opening(prepared, plan)
 
         opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
-
-        async def decide(transport):
-            client = decision_client(
-                authorize=authorize, record=record, select_context=select_context, opening=opening,
-                transport=transport, trace=trace,
-                on_dispatch=dispatch_started,
-            )
-            try:
-                return await client.decide(
-                    DecisionRequest(
-                        provider=decision_policy.PROVIDER,
-                        model=decision_policy.MODEL,
-                        state=plan.state(),
-                        questions=tuple(
-                            BinaryDecisionQuestion(name=q.name, question=q.question)
-                            if q.kind == "binary"
-                            else ChoiceDecisionQuestion(
-                                name=q.name, question=q.question, options=q.options
-                            )
-                            for q in intent.questions
-                        ),
-                        max_transport_retries=0,
-                    )
-                )
-            finally:
-                await client.aclose()
-
+        transport = self.decision_transport
+        if opening is not None and transport is None and self.idle_jev is not None:
+            from .idle_jev import BufferedJevTransport
+            transport = BufferedJevTransport(self.idle_jev)
+        client = decision_client(
+            authorize=authorize, record=record, select_context=select_context, opening=opening,
+            transport=transport, trace=trace,
+            on_dispatch=dispatch_started,
+        )
         started = time.perf_counter()
         try:
             self.failure_stage = "controller_dispatch"
             preparation.enter_context(measure(prefix + "request_preparation"))
-            result = await self._dispatch_decision(decide, opening=opening is not None)
+            result = await client.decide(
+                DecisionRequest(
+                    provider=decision_policy.PROVIDER,
+                    model=decision_policy.MODEL,
+                    state=plan.state(),
+                    questions=tuple(
+                        BinaryDecisionQuestion(name=q.name, question=q.question)
+                        if q.kind == "binary"
+                        else ChoiceDecisionQuestion(
+                            name=q.name, question=q.question, options=q.options
+                        )
+                        for q in intent.questions
+                    ),
+                    max_transport_retries=0,
+                )
+            )
             from .conversation_opening import selected
             if selected(result):
                 return result
@@ -992,6 +982,7 @@ class BuildJevHarness:
             raise
         finally:
             preparation.__exit__(*sys.exc_info())
+            await client.aclose()
 
     def _observe_settled_retrieval_round(self, dispatch, *, finished):
         if not finished:
