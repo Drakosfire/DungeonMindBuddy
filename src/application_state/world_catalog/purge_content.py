@@ -70,7 +70,7 @@ def _paths() -> dict[str, str]:
         JOIN agent.conversation_draft_revision parent USING (turn_id, revision)
         WHERE parent.world_id = %(world)s"""
     paths["application_state.native_graph_explorer_operations"] = """
-        WHERE item.managed_world_id = %(world)s AND item.native_world_id = %(space)s"""
+        WHERE item.managed_world_id = %(world)s"""
     return paths
 
 

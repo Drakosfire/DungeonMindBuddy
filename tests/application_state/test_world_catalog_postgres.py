@@ -1000,3 +1000,28 @@ def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn):
         conn.execute("RESET ROLE")
         conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
         conn.execute(sql.SQL("DROP ROLE {}").format(role))
+
+
+def test_world_content_stamp_includes_historical_explorer_binding(stamp_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            assert binding.space_id == "native:reviewed"
+            return world_content_stamp(conn, binding)
+
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""INSERT INTO application_state.native_graph_explorer_operations
+            (principal_subject, managed_world_id, operation_id, native_world_id, binding_version,
+             expected_revision_id, request_json, request_sha256, status, created_at, updated_at)
+            VALUES ('subject:owner', 'reviewed', 'example', 'native:previous', 1,
+                    'rev:previous', '{}', %s, 'reserved', '2026-12-01', '2026-12-01')""",
+                     (sha256(b"{}").hexdigest(),))
+    before = stamp()
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""UPDATE application_state.native_graph_explorer_operations
+                        SET updated_at='2026-12-02' WHERE managed_world_id='reviewed'""")
+    assert stamp() != before
