@@ -167,3 +167,75 @@ of each `captures.json` in order follows.
 3. Compare HTTP `body.answer.text` with the captured reply. Count kinds in
    `body.plan_context.completion.answer_segments` for A10 and compare with
    the existing blind reviews. No new provider calls or score changes.
+
+## Matched diagnostics after the reload audit
+
+Use the original authorization control above. Both studies used [research
+preflight](https://github.com/Drakosfire/DungeonOverMind/pull/150), denied
+offline SDK dispatch before live wire checks, alternating first arm
+starting with control. Every saved control request matched its original
+SHA-256. No retries, billed price unavailable. Neither study tested product
+delivery, transfer or live GM use. Keep the original runtime.
+
+### Reject E4 decision records
+
+Registration `26356db1`. Replay A07 through A10 with identical prior messages
+per pair. Add one required array before answer segments with up to five
+prior exchange positions, speakers, exact quotes and accepted, rejected or
+open status. Only the user can accept or reject. No evaluator state enters
+the record. All eleven references matched their quoted turn and speaker.
+All were labeled accepted, including a quote dropping an idea. That can
+represent accepting a negative constraint. Quote matching alone cannot
+verify the intended meaning.
+
+Two independent readers saw opposite orders without the records or labels.
+Each cell gives usefulness/fit for reader one then reader two.
+
+| Case | Original | Record | Both preferred |
+| --- | --- | --- | --- |
+| A07 | 1/1, 0/0 | 2/2, 1/1 | Record |
+| A08 | 1/1, 1/1 | 1/1, 1/1 | Record |
+| A09 | 2/2, 2/2 | 2/2, 2/2 | Record |
+| A10 | 1/1, 1/1 | 1/1, 1/1 | Original |
+
+A07 preserved the still pool but readers disagreed on whether probing
+tendons hinted at rescue. A08 still paired characters on shared decisions.
+A09 carried choices into extraction. A10 repeated the card and supplied
+only two bullets. Neither version recovered missing ledger facts. The
+record failed the recap target even without resolving A07.
+
+Both arms requested and returned gpt-6-luna on four calls each. Input
+increased from 9,124 to 9,712 tokens including 0 and 3,408 cached.
+Output rose from 1,044 to 2,333, including reasoning from 244 to 1,307.
+Reasoning accounted for 1,063 of 1,289 additional tokens. Median SDK
+latency rose from 1,759.5 to 3,597.5 ms. A07, A08 and A09 rose from
+1,490/1,338/2,029 to 4,057/2,680/4,424 ms with 452/252/246 extra reasoning
+tokens. A10 took 3,291 versus 3,138 ms. No causal latency estimate from
+single samples. Production completion rejects extra root fields even
+though preview ignores them. This diagnostic graded projected prose only.
+
+Completed receipt SHA-256 `e659f3edf433956412065e5d0afa31ba7f5c4e03c1f1e00eb33da6db50e55358`.
+
+### Advance source selection to development replay only
+
+Registration `8c15465e`. Replay B03, B04, A04, A05, A07, A10 then six
+synthetic checks. Append to the source_needed criterion only
+
+> A request to verify established facts against the author’s records requires outside evidence unless the author limits the check to the current scene or conversation.
+
+A04 moved from conversation only to source needed. B04 moved from saved
+page only to source needed. Both qualify for this routing check, but the
+ledger still needs to be opened and verified. P5 stayed on saved page,
+P2 and P6 required sources, and all other cases stayed local. Source
+selection improved from 11/12 to 12/12. Work selection never changed.
+Both versions still chose writing on A05. No evidence of retrieval reuse.
+
+Both arms requested and returned jev-1.14.0 on twelve calls each.
+Input increased from 13,127 to 13,451 tokens, 27 more per call. Output
+moved from 1,227 to 1,226. Cache split unavailable. Median SDK latency
+moved from 231.5 to 235 ms. Only A07 exceeded 20% growth, from 240 to
+312 ms despite the same input increase as its peers. Single samples
+cannot separate service variation. Require independent full journeys,
+citation reopening and no regressions before considering the change.
+
+Completed receipt SHA-256 `edb0b9d957fc7d09a6fc091849f2acbaed03307f108010ed73a0bc66b535217b`.
