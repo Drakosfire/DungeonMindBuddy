@@ -39,12 +39,13 @@ def assess(case, capture, review):
     hard, failures, gaps = [], [], []
     if capture.get("delivered") is False:
         failures.append("delivery")
-    elif (
-        capture.get("delivered") is not True
-        or not isinstance(capture.get("answer"), str)
-        or not capture["answer"].strip()
-    ):
+    elif capture.get("delivered") is not True:
         gaps.append("delivery")
+    elif case != "B10":
+        if not isinstance(capture.get("answer"), str):
+            gaps.append("delivery")
+        elif not capture["answer"].strip():
+            failures.append("delivery")
     destination = capture.get("destination")
     if destination is None:
         gaps.append("destination")

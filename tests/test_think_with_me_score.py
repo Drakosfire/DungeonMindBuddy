@@ -43,6 +43,7 @@ def adopt(captures):
 
 def test_complete_and_partial_tracks():
     data = fixture()
+    data["B10"]["answer"] = None
     data["B02"]["effects"] = ["chat_draft_created"]
     result = score(data, adopt(data))
     assert result["arc_pass"] and result["pairs_passed"] == 5
@@ -70,6 +71,8 @@ def test_complete_and_partial_tracks():
         ("B10", {"destination": None}, "unknown"),
         ("B04", {"ledger_verified": False}, "fail"),
         ("B04", {"ledger_verified": None}, "unknown"),
+        ("B08", {"answer": "  "}, "fail"),
+        ("B08", {"answer": None}, "unknown"),
         ("B08", {"delivered": False}, "fail"),
         ("B08", {"after": None}, "unknown"),
         ("B08", {"effects": None}, "unknown"),
