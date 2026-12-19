@@ -73,14 +73,14 @@ def test_concurrent_writes_have_one_durable_winner(application_state_dsn,same_ke
 
 
 def test_reader_fence_preserves_retained_state_and_refuses_old_reader(application_state_dsn):
-    from alembic import command
+    from alembic.script import ScriptDirectory
     from application_state.cli import alembic_config, assert_at_head
     from application_state.combat_encounters.service import create_encounter,get_encounter
     from application_state.combat_encounters.types import CreateCombatEncounterRequest
     encounter=create_encounter(world_id="elderwyld",request=CreateCombatEncounterRequest(title="Retained fight"))
     record=service.append_verified(request=request(),proof=proof(),actor="gm").association
     with pytest.raises(RuntimeError,match="Older readers"):
-        command.downgrade(alembic_config(),"20261108_0134")
+        ScriptDirectory.from_config(alembic_config()).get_revision("20261108_0135").module.downgrade()
     assert_at_head(dsn=application_state_dsn)
     assert get_encounter(world_id="elderwyld",encounter_id=encounter.encounter_id)==encounter
     assert service.list_current(world_id="elderwyld")==[record]
@@ -193,3 +193,39 @@ def test_world_claim_precedes_statblock_file_fence(application_state_dsn):
     with pytest.raises(ApplicationStateConflictError, match="being removed"):
         purge.claim(purge.PurgeTarget("sb_one", "elderwyld", uuid4(), 1, "rev_one"),
                     authorize=lambda: pytest.fail("draft fence after World claim"))
+
+
+def test_historical_foreign_association_blocks_both_worlds(application_state_dsn, application_state_database):
+    from alembic import command
+    from application_state import cli
+    from application_state.world_catalog import service as catalog
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.database_fixture import empty_app_state
+    from tests.application_state.test_purge_journal import _insert
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    with empty_app_state(application_state_database) as dsn:
+        command.upgrade(cli.alembic_config(), "20261219_0274")
+        previous, current = uuid4(), uuid4()
+        with psycopg.connect(dsn) as conn:
+            for key, world, version, parent in ((previous, "first", 1, None), (current, "second", 2, previous)):
+                conn.execute("""INSERT INTO world_mechanics.association
+                    (association_id,world_id,node_id,version,request_id,previous_association_id,payload)
+                    VALUES (%s,%s,'npc',%s,gen_random_uuid(),%s,
+                            jsonb_build_object('previous_association_id',%s::uuid))""",
+                    (key, world, version, parent, parent))
+        cli.upgrade_to_head(dsn=dsn)
+        for world in ("first", "second"):
+            space = "native:" + world
+            binding = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
+            row = _world(world, binding=binding, owner="owner").model_copy(update={"access_grants": []})
+            catalog.save_world(row, expected_revision=0)
+            with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, bound):
+                with pytest.raises(ApplicationStateConflictError, match="Mechanics history crosses"):
+                    world_content_stamp(conn, bound)
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                with pytest.raises(psycopg.errors.CheckViolation, match="Mechanics history crosses"):
+                    _insert(conn, world, space, target_kind="world")
+                assert conn.execute("SELECT association_id,previous_association_id FROM world_mechanics.association "
+                                    "ORDER BY version").fetchall() == [(previous, None), (current, previous)]
