@@ -398,3 +398,11 @@ PDF acceptance shares that transaction with the source check. Generation
 recovery requires the original journal entry so a late retry cannot recreate
 a removed job. Existing unresolved jobs still require inventory and
 resolution before deleting a World.
+
+D4 · World statblock review now includes acceptance, revision and
+generation records for each selected draft, including compacted generation
+receipts. Each journal is read under its own lock after the draft scan.
+Unsettled jobs or unverifiable files block the affected World. Recheck
+file hashes under exclusive World admission before dispatch. Detached
+journals without draft files, candidate caches and provider history
+remain separate cleanup work.

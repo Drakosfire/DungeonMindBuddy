@@ -1711,6 +1711,7 @@
       "tests/test_world_play_run_content_api.py",
       "tests/test_world_play_runs_v2.py",
       "tests/test_world_scoped_threat_publication_guard.py",
+      "tests/test_world_statblock_inventory.py",
       "tests/test_worldbuilding_collective_source_fidelity.py",
       "tests/test_worldbuilding_definition_boundaries.py",
       "tests/test_worldbuilding_edge_review.py",

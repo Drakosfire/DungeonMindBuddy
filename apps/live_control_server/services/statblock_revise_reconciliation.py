@@ -145,7 +145,7 @@ def _read_operation_unlocked(
     # Fail closed on unauthorized applied before generic corrupt 500.
     # SBW06b v1 journal has no digest-bound applied-transition authority in any state.
     materialization = payload.get("materialization") or {}
-    if materialization.get("source_status") == "applied":
+    if isinstance(materialization, dict) and materialization.get("source_status") == "applied":
         raise ReviseReconciliationError(
             "unauthorized source_status=applied",
             status_code=409,
