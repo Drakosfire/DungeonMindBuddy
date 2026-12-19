@@ -352,3 +352,13 @@ but has no UPDATE column for a direct row lock. APP 0282 locks the admission
 and policy through an owner-scoped function. The isolated role test denies
 direct catalog deletes and admission locks, then completes removal and
 checks the retained key. Confirm grants again at activation.
+
+### D4 · First graph publication
+
+Both first-publication paths hold shared managed and native session locks
+through dispatch and activation. Recheck committed World claims after
+acquiring both locks. A pending or completed deletion stops publication,
+including a replay. The disposable APP and native tests exercise concurrent
+claims in both identity namespaces and unrelated work. A process loss can
+still leave a partially initialized space. The native authority must
+resolve the reservation before any provisioning cleanup is allowed.
