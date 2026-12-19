@@ -37,3 +37,51 @@ test("only a visible completed reply at the requested sequence can be timed", as
   await page.locator("section").evaluate(node => node.scrollTop=200);
   assert.equal((await probe(2000)).visibleTurn,"saved");
 });
+
+test("observe transient changes without collecting draft text",async t=>{
+  const {buildSync} = require("../../apps/live-control-ui/node_modules/esbuild");
+  const {outputFiles} = buildSync({bundle:true,write:false,stdin:{
+    resolveDir:require("node:path").resolve(__dirname,"../../apps/live-control-ui"),
+    contents:`import {Editor} from "@tiptap/core";
+      import StarterKit from "@tiptap/starter-kit";
+      window.editor=new Editor({element:document.querySelector("main"),extensions:[StarterKit]});`
+  }});
+  const browser = await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(require("./effects.cjs").installEffects);
+  await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<main class="world-plan-visual-editor"></main>'}));
+  await page.goto("http://localhost/");
+  await page.addScriptTag({content:outputFiles[0].text});
+  const result=await page.evaluate(()=>{
+    const journal=window.__twmEffects;
+    journal.watch();
+    const before=editor.getHTML();
+    editor.commands.insertContent("private draft");
+    editor.commands.undo();
+    const key="dmb:plan-proposal-review:v1:world:action:command";
+    sessionStorage.setItem(key,JSON.stringify({command:{operation:"prepare",markdown:"private draft"}}));
+    sessionStorage.removeItem(key);
+    const evidence=journal.drain();
+    const restored=before===editor.getHTML();
+    editor.destroy();
+    return {evidence,restored,detached:journal.drain()};
+  });
+  assert.equal(result.restored,true);
+  assert.deepEqual(result.evidence,{complete:true,events:[
+    {kind:"document"},{kind:"document"},{kind:"review",operation:"prepare",action:"action"}
+  ]});
+  assert.equal(result.detached.complete,false);
+});
+
+test("planned and assisted reloads preserve dirty or detached evidence before navigation",async ()=>{
+  const {guardedReload}=require("./page.cjs");
+  let count=0;
+  for (const evidence of [{complete:true,events:[{kind:"document"}]},{complete:false,events:[]}]) {
+    const page={evaluate:async()=>evidence,reload:async()=>count++};
+    await assert.rejects(guardedReload(page),error=>error.message.includes(JSON.stringify(evidence)));
+  }
+  assert.equal(count,0);
+  await guardedReload({evaluate:async()=>({complete:true,events:[]}),reload:async()=>count++});
+  assert.equal(count,1);
+});

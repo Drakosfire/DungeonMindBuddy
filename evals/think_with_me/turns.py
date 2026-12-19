@@ -70,10 +70,14 @@ def record_group(session, group, directory):
         dest = directory / case
         with mount.journal.capture(dest):
             if case == "A07":
-                reload = exchange(
-                    process,
-                    dict(reload=previous["prior_turns"][-1]["turn_id"], body=BODY),
-                )
+                try:
+                    reload = exchange(
+                        process,
+                        dict(reload=previous["prior_turns"][-1]["turn_id"], body=BODY),
+                    )
+                except Exception as error:
+                    immutable_save(dest, "browser-failure", dict(error=str(error)))
+                    raise
                 immutable_save(dest, "reload", reload)
             history = client.get(route).raise_for_status().json()
             immutable_save(dest, "history-before", history)
@@ -209,4 +213,6 @@ def record_group(session, group, directory):
                     "delivery-failure",
                     dict(turn_id=turn["turn_id"], status=status),
                 )
+            effects = exchange(process, dict(drain=True))["effects"]
+            immutable_save(dest, "browser-effects", effects)
             previous = current

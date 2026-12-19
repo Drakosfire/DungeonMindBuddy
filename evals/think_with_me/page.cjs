@@ -62,7 +62,18 @@ async function measureReply(page, launcher, sequence, started, timeout=10000) {
   }
   return {visibleTurn:null,visible_ms:null,reopenedForReply};
 }
-module.exports = { ensureComposer, readyToSend, measureReply };
+async function cleanBoundary(page) {
+  const evidence = await page.evaluate(() => window.__twmEffects.drain());
+  if (!evidence.complete || evidence.events.length)
+    throw new Error("Unattributed browser effects: "+JSON.stringify(evidence));
+  return evidence;
+}
+async function guardedReload(page) {
+  const priorEffects = await cleanBoundary(page);
+  await page.reload();
+  return priorEffects;
+}
+module.exports = { ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -73,6 +84,7 @@ async function main() {
   });
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.addInitScript(require("./effects.cjs").installEffects);
     const page = await context.newPage();
     const composer = page.getByLabel("Message DungeonBuddy", { exact: true });
     const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
@@ -85,6 +97,7 @@ async function main() {
     async function mount(body) {
       await page.getByText(body, {exact: false}).first().waitFor({timeout:20000});
       await ensureComposer(composer, launcher, ready);
+      await page.evaluate(() => window.__twmEffects.watch());
     }
     const ready = page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
     const launcher = page.locator(".plan-conversation-dock__launcher").getByRole("button");
@@ -99,12 +112,15 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.drain) return {effects:await page.evaluate(() => window.__twmEffects.drain())};
       if (cmd.reload) {
-        await page.reload();
+        const priorEffects = await guardedReload(page);
         await mount(cmd.body);
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
+        return {priorEffects};
       }
       if (cmd.message) {
+        await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
         try {
@@ -138,7 +154,8 @@ async function main() {
         result.alerts = await page.getByRole("alert").allTextContents();
         console.log(JSON.stringify(result));
       } catch (error) {
-        console.log(JSON.stringify({error:String(error),errors,body:(await page.locator("body").innerText()).slice(-1500)}));
+        const effects = await page.evaluate(() => window.__twmEffects?.drain()).catch(()=>null);
+        console.log(JSON.stringify({error:String(error),effects,errors,body:(await page.locator("body").innerText()).slice(-1500)}));
         break;
       }
     }

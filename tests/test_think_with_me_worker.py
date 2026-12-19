@@ -133,6 +133,8 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     )
 
     def exchange(process, command):
+        if command.get("drain"):
+            return {"effects": {"complete": True, "events": []}}
         if "reload" in command:
             reloads.append(command["reload"])
             if blocked == "reload_error":
