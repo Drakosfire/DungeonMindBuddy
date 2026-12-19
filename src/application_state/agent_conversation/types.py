@@ -931,7 +931,7 @@ class WorkingText(StrictModel):
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
-    surface_id: Literal["build", "plan", "play"]
+    surface_id: Literal["build", "plan", "play", "workspace"]
     client_work_state: Literal["none", "new_unsaved"]
     primary_work: None = None
     playable_target: None = None
@@ -942,8 +942,8 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
-        if self.surface_id == "play" and (self.client_work_state != "none" or self.working_text is not None):
-            raise ValueError("Play World discussion cannot carry a draft")
+        if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):
+            raise ValueError("This World discussion origin cannot carry a draft")
         if self.working_text is not None:
             self.working_text.validate_scope(self.client_work_state)
         graph = self.graph_request
