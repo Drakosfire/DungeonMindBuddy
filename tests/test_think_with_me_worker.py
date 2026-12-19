@@ -165,7 +165,7 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
         if key == "A04" and blocked and (not reloads or blocked == "twice"):
             if blocked == "uncertain":
                 mount.pending = None
-            return {"blockedBeforeActivation": True}
+            return {"blockedBeforeActivation": True, "sendState": {"waiting": list(reloads)}}
         failed = key == "A05" and interruption
         if failed and drift:
             history["turns"][0]["assistant_text"] = "different"
@@ -270,6 +270,13 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
             turns.record_group(*args)
         assert len(history["turns"]) == 3
         assert reloads == (["A03"] if blocked == "twice" else [])
+        first = tmp_path / "A04/blocked.json"
+        second = tmp_path / "A04/blocked-after-reload.json"
+        assert json.loads(first.read_text())["sendState"]["waiting"] == []
+        if blocked == "twice":
+            assert json.loads(second.read_text())["sendState"]["waiting"] == ["A03"]
+        else:
+            assert not second.exists()
         return
     if interruption == "unknown":
         with pytest.raises(ValueError, match="Incomplete turn"):

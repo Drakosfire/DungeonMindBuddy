@@ -7,6 +7,21 @@ async function ensureComposer(composer, launcher, ready) {
   if (await composer.inputValue()) throw new Error("Nonempty composer");
   return reopened;
 }
+async function sendSnapshot(page) {
+  // Observe the regular controls after the enabled locator timed out.
+  // Never open settings or copy message text into this diagnostic.
+  const controls = page.locator('.world-plan-agent-conversation__composer button[aria-label="Send message"], ' +
+    '.world-plan-agent-conversation__composer button[aria-label="Propose edit"]');
+  const buttons = [];
+  for (const button of await controls.all()) {
+    buttons.push({visible:await button.isVisible(), enabled:await button.isEnabled({timeout:500})});
+  }
+  const waiting = await page.locator("details.buddy-readiness").evaluateAll(nodes =>
+    nodes.flatMap(node => node.querySelector(":scope > summary")?.textContent === "Buddy · waiting"
+      ? [node.querySelector(':scope > p[role="status"]')?.textContent ?? null] : []));
+  return {buttons, waiting};
+}
+
 async function readyToSend(composer, send, message) {
   await send.waitFor({state:"visible",timeout:15000});
   if (!await send.isEnabled() || await composer.inputValue() !== message)
@@ -97,7 +112,7 @@ function reviewBarrier(page) {
   };
 }
 
-module.exports = { reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
+module.exports = { sendSnapshot, reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -155,7 +170,8 @@ async function main() {
           if (error.name !== "TimeoutError") throw error;
           const draft = await composer.inputValue();
           if (draft && draft !== cmd.message) throw new Error("Unexpected draft");
-          return {blockedBeforeActivation:true, reopened, draftPresent:Boolean(draft)};
+          const sendState = await sendSnapshot(page).catch(() => null);
+          return {blockedBeforeActivation:true, reopened, draftPresent:Boolean(draft),sendState};
         }
         const started = performance.now();
         const [response] = await Promise.all([

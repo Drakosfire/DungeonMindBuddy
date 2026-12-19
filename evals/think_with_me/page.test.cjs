@@ -113,3 +113,31 @@ test("a proposal waits for its own acknowledged open, even after reply timing", 
   await open("wrong");
   await assert.rejects(wait({world:"w",action:"wrong"}),/Mismatched/);
 });
+
+test("Send timeout evidence distinguishes missing, hidden and blocked controls without opening options", async t => {
+  const {sendSnapshot} = require("./page.cjs");
+  const browser = await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<section class="world-plan-agent-conversation__composer">
+    <textarea>private draft</textarea></section>
+    <details class="buddy-readiness"><summary>Buddy · configured</summary>
+    <p role="status">private runtime details</p></details>`);
+  assert.deepEqual(await sendSnapshot(page),{buttons:[],waiting:[]});
+  await page.locator("section").evaluate(node => node.insertAdjacentHTML("beforeend",
+    '<button aria-label="Propose edit" hidden>Send</button>'));
+  assert.deepEqual(await sendSnapshot(page),{buttons:[{visible:false,enabled:true}],waiting:[]});
+  await page.evaluate(() => {
+    const button = document.querySelector("button");
+    button.hidden = false;
+    button.disabled = true;
+    button.setAttribute("aria-label","Send message");
+    document.querySelector("summary").textContent = "Buddy · waiting";
+    document.querySelector("p").textContent = "A request is running.";
+  });
+  assert.deepEqual(await sendSnapshot(page),{
+    buttons:[{visible:true,enabled:false}],waiting:["A request is running."],
+  });
+  assert.equal(await page.locator("details").evaluate(node=>node.open),false);
+  assert.equal(await page.locator("textarea").inputValue(),"private draft");
+});
