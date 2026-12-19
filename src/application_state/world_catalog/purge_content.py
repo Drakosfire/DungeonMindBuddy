@@ -1,0 +1,105 @@
+"""Private database content stamp for World confirmation. Never a deletion capability."""
+
+from hashlib import sha256
+
+import psycopg
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog.purge import PurgeBinding
+
+
+# Static, reviewed ownership paths only. The journal must not change its own
+# input stamp when it records a claim. Guest releases and grants block earlier.
+_DIRECT = {
+    "agent": """
+        automatic_retry_grant build_image_move_review
+        build_proposal build_proposal_review command_receipt command_resolution
+        composer_draft conversation conversation_draft_revision
+        conversation_name import_receipt turn
+        turn_retry work_plan world_state""",
+    "combat": """encounter mechanics_adoption run_scene_cancellation run_scene_encounter
+        scene_template scene_template_cancellation""",
+    "content": "connected_page_operation work_object work_revision",
+    "ingest": "document_revision_work document_support_work statement_proposal_operation",
+    "mechanics_revision": "cancellation operation pdf_portrait purge",
+    "media": "graph_depiction map_publication",
+    "plan_action": "action",
+    "play": "run run_edition scene_edit_proposal session_creation_cancellation session_preparation",
+    "public": """character_decision character_draft pdf_statblock_review player_sheet_revision
+        player_sheet_save player_sheet_source""",
+    "source": "artifact",
+    "workspace": """guest_world_owner_generation hosted_world_admission hosted_world_creation_receipt
+        managed_world world_native_binding""",
+    "world_mechanics": "association",
+}
+
+# Each child has one owning parent. Dependencies pointing into the World
+# from elsewhere need a separate blocker check, never an expanded delete set.
+_CHILDREN = {
+    ("agent.turn", "turn_id"): """
+        agent.capability_claim agent.lore_page_confirmation agent.lore_page_save_review
+        agent.objective_transition agent.plan_execution_checkpoint agent.plan_execution_event
+        agent.turn_client_identity agent.turn_context_trace agent.turn_graph_write
+        agent.turn_reference agent.turn_reviewed_action agent.turn_rules_execution""",
+    ("agent.composer_draft", "draft_id"): "agent.draft_reference",
+    ("agent.conversation_draft_revision", "turn_id, revision"): """
+        agent.conversation_variant_review agent.conversation_variant_save""",
+    ("content.work_object", "work_object_id"): """
+        content.page_metadata content.working_copy content.page_layout_writer_profile
+        workspace.guest_source_status_generation""",
+    ("content.work_revision", "work_revision_id"): "content.page_presentation",
+    ("combat.scene_template", "encounter_id"): "combat.scene_template_version combat.scene_roster_receipt",
+    ("play.run", "run_id"): """
+        play.active_run play.prepared_table_receipt play.run_manifest play.session_review_revision""",
+    ("play.run_edition", "run_id"): "play.run_edition_revision",
+    ("source.artifact", "source_artifact_id"): "source.revision",
+    ("ingest.document_revision_work", "work_id"): """
+        ingest.document_publication_assessment ingest.document_publication_candidate
+        ingest.processing_operation ingest.processing_request""",
+}
+
+
+def _paths() -> dict[str, str]:
+    paths = {f"{schema}.{name}": "WHERE item.world_id = %(world)s"
+             for schema, names in _DIRECT.items() for name in names.split()}
+    for (parent, keys), children in _CHILDREN.items():
+        for child in children.split():
+            paths[child] = f"JOIN {parent} parent USING ({keys}) WHERE parent.world_id = %(world)s"
+    paths["agent.conversation_variant_portrait"] = """
+        JOIN agent.conversation_variant_review USING (review_id)
+        JOIN agent.conversation_draft_revision parent USING (turn_id, revision)
+        WHERE parent.world_id = %(world)s"""
+    paths["application_state.native_graph_explorer_operations"] = """
+        WHERE item.managed_world_id = %(world)s AND item.native_world_id = %(space)s"""
+    return paths
+
+
+# Hash the binary representation inside PostgreSQL. Ordering fixed-width hashes
+# makes scan order irrelevant and preserves duplicates. No row bodies leave PG.
+# A rebuild with different type OIDs can require a fresh preview.
+_STAMP = " UNION ALL ".join(
+    f"""SELECT '{table}', count(*), sha256(string_agg(h, ''::bytea ORDER BY h))
+        FROM (SELECT sha256(pg_catalog.record_send(item.*)) h FROM {table} item {path}) scoped"""
+    for table, path in sorted(_paths().items())
+)
+
+
+def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
+    """Call inside locked_purge_binding, once per preview and again under writer exclusion.
+
+    Scoped to the current APP database. Does not prove exclusive ownership of
+    media, ingestion payloads, native graph state or external files.
+    """
+    rows = conn.execute(
+        _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
+            %(actor)s, %(world)s, %(space)s)""",
+        {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},
+    ).fetchall()
+    digest = sha256(b"buddy-world-content-v1\0")
+    for table, size, fingerprint in sorted(rows):
+        if size and fingerprint is None:
+            raise ApplicationStateConflictError("World unavailable during review.")
+        digest.update(table.encode("ascii") + b"\0" + size.to_bytes(8, "big"))
+        if size:
+            digest.update(fingerprint)
+    return digest.hexdigest()
