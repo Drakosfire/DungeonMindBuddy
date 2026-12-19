@@ -210,6 +210,8 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         principal_reads()
         return None if mode == "denied" else principal
 
+    grant = Mock(wraps=authorize_world_access)
+    monkeypatch.setattr(hosted_native_graph_access.hosted_auth, "authorize_world_access", grant)
     world_owner = Mock(return_value=principal.subject)
     monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", world_owner)
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: None)
@@ -308,7 +310,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             assert worker() == {"answer": "saved"}
             assert active_turn_http_timing.get() is None
         execute.assert_called_once()
-        assert world_owner.call_count == (3 if streamed else 2)
+        assert grant.call_count == world_owner.call_count == (3 if streamed else 2)
         trace = traces[0]
         assert len(traces) == (2 if mode == "stream" else 1)
         assert timing["trace_id"] == trace["trace_id"]
@@ -1438,3 +1440,24 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted)
         assert getattr(app.state, "idle_turn_connection", None) is None
 
     asyncio.run(run())
+
+
+def test_chat_route_with_alternate_resolver_still_requires_grant():
+    path = "/api/live/agent/turn"
+    app = FastAPI()
+
+    async def principal(_request):
+        return DmsPrincipal("synthetic-managed-user")
+
+    app.state.dms_principal_resolver = principal
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        ("POST", path): lambda request: "world-other",
+    })
+
+    @app.post(path)
+    def forbidden():
+        pytest.fail("ungranted chat reached handler")
+
+    response = _AsyncASGITestClient(app).post(path, json={}, headers={"Origin": FRONTEND_ORIGIN})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "hosted_world_forbidden"
