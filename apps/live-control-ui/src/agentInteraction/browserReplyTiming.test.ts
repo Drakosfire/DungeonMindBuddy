@@ -5,8 +5,12 @@ it("restores completed reply timing only for the saved conversation, surface and
   const timing = new BrowserReplyTiming("plan", "private scope", "client", 1);
   timing.mark("context-ready", 50);
   timing.markSaved(101, "saved", "conversation");
-  timing.retainBeforePageHide();
+  const play = new BrowserReplyTiming("play", "scope", "next", 1);
+  play.markSaved(102, "played", "conversation");
+  play.retainBeforePageHide();
   const read = BrowserReplyTiming.completedMarks;
+  expect(read("play", "conversation", "played")).toContainEqual({phase: "saved-reply-render", elapsedMs: 101});
+  sessionStorage.removeItem("dmb:completed-reply:v1:play");
   expect(read("plan", "conversation", "saved")).toContainEqual({phase: "context-ready", elapsedMs: 49});
   expect(read("plan", "conversation", "saved")).toContainEqual({phase: "saved-reply-render", elapsedMs: 100});
   expect(read("plan", "other", "saved")).toBeNull();
@@ -18,7 +22,7 @@ it("restores completed reply timing only for the saved conversation, surface and
   expect(read("plan", "conversation", "saved")).toBeNull();
   sessionStorage.removeItem(key);
   vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("quota"); });
-  expect(() => timing.retainBeforePageHide()).not.toThrow();
+  expect(() => new BrowserReplyTiming("plan", "scope", "again", 1).markSaved(102, "again", "conversation")).not.toThrow();
   vi.restoreAllMocks();
 });
 

@@ -86,7 +86,6 @@ export class BrowserReplyTiming {
     turn: WorldAgentConversationHistoryTurn & {idempotency_key: string};
     at: number;
   }>();
-  private completed?: { conversationId: string; savedTurnId: string };
   private reloadCheckpoint?: ReplySendCheckpoint;
   private recoveryNavigation?: PerformanceNavigationTiming;
   private readonly recoveryPoints: [string, number][] = [];
@@ -137,7 +136,15 @@ export class BrowserReplyTiming {
   markSaved(renderedAt: number, savedTurnId: string, conversationId: string | null) {
     if (!this.needs("saved-reply-render")) return;
     this.mark("saved-reply-render", renderedAt, savedTurnId);
-    if (conversationId) this.completed = {conversationId, savedTurnId};
+    if (!conversationId) return;
+    // A surface switch or the next send can discard this timing before pagehide.
+    try {
+      const values = this.elapsedFromSend()?.map(mark => mark.elapsedMs);
+      if (values) window.sessionStorage.setItem(`dmb:completed-reply:v1:${this.surface}`,
+        JSON.stringify({conversationId, savedTurnId, values}));
+    } catch {
+      // Diagnostics are optional when tab storage is unavailable.
+    }
   }
 
   static completedMarks(surface: string | null, conversationId: string | null, savedTurnId: string) {
@@ -157,18 +164,7 @@ export class BrowserReplyTiming {
     }
   }
 
-  /** Persist only elapsed marks and correlation IDs, outside the send path. */
   retainBeforePageHide() {
-    if (this.completed) {
-      try {
-        const values = this.elapsedFromSend()?.map(mark => mark.elapsedMs);
-        if (values) window.sessionStorage.setItem(`dmb:completed-reply:v1:${this.surface}`,
-          JSON.stringify({...this.completed, values}));
-      } catch {
-        // Diagnostics are optional when tab storage is unavailable.
-      }
-      return;
-    }
     if (!this.reloadCheckpoint || !this.needs("saved-reply-render") || !this.needs("failure-render")) return;
     try {
       if (browserNavigation()?.currentEntry?.key !== this.reloadCheckpoint[0]) return;

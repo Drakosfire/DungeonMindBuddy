@@ -1096,7 +1096,7 @@ despite the single-sentence request. Five jev-1.14.0 calls used 22200
 input (cache unknown) and 680 output tokens. Five gpt-6-luna calls
 used 18205 cached and 15 uncached input and 260 output. Price unavailable.
 
-Reload preserved provider details but lost browser phases. On pagehide
+Reload preserved provider details but lost browser phases. At the saved frame
 retain only elapsed marks and correlation IDs for the latest completed
 timing per surface in tab storage. Require matching conversation and turn.
 Check identical marks after reload. For delayed key matching keep the first
