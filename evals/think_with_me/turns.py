@@ -24,7 +24,14 @@ def pin(history):
                 turn_id=t["turn_id"],
                 sequence=t["sequence"],
                 user_text_sha256=digest(t["user_text"]),
-                assistant_text_sha256=digest(t["assistant_text"]),
+                assistant_text_sha256=digest(t["assistant_text"])
+                if t["assistant_text"] is not None
+                else None,
+                **(
+                    {"lifecycle_status": t["lifecycle_status"]}
+                    if t["lifecycle_status"] != "completed"
+                    else {}
+                ),
             )
             for t in sorted(history["turns"], key=lambda t: t["sequence"])
         ],
@@ -72,7 +79,7 @@ def record_group(session, group, directory):
         ):
             raise ValueError("Unexpected starting thread")
         if previous is not None:
-            workflow.require_pinned_history(history, previous)
+            workflow.require_pinned_history(history, previous, allow_interrupted=True)
         immutable_save(
             dest, "app-before", row_inventory(os.environ[APP_DSN], readonly=readonly)
         )
@@ -119,13 +126,29 @@ def record_group(session, group, directory):
         immutable_save(dest, "context-trace", workflow.response_envelope(trace))
         if failure:
             raise failure
+        interrupted = (
+            status == 503
+            and turn["lifecycle_status"] == "interrupted"
+            and turn["assistant_text"] is None
+            and isinstance(answer, dict)
+            and isinstance(answer.get("detail"), dict)
+            and answer["detail"].get("code") == "plan_jev_delivery_failure"
+        )
+        completed = (
+            status == 200
+            and turn["lifecycle_status"] == "completed"
+            and isinstance(turn["assistant_text"], str)
+        )
         if (
             not wire["complete"]
-            or status != 200
-            or turn["lifecycle_status"] != "completed"
+            or not (completed or interrupted)
             or len(after["turns"]) != len(history["turns"]) + 1
         ):
             raise ValueError("Incomplete turn")
+        if interrupted:
+            immutable_save(
+                dest, "delivery-failure", dict(turn_id=turn["turn_id"], status=status)
+            )
         current = pin(after)
         if (
             current["prior_turns"][:-1] != pin(history)["prior_turns"]

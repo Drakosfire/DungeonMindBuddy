@@ -89,8 +89,16 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
     assert status[-1] == 409
 
 
-@pytest.mark.parametrize("disconnect", [True, False])
-def test_reload_and_history(tmp_path, monkeypatch, disconnect):
+@pytest.mark.parametrize(
+    "disconnect, interruption",
+    [
+        (True, None),
+        (False, None),
+        (False, "plan_jev_delivery_failure"),
+        (False, "unknown"),
+    ],
+)
+def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     mount = SimpleNamespace(record=dict(world="test"))
     history = dict(active_conversation_id="thread", turns=[])
     (tmp_path / "thread.json").write_text(json.dumps(history))
@@ -109,15 +117,20 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect):
         dest, question, _ = mount.pending
         assert command == dict(message=question)
         key = dest.name
+        failed = key == "A05" and interruption
         request = dict(turn_id=key, message=question)
         (dest / "request.json").write_text(json.dumps(request))
         (dest / "plan-wire-response.json").write_text(
             json.dumps(
                 dict(
-                    status=200,
+                    status=503 if failed else 200,
                     complete=True,
                     content_type="application/json",
-                    raw_body_hex="7b7d",
+                    raw_body_hex=json.dumps({"detail": {"code": interruption}})
+                    .encode()
+                    .hex()
+                    if failed
+                    else "7b7d",
                 )
             )
         )
@@ -126,9 +139,9 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect):
                 turn_id=key,
                 idempotency_key=str(uuid5(NAMESPACE_URL, f"dmb-agent-turn:test:{key}")),
                 sequence=len(history["turns"]) + 1,
-                lifecycle_status="completed",
+                lifecycle_status="interrupted" if failed else "completed",
                 user_text=question,
-                assistant_text="done",
+                assistant_text=None if failed else "done",
             )
         )
         if disconnect:
@@ -167,9 +180,20 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect):
         ):
             assert (tmp_path / "A01" / (name + ".json")).exists()
         return
+    if interruption == "unknown":
+        with pytest.raises(ValueError, match="Incomplete turn"):
+            turns.record_group(*args)
+        assert len(history["turns"]) == 5
+        return
     turns.record_group(*args)
+    if interruption:
+        assert (tmp_path / "A05/delivery-failure.json").exists()
     assert reloads == ["A06"]
-    assert reopened == [key for key, _ in admission.schedule()[-1]]
+    assert reopened == [
+        key
+        for key, _ in admission.schedule()[-1]
+        if not (interruption and key == "A05")
+    ]
     assert len(list(tmp_path.glob("A*/context-trace.json"))) == 10
     assert (
         len(json.loads((tmp_path / "A07/history-before.json").read_bytes())["turns"])
