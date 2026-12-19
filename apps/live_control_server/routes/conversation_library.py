@@ -178,23 +178,24 @@ def active_messages(
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
-    # Release the catalog session before starting the read-only history snapshot.
-    with measure("route_scope"), _turn_connection(request, history=True):
-        if warm_conversation is not None or warm_revision is not None:
-            world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision"})
-            if warm_conversation is None or warm_revision is None:
-                raise HTTPException(422, detail="Conversation warming requires the exact selection")
-            background_tasks.add_task(
-                _warm_measured_dialogue, _conversation_service(request), world,
-                warm_conversation, warm_revision, None, timing,
-            )
-            return Response(status_code=204, headers={"Cache-Control": "no-store"})
-        world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
-    options = {"limit": limit, "before_sequence": before_sequence}
-    if retry_lineage:
-        options["retry_lineage"] = True
-    with measure("active_message_app_read"):
-        page = call(library.read_active_messages, world, **options)
+    # Separate transactions on one session. Release before background work.
+    with _turn_connection(request, history=True):
+        with measure("route_scope"):
+            if warm_conversation is not None or warm_revision is not None:
+                world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision"})
+                if warm_conversation is None or warm_revision is None:
+                    raise HTTPException(422, detail="Conversation warming requires the exact selection")
+                background_tasks.add_task(
+                    _warm_measured_dialogue, _conversation_service(request), world,
+                    warm_conversation, warm_revision, None, timing,
+                )
+                return Response(status_code=204, headers={"Cache-Control": "no-store"})
+            world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
+        options = {"limit": limit, "before_sequence": before_sequence}
+        if retry_lineage:
+            options["retry_lineage"] = True
+        with measure("active_message_app_read"):
+            page = call(library.read_active_messages, world, **options)
     if timing is not None:
         timing.rows = len(page["messages"])
 

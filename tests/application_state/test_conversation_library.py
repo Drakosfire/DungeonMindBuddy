@@ -376,6 +376,11 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
             delivery = repo.delivery_status_sql()
             assert delivery.count("graph_context_execution") == 1
             projections = projections.replace(delivery, "")
+            # Saved revisions project two named fields of the final event only.
+            for field in ("revision_receipt", "revision_replay"):
+                projections = projections.replace(
+                    "t.graph_context_execution #> '{events,-1," + field + "}' END AS " + field, "", 1
+                )
             assert "graph_context_execution" not in projections
             if "graph_context_execution" in query.replace(delivery, ""):
                 assert "AS authored_reference_inputs" in query
@@ -670,3 +675,29 @@ def test_lightweight_retry_lineage_is_scoped_and_display_only(application_state_
         before_sequence=rows[str(child.turn_id)]["sequence"], retry_lineage=True)
     assert older["messages"][0]["retry_lineage"]["successor_id"] == str(child.turn_id)
     assert library.read_active_messages("another-world", retry_lineage=True)["messages"] == []
+
+
+def test_history_session_reuses_connection_with_independent_snapshot(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service as sessions
+
+    cid = archive(AgentConversationService(), 2, keep_active=True)
+    idle = sessions.IdleTurnConnection()
+    read = library._message_page
+
+    def observe(conn, *args, **kwargs):
+        assert conn is original
+        assert conn.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"] == "repeatable read"
+        assert conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
+        return read(conn, *args, **kwargs)
+
+    monkeypatch.setattr(library, "_message_page", observe)
+    try:
+        with sessions.reuse_turn_connection(idle=idle):
+            with sessions._turn_write() as original:
+                assert original.execute("SELECT 1").fetchone() == (1,)
+            assert library.read_active_messages("world-one")["conversation_id"] == str(cid)
+        with sessions.reuse_turn_connection(idle=idle), sessions._turn_write() as next_read:
+            assert next_read is original
+            assert next_read.execute("SHOW transaction_read_only").fetchone() == ("off",)
+    finally:
+        idle.close()

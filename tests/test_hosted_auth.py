@@ -529,13 +529,14 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         return value
 
     def read_page(*_args, **_kwargs):
-        assert sessions._session.get() is None
+        assert sessions._session.get().idle is idle
         with storage_phase("history_message_fetch"):
             if case == "app_error":
                 raise ApplicationStateConflictError("snapshot changed")
             return page
 
     def read_pointer(_world):
+        assert sessions._session.get() is None
         with storage_phase("history_active_pointer"):
             return SimpleNamespace(active_conversation_id=conversation, revision=4)
 
