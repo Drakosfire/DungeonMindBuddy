@@ -3279,13 +3279,15 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
         )
     )
 
-    first_claim = service.claim_turn(
-        world_id,
-        conversation.conversation_id,
-        accepted.turn_id,
-        expected_revision=accepted.revision,
-        lease_seconds=1,
-    )
+    with monkeypatch.context() as fresh:
+        fresh.setattr(repo, "database_clock", lambda _: pytest.fail("fresh claim checked lease expiry"))
+        first_claim = service.claim_turn(
+            world_id,
+            conversation.conversation_id,
+            accepted.turn_id,
+            expected_revision=accepted.revision,
+            lease_seconds=1,
+        )
     assert first_claim.disposition == "claimed"
     pending = service.claim_turn(
         world_id,

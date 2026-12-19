@@ -784,9 +784,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         if evidence == "resume_claim":
             import psycopg
 
-            claim, retired = restarted.claim_shared_opening(
-                restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120,
-            )
+            with monkeypatch.context() as fresh:
+                fresh.setattr(repository, "_lock_plan_checkpoint",
+                              lambda *a, **kw: pytest.fail("fresh claim probed an already settled checkpoint"))
+                claim, retired = restarted.claim_shared_opening(
+                    restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120,
+                )
             assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",

@@ -2165,7 +2165,12 @@ class AgentConversationService:
         view = _detach_retrieval_suffix(claimed, view)
         if view != claimed:
             raise ApplicationStateConflictError('Opening claim changed its accepted work')
-        repo._activate_plan_checkpoint(conn, claimed)
+        if claimed.graph_context_execution.events:
+            # Draft capture may already have opened the checkpoint.
+            repo._activate_plan_checkpoint(conn, claimed)
+        else:
+            # claim_turn settled any prior marker under this same root lock.
+            repo._insert_plan_checkpoint(conn, claimed.turn_id, claimed.revision, claimed.attempt, 0)
         image = repo.capture_retrieval_checkpoint(conn, claimed)
         if image is None:
             raise ApplicationStateIntegrityError('Opening lost its committed checkpoint')
@@ -2202,13 +2207,11 @@ class AgentConversationService:
                 return TurnClaimReceipt(disposition="completed", turn=turn)
             from .retry import require_leaf
             require_leaf(conn, turn)
-            now = repo.database_clock(conn)
-            if (
-                turn.status == "running"
-                and turn.claim_expires_at is not None
-                and turn.claim_expires_at > now
-            ):
-                return TurnClaimReceipt(disposition="pending", turn=turn)
+            expired_at = None
+            if turn.status == "running":
+                expired_at = repo.database_clock(conn)
+                if turn.claim_expires_at is not None and turn.claim_expires_at > expired_at:
+                    return TurnClaimReceipt(disposition="pending", turn=turn)
             if turn.revision != expected_revision:
                 raise ApplicationStateConflictError(
                     "turn claim fence changed before it could be acquired"
@@ -2238,9 +2241,7 @@ class AgentConversationService:
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
                 for event in turn.graph_context_execution.events
             ) and not (resume_attempt or safe_reclaimable_graph_need_prefix(turn))):
-                if turn.status == "running" and (
-                    turn.claim_expires_at is None or turn.claim_expires_at <= now
-                ):
+                if expired_at is not None:
                     execution = turn.graph_context_execution
                     auths = [
                         e
@@ -2370,16 +2371,14 @@ class AgentConversationService:
                     raise ApplicationStateConflictError(
                         "turn is not eligible for a runtime claim"
                     )
-                if not resume_attempt and turn.status == "running" and (
-                    turn.claim_expires_at is None or turn.claim_expires_at <= now
-                ):
+                if not resume_attempt and expired_at is not None:
                     close_context_trace_locked(
                         conn,
                         world_id=world_id,
                         turn_id=turn_id,
                         attempt=turn.attempt,
                         status="interrupted",
-                        closed_at=now,
+                        closed_at=expired_at,
                     )
                 claimed = repo.claim_turn(
                     conn,

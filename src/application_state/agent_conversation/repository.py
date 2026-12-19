@@ -246,6 +246,19 @@ def _activate_plan_checkpoint(conn, turn):
         len(turn.graph_context_execution.events), start=True)[2]
 
 
+def _insert_plan_checkpoint(conn, turn_id, revision, attempt, count):
+    expected = (turn_id, revision, attempt, count, count)
+    inserted = conn.execute(
+        "INSERT INTO agent.plan_execution_checkpoint "
+        "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
+        "RETURNING turn_id, revision, attempt, base_count, event_count",
+        expected,
+    ).fetchone()
+    if inserted != expected:
+        raise ApplicationStateIntegrityError("Plan checkpoint creation differs from its locked root")
+    return inserted[1:]
+
+
 def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=False):
     """Bind the marker to a root the caller already holds locked."""
     checkpoint = conn.execute(
@@ -254,16 +267,7 @@ def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=Fals
         (turn_id,),
     ).fetchone()
     if checkpoint is None and start:
-        expected = (turn_id, revision, attempt, count, count)
-        inserted = conn.execute(
-            "INSERT INTO agent.plan_execution_checkpoint "
-            "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
-            "RETURNING turn_id, revision, attempt, base_count, event_count",
-            expected,
-        ).fetchone()
-        if inserted != expected:
-            raise ApplicationStateIntegrityError("Plan checkpoint creation differs from its locked root")
-        return inserted[1:]
+        return _insert_plan_checkpoint(conn, turn_id, revision, attempt, count)
     if checkpoint is None or checkpoint[:2] != (revision, attempt) or checkpoint[3] != count:
         raise ApplicationStateIntegrityError("Plan event append differs from its checkpoint")
     return checkpoint
