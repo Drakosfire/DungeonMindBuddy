@@ -1243,6 +1243,13 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     if (entryScene) expected.set("entry_scene_id", entryScene);
     return path === `${preparationPath}?${expected}`;
   }
+  if (path === "/api/live/world-containers/inventory") {
+    const body = requestBodyRecord(init?.body);
+    const ids = body?.world_ids;
+    return method === "POST" && !!body && Object.keys(body).length === 1
+      && Array.isArray(ids) && ids.length > 0 && ids.length <= 64 && new Set(ids).size === ids.length
+      && ids.every(id => typeof id === "string" && id && id.trim() === id && !id.includes("\0"));
+  }
   if (path === "/api/live/world-containers") {
     if (method === "GET") return init?.body == null;
     const body = requestBodyRecord(init?.body);
