@@ -216,3 +216,11 @@ acceptance records, canonical revision tips and shared references before
 consent. Preserve the existing operation journal and portrait until verified
 provider removal. Replace their temporary admission blocker with durable
 per-target recovery before activating World deletion.
+
+### D4 · Extraction review
+
+Bind extraction runs and component bytes to the source artifact in the
+reviewed World. Reject conflicting domain, campaign or session and incoming
+or outgoing supersession across ownership boundaries, including standalone
+runs. The focused stamp checks cover equal-size edits and unrelated bytes.
+Writer exclusion and receipt-bound removal remain required before activation.

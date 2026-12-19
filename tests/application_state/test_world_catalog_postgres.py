@@ -920,7 +920,6 @@ def test_world_content_stamp_classifies_app_tables(application_state_dsn):
         "media.asset", "media.storage", "media.map_original", "media.visual_reading",
         "application_state.index_graph_sessions", "application_state.index_graph_bindings",
         "application_state.index_graph_operations", "application_state.index_graph_reservations",
-        "ingest.run", "ingest.component_payload",
     }
     with psycopg.connect(application_state_dsn) as conn:
         tables = {row[0] for row in conn.execute("""
@@ -1260,3 +1259,51 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             db.rollback()
     finally:
         engine.dispose()
+
+
+def test_world_content_stamp_extraction_ownership(stamp_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp():
+        with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+            return world_content_stamp(conn, binding)
+
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""
+            INSERT INTO source.artifact (source_artifact_id, source_domain, campaign_id,
+                world_id, input_descriptor, created_at, updated_at)
+            VALUES ('a','worldbuilding','campaign','reviewed','{}',now(),now()),
+                   ('b','worldbuilding','campaign','other','{}',now(),now());
+            INSERT INTO ingest.run (run_id, schema_version, record_version, source_artifact_id,
+                source_domain, status, revision, campaign_id, components, diagnostics, lineage)
+            SELECT id,'1','1',id,'worldbuilding','draft',1,'campaign','{}','[]','{}'
+            FROM unnest(ARRAY['a','b','standalone']) id;
+            INSERT INTO ingest.component_payload (run_id, kind, content_sha256, payload)
+            SELECT run_id,'candidate_graph',repeat('a',64),'x' FROM ingest.run
+        """)
+    before = stamp()
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("UPDATE ingest.component_payload SET payload='y' WHERE run_id <> 'a'")
+        conn.commit()
+        assert stamp() == before
+        conn.execute("UPDATE ingest.component_payload SET payload='y' WHERE run_id='a'")
+        conn.commit()
+        assert stamp() != before
+        for change, undo in [
+            ("session_id='foreign'", "session_id=NULL"),
+            ("campaign_id=NULL", "campaign_id='campaign'"),
+            ("source_domain='other'", "source_domain='worldbuilding'"),
+            ("supersedes_run_id='b'", "supersedes_run_id=NULL"),
+        ]:
+            conn.execute(f"UPDATE ingest.run SET {change} WHERE run_id='a'")
+            conn.commit()
+            with pytest.raises(ApplicationStateConflictError, match="Extraction history"):
+                stamp()
+            conn.execute(f"UPDATE ingest.run SET {undo} WHERE run_id='a'")
+        conn.execute("UPDATE ingest.run SET superseded_by_run_id='a' WHERE run_id='standalone'")
+        conn.commit()
+        with pytest.raises(ApplicationStateConflictError, match="Extraction history"):
+            stamp()
