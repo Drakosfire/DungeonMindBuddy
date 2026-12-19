@@ -1498,3 +1498,22 @@ hosted Build opening decision. Borrow only for that decision, release
 before retrieval and writing, preserve injected transports and keep
 independent authorization per call. Check first and repeat sends, exact
 page answers, connection timing and retained receipts in production.
+
+### Project Build dialogue without copying execution records
+
+On #7739 three signed-in Build sends cited both correct page facts in
+the shared Adventure conversation. Latest trace and timing survived
+reload. First Jev dispatch through upload took 94.5 ms, then 2.5 and
+1.5 ms without new TLS. Preparation cleared at 776/800/871 ms, context
+arrived at 1448/1209/1239, usable at 3037/2099/2764 and saved at
+4153/2916/3765. Jev 1.14.0 used 5799/708 tokens (estimated USD 0.000243)
+and gpt-6-luna 5985/474 (cost unavailable). This proves connection
+reuse. The sample cannot establish an overall speedup.
+
+Acceptance plus claim took 196/298/252 ms, including variable SQL reads
+and writes. Retain independent commits for recovery. On a Build dialogue
+cache miss the shared decoder also deep-copied the entire private Turn
+before extracting fresh text pairs and serialized cards. Use the existing
+projection-only path. Keep fresh history reads, full validation on changed
+inputs and detached full-turn reads. Check cache isolation and same-revision
+drift. This only avoids copies on eligible misses, including surface switches.

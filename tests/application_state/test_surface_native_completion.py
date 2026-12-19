@@ -540,7 +540,11 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         hits = cache.cache_info().hits
         from application_state.agent_conversation.service import reuse_turn_connection
         from application_state.storage_observation import observe_storage
-        with reuse_turn_connection(), observe_storage() as metrics:
+        def reject_turn_copy(self, **kwargs):
+            pytest.fail("Dialogue projection copied a complete Turn")
+
+        with monkeypatch.context() as patch, reuse_turn_connection(), observe_storage() as metrics:
+            patch.setattr(type(completed), "model_copy", reject_turn_copy)
             dialogue = service.list_build_dialogue(*scope)
         assert metrics["connection"].count == 1
         assert metrics["commit"].count == 1
