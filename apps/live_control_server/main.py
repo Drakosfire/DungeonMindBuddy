@@ -628,9 +628,15 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             )
 
             support_reconciliation = asyncio.create_task(reconcile_document_support_until_stopped(stop_cleanup))
+    if dms_http_client is not None:
+        from application_state.agent_conversation.service import IdleTurnConnection
+        _application.state.idle_turn_connection = IdleTurnConnection()
     try:
         yield
     finally:
+        if dms_http_client is not None:
+            _application.state.idle_turn_connection.close()
+            _application.state.idle_turn_connection = None
         stop_cleanup.set()
         if evidence_cleanup is not None:
             await evidence_cleanup
