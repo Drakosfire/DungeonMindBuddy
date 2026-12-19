@@ -448,3 +448,23 @@ it("reloads the affected folder after cancelling an uncertain statblock retry", 
   expect(await screen.findByText("Empty folder")).toBeVisible();
   expect(api.listWorldThreatDrafts).toHaveBeenCalledTimes(2);
 });
+
+it("selects matching Worlds without opening folders and shows hidden selections", async () => {
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  const alpine = await screen.findByRole("checkbox", {name: "Select Alpine"});
+  fireEvent.click(alpine);
+  expect(screen.getByRole("button", {name: "Alpine"})).toHaveAttribute("aria-expanded", "false");
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, {target:{value:"Will"}});
+  expect(screen.getByText("1 selected · 1 outside this view")).toBeVisible();
+  await click("Select all matching");
+  expect(screen.getByText("2 selected · 1 outside this view")).toBeVisible();
+  await click("Deselect all matching");
+  fireEvent.change(search, {target:{value:""}});
+  expect(screen.getByRole("checkbox", {name:"Select Alpine"})).toBeChecked();
+  await click("Clear selection");
+  expect(screen.getByRole("checkbox", {name:"Select Alpine"})).not.toBeChecked();
+  expect(api.listWorldContainers).toHaveBeenCalledTimes(1);
+  expect(api.listWorkspacePageInventory).not.toHaveBeenCalled();
+  expect(api.listLibrarySessions).not.toHaveBeenCalled();
+});

@@ -13,7 +13,13 @@ import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { WorkspaceTrashControl } from "./WorkspaceTrashControl";
 import { announceWorkspaceInventoryChange } from "./workspaceInventoryChange";
 import { folders, readFolder, type Cursor, type Entry, type Folder, type Page } from "./worldLibrary";
+import { LibrarySelectionActions, useLibrarySelection } from "../shared/LibrarySelection";
 import "./worldLibrary.css";
+
+const worldRows = {
+  id: (world: WorldContainerRecord) => world.world_id,
+  label: (world: WorldContainerRecord) => world.name,
+};
 
 type Selection = {
   world: WorldContainerRecord;
@@ -109,14 +115,19 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   </div>;
 }
 
-const Branch = memo(function Branch({ world, current, ...actions }: Actions & {world: WorldContainerRecord; current: boolean}) {
+const Branch = memo(function Branch({ world, current, checked, toggle, ...actions }: Actions & {
+  world: WorldContainerRecord; current: boolean; checked: boolean; toggle: (world: WorldContainerRecord) => void;
+}) {
   const [expanded, setExpanded] = useState(current);
   const activeFolder = useRef<HTMLButtonElement>(null);
   const [folder, setFolder] = useState<Folder>();
   return <li>
-    <button type="button" className="world-library__branch" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-      <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> {world.name} {current && <small>Current</small>}
-    </button>
+    <div className="world-library__heading">
+      <input type="checkbox" aria-label={`Select ${world.name}`} checked={checked} onChange={() => toggle(world)} />
+      <button type="button" className="world-library__branch" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> {world.name} {current && <small>Current</small>}
+      </button>
+    </div>
     {expanded && <div className="world-library__folders">
       <a href={"/build?" + new URLSearchParams({world: world.world_id})} onClick={actions.open}>Open in Build</a>
       {folders.map(name => <div key={name}>
@@ -133,7 +144,16 @@ const Branch = memo(function Branch({ world, current, ...actions }: Actions & {w
   </li>;
 });
 
-export default function WorldLibrary({ current, close }: {current?: string; close: () => void}) {
+type LibraryProps = {current?: string; close: () => void};
+
+export default function WorldLibrary(props: LibraryProps) {
+  const auth = useHostedAuthStatus();
+  const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
+  return <ScopedLibrary key={scope} auth={auth} scope={scope} {...props} />;
+}
+
+function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: string; auth: ReturnType<typeof useHostedAuthStatus>}) {
+  const [selected, setSelected] = useState(new Map<string, string>());
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>();
@@ -146,8 +166,6 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
-  const auth = useHostedAuthStatus();
-  const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
     const removal = target?.item.removal;
@@ -267,12 +285,10 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     }
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
-  const term = query.trim().toLowerCase();
-  const branches = useMemo(() => {
-    const matches = term ? worlds?.filter(world => world.name.toLowerCase().includes(term)) : worlds;
-    return matches?.map(world => <Branch key={world.world_id} world={world} current={current === world.world_id}
-      open={open} remove={remove} />);
-  }, [worlds, term, current, open, remove]);
+  const { visible, hidden, actions, toggle } = useLibrarySelection(worlds ?? [], query, worldRows, selected, setSelected);
+  const branches = worlds && visible.map(world => <Branch key={world.world_id} world={world}
+    current={current === world.world_id} checked={selected.has(world.world_id)} toggle={toggle}
+    open={open} remove={remove} />);
   return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
@@ -289,6 +305,13 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     </section> : null}
     <div hidden={!!target}>
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
+      {worlds && !failed && <div className="world-library__selection">
+        <LibrarySelectionActions actions={actions} disabled={pending} complete />
+        {selected.size > 0 && <details>
+          <summary>{selected.size} selected{hidden > 0 && ` · ${hidden} outside this view`}</summary>
+          <ul>{Array.from(selected, ([id, name]) => <li key={id}>{name}</li>)}</ul>
+        </details>}
+      </div>}
       {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
         : !branches ? <p role="status">Loading Worlds…</p> : !branches.length ? <p>No Worlds found.</p>
         : <ul>{branches}</ul>}
