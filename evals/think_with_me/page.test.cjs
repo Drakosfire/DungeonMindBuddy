@@ -85,3 +85,31 @@ test("planned and assisted reloads preserve dirty or detached evidence before na
   await guardedReload({evaluate:async()=>({complete:true,events:[]}),reload:async()=>count++});
   assert.equal(count,1);
 });
+
+test("a proposal waits for its own acknowledged open, even after reply timing", async t => {
+  const browser = await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const wait = require("./page.cjs").reviewBarrier(page);
+  await page.route("http://test/**", route => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fulfill({body:"ready"});
+    const action = req.url().split("/").at(-2);
+    return route.fulfill({json:{schema:"dmb_plan_authoring_review_v1",world_id:"w",
+      action_id:action,origin_sha256:"hash",last_command_id:action==="wrong"?"other":"id"}});
+  });
+  await page.goto("http://test/");
+  const open = action => page.evaluate(async name => {
+    await fetch("/api/live/agent/worlds/w/plan-proposals/"+name+"/review", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({operation:"open",command_id:"id",origin_sha256:"hash"})});
+  },action);
+  const pending = wait({world:"w",action:"later"});
+  await open("early");
+  await assert.rejects(wait({world:"w",action:"missing"},100),{name:"TimeoutError"});
+  await open("later");
+  assert.deepEqual(await pending,{action:"later",command:"id"});
+  assert.equal((await wait({world:"w",action:"early"})).action,"early");
+  await open("wrong");
+  await assert.rejects(wait({world:"w",action:"wrong"}),/Mismatched/);
+});

@@ -143,6 +143,19 @@ def record_group(session, group, directory):
                 mount.pending = None
                 after = settled_history(client, route, dest, mount.record["world"])
                 immutable_save(dest, "history-after", after)
+                # Review opens asynchronously after visible text. Keep that command
+                # inside this turn's journal without extending visible reply time.
+                if failure is None and len(after["turns"]) == len(history["turns"]) + 1:
+                    latest = max(after["turns"], key=lambda item: item["sequence"])
+                    proposal = latest.get("plan_proposal")
+                    if proposal:
+                        review = dict(world=mount.record["world"], action=proposal["origin"]["action_id"])
+                        try:
+                            acknowledgment = exchange(process, dict(review=review))["review"]
+                            immutable_save(dest, "review-open", acknowledgment)
+                        except Exception as error:
+                            immutable_save(dest, "browser-failure", dict(error=str(error)))
+                            failure = error
                 immutable_save(
                     dest,
                     "app-after",
