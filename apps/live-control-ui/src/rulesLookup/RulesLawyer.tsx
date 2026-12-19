@@ -3,6 +3,7 @@ import {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, getNativeGraphAccessGeneration}
 import {askBook, booksFor, StaleBook, validAnswer, type Book, type Turn} from './lawyerApi';
 import './rulesReader.css';
 import './lawyer.css';
+import {useSavedRules} from './savedRules';
 
 const gavel='https://imagedelivery.net/SahcvrNe_-ej4lTB6vsAZA/caa1004e-9a74-4e4b-ac83-c821abca0900/blogpost';
 
@@ -71,6 +72,7 @@ function restore(key:string):{turns:Turn[];draft:string}{
 
 function Discussion({world,book,storageKey,reload}:{world:string;book:Book;storageKey:string;reload:(draft:string)=>void}) {
   const [{turns,draft},setThread]=useState(()=>restore(storageKey));
+  const saved=useSavedRules(storageKey);
   const [pending,setPending]=useState('');
   const [prose,setProse]=useState('');
   const [error,setError]=useState('');
@@ -114,10 +116,29 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     }
   }
   return <>
+    <details className="lawyer-library">
+      <summary>Saved Rules ({saved.rows.length})</summary>
+      <p>For {book.title} in this World · Stored in this browser</p>
+      {!saved.rows.length && <p>Use ☆ Save rule below a cited answer to keep it here.</p>}
+      {saved.rows.map(row=><details key={row.key}>
+        <summary>{row.turn.question}</summary>
+        <Ruling turn={row.turn} book={book} saved/>
+        <button type="button" onClick={()=>saved.remove(row.key)}>Remove saved rule</button>
+      </details>)}
+    </details>
+    {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="lawyer-log" ref={transcript} onScroll={({currentTarget:n})=>{
       following.current=n.scrollHeight-n.clientHeight-n.scrollTop<40;
     }}>
-      {turns.map((turn,i)=><Ruling key={i} turn={turn} book={book}/>)}
+      {turns.map((turn,i)=>{
+        const kept=saved.has(turn);
+        return <div key={turn.question+':'+i}>
+        <Ruling turn={turn} book={book}/>
+        {!!turn.answer.segments.length&&<button className="lawyer-save" type="button"
+          disabled={kept} onClick={()=>saved.save(turn)}>
+          {kept?'★ Saved':'☆ Save rule'}
+        </button>}
+      </div>})}
       {pending && <>
         <p className="lawyer-question">{pending}</p>
         <div role="status" className="lawyer-progress">
@@ -151,7 +172,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   </>;
 }
 
-export function Ruling({turn,book}:{turn:Turn;book:Book}){
+export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boolean}){
   const [citation,setCitation]=useState('');
   const opener=useRef<HTMLButtonElement|null>(null);
   const preview=useRef<HTMLDivElement>(null);
@@ -162,7 +183,7 @@ export function Ruling({turn,book}:{turn:Turn;book:Book}){
   return <article className="lawyer-turn" onKeyDown={e=>{
     if(citation&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}
   }}>
-    <p className="lawyer-question">{turn.question}</p>
+    {!saved&&<p className="lawyer-question">{turn.question}</p>}
     {!segments.length&&<p>I couldn’t verify that in {book.title}. Try naming the specific rule or choose another book.</p>}
     {segments.map((s,i)=><p key={i} className="lawyer-prose">{s.text}{s.sources.map(id=>{
       const n=passages.findIndex(p=>p.id===id)+1;

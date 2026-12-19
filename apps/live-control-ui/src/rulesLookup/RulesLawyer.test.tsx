@@ -84,3 +84,29 @@ it('requires refresh on stale editions and carries the unsent question into the 
   expect(await screen.findByRole("textbox")).toHaveValue("Ask A");
   expect(askBook).toHaveBeenCalledOnce();
 });
+
+it('keeps saved evidence after clearing chat, filters by edition and owner, and removes only that rule',async()=>{
+  vi.mocked(askBook).mockResolvedValue(answer);
+  const view=open();
+  fireEvent.click(await screen.findByText('Ask A'));
+  fireEvent.click(screen.getByLabelText('Send'));
+  fireEvent.click(await screen.findByText('☆ Save rule'));
+  expect(screen.getByText('★ Saved')).toBeDisabled();
+  fireEvent.click(screen.getByText('Clear chat'));
+  view.unmount();
+  const other=render(<RulesLawyer world="demo" owner="another"/>);
+  expect(await screen.findByText('Saved Rules (0)')).toBeVisible();
+  other.unmount();
+  open();
+  fireEvent.click(await screen.findByText('Saved Rules (1)'));
+  fireEvent.click(screen.getAllByText('Ask A').find(n=>n.tagName==='SUMMARY')!);
+  fireEvent.click(screen.getByRole('button',{name:'Source 1 · page III'}));
+  expect(screen.getByText('Exact text')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:books[1].edition}});
+  expect(screen.getByText('Saved Rules (0)')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:books[0].edition}});
+  fireEvent.click(screen.getByText('Saved Rules (1)'));
+  fireEvent.click(screen.getAllByText('Ask A').find(n=>n.tagName==='SUMMARY')!);
+  fireEvent.click(screen.getByText('Remove saved rule'));
+  expect(screen.getByText('Saved Rules (0)')).toBeVisible();
+});
