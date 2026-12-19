@@ -251,3 +251,43 @@ def test_ingest_dispatch_and_callback_during_purge(work, kind):
         with psycopg.connect(dsn) as conn, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute("UPDATE ingest.document_revision_work SET completed_at=now() WHERE work_id=%s",
                          (pending.work_id,))
+
+
+def test_publication_journals_exclude_claim_and_retire_with_parent(work):
+    from application_state.ingest.document_publication import (
+        PublicationCandidate, save_publication_assessment, save_publication_candidate,
+    )
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.ingest.processing_operation import reserve
+
+    dsn, *_ = work
+    pending, = pending_document_work()
+    key = pending.work_id
+    saved = save_publication_candidate(PublicationCandidate(
+        key, "node", "tower", "run", "Tideglass", "deferred", 0, {}, 1,
+    ))
+    save_publication_assessment(key, "a" * 64, {})
+    with psycopg.connect(dsn) as conn:
+        reserve(conn, pending, 1, 1, uuid4(), "owner", "binding", "profile")
+    with psycopg.connect(dsn) as writer, psycopg.connect(dsn, autocommit=True) as claimant:
+        writer.execute("UPDATE ingest.processing_operation SET updated_at=now() WHERE work_id=%s", (key,))
+        claimant.execute("SET lock_timeout='1s'")
+        with pytest.raises(psycopg.errors.LockNotAvailable, match="concurrent writer"):
+            _insert(claimant, "reviewed", "native:reviewed", target_kind="world")
+    operation = _receipt(dsn)
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        save_publication_candidate(replace(saved, state="prepared"))
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        save_publication_assessment(key, "b" * 64, {})
+    tables = ("document_publication_assessment", "document_publication_candidate",
+              "processing_operation", "processing_request")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        for table in tables:
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(f"DELETE FROM ingest.{table} WHERE work_id=%s", (key,))
+    with _guard() as (conn, binding):
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        remove_saved_work(conn, binding, operation)
+    with psycopg.connect(dsn) as conn:
+        for table in tables:
+            assert not conn.execute(f"SELECT FROM ingest.{table} WHERE work_id=%s", (key,)).fetchone()
