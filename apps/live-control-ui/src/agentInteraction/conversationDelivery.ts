@@ -2,8 +2,10 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {isConversationGraphWriteReceipt,isSavedPassage} from "../api/conversationLibraryApi";
+import {isConversationGraphWriteReceipt,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
 import {isConversationLifecycle} from "../api/types";
+import {LiveApiError} from "../api/liveTransport";
+import {QuestionUnavailable} from "./conversationController";
 import type {Delivery, SavedReply, Submit} from "./conversationController";
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -60,7 +62,17 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     throw new Error("Invalid saved Graph receipt.");
   if (passage !== undefined && (saved.status !== "completed" || direct != null || !isSavedPassage(passage,saved)))
     throw new Error("Invalid saved passage.");
+  const {user_question:question,previous_question:previous} = saved;
+  if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
+      || !validQuestion(question,saved.turn_id)))
+    throw new Error("Invalid saved question.");
+  if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
+      || !uuid(previous) || previous === saved.turn_id
+      || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
+    throw new Error("Invalid question transition.");
   return {
+    ...(question && {user_question:question}),
+    ...(previous && {previous_question:previous}),
     ...(graph && {graph_write_receipt:graph}),
     ...(passage && {saved_passage:passage}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
@@ -147,6 +159,11 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
       return saved;
     } catch (error) {
       verify();
+      // Only an explicit admission refusal rules out dispatch. Lost replies still use exact recovery.
+      if (delivery.baseline.question_answer && error instanceof LiveApiError) {
+        if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
+        if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");
+      }
       const found = await readDiscussion(delivery, current, signal);
       if (!found) throw error;
       return found;

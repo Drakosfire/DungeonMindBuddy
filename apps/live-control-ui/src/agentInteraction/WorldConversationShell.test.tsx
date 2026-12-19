@@ -7,7 +7,7 @@ import {RegisteredWorldConversation,WorldPlanConversationRegistration,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
-import {apiFetch,authenticatedApiFetch,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {LiveApiError,apiFetch,authenticatedApiFetch,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world"}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -54,7 +54,8 @@ function shell(route:"plan"|"build"|"play",admitted=true,editable=true) {
 const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
-let effect:"graph"|"passage"|undefined;
+const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
+let effect:"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
@@ -105,8 +106,21 @@ beforeEach(()=>{
       Object.assign(row,{saved_passage:{turn_id,document_id:thread,title:"Watch",
         change:{before:"The watch is gone.",after:"Elira watches the tower."}}});
     }
+    const answerTo=request.conversation_baseline.question_answer?.question_turn;
+    if (answerTo) {
+      Object.assign(row.provenance,{capability_reply:true});
+      for (const item of saved) if(item.turn_id===answerTo) delete item.user_question;
+    }
+    if(effect==="choice" || effect==="search" || effect==="preview") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{user_question:{surfaces:["build","plan","index"],question_turn:turn_id,
+        mode:effect==="choice"?"choose":effect,prompt:"Which watcher?",preview:"Watcher of the tower",
+        consequence:effect==="search"?"":"Save the relationship.",
+        choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
+          view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
+    }
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
-      conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,
+      conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
         conversation_id:thread,trace_ref:{turn_id},attachments:[]}};
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
@@ -221,6 +235,92 @@ it("ignores unadmitted, foreign and mislabelled registrations",async()=>{
     expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
   }
   expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
+});
+
+
+it.each(["select","cancel","search","apply","text","reject"] as const)("answers a recovered question across origins with %s",async action=>{
+  effect=action==="apply"?"preview":action==="search"?"search":"choice";
+  loseTerminal=action==="select";
+  const view=render(shell("plan",true,false));
+  send("Who watches the tower?");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  const question_turn=saved[0].turn_id;
+  effect=undefined;
+  view.rerender(shell("play"));
+  expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull();
+  send("Give me an idea.",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+  view.rerender(shell("build"));
+  if (action==="cancel") {
+    view.unmount();
+    render(shell("build"));
+  }
+  await screen.findByRole("group",{name:"Which watcher?"});
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"My unsent thought."}});
+  if (action==="text" || action==="search") {
+    fireEvent.change(screen.getByRole("textbox",{name:action==="text"?"Your answer":"Search hint"}),
+      {target:{value:"The baker"}});
+  }
+  const submit=screen.getByRole("button",{name:{select:/Elira Vale/,reject:"None of these",cancel:"Cancel request",search:"Search again",text:"Send answer",apply:"Apply"}[action]});
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(input).toHaveValue("My unsent thought.");
+  await screen.findByText("Reply 3");
+  await waitFor(()=>expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull());
+  expect(requests).toHaveLength(3);
+  expect(requests[2].surface.surface_id).toBe("build");
+  expect(requests[2].conversation_baseline).toEqual({
+    expected_active_conversation_id:thread,expected_pointer_revision:3,observed_reply_id:saved[1].turn_id,
+    question_answer:{question_turn,action,...(action==="select"?{key:choiceKey}:{})},
+  });
+  expect(new Headers(vi.mocked(apiFetch).mock.calls.at(-1)![1]?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("isolates a refused choice and accepts a follow-up while the next answer is pending",async()=>{
+  effect="choice";
+  const view=render(shell("plan"));
+  send("Who is on watch?");
+  const cancel=await screen.findByRole("button",{name:"Cancel request"});
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("denied",403,{code:"question_denied"}));
+  fireEvent.click(cancel);
+  await screen.findByText("Buddy couldn’t use that answer here. No action was taken.");
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  view.rerender(shell("build"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  loseTerminal=true;
+  fireEvent.click(screen.getByRole("button",{name:/Elira Vale/}));
+  await screen.findByText("Reply 2");
+  expect(screen.getByRole("button",{name:"Cancel request"})).toBeDisabled();
+  view.rerender(shell("play"));
+  send("What might go wrong?",true);
+  expect(requests).toHaveLength(2);
+  await act(async()=>release());
+  await screen.findByText("Reply 3");
+  view.rerender(shell("plan"));
+  expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull();
+  expect(requests.map(r=>r.conversation_baseline.question_answer?.action)).toEqual([undefined,"select",undefined]);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+});
+
+it("retires a stale answer without resubmitting it or losing the next Send",async()=>{
+  effect="choice";
+  render(shell("plan"));
+  send("Who is on watch?");
+  const cancel=await screen.findByRole("button",{name:"Cancel request"});
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("stale",409,{code:"question_answer_stale"}));
+  fireEvent.click(cancel);
+  await screen.findByText("That question has already changed. No action was taken.");
+  expect(screen.queryByRole("button",{name:"Cancel request"})).toBeNull();
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  send("What happens at dawn?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
 });
 
 it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{
