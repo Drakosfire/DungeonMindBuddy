@@ -6734,7 +6734,7 @@ it('keeps a docked Adventure retry observable through a disconnect without strea
   }
 });
 
-it.each(['ready','claimed','foreign','disconnect','unreserved'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
+it.each(['ready','claimed','foreign','disconnect','unreserved','stream','wrong-key','wrong-chat'])('reads streamed Adventure activity without a premature history request · %s',async mode=>{
   const api=setupApi(mode === 'unreserved' ? history(null,0,[]) : history('00000000-0000-4000-8000-000000000228',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
   const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
@@ -6764,7 +6764,11 @@ it.each(['ready','claimed','foreign','disconnect','unreserved'])('reads streamed
     api.getHistory.mockClear();
     expect(api.getMessages).not.toHaveBeenCalled();
     if (mode !== 'ready') {
-      await act(async()=>post.mock.calls[0][3]!({kind:'activity_available'}));
+      const plan = ['stream','wrong-key','wrong-chat'].includes(mode) ? {
+        conversation_id: mode === 'wrong-chat' ? durable : '00000000-0000-4000-8000-000000000228',
+        turn_id: durable, idempotency_key: mode === 'wrong-key' ? durable : row.idempotency_key,
+      } : undefined;
+      await act(async()=>post.mock.calls[0][3]!({kind:'activity_available',plan}));
       if (mode === 'unreserved') {
         expect(api.getMessages).not.toHaveBeenCalled();
         await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
@@ -6773,7 +6777,7 @@ it.each(['ready','claimed','foreign','disconnect','unreserved'])('reads streamed
         expect(api.getMessages).not.toHaveBeenCalled();
         return;
       }
-      await waitFor(()=>expect(api.getMessages).toHaveBeenCalledTimes(1));
+      if (mode !== 'stream') await waitFor(()=>expect(api.getMessages).toHaveBeenCalledTimes(1));
     }
     await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));
     const read=vi.mocked(liveApi.getWorldAgentTurnContextTrace);
@@ -6788,7 +6792,13 @@ it.each(['ready','claimed','foreign','disconnect','unreserved'])('reads streamed
     expect(screen.getByText('Getting the notes together…')).toBeInTheDocument();
     expect(screen.queryByText('Waiting for this reply…')).not.toBeInTheDocument();
     expect(document.querySelector('[data-turn-id="'+durable+'"] .world-plan-agent-conversation__message--assistant')).toBeNull();
-    expect(api.getMessages).toHaveBeenCalledTimes(1);
+    expect(api.getMessages).toHaveBeenCalledTimes(mode === 'stream' ? 0 : 1);
+    if (mode === 'stream') {
+      fireEvent.click(screen.getByText('Getting the notes together…'));
+      await waitFor(() => expect(document.getElementById('buddy-details-'+durable)).toHaveAttribute('open'));
+      expect(api.getMessages).toHaveBeenCalledTimes(1);
+      return;
+    }
     expect(api.getHistory).not.toHaveBeenCalled();
   } finally {
     view.unmount();

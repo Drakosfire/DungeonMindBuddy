@@ -265,7 +265,7 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
         def work():
             stream.observe({"sequence": 1})
             if activity := stream.activity_sink.get():
-                activity()
+                activity(stream.PlanActivity("world", "conversation", "document", "key", "durable"))
             reply = stream.reply_sink.get()
             if reply is not None:
                 reply(None)
@@ -283,6 +283,8 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
         reader = stream.turn_stream(work, "turn", include_reply=True, include_activity=True).body_iterator
         first = [parse(await asyncio.wait_for(anext(reader), 2)) for _ in range(4)]
         assert [frame["kind"] for frame in first] == ["construction", "activity_available", "reply_context_ready", "reply_text"]
+        assert first[1]["plan"] == dict(world_id="world", conversation_id="conversation",
+            document_id="document", idempotency_key="key", turn_id="durable")
         assert first[3]["sequence"] == 1 and first[3]["text"] == "A lantern"
         release.set()
         rest = [parse(frame) async for frame in reader]

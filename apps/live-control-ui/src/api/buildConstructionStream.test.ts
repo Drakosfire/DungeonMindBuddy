@@ -204,3 +204,15 @@ it('drops invalid neighborhood context without dropping its hop or the next beat
   ]), request, vi.fn(), undefined, undefined, retrieval)).toEqual(result);
   expect(retrieval).toHaveBeenCalledWith([{...hop, neighborhood: null}, next]);
 });
+
+it.each(['match','world','document','turn'])('checks Plan activity against the streamed request · %s', async mode => {
+  const seen = vi.fn();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const plan = {world_id: mode === 'world' ? 'other' : 'world', document_id: mode === 'document' ? 'other' : 'doc',
+    conversation_id: id, idempotency_key: id, turn_id: mode === 'turn' ? 'invalid' : id};
+  const input = {turn_id:'client', owner_scope:{world_id:'world'}, primary_work:{kind:'plan',object_id:'doc'}} as unknown as import('./types').WorldPlanAgentTurnRequestV1;
+  await readBuildConstructionStream(response([frame('activity_available',{plan}),frame('result',{response:{}})]),
+    input, vi.fn(), undefined, seen);
+  expect(seen.mock.calls[0][0].plan).toEqual(mode === 'match'
+    ? {conversation_id:id,idempotency_key:id,turn_id:id} : undefined);
+});

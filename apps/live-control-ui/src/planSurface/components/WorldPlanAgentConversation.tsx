@@ -3133,6 +3133,7 @@ export function WorldPlanAgentConversation({
     message: string; kind: "discuss" | "propose";
     authoredReferences?: import("../../api/types").AuthoredReferencesV2;
     idempotencyKey?: string | null;
+    planActivityTurnId?: string;
   } | null>(null);
   const confirmedResetRef = useRef<{ commandId: string; worldId: string; conversationId: string; pointerRevision: number } | null>(null);
   const [retiredProposalTurns, setRetiredProposalTurns] = useState<{
@@ -4821,7 +4822,12 @@ export function WorldPlanAgentConversation({
           // Let terminal reconciliation discover its conversation instead.
           if (sharedConversation && originConversationId && !activityRequested) {
             activityRequested = true;
-            refreshWorldHistory();
+            const plan = event.kind === "activity_available" && event.plan;
+            if (plan && plan.conversation_id === originConversationId && plan.idempotency_key === idempotencyKey) {
+              setSubmittedMessage(current => current?.id === envelope.request.turn_id
+                && current.scopeKey === originScopeKey && current.conversationId === originConversationId
+                ? {...current, planActivityTurnId: plan.turn_id} : current);
+            } else refreshWorldHistory();
           }
           return;
         }
@@ -7417,8 +7423,28 @@ export function WorldPlanAgentConversation({
   const activityTurn = activityBusy
     ? pendingActivityMatches.length === 1 ? pendingActivityMatches[0] : undefined
     : [...(displayHistory?.turns ?? [])].sort((a, b) => b.sequence - a.sequence)[0];
-  const activityTurnId = activityTurn?.turn_id;
+  // The stream only identifies a claimed turn for live inspection. Saved
+  // messages and recovery still require the authoritative history refresh.
+  const streamedPlanTurnId = sending && !isBuild && !isReadOnly && submittedMessage
+    && submittedMessage.id === pendingActivityId && submittedMessage.scopeKey === scopeKey
+    && submittedMessage.conversationId === activityHistory?.conversation_id
+    && activityHistory?.world_id === verifiedWorldId && pendingActivityMatches.length === 0
+    ? submittedMessage.planActivityTurnId : undefined;
+  const activityTurnId = activityTurn?.turn_id ?? streamedPlanTurnId;
   const activityLifecycle = activityTurn?.lifecycle_status ?? 'running';
+  const inspectWhenLoaded = useRef<string | null>(null);
+  const openActivity = (turnId: string) => {
+    setOpenedTraceTurns(current => ({...current, [`${verifiedWorldId}\u001f${turnId}`]: true}));
+    requestAnimationFrame(() => document.getElementById(`buddy-details-${turnId}`)?.scrollIntoView?.({block: 'nearest'}));
+  };
+  useLayoutEffect(() => {
+    if (!inspectWhenLoaded.current) return;
+    if (!visible || inspectWhenLoaded.current !== activityTurnId) inspectWhenLoaded.current = null;
+    else if (activityTurn && document.getElementById(`buddy-details-${activityTurn.turn_id}`)) {
+      inspectWhenLoaded.current = null;
+      openActivity(activityTurn.turn_id);
+    }
+  });
 
 
   if (!visible) return null;
@@ -8258,8 +8284,10 @@ export function WorldPlanAgentConversation({
     lifecycle={activityLifecycle}>
     <BuddyActivity worldId={verifiedWorldId} conversationId={activityHistory.conversation_id} turnId={activityTurnId} lifecycle={activityLifecycle}
       onInspect={() => {
-        setOpenedTraceTurns(current => ({...current, [`${verifiedWorldId}\u001f${activityTurnId}`]: true}));
-        requestAnimationFrame(() => document.getElementById(`buddy-details-${activityTurnId}`)?.scrollIntoView?.({block: 'nearest'}));
+        if (streamedPlanTurnId) {
+          inspectWhenLoaded.current = streamedPlanTurnId;
+          refreshWorldHistory();
+        } else openActivity(activityTurnId);
       }} />
   </BuddyTurnInspection> : activityBusy ? <div ref={preparingNode} className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
