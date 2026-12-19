@@ -1080,3 +1080,29 @@ def test_world_content_stamp_blocks_cross_world_cascades(stamp_dsn, edge):
         with pytest.raises(ApplicationStateConflictError, match="crosses World boundaries"):
             stamp(world)
     assert stamp("separate") == separate
+
+
+def test_world_content_stamp_blocks_cascade_to_campaign_only_parent(stamp_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""
+            WITH doc AS (
+                INSERT INTO content.work_object
+                    (work_object_id, kind, campaign_id, title, status, object_revision, created_at, updated_at)
+                VALUES (gen_random_uuid(),'plan','campaign','Test','active',1,now(),now()) RETURNING work_object_id
+            ), rev AS (
+                INSERT INTO content.work_revision
+                    (work_revision_id, work_object_id, revision_n, markdown, content_sha256, created_at)
+                SELECT gen_random_uuid(), work_object_id, 1, 'body', repeat('a',64), now() FROM doc
+                RETURNING work_object_id, work_revision_id
+            )
+            INSERT INTO ingest.document_revision_work
+                (world_id, source_id, revision_id, content_sha256, context_sha256, reader_version)
+            SELECT 'reviewed',work_object_id,work_revision_id,repeat('a',64),repeat('b',64),'test' FROM rev
+        """)
+    with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="crosses World boundaries"):
+            world_content_stamp(conn, binding)
