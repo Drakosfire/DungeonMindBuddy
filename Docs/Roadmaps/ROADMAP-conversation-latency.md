@@ -870,3 +870,24 @@ to trigger process-only imports. Launch the existing nonblocking loader
 on a thread in hosted lifespan, retain surface entry retry and join on
 shutdown. No client construction, model calls or private history reads.
 Verify readiness, import order and first client setup independently.
+
+### Idle Adventure composer focus
+
+On #7689 all five process imports finished 1.30 seconds after hosted
+startup, before the first Send. Three sends from an open Adventure tab
+took 21/0/1 ms for Jev setup versus 908 ms on the previous first send.
+History validation took 386/4/17 ms. Preparation cleared 1297/673/653 ms
+after Send, context arrived at 1766/955/1456, usable text at 3183/2117/3767
+and saved text at 3668/2502/4767. All traces loaded with both facts cited.
+Six calls used 24252 input and 564 output tokens. Price unavailable.
+
+When a signed-in Adventure composer regains focus after two minutes
+without a successful history refresh or hint, send a low-priority hint
+for the displayed conversation and pointer revision. This initial interval
+limits background reads during ordinary editing. No polling or prompt text.
+Use the existing authorized active-message route with mutually exclusive
+warm selectors. Respond with no content and let the existing bounded
+warmup verify the selection before decoding. Never publish the result
+or wait for it on Send. Verify cold pointer recovery, repeated focus and
+the unchanged normal history and Send paths. A tab already focused when
+a server is replaced can still encounter cold validation.

@@ -276,6 +276,21 @@ export interface ActiveConversationMessages {
   messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; user_question?: UserQuestion; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
+// A tab can outlive the worker that validated its active history. A focus hint
+// never publishes messages or changes which revision a Send must validate.
+export function warmIdleConversation(page: ActiveConversationMessages, lastRead: {current: number}) {
+  const now = performance.now();
+  if (!page.active_conversation_id || page.active_conversation_id !== page.conversation_id
+      || now - lastRead.current < 120_000) return;
+  lastRead.current = now;
+  const query = new URLSearchParams({
+    warm_conversation: page.active_conversation_id, warm_revision: String(page.pointer_revision),
+  });
+  void authenticatedApiFetch(path(page.world_id) + '/active/messages?' + query, {
+    cache: 'no-store', priority: 'low',
+  }).catch(() => { /* Send always validates current history independently. */ });
+}
+
 export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal,
   observe?: ObserveHistoryStep): Promise<ActiveConversationMessages> {
   const q = new URLSearchParams({ limit: '50', retry_lineage: 'true' }); if (before !== undefined) q.set('before_sequence', String(before));

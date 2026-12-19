@@ -92,9 +92,9 @@ _DIALOGUE_WARMUP_SNAPSHOT_LIMIT = 16
 _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 
 
-def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
+def _warm_measured_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
     measure = timing.measure_storage if timing is not None else nullcontext
-    with measure("build_dialogue_warmup"):
+    with measure("adventure_dialogue_warmup" if slots is None else "build_dialogue_warmup"):
         outcome = _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
     if timing is not None:
         timing.warmup = outcome
@@ -172,11 +172,22 @@ def active_messages(
     limit: int = Query(50, ge=1, le=100),
     before_sequence: int | None = Query(None, gt=0),
     retry_lineage: bool = Query(False),
+    warm_conversation: UUID | None = Query(None),
+    warm_revision: int | None = Query(None, ge=0),
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     # Release the catalog session before starting the read-only history snapshot.
     with measure("route_scope"), _turn_connection(request, history=True):
+        if warm_conversation is not None or warm_revision is not None:
+            world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision"})
+            if warm_conversation is None or warm_revision is None:
+                raise HTTPException(422, detail="Conversation warming requires the exact selection")
+            background_tasks.add_task(
+                _warm_measured_dialogue, _conversation_service(request), world,
+                warm_conversation, warm_revision, None, timing,
+            )
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
         world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
     options = {"limit": limit, "before_sequence": before_sequence}
     if retry_lineage:
@@ -203,7 +214,7 @@ def active_messages(
             for row in rows
         ):
             background_tasks.add_task(
-                _warm_build_dialogue,
+                _warm_measured_dialogue,
                 _conversation_service(request),
                 world,
                 UUID(page["active_conversation_id"]),

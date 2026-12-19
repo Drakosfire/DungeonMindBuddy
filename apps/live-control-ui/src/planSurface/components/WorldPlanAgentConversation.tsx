@@ -25,7 +25,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { ownerResultKeys, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { ownerResultKeys, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, warmIdleConversation, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -3404,6 +3404,7 @@ export function WorldPlanAgentConversation({
   const [traceVisible, setTraceVisible] = useState(false);
   const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
   const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean>>({});
+  const lastHistoryRead = useRef(performance.now());
   const [historyLoading, setHistoryLoading] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -4086,6 +4087,7 @@ export function WorldPlanAgentConversation({
           if (!isWorldConversationHistory(metadata) || metadata.world_id !== verifiedWorldId) throw new Error('The World conversation response did not match the selected World or contained invalid saved-message metadata.');
         } finally { finishProjection?.(); }
         if (!active || generation !== historyGenerationRef.current) return null;
+        lastHistoryRead.current = performance.now();
         if (backgroundRecovery && cachedPointer && !sameHistoryPointer(cachedPointer, metadata)) {
           backgroundRecovery = false;
           setHistoryLoading(true);
@@ -8904,6 +8906,13 @@ export function WorldPlanAgentConversation({
         <label className="sr-only" htmlFor="world-plan-agent-message">Message DungeonBuddy</label>
         <textarea
           id="world-plan-agent-message"
+          onFocus={() => {
+            if (visible && !isBuild && !guestBuildActive() && verifiedWorldId === worldId
+                && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
+                && !activityBusy && !historyLoading && !historyError && !historyReadBusy.current) {
+              warmIdleConversation(messagePage, lastHistoryRead);
+            }
+          }}
           data-guided-control={visible && agent.paneState.isOpen ? "memory" : undefined}
           rows={1}
           value={composerMessage}
