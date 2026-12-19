@@ -5689,7 +5689,7 @@ it("browses Cards with reader arrows while retaining the mounted editor and loca
  expect(prepare).not.toHaveBeenCalled();
 });
 
-it("publishes Rules Lookup from the actual native managed Plan and preserves writer draft, selection and undo", async () => {
+it("publishes Rules Lawyer from the actual native managed Plan and preserves writer draft, selection and undo", async () => {
   mockSavedPlanForAgent();
   const catalog = vi.spyOn(liveApi, "getRulesCatalog").mockResolvedValue({ schema: "dmb_rules_catalog_v1", sources: [{ corpus: "a".repeat(64), available: true, ruleset_id: "dnd_2024", title: "SRD", coverage: "One section only.", unit_count: 1 }] });
   const rulesText = "A creature cannot willingly end a move in occupied space.";
@@ -5712,7 +5712,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   expect(catalog).not.toHaveBeenCalled();
   const controls = within(screen.getByRole("group", { name: "Adventure controls" }));
   expect(controls.queryByRole("button", { name: "Statblocks", exact: true })).not.toBeInTheDocument();
-  expect(controls.queryByRole("button", { name: "Rules Lookup", exact: true })).not.toBeInTheDocument();
+  expect(controls.queryByRole("button", { name: "Rules Lawyer", exact: true })).not.toBeInTheDocument();
   const toolbox = controls.getByRole("button", { name: "Toolbox", exact: true });
   expect(toolbox).toHaveAttribute("data-guided-control", "image");
   fireEvent.click(toolbox);
@@ -5720,7 +5720,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   expect(document.querySelectorAll('[data-guided-control~="image"]')).toHaveLength(1);
   expect(document.querySelector('[data-guided-control~="image"]')).toBe(toolbox);
   const tools = within(screen.getByRole("navigation", { name: "Toolbox tools" }));
-  for (const name of ["Rules Lookup", "Statblocks", "Scene encounter", "Sources", "Image Library"]) {
+  for (const name of ["Rules Lawyer", "Statblocks", "Scene encounter", "Sources", "Image Library"]) {
     expect(tools.getByRole("button", { name, exact: true })).toBeEnabled();
   }
   await screen.findByRole("region", { name: "Rules lookup", exact: true });
