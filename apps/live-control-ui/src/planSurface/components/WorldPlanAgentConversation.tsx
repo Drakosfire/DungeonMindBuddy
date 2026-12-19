@@ -8289,7 +8289,7 @@ export function WorldPlanAgentConversation({
           refreshWorldHistory();
         } else openActivity(activityTurnId);
       }} />
-  </BuddyTurnInspection> : activityBusy ? <div ref={preparingNode} className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
+  </BuddyTurnInspection> : activityBusy && !activityTurnId ? <div ref={preparingNode} className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
     <><button type="button" className="conversation-dock__icon-button"
       ref={historyButtonRef}
