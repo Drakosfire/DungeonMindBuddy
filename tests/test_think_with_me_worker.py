@@ -97,14 +97,25 @@ def test_one_shot_placement(tmp_path, monkeypatch, field):
         (False, "plan_jev_delivery_failure"),
         (False, "unknown"),
         (False, "drift"),
+        (False, "recover"),
+        (False, "twice"),
+        (False, "reload_error"),
+        (False, "uncertain"),
     ],
 )
 def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
+    blocked = (
+        interruption
+        if interruption in {"recover", "twice", "uncertain", "reload_error"}
+        else None
+    )
+    if blocked:
+        interruption = None
     drift = interruption == "drift"
     if drift:
         interruption = "plan_jev_delivery_failure"
     mount = SimpleNamespace(record=dict(world="test"))
-    history = dict(active_conversation_id="thread", turns=[])
+    history = dict(active_conversation_id="thread", turns=[], pointer_revision=1)
     (tmp_path / "thread.json").write_text(json.dumps(history))
     reloads = []
     reopened = []
@@ -117,10 +128,16 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     def exchange(process, command):
         if "reload" in command:
             reloads.append(command["reload"])
+            if blocked == "reload_error":
+                raise RuntimeError("reload failed")
             return {}
         dest, question, _ = mount.pending
         assert command == dict(message=question)
         key = dest.name
+        if key == "A04" and blocked and (not reloads or blocked == "twice"):
+            if blocked == "uncertain":
+                mount.pending = None
+            return {"blockedBeforeActivation": True}
         failed = key == "A05" and interruption
         if failed and drift:
             history["turns"][0]["assistant_text"] = "different"
@@ -191,6 +208,19 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
             turns.record_group(*args)
         assert not (tmp_path / "A05/delivery-failure.json").exists()
         return
+    if blocked == "reload_error":
+        with pytest.raises(RuntimeError, match="reload failed"):
+            turns.record_group(*args)
+        assert (tmp_path / "A04/assisted-reload.json").exists()
+        assert not (tmp_path / "A04/request.json").exists()
+        assert len(history["turns"]) == 3
+        return
+    if blocked in {"twice", "uncertain"}:
+        with pytest.raises(ValueError, match="unavailable|uncertain"):
+            turns.record_group(*args)
+        assert len(history["turns"]) == 3
+        assert reloads == (["A03"] if blocked == "twice" else [])
+        return
     if interruption == "unknown":
         with pytest.raises(ValueError, match="Incomplete turn"):
             turns.record_group(*args)
@@ -199,7 +229,11 @@ def test_reload_and_history(tmp_path, monkeypatch, disconnect, interruption):
     turns.record_group(*args)
     if interruption:
         assert (tmp_path / "A05/delivery-failure.json").exists()
-    assert reloads == ["A06"]
+    assert reloads == (["A03", "A06"] if blocked else ["A06"])
+    for i in range(1, 11):
+        assert json.loads((tmp_path / f"A{i:02}" / "browser.json").read_bytes())[
+            "assisted"
+        ] == bool(blocked and i >= 4)
     assert reopened == [
         key
         for key, _ in admission.schedule()[-1]

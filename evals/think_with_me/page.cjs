@@ -57,7 +57,14 @@ async function main() {
       if (cmd.message) {
         const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
-        await readyToSend(composer, send, cmd.message);
+        try {
+          await readyToSend(composer, send, cmd.message);
+        } catch (error) {
+          if (error.name !== "TimeoutError") throw error;
+          const draft = await composer.inputValue();
+          if (draft && draft !== cmd.message) throw new Error("Unexpected draft");
+          return {blockedBeforeActivation:true, reopened, draftPresent:Boolean(draft)};
+        }
         const before = await turns.count();
         const started = performance.now();
         const [response] = await Promise.all([

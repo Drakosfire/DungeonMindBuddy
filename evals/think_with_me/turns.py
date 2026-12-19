@@ -64,6 +64,7 @@ def record_group(session, group, directory):
     thread = json.loads((directory / "thread.json").read_bytes())[
         "active_conversation_id"
     ]
+    assisted = False
     previous = None
     for case, message in group:
         dest = directory / case
@@ -87,7 +88,40 @@ def record_group(session, group, directory):
         mount.pending = dest, message, history
         try:
             visible = exchange(process, dict(message=message))
-            immutable_save(dest, "browser", visible)
+            if visible.get("blockedBeforeActivation"):
+                immutable_save(dest, "blocked", visible)
+                if (
+                    previous is None
+                    or (dest / "request.json").exists()
+                    or mount.pending is None
+                ):
+                    raise ValueError("Cannot recover an uncertain submission")
+                mount.pending = None
+                immutable_save(
+                    dest,
+                    "assisted-reload",
+                    dict(previous=previous["prior_turns"][-1]["turn_id"]),
+                )
+                recovery = exchange(
+                    process,
+                    dict(reload=previous["prior_turns"][-1]["turn_id"], body=BODY),
+                )
+                immutable_save(dest, "restored-browser", recovery)
+                assisted = True
+                restored = client.get(route).raise_for_status().json()
+                workflow.require_pinned_history(
+                    restored, previous, allow_interrupted=True
+                )
+                if (
+                    restored["pointer_revision"] != history["pointer_revision"]
+                    or (dest / "request.json").exists()
+                ):
+                    raise ValueError("Conversation changed during recovery")
+                mount.pending = dest, message, restored
+                visible = exchange(process, dict(message=message))
+                if visible.get("blockedBeforeActivation"):
+                    raise ValueError("Send remains unavailable")
+            immutable_save(dest, "browser", dict(visible, assisted=assisted))
         except Exception as error:
             immutable_save(dest, "browser-failure", dict(error=str(error)))
             failure = error
