@@ -680,7 +680,11 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         user_question=execution.policy.action.intent.message, derive_missing=True,
         host_partial=evidence.frame['input_status'] == 'partial' and not local_authored,
         empty_answer=not segments and collaboration is None, strict_gap_array=True,
-        allow_generic_gap=has_cited_answer, resolved_title=title_reply)
+        allow_generic_gap=has_cited_answer, resolved_title=title_reply,
+        allow_repeated_gap=(
+            action.surface_id == "plan" and collaboration is None
+            and len(segments) == 1 and isinstance(segments[0], t.SurfaceAuthoredExcerptV1)
+        ))
     # A selected question phrase does not establish an absence of evidence.
     segments.extend(limit for limit in limitations
         if (not has_cited_answer or limit.question_phrase is None)
