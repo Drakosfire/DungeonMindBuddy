@@ -5930,11 +5930,13 @@ class AgentConversationService:
         expected_revision: int, attempt: int, trace_id: UUID, started_at: datetime,
     ) -> TurnContextTraceV1:
         """Start optional trace capture under the active turn claim."""
-        return self._trace_store().begin(
-            world_id=_world_id(world_id), conversation_id=conversation_id,
-            turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
-            trace_id=trace_id, started_at=started_at,
-        )
+        world_id = _world_id(world_id)
+        with self._transaction(load_runtime_dsn(), check_schema=True) as conn:
+            return begin_context_trace_locked(
+                conn, world_id=world_id, conversation_id=conversation_id,
+                turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
+                trace_id=trace_id, started_at=started_at,
+            )
 
     def append_context_trace(
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
