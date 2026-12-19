@@ -1551,7 +1551,7 @@ The sample establishes fewer writes, without isolating their time effect.
 Diagnostics twice needed another click. Controlled hydration retained
 selection and focus. Live measurement found the tab shifting from x=807
 to 1014 at y=728 when Show citations disappeared. Execution timeline
-then occupied its old position. Hide that shortcut while Trace is open
-and loading the same receipt. Keep the closed shortcut, separate review
-action, defaults, keyboard controls and retry. Verify rendered geometry,
+then occupied its old position. Hide both receipt shortcuts while Trace
+is open and loading the same receipt. Keep direct citation and page review
+actions when closed, defaults, keyboard controls and retry. Verify rendered geometry,
 first-click selection and retained browser timings after reload.
