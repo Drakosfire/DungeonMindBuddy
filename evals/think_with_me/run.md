@@ -75,3 +75,27 @@ Record decisions kept, corrections, external tools, handoff failures and the GM'
 own judgment in their words. Missing observations remain unknown. Keep the fixed
 [combat preparation case](../adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card)
 separate. Run synthetic controls with `node --test evals/think_with_me/roster.test.cjs`.
+
+### Saved card preparation boundary
+
+Use the [roster request](../../src/application_state/combat_encounters/scene_roster.py)
+only after the shared conversation owner has authorized an explicit effect,
+captured the intended card, saved the final edit and resolved each stated
+quantity and saved creature. Keep hypothetical reinforcements out of the
+request. Ambiguous choices need clarification. The domain checks exact
+source locations, not the meaning of natural language. Use Unicode offsets
+in `roster_body`, an explicit absent binding or the observed encounter ID
+and revision, and the same operation UUID on transport retry.
+
+A replay returns its original receipt even after later edits. Fetch current
+state before presenting a current count. A fresh turn uses a new operation
+and the current revision. Record conflicts without automatically replacing
+a manual roster or switching to another card. The normal Tracker edits,
+encounter history and roster receipt must commit or fail together for each
+preparation. Verify independently that the GM's earlier changes survive.
+
+APP migration 20261219_0259 adds combat.scene_roster_receipt. Verify runtime
+SELECT and INSERT access under the deployment runbook. Preserve the receipts
+on rollback. Disable dispatch and use a schema-compatible build if the table
+has been used. The migration refuses to discard history. Do not activate
+the agent effect until integrated authorization and qualification pass.
