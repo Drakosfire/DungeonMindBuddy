@@ -8,7 +8,27 @@ A GM sends a question about a Build page, switches to Play while Buddy answers, 
 
 A contributor adding a World surface implements context capture and any specialized result views. Sending, progress, recovery, history, conversation selection and dock placement have one implementation. A contributor changing disconnect behavior edits one lifecycle owner and exercises the same acceptance cases across Build, Plan and Play.
 
-Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains a server contract for complete responses. Home and the Graph playground have no Index composer. Hosted guest permissions stay with the existing access policy. The dock stays independent of the [selected Pi runtime](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Preserve the original surface separately from the resolved edit destination. Buddy checks target authority for both direct instructions and reviewed edits. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
+Scope covers the signed-in World dock on every Buddy page, its HTTP boundary and its saved-turn projection. Home and Graph use that same dock. Index retains a separate complete-response API contract. Hosted guest permissions stay with the existing access policy. The dock stays independent of the [selected Pi runtime](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Preserve the original surface separately from the resolved edit destination. Buddy checks target authority for both direct instructions and reviewed edits. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
+
+## Conversation on every page
+
+A signed-in GM can ask **“Which threats did I actually run last session?”** from Home with no document open, then correct the session in Adventure and ask for unused threats in Combat Tracker. The same thread carries the correction back to Home. No step requires opening a page, starting a Run, unlocking an editor, pasting available records or sending the question again.
+
+The account and World own the dock across Buddy routes. Every page gets the same conversation by default. A page without a registration contributes no capabilities. An explicit World selection takes precedence. With no selection, recover the active World from the signed-in session when unambiguous and verify access before disclosing history or reading records. A remembered link is a hint only. If the intended World is genuinely ambiguous, retain the message and clarify in the conversation. Never guess across Worlds, dispatch to a changed destination or grant guest access.
+
+### Campaign recall
+
+Jev determines whether the question needs evidence in the ordinary opening. The shared service discovers permitted session records regardless of the current page. Resolve the session from actual play and the GM’s corrections. A newer plan, a recently edited page or the currently open Run cannot by itself establish the last session played.
+
+| Available record | What Buddy can say |
+|---|---|
+| Adventure plan or proposed encounter | The GM planned the threat. |
+| Prepared roster or linked encounter | The GM prepared it for combat. |
+| Session notes, recap or recorded play events that identify actual participation | The threat appeared in play to the extent the record supports. |
+
+Cite the records supporting the distinction. Explain a material conflict or evidence gap in the answer. Absence of evidence alone leaves participation unknown. When asked for ideas, distinguish confirmed unused threats from possibilities and give a playable suggestion. Recall, correction of the conversation and brainstorming leave saved campaign work untouched.
+
+Exercise each signed-in route with the same authorized fixture, including an unmounted editor, an unrelated active Run, a prepared-only threat and a played threat absent from the roster. Check a follow-up during navigation, a session correction, citation reopening after reload, access loss and zero writes. Include a direct creative question that needs no lookup. Keep all expected participants and evaluator labels outside model input.
 
 ## Ownership and boundaries
 
