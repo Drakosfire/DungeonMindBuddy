@@ -11,9 +11,18 @@ from tests.application_state.test_conversation_library import archive, new
 from tests.application_state.test_purge_journal import _insert
 
 
+def _finish(service, world, cid, running):
+    from application_state.agent_conversation.types import TurnFailure
+
+    service.fail_turn(TurnFailure(
+        world_id=world, conversation_id=cid, turn_id=running.turn_id,
+        expected_revision=running.revision, failure_code="synthetic_before_dispatch",
+    ), interrupted=True)
+
+
 def test_world_claim_blocks_conversation_and_late_evidence(application_state_dsn):
     service = AgentConversationService()
-    cid = archive(service, count=1, keep_active=True)
+    cid = new(service)
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         _insert(conn, "world-one", target_kind="world")
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
@@ -41,6 +50,7 @@ def test_private_recovery_attempt_respects_world_claim(application_state_dsn):
     service = AgentConversationService()
     cid = archive(service, count=1, keep_active=True)
     turn, = service.list_turns("world-one", cid)
+    _finish(service, "world-one", cid, service.begin_turn("world-one", cid, turn.turn_id, expected_revision=turn.revision))
     episode = insert_episode(application_state_dsn, ("world-one", cid, turn.turn_id))
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         _insert(conn, "world-one", target_kind="world")
@@ -53,7 +63,9 @@ def test_foreign_turn_cannot_attach_to_claimed_world(application_state_dsn, edge
     from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn
 
     for world in ("parent", "child"):
-        _accepted_execution_turn(AgentConversationService(), world)
+        service = AgentConversationService()
+        conversation, _, _, running = _accepted_execution_turn(service, world)
+        _finish(service, world, conversation.conversation_id, running)
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         conn.execute("""INSERT INTO agent.objective_transition
             (turn_id, actor_key, outcome, capability, previous_question)
@@ -96,3 +108,19 @@ def test_claim_between_registration_and_file_write(application_state_dsn, monkey
             with register_private_evidence(("world-one", cid), kind="prompt", evidence_id=evidence):
                 pytest.fail("file created after claim")
         assert peer.execute("SELECT evidence_id FROM agent.conversation_evidence_file").fetchall() == [(evidence,)]
+
+
+def test_busy_world_can_finish_reply_before_retrying_claim(application_state_dsn):
+    service = AgentConversationService()
+    cid = archive(service, count=1, keep_active=True)
+    turn, = service.list_turns("world-one", cid)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, "other", "other-space", target_kind="world")
+        with pytest.raises(psycopg.errors.CheckViolation, match="reply or save"):
+            _insert(conn, "world-one", target_kind="world")
+        running = service.claim_turn("world-one", cid, turn.turn_id, expected_revision=turn.revision).turn
+        with pytest.raises(psycopg.errors.CheckViolation, match="reply or save"):
+            _insert(conn, "world-one", target_kind="world")
+        assert not conn.execute("SELECT FROM workspace.purge_operation WHERE world_id='world-one'").fetchone()
+        _finish(service, "world-one", cid, running)
+        _insert(conn, "world-one", target_kind="world")
