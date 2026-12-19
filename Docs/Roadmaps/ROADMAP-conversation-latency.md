@@ -1432,3 +1432,13 @@ pointer checks, scope, validation, supplemental offer accounts and the
 50-turn window. Graph navigation still requests complete turns. Verify
 mixed history, failed retries, focus, cache isolation and a retained tab
 on a replacement worker. This removes background copying only.
+
+### Avoid generating duplicate scene answers
+
+On #7734 the first signed-in reply repeated a cited passage in discussion.
+It generated 76 writer tokens versus 52 for the typical excerpt on #7731.
+That difference also includes other output. Ask the Adventure discussion
+writer to use the shortest sufficient offered scene excerpt once. Preserve
+draft-only requests and keep Rules, Build, Play and World profiles unchanged.
+Check actual SDK instructions, saved citations, duplication, generation and
+delivery timing. Do not infer support for paraphrases or rewrite quotations.

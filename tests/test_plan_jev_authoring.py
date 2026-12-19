@@ -1948,7 +1948,7 @@ def _shared_plan_authoring_case(
                         else "plan_contextual_discussion" if routing == "discuss"
                         and type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2
                         else "answer")
-                assert payload["instructions"] == compose_response_prompt(task=task).instructions
+                assert payload["instructions"] == compose_response_prompt(task=task, plan_discussion=routing == "discuss").instructions
                 schema = payload["text"]["format"]["schema"]
                 base = schema.get("$defs", {}).get("Base", schema)
                 if task in {"contextual_content_question", "contextual_target_question"}:
