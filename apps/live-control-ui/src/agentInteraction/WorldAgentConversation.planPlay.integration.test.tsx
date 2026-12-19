@@ -749,7 +749,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it.each(['no retrieval', 'reply completes', 'source-backed writing', 'surface changes', 'stream interrupted'] as const)('keeps pending retrieval scoped when %s', async mode => {
-    let current = history();
+    let current: Awaited<ReturnType<typeof getWorldAgentConversationHistory>> = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
     let finish!: (reason: unknown) => void;
@@ -809,14 +809,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(within(article).getByText('Trace', {exact: true}));
       expect(await within(article).findByRole('region', {name: 'Retrieval evidence'})).toBeInTheDocument();
     } else if (mode === 'stream interrupted') {
+      const durable = '44444444-4444-4444-8444-444444444444';
+      const key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+      await act(async () => reply!({kind: 'activity_available', claim: {
+        surface: 'build', document_id: request.primary_work.object_id, conversation_id: current.conversation_id!,
+        idempotency_key: key, turn_id: durable,
+      }}));
+      await waitFor(() => expect(getWorldAgentTurnContextTrace).toHaveBeenCalledWith(WORLD,durable,expect.any(AbortSignal)));
+      expect(readActiveConversationMessages).not.toHaveBeenCalled();
       act(() => observe!([retrieval]));
       await screen.findByRole('region', { name: 'Live retrieval trail' });
       const saved = turn("plan", 1, 'Recovered Mossglade reply.');
-      const correlated = { ...saved, turn_id: request.turn_id, user_text: request.message,
+      const correlated = { ...saved, turn_id: durable, idempotency_key: key, user_text: request.message,
         provenance: { ...saved.provenance, surface_id: "build" as const, surface_instance_id: request.surface.instance_id,
           primary_work: { ...saved.provenance.primary_work, kind: "build" as const, object_id: "source-one" } } };
-      current = history([{ ...correlated, lifecycle_status: "running", assistant_text: "" }]);
+      current = {...history(), schema: "dmb_agent_conversation_history_v3", turns: [{...correlated, lifecycle_status: "running", assistant_text: ""}]};
       await act(async () => finish(new TypeError('Network connection lost')));
+      await waitFor(() => expect(readActiveConversationMessages).toHaveBeenCalled());
       await screen.findByText('Connection interrupted. Showing retrieval events received so far.');
       await screen.findByRole('region', { name: 'Live retrieval trail' });
       fireEvent.click(screen.getByRole('button', {name:'Collapse retrieval trail'}));
@@ -832,7 +841,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         online.mockRestore();
       }
       fireEvent(window, new Event('online'));
-      current = history([correlated]);
+      current = {...history(), schema: "dmb_agent_conversation_history_v3", turns: [correlated]};
       await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
     await waitFor(() => expect(region()).toBeNull());
