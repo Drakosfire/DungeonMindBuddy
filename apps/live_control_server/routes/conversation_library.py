@@ -17,7 +17,8 @@ from application_state.agent_conversation.retry import AuthoringRetryRequiredErr
 from apps.live_control_server.services import conversation_warmup
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
-from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service, _turn_connection
+from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service
+from apps.live_control_server.services.conversation_connection import turn_connection
 from apps.live_control_server.services.agent_turn_http_timing import AgentReadHttpTiming
 from application_state.agent_conversation.types import (
     ArchiveCommand, ConversationCommandReceipt, ConversationDeleteCommand, ConversationTrashCommand, ReopenCommand,
@@ -180,7 +181,7 @@ def active_messages(
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     # Separate transactions on one session. Release before background work.
-    with _turn_connection(request, history=True):
+    with turn_connection(request, history=True):
         with measure("route_scope"):
             if warm_conversation is not None or warm_revision is not None or warm_surface is not None:
                 world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision", "warm_surface"})

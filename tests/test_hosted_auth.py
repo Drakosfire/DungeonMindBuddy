@@ -212,7 +212,16 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
 
     grant = Mock(wraps=authorize_world_access)
     monkeypatch.setattr(hosted_native_graph_access.hosted_auth, "authorize_world_access", grant)
-    world_owner = Mock(return_value=principal.subject)
+    from application_state.agent_conversation import service as sessions
+    idle = object()
+    checks = []
+
+    def owner(_world):
+        checks.append(sessions._session.get())
+        assert checks[-1].idle is idle and checks[-1].active
+        return principal.subject
+
+    world_owner = Mock(side_effect=owner)
     monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", world_owner)
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: None)
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
@@ -253,6 +262,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         monkeypatch.setattr(build_construction_stream, "turn_stream", defer_stream)
 
     app = FastAPI()
+    app.state.idle_turn_connection = idle
     app.state.dms_principal_resolver = resolve_principal
     app.include_router(agent.router, prefix="/api/live")
     install_hosted_request_boundary(app, world_scope_resolvers={
@@ -311,6 +321,8 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             assert active_turn_http_timing.get() is None
         execute.assert_called_once()
         assert grant.call_count == world_owner.call_count == (3 if streamed else 2)
+        assert len({id(check) for check in checks}) == len(checks)
+        assert all(not check.active for check in checks)
         trace = traces[0]
         assert len(traces) == (2 if mode == "stream" else 1)
         assert timing["trace_id"] == trace["trace_id"]
@@ -549,7 +561,14 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     monkeypatch.setattr(routes.library, "read_active_messages", read)
     monkeypatch.setattr(routes, "_verified_world_id", verify_world)
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
-    monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
+    checks = []
+
+    def owner(_world):
+        checks.append(sessions._session.get())
+        assert checks[-1].idle is idle and checks[-1].active
+        return principal.subject
+
+    monkeypatch.setattr(access.catalog, "get_world_owner", owner)
 
     app = FastAPI()
     app.state.idle_history_connection = idle
@@ -578,6 +597,8 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         assert receipt["app_storage"] == {}
         read.assert_not_called()
     else:
+        assert len(checks) == 2 and checks[0] is not checks[1]
+        assert all(not check.active for check in checks)
         assert offsets["hosted_world_access_end"] <= offsets["route_scope_start"]
         assert offsets["route_scope_end"] <= offsets["active_message_app_read_start"]
         read.assert_called_once_with(world, limit=50, before_sequence=None, retry_lineage=True)
