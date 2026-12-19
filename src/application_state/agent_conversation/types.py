@@ -931,7 +931,32 @@ class WorkingText(StrictModel):
 WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
 
 
+class DiscussionOriginWorkV1(StrictModel):
+    """Caller-supplied saved identity. No evidence, permission or editing authority."""
+
+    work: SubmittedPrimaryWorkIntentV1
+    playable_target: SubmittedPlanPlayableTargetV1 | None = None
+    play_target: SubmittedPlayTargetV1 | None = None
+
+    def validate_origin(self, surface: str):
+        if {"build": "build", "plan": "plan", "play": "run"}.get(surface) != self.work.kind:
+            raise ValueError("Saved origin belongs to another surface")
+        if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
+                or b"\x00" in self.work.object_id.encode("utf-8")):
+            raise ValueError("Expected a saved origin identity")
+        if self.playable_target is not None and self.work.kind != "plan":
+            raise ValueError("Playable focus requires an Adventure")
+        if self.work.kind == "plan" and self.work.expected_content_sha256 is None:
+            raise ValueError("Adventure origin requires its saved revision and digest")
+        if self.work.kind == "run":
+            if self.work.play_content_basis is None or self.play_target is None:
+                raise ValueError("Run origin requires its edition and focus")
+        elif self.play_target is not None:
+            raise ValueError("Run focus requires a Run")
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
     surface_id: WorldDiscussionOrigin
@@ -945,6 +970,8 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.origin_work is not None:
+            self.origin_work.validate_origin(self.surface_id)
         if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):
             raise ValueError("This World discussion origin cannot carry a draft")
         if self.working_text is not None:

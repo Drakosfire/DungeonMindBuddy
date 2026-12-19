@@ -55,6 +55,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
+    DiscussionOriginWorkV1,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -283,6 +284,7 @@ class AgentTurnRequest(BaseModel):
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
     play_target: SubmittedPlayTargetV1 | None = None
     client_work_state: Literal["none", "saved_clean", "saved_dirty", "new_unsaved"]
@@ -333,6 +335,10 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.origin_work is not None:
+            if not self.world_question:
+                raise ValueError("A saved origin is optional context for World discussion only")
+            self.origin_work.validate_origin(self.surface.surface_id)
         if self.surface.surface_id == "workspace" and (
             not self.world_question or self.selected_knowledge is not None
             or self.authored_references is not None or self.build_authored_references is not None

@@ -289,8 +289,24 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
                       message_override=message, legacy_excerpt=excerpt)
 
 
+@pytest.mark.parametrize("surface,origin", [
+    ("build", dict(work=dict(kind="build", object_id="private-page", expected_revision=3,
+                            expected_content_sha256="a" * 64))),
+    ("plan", dict(work=dict(kind="plan", object_id="private-plan", expected_revision=8,
+                           expected_revision_n=5, expected_content_sha256="b" * 64),
+                  playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"))),
+    ("play", dict(work=dict(kind="run", object_id="private-run", expected_revision=4,
+                           play_content_basis=dict(edition_revision=0, edition_revision_id=None,
+                                                   content_sha256="c" * 64)),
+                  play_target=dict(beat_id="beat:dawn", scene_id="scene:bell", marker_grammar_version="v2"))),
+])
+def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, monkeypatch, tmp_path,
+                                                        surface, origin, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request, saved_origin=origin)
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None):
+                      message_override=None, legacy_excerpt=None, saved_origin=None):
     from unittest.mock import Mock
     draft_offer = evidence.startswith("draft_")
     wants_draft = draft_offer and evidence != "draft_skipped"
@@ -388,7 +404,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
-        working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
+        working_text=draft, origin_work=saved_origin, surface=dict(surface_id=surface, instance_id="empty"),
         message=message_override if message_override is not None else
                 "What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
@@ -400,7 +416,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
-        client_work_state="none" if surface in {"play", "workspace"} or evidence == "replace_selection" else "new_unsaved",
+        client_work_state="none" if saved_origin or surface in {"play", "workspace"} or evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
@@ -760,7 +776,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert response.status_code == 204, response.text
         await app(scope, receive, forward)
 
-    async def post(*, stream=False, continuation=None):
+    async def post(*, stream=False, continuation=None, overrides=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         if evidence in {"direct", "source"}:
             headers["Prefer"] = "return=saved-turn"
@@ -770,7 +786,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), base_url="http://test") as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
                                          **({"working_text": None} if continuation else {}),
-                                         "conversation_baseline": baseline, "continuation": continuation},
+                                         "conversation_baseline": baseline, "continuation": continuation, **(overrides or {})},
                                      headers=headers)
 
     async def recover(conversation):
@@ -1103,6 +1119,20 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert repository.append_retrieval_checkpoint(conn, previous, turn.graph_context_execution) is None
     assert turn.provenance.primary_work.resolution == "absent"
     assert turn.graph_context_execution.policy.action.intent.surface_id == surface
+    if saved_origin:
+        retained = turn.graph_context_execution.policy.action.intent.origin_work
+        assert retained == request.origin_work
+        assert retained.work.object_id == saved_origin["work"]["object_id"]
+        assert not preparations and not queries
+        for call in [*decisions.calls, *wire.calls]:
+            assert retained.work.object_id.encode() not in call.content
+            assert b"scene:bell" not in call.content
+        changed = dict(saved_origin, work=dict(saved_origin["work"], expected_revision=41))
+        assert asyncio.run(post(overrides={"origin_work": changed})).status_code == 409
+        assert len(decisions.calls) == len(wire.calls) == 1
+        wrong_surface = dict(surface_id="workspace", instance_id="empty")
+        with pytest.raises(ValueError, match="another surface"):
+            AgentTurnRequest.model_validate(dict(request.model_dump(by_alias=True), surface=wrong_surface))
     from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, recoverable_writer_handoff
 
     execution = turn.graph_context_execution

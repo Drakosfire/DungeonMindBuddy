@@ -108,6 +108,12 @@ The opening includes the current message and at most three complete recent pairs
 
 [Contract checks](../../tests/test_jev_retrieval_contract.py) compare empty, authorized and draft menus and historical replay. The [durable harness](../../tests/test_plan_jev_harness.py) inspects serialized decisions, reads, dispatch counts and exact recovery for Build, Prep, Run and the neutral workspace using simulated model transports. This is a change to the shared opening before the second owner is registered. Recheck both owners against this boundary. The authorized Graph command grammar, work-bound authoring paths and live qualification remain open.
 
+### C3 · Original saved work
+
+The replacement host copies optional `origin_work` coordinates at Send. Build supplies the saved page revision and digest. Prep supplies its verified snapshot and any matching playable focus. Run supplies its admitted edition and focus. A missing or stale registration may omit the coordinates. The discussion keeps `primary_work` absent and can proceed with a locked editor. The recovery key retains only the original surface and instance alongside the thread coordinates.
+
+The World intent fingerprint binds the coordinates to the original submission. They confer no access, evidence or permission to edit. The mounted queue test crosses four saved revisions during a reply. `test_world_discussion_pins_origin_without_reading_it` checks durable identity, changed-revision rejection, no work resolution, no source preparation and no exposure to either model. Selection and authorized reads of the pinned work remain a separate integration step.
+
 ### C3 · Mixed creative history
 
 The [#7793 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) reproduced two failures on `bfc34f85ade`. The rich reader rejected an authored excerpt with discussion and a labeled idea. The mounted Plan host displayed zero saved articles for a mixed follow-up. Include proposals in the existing dialogue-bound Plan check and validate their labels as exact strings. The same eight focused cases now pass, including remount and a second Send. The [protocol suite](../../apps/live-control-ui/src/shared/surfaceNativeProtocol.test.ts) also rejects malformed labels, foreign fields and missing dialogue. Repeat the [mounted regression](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) at cutover. Live qualification remains open.

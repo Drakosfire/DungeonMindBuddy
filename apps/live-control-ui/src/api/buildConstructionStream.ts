@@ -81,7 +81,14 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
+export type SavedDiscussionOrigin =
+  | {work:import("./types").WorldBuildAgentTurnRequestV1["primary_work"]}
+  | {work:import("./types").WorldPlanAgentTurnRequestV1["primary_work"];
+      playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1}
+  | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_target:import("./types").WorldPlayTarget};
+
 export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
+  origin_work?: SavedDiscussionOrigin;
   surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
   client_work_state:"none";
 };
