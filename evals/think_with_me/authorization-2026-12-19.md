@@ -626,3 +626,87 @@ The enum-only result merits a matched stability check on the same v9
 choices. Comparisons to earlier Jev runs cannot isolate a model effect.
 Keep runtime decisions unchanged. Completed receipt SHA-256
 `b0d1b38daef6f9608849dab42ea1f17c8481cc70e4637719ce3f93d8a6596cf7`.
+
+### Matched selector stability
+
+**Keep both diagnostic routes out of production.** Jev chose a document
+on one exact repeat of a design preference. The reasoning adapter asked
+for clarification when the GM accepted a specific edit. Both missed A04
+twice. These are opening selections. No placement, retrieval, conversation
+delivery, proposal or mutation ran.
+
+[Registration 48d12711](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+uses the same 35 v9 cases and first-arm ordering as the quote diagnostic,
+with Jev as control and enum-only reasoning as candidate. Append B10, B02,
+A04 and B04 with reasoning first to reverse their first presentations.
+Use the preceding denied-transport construction and request hash checks.
+Verify the candidate bytes match the earlier enum controls and the original
+Jev development bodies match retained traces. State and question objects
+match across adapters. Model, SDK transport and response format vary
+together. Count unique cases separately from repeat submissions.
+
+| Destination | Jev | Reasoning |
+| --- | ---: | ---: |
+| Original development | 20/20 | 20/20 |
+| Additional A02 presentations | 4/5 | 5/5 |
+| P1–P10 | 10/10 | 8/10 |
+| Repeated B10, B02, A04, B04 | 4/4 | 4/4 |
+
+Jev changed I from discussion to current document on its second
+presentation. Across all six A02 observations the totals were 5/6 and
+6/6. The reasoning adapter missed P1 and P8. The P1 miss reverses the
+prior enum-only result on identical bytes. Retain the P8 ambiguity
+described above. Both chose local context twice for A04. Both requested
+a source twice on B04. Jev changed from outside evidence to named page,
+both admissible. Only P6 also requested a saved page in each arm.
+
+| Requested and returned | Calls | Input | Cached input | Output | Median SDK ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| jev-1.14.0 | 39 | 38,080 | Unknown | 3,832 | 243 |
+| gpt-6-luna | 39 | 27,869 | 9,216 | 3,969 | 867 |
+
+All reasoning calls exceeded 20% latency growth. Eleven exceeded 20%
+output growth. No input or total tokens exceeded that bound. Reasoning
+accounted for 3,106 output tokens. P9 rose from 238 to 1,773 ms with
+206 reasoning tokens out of 229. P7 rose from 99 to 296 output tokens,
+including 273 reasoning tokens. No retries. Billed costs unavailable.
+Completed receipt SHA-256
+`50793c6f2e2d5b0d36b848f26c6dca276b43a8865551754b9d8398a80637bd8f`.
+
+### Does seeing the card fix A04?
+
+**Reject and stop tuning the opening source decision.** The extra
+criterion and now the visible card both failed to recover the requested
+fact. The card names the wheel but omits the operating mechanism.
+Verifying the GM's records requires finding a passage that actually
+supports the answer. Inspect how the existing evidence scheduler handles
+an unanswered factual request before proposing another change. A05 still
+has no verified A04 passage to reuse.
+
+[Registration ac411078](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+uses the completed v8 control at 5e208ef7161. Repeat the source criterion
+study's six original cases and six probes in the same order, alternating
+first arm starting with control. Add only current_adventure_scene to
+the candidate state. Use the exact card body checked against all retained
+contexts. Reverse the entire call order for pass two. Verify identical
+bytes across passes and all original control hashes before dispatch.
+No source text or grading material enters the requests.
+
+Both arms scored 11/12 on source choice in each pass. All four A04
+decisions stayed local. B04 requested outside evidence except for the
+second candidate, which requested a saved page. A05 selected a write all
+four times. P3, a brainstorming request, selected writing only on the
+candidate in pass one and on both in pass two. The paired difference
+did not repeat. No effects were executed.
+
+| Pass | Calls per arm | Input | Output | Median SDK ms |
+| --- | ---: | ---: | ---: | ---: |
+| First | 12 | 12,911 → 13,427 | 1,226 → 1,227 | 248.5 → 229 |
+| Reverse | 12 | 12,911 → 13,427 | 1,227 → 1,228 | 231 → 225.5 |
+
+All requested and returned jev-1.14.0. No retries. Cache split and
+costs unavailable. Every input grew by 43 tokens. No token increase
+exceeded 20%. A10 took 243 → 319 and 230 → 310 ms. P1 took 206 → 248 ms
+in pass one. Each produced 102 tokens in both arms. Timing alone cannot
+isolate service variance. Completed receipt SHA-256
+`9d2598f5cfc414a4b885a884bc2c9fedb5f858b47597f7b13965a25f0b5ef447`.
