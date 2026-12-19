@@ -539,7 +539,7 @@ class PlanJevWriter:
                                      else revision_output.INSTRUCTIONS)
                 self.output_format = revision_output.output_format(reassessing=self.prior_empty_wording is not None)
                 self.reasoning_effort = "medium"
-                self.prompt_components = self._reply_sink = None
+                self.prompt_components = self._reply_sink = self._ready_sink = None
                 self.compact_plan_editor_prose = self.compact_plan_graph_qualifications = None
                 self.deduplicate_plan_recap_prose = None
                 self._initialize_dispatch(adapter)
@@ -660,6 +660,10 @@ class PlanJevWriter:
             and (task in ("build_discussion", "scoped_discussion") or ordered_plan_discussion or ordered_discussion)
             and "answer_segments" in self.output_format["schema"].get("properties", {}) else None
         )
+        # A clarification has its context before generation, but its answer
+        # still needs terminal validation before any text can be displayed.
+        self._ready_sink = (reply_sink.get() if self.shared and receipt.work_context.surface_id == "plan"
+                            and task == "clarify" else self._reply_sink)
         single_variant_base = self.shared and variant_format and len(variant_sources(self.work_frame)) == 1
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
 
@@ -1064,12 +1068,13 @@ class PlanJevWriter:
                     # Passage review can take longer than the default writer deadline.
                     deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
                     max_conformance_retries=0,max_transport_retries=0)
+                if self._ready_sink is not None:
+                    self._ready_sink(None)
                 if self._reply_sink is None:
                     result = await client.generate_structured(request)
                 else:
                     from .build_reply_writer import generate_build_reply
 
-                    self._reply_sink(None)
                     result = await generate_build_reply(client, request)
             self._note_timing("sdk_result")
             self.observe(result.observation,status='ok')
