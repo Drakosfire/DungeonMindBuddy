@@ -2011,9 +2011,13 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
     from application_state.errors import ApplicationStateConflictError
     reservations = {}
 
+    from contextlib import contextmanager
+
+    @contextmanager
     def reserve(scope, key, digest):
         if reservations.setdefault(key, digest) != digest:
             raise ApplicationStateConflictError("Conflict")
+        yield
 
     monkeypatch.setattr(players.store, "reserve", reserve)
     monkeypatch.setattr(players.store, "append", append)

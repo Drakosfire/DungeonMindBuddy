@@ -121,12 +121,15 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     rows = conn.execute(
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
+        + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},
     ).fetchall()
     digest = sha256(b"buddy-world-content-v1\0")
     for table, size, fingerprint in sorted(rows):
+        if table == "foreign_draft":
+            raise ApplicationStateConflictError("Private character draft belongs to another owner.")
         if table == "crossing":
             raise ApplicationStateConflictError("A cascading reference crosses World boundaries.")
         if size and fingerprint is None:
