@@ -508,3 +508,10 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 }
 .combat-defeated-heading button { margin-right: .5rem; }
 .combat-roster-defeated-row .combat-roster-row-actions button[aria-pressed=true]:first-child { width:auto; }
+
+/* Play scrolls inside a drawer. Size the sheet against that scrollport so
+   the bottom of the grid cannot push its controls behind the turn rail. */
+.surface-projection-body:has(.combat-statblock-projection) { container-type: size; }
+.surface-projection-body .combat-statblock-projection {
+  max-height: min(70dvh, max(12rem, calc(100cqh - var(--combat-turn-rail-height, 0px) - .5rem)));
+}
