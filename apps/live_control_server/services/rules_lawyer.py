@@ -3,6 +3,7 @@ import asyncio
 from contextlib import suppress
 import json
 import logging
+import re
 from time import perf_counter
 from typing import Annotated
 
@@ -130,11 +131,17 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
 
 
 async def search(ask):
+    # A long scenario can bury the rule heading under incidental details.
+    # Try a noun form as a search hint only, never as a source of rules.
+    topic = re.search(r"\bconcentrat(?:ing|ion|e|ed|es)\b", ask.question, re.I)
+    if topic and len(ask.question.split()) >= 12:
+        anchors = "concentration"
+    elif ask.history:
+        first, last = ask.history[0].question, ask.history[-1].question
+        anchors = first if first == last else first[:399] + " " + last[:400]
+    else:
+        return evidence(await run_in_threadpool(books.retrieve, ask, ask.question))
     current = run_in_threadpool(books.retrieve, ask, ask.question)
-    if not ask.history:
-        return evidence(await current)
-    first, last = ask.history[0].question, ask.history[-1].question
-    anchors = first if first == last else first[:399] + " " + last[:400]
     # One additional retrieval at most, never a second writer. A stale edition
     # on either search invalidates the turn.
     primary, context = await asyncio.gather(current, run_in_threadpool(books.retrieve, ask, anchors))
