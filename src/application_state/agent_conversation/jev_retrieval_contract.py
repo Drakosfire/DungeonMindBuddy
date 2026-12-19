@@ -106,7 +106,17 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 
 
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
-    """Current Plan navigation; shared relevance wording appears once."""
+    """Current Plan navigation and the initial World decision."""
+    draft_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def draft_opening(self):
+        if self.draft_origin and (type(self) is not NativeRetrievalDecisionInputV2 or self.recorded_menu
+                or self.candidates or self.examined_candidates
+                or self.allowed_operations != ("discover_more", "finish_retrieval")):
+            raise ValueError("Draft context requires a fresh World opening")
+        return self
+
     capabilities: tuple[str, ...] = Field(default=(), exclude_if=lambda keys: not keys)
     recorded_menu: Literal[True, "scoped"] | None = Field(default=None, alias="offer_connect", exclude_if=lambda value: value is None)
 
@@ -222,6 +232,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v2"
         else NativeRetrievalDecisionInputV1)
     parent = codec.model_validate(raw)
+    if getattr(parent, "draft_origin", None) and surface_id != "world":
+        raise ValueError("Draft context belongs only to World discussion")
     if type(parent) in NATIVE_PLAN_OPENING_INPUT_TYPES and surface_id != 'plan':
         raise ValueError('Plan work belongs only to Plan')
     if type(parent) is NativePlanBatchDecisionInputV3 and surface_id not in ('plan', 'world'):
@@ -275,6 +287,19 @@ def fallback_options(request: RetrievalDecisionInput) -> tuple[str, str]:
             else ("finish_retrieval", "finish_with_gaps"))
 
 
+def _world_opening(request):
+    return bool(getattr(request, "opening_menu", None) or getattr(request, "draft_origin", None))
+
+
+def _recent_pairs(dialogue):
+    """A partial exchange cannot be paired with a different turn."""
+    pairs = []
+    for user, reply in zip(dialogue, dialogue[1:]):
+        if user.role == "user" and reply.role == "assistant":
+            pairs.append((user, reply))
+    return [{"role": row.role, "content": row.content[:1200]} for pair in pairs[-3:] for row in pair]
+
+
 def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=None) -> DecisionRequest:
     """One typed batch, without Plan bodies, host metadata or writer instructions."""
     if type(request) is NativePlayIntentDecisionInputV1:
@@ -284,7 +309,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         decision = prepare_play_opening(NativePlayOpeningInputV1(
             question=request.question, dialogue=request.dialogue), capabilities=request.capabilities)
         return with_revision_questions(decision, request.revision_objective)
-    if getattr(request, "opening_menu", None):
+    if _world_opening(request):
         from .revision_objective import with_revision_questions
         from .surface_action_catalog import prepare_opening_intent
 
@@ -292,9 +317,12 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 or request.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("World actions require an initial request")
         state = {"surface": "world", "user_utterance": request.question}
-        if request.dialogue:
-            state["prior_dialogue"] = [row.model_dump() for row in request.dialogue]
-        decision = prepare_opening_intent("world", state, capabilities=request.opening_menu)
+        history = (_recent_pairs(request.dialogue) if request.draft_origin
+                   else [row.model_dump() for row in request.dialogue])
+        if history:
+            state["prior_dialogue"] = history
+        decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
+                                          draft_origin=request.draft_origin)
         return with_revision_questions(decision, request.revision_objective)
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
@@ -520,7 +548,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             operation="discover_more" if work == "read_source" else "finish_retrieval",
             selected_handles=(),
         )
-    world_opening = type(request) is NativeRetrievalDecisionInputV2 and request.opening_menu
+    world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if _planned_input(request):
         expected.add('post_read_plan')
@@ -533,16 +561,29 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
-        from .surface_action_catalog import GRAPH_LOOKUP, opening_action_menu
+        from .surface_action_catalog import DRAFT_WITH_SOURCE, GRAPH_LOOKUP, opening_action_menu
 
         work = choices["requested_work"]
-        if work not in opening_action_menu("world", capabilities=request.opening_menu):
+        if work not in opening_action_menu("world", capabilities=request.opening_menu, draft_origin=request.draft_origin):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
-            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP) else "finish_retrieval",
+            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE) else "finish_retrieval",
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)
+
+
+def selected_draft_origin(request, result):
+    """A verified context request carries no authority to edit or publish."""
+    from .surface_action_catalog import DRAFT_ONLY, DRAFT_WITH_SOURCE
+    if type(request) is NativeRetrievalDecisionInputV2 and request.draft_origin:
+        if result.answers["requested_work"].selected in (DRAFT_ONLY, DRAFT_WITH_SOURCE):
+            if request.revision_objective is not None:
+                from .native_retrieval import revision_response
+                if revision_response(request, result).relation != "new_topic":
+                    return None
+            return request.draft_origin
+    return None
 
 
 def selected_world_action(request, result):
@@ -687,7 +728,7 @@ def validate_wire_body(request: RetrievalDecisionInput, raw: bytes, *, controlle
     """Recheck semantic-only request bytes at the owning durable append."""
     expected = prepare_decision(request, controller_accounting=controller_accounting)
     validate_choice_wire(expected, raw, descriptions=(type(request) is NativePlayIntentDecisionInputV1
-                                                      or bool(getattr(request, "opening_menu", None))))
+                                                      or _world_opening(request)))
 
 
 def validate_choice_wire(expected, raw, *, descriptions=False):

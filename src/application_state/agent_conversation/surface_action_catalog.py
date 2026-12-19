@@ -224,8 +224,15 @@ def conversation_work(choice, probabilities):
     return choice
 
 
-def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
+_DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene"}
+DRAFT_ONLY = "read_current_draft"
+DRAFT_WITH_SOURCE = "read_draft_and_source"
+
+
+def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None):
     """Project the offered intent labels and definitions from the owning contract."""
+    if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
+        raise ValueError("Draft context belongs to a World opening")
     if surface == "build":
         from .build_intentional_response import build_menu, _menu_work, question
 
@@ -241,17 +248,27 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
         })
     else:
         raise ValueError(f"No opening action catalog registered for {surface!r}")
+    if draft_origin:
+        subject = _DRAFT_LABELS[draft_origin]
+        menu[DRAFT_ONLY] = (
+            f"The reply depends on the current {subject}'s unsaved text or selection. "
+            "Read it for context only. General advice and new writing in chat need no draft."
+        )
+        menu[DRAFT_WITH_SOURCE] = (
+            f"The reply needs both the current {subject}'s unsaved text and independent World evidence. "
+            "Neither read authorizes an edit."
+        )
     if capabilities and plan_operation is None:
         menu.update(capability_choices(capabilities))
     return menu
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=()):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=(), draft_origin=None):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
-    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities)
+    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities, draft_origin=draft_origin)
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:

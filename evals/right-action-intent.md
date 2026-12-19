@@ -559,6 +559,10 @@ Neither showed a gain on held-out fixtures, so the new action remains
 experimental.
 
 
+## World discussion with an optional draft
+
+Exercise the [opening contract](../tests/test_jev_retrieval_contract.py) with and without draft support. Use the same Jev request for discussion, source lookup, current draft and combined evidence. Check the final wire for the current message and at most three complete recent exchanges, capped at 1,200 characters per side. Preserve existing pending revision decisions. Confirm that a selected read records the originating surface without an effect or a destination change. Count provider calls on first submission and replay. Keep the live decision score separate from deterministic routing tests.
+
 ## Saved Prep evidence and destination
 
 Use the actual `NativePlanIntentInputV1.prepare()` with the fresh `v5` source question. Keep the action menu filtered by explicit operation. Compare both returned choices. Do not add a classification round. The initial input contains the utterance and applicable dialogue, title or selection. A factual question can require evidence even when it mentions an object by name. An explicit limit to supplied material still controls.
