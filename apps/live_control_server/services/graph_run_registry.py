@@ -251,13 +251,14 @@ def load_reviewable_extraction_data(root: Path, run_id: str) -> ReviewableExtrac
 
 
 def _load_bound_run_evidence(root: Path, run: ExtractionRun) -> ReviewableExtractionData:
-    from application_state.ingest.components import get_component_bytes
+    from application_state.ingest.components import get_bound_outputs
 
     artifact, source = load_run_source_input(root, run)
     _, span_ref, candidate_ref = _review_components(run)
     try:
-        spans = get_component_bytes(run_id=run.run_id, kind=span_ref.kind, content_sha256=span_ref.sha256)
-        candidate = get_component_bytes(run_id=run.run_id, kind=candidate_ref.kind, content_sha256=candidate_ref.sha256)
+        spans, candidate = get_bound_outputs(
+            run_id=run.run_id, bindings=((span_ref.kind, span_ref.sha256), (candidate_ref.kind, candidate_ref.sha256)),
+        )
     except ApplicationStateError as exc:
         raise GraphRunRegistryError(str(exc), status_code=exc.status_code if exc.status_code >= 500 else 422) from exc
     index = _parse_run_span_index(spans, artifact)
