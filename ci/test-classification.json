@@ -473,6 +473,8 @@
       "apps/live-control-ui/src/rulesLookup/RulesAnswerEvidence.test.tsx",
       "apps/live-control-ui/src/rulesLookup/RulesHistoricalCitation.test.tsx",
       "apps/live-control-ui/src/rulesLookup/RulesLookupTool.recovery.test.tsx",
+      "apps/live-control-ui/src/rulesLookup/RulesLawyer.test.tsx",
+      "apps/live-control-ui/src/rulesLookup/lawyerApi.test.ts",
       "apps/live-control-ui/src/rulesLookup/RulesLookupTool.test.tsx",
       "apps/live-control-ui/src/rulesLookup/playContextProtocol.test.ts",
       "apps/live-control-ui/src/rulesLookup/rulesAnswerProtocol.test.ts",

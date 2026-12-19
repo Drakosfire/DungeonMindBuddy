@@ -277,7 +277,8 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   if (/^\/api\/live\/connected-pages\/(?:prepare|confirm|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(pathname)) return true;
   if (/^\/api\/live\/world-plan-edit\/actions\/[^/]+\/terminal-diagnostic$/.test(pathname)) return true;
   if (/^\/api\/live\/world-plan-edit\/actions\/[^/]+\/prompts(?:\/[^/]+)?$/.test(pathname)) return true;
-  if (/^\/api\/live\/rules\/(?:catalog|query|passages\/[a-f0-9]{64})$/.test(pathname)) return true;
+  if (/^\/api\/live\/rules\/worlds\/[^/]+\/ask$/.test(pathname)) return true;
+  if (/^\/api\/live\/rules\/(?:catalog|books|query|passages\/[a-f0-9]{64})$/.test(pathname)) return true;
   if (pathname.startsWith("/api/live/media/images/")) return true;
   if (pathname.startsWith("/api/live/world-workspace/")) return true;
   if (pathname.startsWith("/api/live/combat/encounters")) return true;
@@ -913,10 +914,15 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "GET" && init?.body == null && !!worldId
       && path === trashInventory + "world_id=" + encodeURIComponent(worldId);
   }
-  const rules = /^\/api\/live\/rules\/(catalog|query|passages\/[a-f0-9]{64})\?([^#]+)$/.exec(path);
+  if (/^\/api\/live\/rules\/worlds\/[A-Za-z0-9_-]+\/ask$/.test(path)) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && !!body && typeof body.question === "string"
+      && typeof body.book === "string" && typeof body.edition === "string" && Array.isArray(body.history);
+  }
+  const rules = /^\/api\/live\/rules\/(catalog|books|query|passages\/[a-f0-9]{64})\?([^#]+)$/.exec(path);
   if (rules) {
     const query = new URLSearchParams(rules[2]);
-    const keys = rules[1] === "catalog" ? ["world_id"]
+    const keys = ["catalog","books"].includes(rules[1]) ? ["world_id"]
       : rules[1] === "query" ? ["world_id", "corpus", "question", "limit"] : ["world_id", "corpus"];
     return method === "GET" && init?.body == null && query.size === keys.length
       && keys.every(key => query.getAll(key).length === 1 && !!query.get(key));
@@ -1738,7 +1744,7 @@ function isShareableRead(path: string, init?: RequestInit): boolean {
     || /^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/recap-inspection$/.test(pathname)
     || /^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/candidate-projection$/.test(pathname)
     || /^\/api\/live\/media\/images\/[^/]+\/metadata$/.test(pathname)
-    || /^\/api\/live\/rules\/(?:catalog|query|passages\/[a-f0-9]{64})$/.test(pathname);
+    || /^\/api\/live\/rules\/(?:catalog|books|query|passages\/[a-f0-9]{64})$/.test(pathname);
   if (method !== "POST" || typeof init?.body !== "string") return false;
   const payload = requestBodyRecord(init.body);
   if (pathname === "/api/live/native-graph-explorer/graph") {

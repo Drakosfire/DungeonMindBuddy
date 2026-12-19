@@ -435,3 +435,9 @@ Use Select shown for loaded pages and Select all matching only for a complete
 result set. Show the selected total and the number outside the current view.
 Review every target before a permanent World deletion. Preserve existing
 conversation lifecycle rules. See the [shared selection contract](../Design/ARCHITECTURE-surface-interaction-layer.md#library-selection).
+
+### Rules Lawyer
+
+Use the navbar Toolbox on every signed-in surface. Show the current rulebook and editable starters in the same panel. Enter sends, Shift+Enter adds a line. The original gavel accompanies real work only, with a text alternative for reduced motion. Treat streaming text as provisional. Numbered citations open complete retrieved passages inline. Escape closes the focused passage before dismissing the Toolbox.
+
+Keep up to twelve recent exchanges per account, World and published edition in this tab. Clear chat removes that thread. Closing mid-request retains the question for deliberate resubmission. Send at most three supported exchanges for context. A new edition begins a separate discussion. The local operator pilot reader remains available without hosted books.
