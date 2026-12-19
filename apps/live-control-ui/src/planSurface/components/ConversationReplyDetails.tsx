@@ -147,7 +147,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
   const strip = useRef<HTMLDivElement>(null);
-  const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number} | null>(null);
+  const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number; height: number} | null>(null);
   useLayoutEffect(() => {
     // The full cited answer above Trace can be taller than its preview.
     // Correct only the open, visible strip if the reader has stayed put.
@@ -162,9 +162,9 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     if (!rect.height) return;
     const top = rect.top - bounds.top;
     if (!loaded && rect.bottom > bounds.top && rect.top < bounds.bottom) {
-      anchor.current = {reader, top, scroll: reader.scrollTop, width: bounds.width};
+      anchor.current = {reader, top, scroll: reader.scrollTop, width: bounds.width, height: bounds.height};
     } else if (loaded && before?.reader === reader && before.width === bounds.width
-        && before.scroll === reader.scrollTop) {
+        && before.height === bounds.height && before.scroll === reader.scrollTop) {
       reader.scrollTop += top - before.top;
     }
   }, [open, loaded, id]);

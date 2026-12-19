@@ -163,7 +163,7 @@ it('folds the trace with the keyboard while retaining the active tab and mounted
   expect(load).not.toHaveBeenCalled();
 });
 
-it.each(['still', 'scrolled', 'closed', 'offscreen'])('keeps the trace reader position when %s', state => {
+it.each(['still', 'scrolled', 'closed', 'offscreen', 'narrower', 'shorter'])('keeps the trace reader position when %s', state => {
   const view = (open: boolean, loaded: boolean) => <div className="conversation-dock__messages">
     <ConversationReplyDetails id="position" open={open} onOpenChange={() => {}} loaded={loaded}
       load={() => new Promise<void>(() => {})}><p>Details</p></ConversationReplyDetails>
@@ -172,11 +172,14 @@ it.each(['still', 'scrolled', 'closed', 'offscreen'])('keeps the trace reader po
   const reader = container.firstElementChild as HTMLElement;
   const strip = container.querySelector<HTMLElement>('[role=tablist]')!;
   const y = state === 'offscreen' ? 620 : 300;
-  vi.spyOn(reader, 'getBoundingClientRect').mockReturnValue({top: 100, bottom: 600, width: 420} as DOMRect);
+  const bounds = vi.spyOn(reader, 'getBoundingClientRect');
+  bounds.mockReturnValue({top: 100, bottom: 600, width: 420, height: 500} as DOMRect);
   const rect = vi.spyOn(strip, 'getBoundingClientRect');
   rect.mockReturnValue({top: y, bottom: y + 40, height: 40} as DOMRect);
   reader.scrollTop = 200;
   rerender(view(true, false));
+  if (state === 'narrower') bounds.mockReturnValue({top: 100, bottom: 600, width: 320, height: 500} as DOMRect);
+  if (state === 'shorter') bounds.mockReturnValue({top: 100, bottom: 250, width: 420, height: 150} as DOMRect);
   if (state === 'scrolled') reader.scrollTop = 150;
   if (state === 'closed') rerender(view(false, false));
   rect.mockReturnValue({top: y + 47, bottom: y + 87, height: 40} as DOMRect);
