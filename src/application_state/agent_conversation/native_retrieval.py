@@ -356,14 +356,14 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     from .native_execution import uses_build_source_observation
     from .native_context import NativePlayWorldPendingV1
     draft_origin = getattr(parent, "draft_origin", None)
-    if draft_origin and (
+    if (draft_origin or getattr(parent, "world_opening_version", None)) and (
         execution.policy.action.surface_id != "world"
         or type(receipt.native_query) is not NativePlayWorldPendingV1
-        or draft_origin != turn.provenance.surface_id
-        or execution.policy.action.intent.working_text is not None
+        or (draft_origin and (draft_origin != turn.provenance.surface_id
+                              or execution.policy.action.intent.working_text is not None))
         or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])
     ):
-        raise ValueError("Only the initial World decision may request the original draft")
+        raise ValueError("Only the initial World decision may use the conversation opening or request the original draft")
     objective = getattr(parent, "revision_objective", None)
     if objective is not None:
         objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)

@@ -458,13 +458,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 pending = body["state"]["pending_revision"]
                 if reply_relation == "repeat":
                     assert pending["status"] == "saved"
-                    answer["answers"]["operation"].update(choice="discover_more",
-                        probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
+                    answer["answers"]["requested_work"].update(choice="read_source",
+                        probabilities={k: float(k == "read_source") for k in body["questions"]["requested_work"]["criteria"]})
                     pending = pending["offer"]
                 if reply_relation == "page_title":
                     assert pending["awaiting"] == "original_page_title"
                     pending = pending["offer"]
-                assert pending.endswith("four bells?" if adventure_offer else "three bells?")
+                assert pending.startswith("Earlier revision offer.")
+                assert "bells?" not in pending
                 if revoke and reply_relation == "accept":
                     revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
@@ -485,8 +486,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
             if research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
-                answer["answers"]["operation"].update(choice="discover_more",
-                    probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
+                answer["answers"]["requested_work"].update(choice="read_source",
+                    probabilities={k: float(k == "read_source") for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
                     choice = "finish_if_selected_reads_succeed" if published or source else "review_after_reads"
@@ -1023,6 +1024,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
     assert len(decisions.calls) == int(research) + (2 if source else 1)
+    if evidence in {"direct", "source", "draft_skipped"}:
+        opening = json.loads(decisions.calls[0].content)
+        assert opening["state"] == {"surface": "world", "user_utterance": request.message}
+        assert list(opening["questions"]) == ["requested_work"]
+        choices = set(opening["questions"]["requested_work"]["criteria"])
+        assert choices == ({"discuss", "read_source"} |
+            ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if draft_offer:
         selection, = [e for e in turn.graph_context_execution.events if e.kind == "native_retrieval_selected_v1"]
@@ -1459,16 +1467,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                for e in denied_turn.graph_context_execution.events)
                 return
             assert follow.status_code == 200, follow.text[:500]
-            from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
+            from application_state.agent_conversation.revision_objective import QUESTION_TEMPLATE, TITLE_TEMPLATE
             comparing = compare and reply_relation == ("page_title" if naming else "accept")
             opening = json.loads(decisions.calls[-2 if comparing else -1].content)
-            if adventure_accept and reply_relation == "accept":
-                assert opening["state"]["user_utterance"] == message
-                assert "user_utterance" in opening["questions"]["revision_reply"]["instructions"]
-            else:
-                assert opening["state"]["question"] == message
-                assert opening["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if reply_relation == "page_title" else QUESTION)
-            assert "question (World)" in QUESTION and "pending_revision" in QUESTION
+            assert opening["state"]["user_utterance"] == message
+            assert "requested_work" in opening["questions"] and "operation" not in opening["questions"]
+            template = TITLE_TEMPLATE if reply_relation == "page_title" else QUESTION_TEMPLATE
+            assert opening["questions"]["revision_reply"]["instructions"] == template.format(field="user_utterance")
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
             extra = int(empty_first and reply_relation == "accept")

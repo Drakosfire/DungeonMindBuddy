@@ -624,7 +624,46 @@ def test_build_batch_distinguishes_whole_page_from_world_evidence():
     assert "private" not in str(choices)
 
 
-@pytest.mark.parametrize("origin", ["build", "plan", "play"])
+@pytest.mark.parametrize("action", [False, True])
+def test_world_opening_independent_of_optional_capabilities(action):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
+
+    dialogue = [{"role": role, "content": f"{i} {role} " + "x"*1210}
+                for i in range(4) for role in ("user", "assistant")]
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Where did they go?", dialogue=dialogue,
+        source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
+        capabilities=(GRAPH_CONNECT,) if action else ())
+    legacy = c.NativeRetrievalDecisionInputV2(**args)
+    assert "world_opening_version" not in legacy.model_dump()
+    assert prepare_decision(legacy).questions[0].name == ("requested_work" if action else "operation")
+    parent = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v1")
+    assert parent.digest != legacy.digest
+    raw = parent.model_dump(mode="json", by_alias=True)
+    assert c.parse_native_retrieval_input(raw, surface_id="world") == parent
+    with pytest.raises(ValueError, match="World discussion"):
+        c.parse_native_retrieval_input(raw, surface_id="plan")
+    with pytest.raises(ValueError, match="fresh World opening"):
+        c.NativeRetrievalDecisionInputV2.model_validate(dict(raw, candidates=[request().candidates[0]]))
+    first = prepare_decision(parent)
+    question, = first.questions
+    assert question.name == "requested_work"
+    assert first.state == {"surface":"world", "user_utterance":args["question"],
+        "prior_dialogue":[dict(row,content=row["content"][:1200]) for row in dialogue[-6:]]}
+    assert (GRAPH_CONNECT in question.options) == action
+    assert "read_current_draft" not in question.options
+    for choice, operation in (("discuss","finish_retrieval"), ("read_source","discover_more")):
+        vote = result(answers={"requested_work": ChoiceDecisionAnswer(selected=choice)})
+        assert decode_selection(parent, vote).operation == operation
+        assert c.selected_draft_origin(parent, vote) is None
+        assert c.selected_world_action(parent, vote) is None
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_selection(parent, result(answers={"requested_work":ChoiceDecisionAnswer(selected="read_current_draft")}))
+
+
+@pytest.mark.parametrize("origin", ["build", "plan", "play", "workspace"])
 def test_world_draft_choice_is_one_bounded_read_only_opening(origin):
     from application_state.agent_conversation import jev_retrieval_contract as c
     from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
