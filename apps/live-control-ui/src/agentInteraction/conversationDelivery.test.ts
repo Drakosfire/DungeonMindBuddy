@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {createRecoveringConversation} from "./recoveringConversation";
-import {apiFetch, getWorldAgentConversationHistory, getWorldTurnOutcome} from "../api/liveApi";
+import {apiFetch, authenticatedApiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {decodeDiscussion, discussionTransport, readDiscussion} from "./conversationDelivery";
 import {createConversation, type Delivery} from "./conversationController";
 
-vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), getWorldAgentConversationHistory:vi.fn(), getWorldTurnOutcome:vi.fn()}));
+vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), authenticatedApiFetch:vi.fn(), getWorldTurnOutcome:vi.fn()}));
 vi.mock("../guestWorld/guestBuildSession", () => ({guestBuildActive:vi.fn()}));
 
 const key = "45511017-e527-49ba-9e1a-906d5dcf691b";
@@ -316,17 +316,19 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   const next = tab.accept("Follow up",message.origin);
   tab.bind(empty);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
-  const page = {world_id:"w",conversation_id:conversation,active_conversation_id:conversation,pointer_revision:4};
-  type Page = Awaited<ReturnType<typeof getWorldAgentConversationHistory>>;
+  type Page = Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  const page=(revision:number,sequence=2)=>({response:Response.json({schema:"dmb_active_conversation_selection_v1",
+    world_id:"w",active_conversation_id:conversation,pointer_revision:revision,next_turn_sequence:sequence})}) as Page;
   let late!:(page:Page) => void;
-  vi.mocked(getWorldAgentConversationHistory).mockImplementationOnce(() => new Promise<Page>(resolve => { late = resolve; }))
-    .mockResolvedValueOnce({...page,pointer_revision:8} as Page)
-    .mockResolvedValueOnce(page as Page);
+  vi.mocked(authenticatedApiFetch).mockImplementationOnce(() => new Promise<Page>(resolve => { late = resolve; }))
+    .mockResolvedValueOnce(page(8)).mockResolvedValueOnce(page(4,1)).mockResolvedValueOnce(page(4));
   await vi.advanceTimersByTimeAsync(851);
-  late(page as Page);
+  late(page(4));
   await vi.advanceTimersByTimeAsync(1);
   await tab.check(key);
-  expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(2);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(2);
+  await tab.check(key);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(3);
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(tab.snapshot().find(row => row.key === key)).toMatchObject({text:"",lookupOnly:true,recovery:"inaccessible"});
   await tab.check(key);

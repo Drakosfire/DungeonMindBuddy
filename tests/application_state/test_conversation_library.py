@@ -337,6 +337,28 @@ def test_unclaimed_mixed_rules_library_keeps_prose_without_reply_object(applicat
     assert row["reply_object"] is None
 
 
+def test_active_selection_is_independent_of_message_projection(application_state_dsn, monkeypatch):
+    service = AgentConversationService()
+    empty = {
+        "schema": "dmb_active_conversation_selection_v1", "world_id": "world-one",
+        "active_conversation_id": None, "pointer_revision": 0, "next_turn_sequence": 1,
+    }
+    assert library.read_active_selection("world-one") == empty
+    cid = archive(service, 3, keep_active=True)
+    pointer = service.get_world_pointer("world-one")
+
+    def broken(*args, **kwargs):
+        raise AssertionError("Message projection failed")
+
+    monkeypatch.setattr(library, "_message_page", broken)
+    with pytest.raises(AssertionError, match="Message projection failed"):
+        library.read_active_messages("world-one")
+    assert library.read_active_selection("world-one") == {
+        **empty, "active_conversation_id": str(cid),
+        "pointer_revision": pointer.revision, "next_turn_sequence": 4,
+    }
+
+
 def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
     application_state_dsn, monkeypatch
 ):
