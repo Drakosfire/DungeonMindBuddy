@@ -83,24 +83,6 @@ def _paths() -> dict[str, str]:
     return paths
 
 
-# Standalone runs are legal. Neither a shared digest nor a supersession
-# pointer confers ownership. Check incoming links even without reciprocity.
-EXTRACTION_CONFLICT = """
-    SELECT 1 FROM ingest.run r
-    JOIN source.artifact a USING (source_artifact_id)
-    WHERE a.world_id = %(world)s AND
-        (r.source_domain, r.campaign_id, r.session_id) IS DISTINCT FROM
-        (a.source_domain, a.campaign_id, a.session_id)
-    UNION ALL
-    SELECT 1 FROM ingest.run r
-    JOIN ingest.run peer ON peer.run_id IN (r.supersedes_run_id, r.superseded_by_run_id)
-    LEFT JOIN source.artifact a ON a.source_artifact_id = r.source_artifact_id
-    LEFT JOIN source.artifact b ON b.source_artifact_id = peer.source_artifact_id
-    WHERE (a.world_id = %(world)s OR b.world_id = %(world)s)
-      AND a.world_id IS DISTINCT FROM b.world_id
-"""
-
-
 # These cascades do not include world_id in the foreign key. Check both
 # directions and treat a campaign-only parent as outside the selected World.
 _CASCADE_CONFLICT = """
@@ -147,7 +129,7 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     rows = conn.execute(
         "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT
         + " UNION ALL " + CONVERSATION_CONFLICT + " UNION ALL " + SESSION_CONFLICT + ") UNION ALL "
-        + "SELECT 'extraction', 1, NULL::bytea WHERE EXISTS (" + EXTRACTION_CONFLICT + ") UNION ALL "
+        + "SELECT 'extraction', 1, NULL::bytea WHERE workspace.extraction_conflict(%(world)s) UNION ALL "
         + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
         + "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
         + "WHERE reason IS NOT NULL UNION ALL "

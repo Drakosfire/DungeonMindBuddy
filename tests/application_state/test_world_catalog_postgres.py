@@ -909,6 +909,7 @@ def test_world_content_stamp_classifies_app_tables(application_state_dsn):
         "agent.conversation_identity", "agent.conversation_evidence_file", "agent.build_graph_reference_review",
         "agent.recovery_episode", "agent.recovery_attempt", "agent.conversation_erasure_file",
         # Journal, idempotency and account policy survive the World.
+        "workspace.retired_source",
         "workspace.purge_operation", "content.first_save_allocation", "application_state.schema_migrations",
         "workspace.hosted_world_creation_attempt", "workspace.hosted_world_creation_policy",
         # Guarded guest copies and grants.

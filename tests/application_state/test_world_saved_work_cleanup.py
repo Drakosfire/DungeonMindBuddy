@@ -335,3 +335,58 @@ def test_statement_proposal_alone_blocks_false_completion(application_state_dsn)
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+
+
+def test_world_source_cleanup_and_late_writes(application_state_dsn):
+    dsn = application_state_dsn
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    insert = """INSERT INTO ingest.run (run_id, schema_version, record_version, source_artifact_id,
+        source_domain, status, revision, campaign_id, components, diagnostics, lineage)
+        VALUES (%s,'1','1',%s,'worldbuilding','draft',1,'campaign','{}','[]','{}')"""
+    terminal = "UPDATE workspace.purge_operation SET cleaned_at=now()"
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("""
+            INSERT INTO source.artifact (source_artifact_id, source_domain, campaign_id,
+                world_id, input_descriptor, created_at, updated_at)
+            VALUES ('a','worldbuilding','campaign','reviewed','{}',now(),now()),
+                   ('b','worldbuilding','campaign','other','{}',now(),now());
+            INSERT INTO source.revision SELECT gen_random_uuid(),source_artifact_id,
+                repeat('a',64),'text/plain','utf8','same','{}',now() FROM source.artifact
+        """)
+        for key in ('a', 'b'):
+            conn.execute(insert, (key, key))
+        conn.execute("""
+            INSERT INTO ingest.component_payload (run_id, kind, content_sha256, payload)
+            SELECT run_id,'candidate_graph',repeat('a',64),'x' FROM ingest.run
+        """)
+        conn.execute("UPDATE ingest.run SET supersedes_run_id='a' WHERE run_id='b'")
+        with pytest.raises(psycopg.errors.CheckViolation, match="Extraction history"):
+            _receipt(dsn)
+        conn.execute("UPDATE ingest.run SET supersedes_run_id=NULL WHERE run_id='b'")
+        with conn.transaction():
+            conn.execute("UPDATE ingest.component_payload SET payload='y' WHERE run_id='a'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _receipt(dsn)
+        _receipt(dsn)
+        for change in (
+            "UPDATE source.artifact SET world_id='other' WHERE source_artifact_id='a'",
+            "UPDATE source.revision SET markdown='late' WHERE source_artifact_id='a'",
+            "UPDATE ingest.run SET source_artifact_id='b' WHERE run_id='a'",
+            "UPDATE ingest.run SET supersedes_run_id='a' WHERE run_id='b'",
+            "DELETE FROM ingest.component_payload WHERE run_id='a'",
+        ):
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(change)
+        with conn.transaction(force_rollback=True):
+            conn.execute(terminal)
+            assert conn.execute("SELECT count(*) FROM workspace.retired_source").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM workspace.retired_source").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM ingest.component_payload").fetchone() == (2,)
+        conn.execute(terminal)
+        for table, key in [('source.artifact', 'source_artifact_id'), ('source.revision', 'source_artifact_id'),
+                           ('ingest.run', 'run_id'), ('ingest.component_payload', 'run_id')]:
+            assert conn.execute(f"SELECT {key} FROM {table}").fetchall() == [('b',)]
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="Source has been removed"):
+            conn.execute(insert, ('late', 'a'))
+        conn.execute(insert, ('unrelated', 'standalone'))

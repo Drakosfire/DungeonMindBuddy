@@ -224,3 +224,13 @@ reviewed World. Reject conflicting domain, campaign or session and incoming
 or outgoing supersession across ownership boundaries, including standalone
 runs. The focused stamp checks cover equal-size edits and unrelated bytes.
 Writer exclusion and receipt-bound removal remain required before activation.
+
+### D4 · Source retirement (APP 0276)
+
+Preview, claim and cleanup share the extraction ownership check. Source
+and run locks serialize parent changes with indirect writes. The verified
+terminal transaction deletes component payloads, runs, source revisions
+and artifacts. Retain only a private SHA-256 of retired source IDs so
+late jobs cannot recreate standalone runs under those IDs. Unrelated
+standalone runs and identical bytes under other IDs remain writable.
+This covers APP rows only. File and native cleanup remain separate gates.
