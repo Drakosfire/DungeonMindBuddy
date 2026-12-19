@@ -714,6 +714,7 @@
       "tests/application_state/test_world_conversation_cleanup.py",
       "tests/application_state/test_world_image_erasure.py",
       "tests/application_state/test_world_saved_work_cleanup.py",
+      "tests/application_state/test_world_statblock_erasure.py",
       "tests/application_state/test_world_session_cleanup.py",
       "tests/test_agent_context_assembler.py",
       "tests/test_agent_graph_auth.py",

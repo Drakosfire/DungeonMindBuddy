@@ -1,0 +1,130 @@
+"""Receipt-bound removal using disposable drafts and a real APP journal."""
+
+from pathlib import Path
+from uuid import uuid4
+
+import psycopg
+from psycopg.types.json import Jsonb
+import pytest
+
+from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+from application_state.world_catalog import service
+from application_state.world_catalog.purge import locked_purge_binding
+from apps.live_control_server.services import statblock_generation_reconciliation as generation
+from apps.live_control_server.services import threat_draft_store as store
+from apps.live_control_server.services.world_statblock_erasure import erase_world_statblock_files, statblock_manifest
+from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+from tests.application_state.test_world_catalog_postgres import _catalog
+from tests.test_threat_draft_store import _world_create_request
+from tests.test_world_statblock_inventory import _generated
+
+
+@pytest.fixture
+def claimed(tmp_path, application_state_dsn, monkeypatch):
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"}),
+                       expected_revision=0)
+    draft = _generated(tmp_path, "reviewed")
+    store.create_threat_draft(tmp_path, _world_create_request(world_id="reviewed"))
+    other = store.create_threat_draft(tmp_path, _world_create_request(world_id="other"))
+    review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
+    with locked_purge_binding(actor_subject="owner", world_id="reviewed") as (_, binding):
+        manifest = statblock_manifest(binding, review)
+    operation = uuid4()
+    request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id="reviewed",
+                   space_id=binding.space_id, target_kind="world")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("""INSERT INTO workspace.purge_operation
+            (operation_id, owner_subject, world_id, space_id, request, native_preview, owner_preview,
+             confirmation, request_sha256, preview_sha256, purge_id)
+            VALUES (%s,'owner','reviewed',%s,%s,'{"version":1}',%s,'{"confirmed":true}',%s,%s,%s)""",
+            (operation, binding.space_id, Jsonb(request), Jsonb(dict(statblock_files=manifest)),
+             "a"*64, "b"*64, "purge:"+uuid4().hex*2))
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING receipt""").fetchone()[0]
+    args = dict(actor_subject="owner", world_id="reviewed", operation_id=operation, verified_receipt=receipt)
+    files = [tmp_path / name for name, _ in manifest["files"]]
+    assert len(files) == 4
+    return args, files, other, draft
+
+
+@pytest.mark.parametrize("stop", [1, 2, 3])
+def test_retry_statblock_erasure_after_each_boundary(tmp_path, claimed, monkeypatch, stop):
+    args, files, other, _ = claimed
+    original = Path.unlink
+
+    def interrupt(path, *a, **kw):
+        if path == files[stop]:
+            raise OSError("simulated interruption")
+        return original(path, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", interrupt)
+        with pytest.raises(store.ThreatDraftStoreError):
+            erase_world_statblock_files(**args)
+    assert [path.exists() for path in files] == [i >= stop for i in range(4)]
+    erase_world_statblock_files(**args)
+    erase_world_statblock_files(**args)
+    assert not any(path.exists() for path in files)
+    assert store.get_threat_draft(tmp_path, other.draft_id) == other
+    assert store._load_index(tmp_path).draft_ids == [other.draft_id]
+
+
+def test_statblock_erasure_rechecks_receipt_owner_and_contents(tmp_path, claimed):
+    args, files, _, _ = claimed
+    with pytest.raises(ApplicationStateNotFoundError):
+        erase_world_statblock_files(**(args | dict(actor_subject="other")))
+    for wrong in [dict(operation_id=uuid4()), dict(verified_receipt={})]:
+        with pytest.raises(ApplicationStateConflictError, match="receipt"):
+            erase_world_statblock_files(**(args | wrong))
+    with generation._reconciliation_lock(tmp_path):
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            erase_world_statblock_files(**args)
+    files[-1].write_bytes(files[-1].read_bytes() + b" ")
+    with pytest.raises(ApplicationStateConflictError, match="changed"):
+        erase_world_statblock_files(**args)
+    assert all(path.is_file() for path in files)
+
+
+def test_statblock_erasure_rechecks_new_foreign_reference(tmp_path, claimed):
+    args, files, other, draft = claimed
+    ref, = store.get_threat_draft(tmp_path, draft.draft_id).candidate_refs
+    store.append_candidate_ref(tmp_path, draft_id=other.draft_id, expected_version=1, candidate_ref=ref)
+    with pytest.raises(ApplicationStateConflictError, match="unresolved"):
+        erase_world_statblock_files(**args)
+    assert all(path.is_file() for path in files)
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_statblock_erasure_rejects_missing_store(tmp_path, claimed, monkeypatch, populated):
+    args, files, _, _ = claimed
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    if populated:
+        other = store.create_threat_draft(empty, _world_create_request(world_id="unrelated"))
+        review_world_statblocks(empty, {"unrelated"})
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(empty))
+    with pytest.raises(ApplicationStateConflictError, match="changed"):
+        erase_world_statblock_files(**args)
+    assert all(path.is_file() for path in files)
+    if populated:
+        assert store.get_threat_draft(empty, other.draft_id) == other
+
+
+def test_statblock_erasure_stops_before_saved_provider_data(tmp_path):
+    from application_state.world_catalog.purge import PurgeBinding
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from tests.test_statblock_acceptance_reconciliation import _locator
+
+    draft = store.create_threat_draft(tmp_path, _world_create_request(world_id="reviewed"))
+    store.attach_accepted_mechanics_ref(
+        tmp_path, draft_id=draft.draft_id, expected_version=1,
+        locator=AcceptedMechanicsRefV1.from_locator(
+            _locator(), accepted_from_draft_version=1, accepted_at=draft.created_at, accepted_from_candidate_id=None,
+        ),
+    )
+    review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
+    with pytest.raises(ApplicationStateConflictError, match="provider cleanup"):
+        statblock_manifest(PurgeBinding("owner", "reviewed", "space", 1, 1), review)

@@ -1,0 +1,124 @@
+"""Retry exact local statblock erasure after verified native World removal."""
+
+from dataclasses import asdict
+from pathlib import Path
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
+from apps.live_control_server.config import artifact_data_root
+from apps.live_control_server.services import (
+    statblock_acceptance_reconciliation as acceptance,
+    statblock_candidate_cache as cache,
+    statblock_generation_reconciliation as generation,
+    statblock_revise_reconciliation as revision,
+    threat_draft_store as drafts,
+)
+from apps.live_control_server.services.world_statblock_inventory import (
+    WorldStatblockInventory, locked_statblock_review,
+)
+
+
+def statblock_manifest(binding: PurgeBinding, review: WorldStatblockInventory) -> dict:
+    """Persist in owner_preview.statblock_files when the confirmed operation is claimed."""
+    if review.drafts.world_id != binding.managed_world_id or review.blockers or review.drafts.blockers:
+        raise ApplicationStateConflictError("Statblock ownership or jobs remain unresolved.")
+    if any(item.statblock_id for item in review.drafts.files):
+        raise ApplicationStateConflictError("Saved statblocks require provider cleanup.")
+
+    # Child records go first. Their owning draft must survive until they are gone.
+    bases = {
+        "acceptance": acceptance.DEFAULT_ACCEPTANCE_REL,
+        "generation": generation.DEFAULT_RECONCILIATION_REL,
+        "revision": revision.DEFAULT_REVISE_REL,
+    }
+    files = [[f"{cache.DEFAULT_CACHE_REL}/{item.candidate_id}.json", item.sha256] for item in review.candidates]
+    files.extend([f"{bases[job.journal]}/{job.draft_id}/{job.filename}", job.sha256] for job in review.jobs)
+    files.extend([f"{drafts.DEFAULT_STORE_REL}/{item.draft_id}.json", item.sha256] for item in review.drafts.files)
+    return {
+        "binding": asdict(binding), "store_id": review.drafts.store_id, "files": files,
+        "indexed": [item.draft_id for item in review.drafts.files if item.indexed],
+        "archived": [item.draft_id for item in review.drafts.files if item.archived],
+    }
+
+
+def _check_remaining(root: Path, expected: dict, current: dict) -> None:
+    """Only a missing prefix of the reviewed deletion sequence can be a retry."""
+    changed = ApplicationStateConflictError("Statblock files changed after confirmation.")
+    if not isinstance(expected, dict) or expected.get("binding") != current["binding"]:
+        raise changed
+    if expected.get("store_id") != current["store_id"]:
+        raise changed
+    files = expected.get("files")
+    if not isinstance(files, list):
+        raise changed
+    removed = len(files) - len(current["files"])
+    if removed < 0 or files[removed:] != current["files"]:
+        raise changed
+    for key in ("indexed", "archived"):
+        if not isinstance(expected.get(key), list):
+            raise changed
+    if expected["indexed"] and not drafts._index_path(root).is_file():
+        raise changed
+    if (current["indexed"], current["archived"]) != (expected["indexed"], expected["archived"]):
+        if current["indexed"] or current["archived"] or any(
+            not name.startswith(drafts.DEFAULT_STORE_REL + "/") for name, _ in current["files"]
+        ):
+            raise changed
+    _verify_absent(root, files[:removed])
+
+
+def _verify_absent(root: Path, files: list) -> None:
+    changed = ApplicationStateConflictError("Expected statblock files to be absent.")
+    for item in files:
+        if not isinstance(item, list) or len(item) != 2 or not isinstance(item[0], str):
+            raise changed
+        relative = Path(item[0])
+        if relative.is_absolute() or ".." in relative.parts:
+            raise changed
+        path = root
+        for part in relative.parts:
+            path /= part
+            if path.is_symlink():
+                raise changed
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            continue
+        raise changed
+
+
+def erase_world_statblock_files(*, actor_subject: str, world_id: str, operation_id: UUID,
+                                verified_receipt: dict) -> None:
+    """The coordinator verifies the native receipt before this step and retires APP afterward."""
+    root = artifact_data_root()
+    with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+        row = conn.execute("""
+            SELECT owner_preview->'statblock_files' FROM workspace.purge_operation
+            WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
+              AND request->>'target_kind'='world' AND receipt=%s AND cleaned_at IS NULL
+            FOR UPDATE NOWAIT
+        """, (operation_id, actor_subject, world_id, binding.space_id, Jsonb(verified_receipt))).fetchone()
+        if not row:
+            raise ApplicationStateConflictError("Expected the current World removal receipt.")
+        with locked_statblock_review(root, world_id) as review:
+            current = statblock_manifest(binding, review)
+            _check_remaining(root, row[0], current)
+            targets = {item.draft_id for item in review.drafts.files}
+            children = len(review.candidates) + len(review.jobs)
+            # Paths come only from the current locked inventory, never the stored JSON.
+            for relative, _ in current["files"][:children]:
+                (root / relative).unlink()
+            if current["indexed"]:
+                index = drafts._load_index(root)
+                index.draft_ids = [key for key in index.draft_ids if key not in targets]
+                index.archived_draft_ids = [key for key in index.archived_draft_ids if key not in targets]
+                drafts._save_index(root, index)
+            for relative, _ in current["files"][children:]:
+                (root / relative).unlink()
+            _verify_absent(root, row[0]["files"])
+            after = drafts._load_index(root)
+            if targets.intersection(after.draft_ids) or targets.intersection(after.archived_draft_ids):
+                raise ApplicationStateConflictError("Draft index still contains removed statblocks.")
