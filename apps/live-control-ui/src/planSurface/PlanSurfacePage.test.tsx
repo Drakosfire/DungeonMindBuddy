@@ -1940,6 +1940,8 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
 
 it("follows focused Scene for a new Ask and Edit while a pending Ask retains its captured scene", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const lookup = vi.spyOn(await import('../combat/sceneTemplatesApi'), 'getSceneTemplate')
+    .mockRejectedValue(new Error('Combat unavailable'));
   const finishTurns: Array<(response: WorldPlanAgentTurnResponse) => void> = [];
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(() => (
     new Promise((resolve) => { finishTurns.push(resolve); })
@@ -1987,6 +1989,7 @@ it("follows focused Scene for a new Ask and Edit while a pending Ask retains its
   expect(warehouseRequest.primary_work).toMatchObject({ expected_revision: 7, expected_content_sha256: "b".repeat(64) });
   await act(async () => finishTurns[1]!(worldPlanAgentResponse(warehouseRequest)));
   expect(await within(conversation).findByText(/Playable target: scene scene:warehouse · marker grammar v2/)).toBeInTheDocument();
+  expect(lookup).toHaveBeenCalledWith(expect.objectContaining({sceneId:'scene:warehouse'}));
   expect(postTurn).toHaveBeenCalledTimes(2);
 });
 
@@ -6863,4 +6866,44 @@ it("never assigns an ownerless Plan to a signed-in account or keeps an editor th
   view.rerender(tree());
   await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
   expect(localStorage.getItem(key)).toBe(raw);
+});
+
+it('opens bound combat for this card and drops stale responses after navigation', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const api = await import('../combat/sceneTemplatesApi');
+  const encounter = 'e0078deb-b5d5-4d39-9b30-ad3c192198cb';
+  const view = (sceneId: string, count: number) => ({
+    scene_present: true,
+    binding: {schema_version: 'dmb_scene_template_binding_v1', world_id: worldId, encounter_id: encounter,
+      origin: {document_id: savedAgentPlanId, scene_id: sceneId}},
+    encounter: {world_id: worldId, encounter_id: encounter, draft: {entities: Array(count).fill({})}},
+  } as unknown as import('../combat/sceneTemplatesApi').SceneTemplateView);
+  const get = vi.spyOn(api,'getSceneTemplate').mockResolvedValue(view('scene:arrival', 2));
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <VerifiedPlanPage />
+  </SelectedWorldProvider>);
+  const link = await screen.findByRole('link', {name:'Open combat (2)'});
+  expect(screen.getByRole('region', {name:'Focused card'})).toContainElement(link);
+  expect(link).toHaveAttribute('href', '/combat?world=' + worldId + '&encounter=' + encounter);
+  const {refreshCardEncounter} = await import('../combat/CardCombatLink');
+  const card = {worldId, documentId:savedAgentPlanId, sceneId:'scene:arrival'};
+  get.mockResolvedValue(view(card.sceneId, 3));
+  act(() => refreshCardEncounter(card));
+  await screen.findByRole('link', {name:'Open combat (3)'});
+  let finish!: (result: ReturnType<typeof view>) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;})).mockResolvedValue(null);
+  act(() => refreshCardEncounter(card));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Warehouse'}));
+  await waitFor(() => expect(get).toHaveBeenCalledWith({...card, sceneId:'scene:warehouse'}));
+  await act(async () => finish(view(card.sceneId, 4)));
+  expect(screen.queryByRole('link', {name:/Open combat/})).toBeNull();
+  get.mockResolvedValue(view('scene:warehouse', 5));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Arrival'}));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(card));
+  expect(screen.queryByRole('link', {name:/Open combat/})).toBeNull();
+  get.mockResolvedValue(view(card.sceneId, 0));
+  act(() => refreshCardEncounter(card));
+  fireEvent.click(await screen.findByRole('link', {name:'Open combat (0)'}));
+  expect(window.location.pathname + window.location.search).toBe('/combat?world=' + worldId + '&encounter=' + encounter);
+  expect(screen.getByTestId('world-owned-plan-editor')).toBeInTheDocument();
 });
