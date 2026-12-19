@@ -16,6 +16,7 @@ export interface ProjectionHostProps {
   labels: ProjectionHostLabels;
   theme?: ProjectionHostTheme | null;
   body: ReactNode;
+  retainedBody?: ReactNode;
   onNavigate: (itemId: string) => void;
   onClose: () => void;
   onExpand: () => void;
@@ -42,6 +43,7 @@ export function ProjectionHost({
   labels,
   theme,
   body,
+  retainedBody,
   onNavigate,
   onClose,
   onExpand,
@@ -54,6 +56,7 @@ export function ProjectionHost({
   const drawerClass = projectionDrawerClass(active?.size);
   const toolsNavRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useRef<{key:string; button:HTMLButtonElement} | null>(null);
   const launchFocusRef = useRef<HTMLElement | null>(null);
   const rootClass = [
     "surface-projection-host",
@@ -87,9 +90,21 @@ export function ProjectionHost({
   }, [isOpen]);
 
   useEffect(() => {
+    if (active?.retained) {
+      const button = toolsNavRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      returnFocus.current = button ? {key:active.retained.projection.key, button} : null;
+    }
+    const launcher = returnFocus.current;
+    if (launcher && !active?.retained) {
+      returnFocus.current = null;
+      if (activeToolId === launcher.key && launcher.button.isConnected) {
+        launcher.button.focus({preventScroll:true});
+        return;
+      }
+    }
     if (!isOpen || (activeToolId && toolsNavRef.current?.contains(document.activeElement))) return;
     closeButtonRef.current?.focus();
-  }, [isOpen, active?.key, activeToolId]);
+  }, [isOpen, active?.key, activeToolId, active?.retained?.projection.key]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -163,7 +178,8 @@ export function ProjectionHost({
             </button>
           ))}
         </nav>
-        <div className="surface-projection-body">{body}</div>
+        <div className="surface-projection-body" hidden={retainedBody != null}>{retainedBody ?? body}</div>
+        {retainedBody != null && <div className="surface-projection-body">{body}</div>}
       </aside>
     </div>
   );

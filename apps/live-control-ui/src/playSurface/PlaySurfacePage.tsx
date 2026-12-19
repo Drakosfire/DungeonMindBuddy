@@ -10,7 +10,7 @@ import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import {TABLE_TOOL,TABLE_PROJECTION,TABLE_BINDING_ID,pendingTableKey,usePreparedTablesProjection,type PreparedTablesBinding} from "../preparedTables/preparedTablesProjection";
 import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
-import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
+import { RULES_LAWYER_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { getWorldPlayRunContent } from "../api/playRunContentApi";
@@ -317,7 +317,7 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
+    tools: [RULES_LAWYER_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
       ...(showStatblocks ? [STATBLOCK_WORKBENCH_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(showStatblocks ? [STATBLOCK_WORKBENCH_PROJECTION] : []),
       ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
@@ -354,7 +354,7 @@ function PlaySurfacePublisher({
   );
 
   usePublishSurfaceInteraction(publication);
-  useRulesLookupProjection("play", true);
+  useRulesLookupProjection("play", true, publication.identity.instanceKey);
   useStatblockWorkbenchProjection("play");
   const tourRun = useTourRun();
   const runEncounterContext=useMemo(()=>tourRun&&!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{

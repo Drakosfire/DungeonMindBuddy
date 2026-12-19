@@ -1,4 +1,4 @@
-export interface RulesSource { corpus: string; available: boolean; ruleset_id?: string; title?: string; coverage?: string; unit_count?: number }
+export interface RulesSource { corpus: string; available: boolean; ruleset_id?: string; title?: string; coverage?: string; unit_count?: number; examples?: string[] }
 export interface RulesCatalog { schema: 'dmb_rules_catalog_v1'; sources: RulesSource[] }
 export interface RulesCitation {
   citation_id: string; corpus: string; ruleset_id: string; unit_id: string; text_sha256: string;

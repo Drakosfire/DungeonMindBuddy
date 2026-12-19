@@ -1,0 +1,57 @@
+.rules-reader {
+  max-width: 42rem;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.rules-reader :is(h2,h3,p,blockquote) { margin: 0; }
+.rules-reader h2 { font-size: 1.3rem; margin-bottom: 1rem; }
+.rules-reader label, .rules-examples h3 {
+  display: grid;
+  gap: .4rem;
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+.rules-reader :is(select,textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: .55rem;
+  border: 1px solid var(--ui-border-strong);
+  padding: .65rem;
+  font: 400 1rem/1.45 system-ui,sans-serif;
+  color: var(--ui-text-primary);
+  background: var(--ui-background-ops);
+}
+.rules-reader textarea { resize: vertical; }
+.rules-reader :is(select,textarea,button,summary):focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
+.rules-reader .rules-coverage, .rules-reader .rules-credit, .rules-reader .rules-status {
+  font-size: .85rem;
+  color: var(--ui-text-secondary);
+  margin: .4rem 0 1rem;
+}
+.rules-submit { display: flex; justify-content: flex-end; gap: .5rem; margin: .65rem 0 1.25rem; }
+.rules-reader button { min-height: 2.5rem; padding: .45rem .8rem; }
+.rules-submit button[type=submit]:enabled {
+  background: var(--ui-accent-action);
+  color: var(--ui-background-app);
+  font-weight: 650;
+}
+.rules-examples { display: grid; gap: .55rem; }
+.rules-examples button { text-align: left; }
+.rules-reader summary { cursor: pointer; padding: .7rem 0; }
+.rules-match {
+  border: 1px solid var(--ui-border-subtle);
+  border-left: 3px solid var(--ui-accent-action);
+  border-radius: .55rem;
+  padding: 1rem;
+  margin-bottom: .65rem;
+  background: var(--ui-background-chrome);
+}
+.rules-match h3 { font-size: 1.08rem; }
+.rules-match blockquote { font: 1.08rem/1.55 Georgia,serif; white-space: pre-wrap; margin-bottom: 1rem; }
+.rules-reader [role=alert] { margin-bottom: .65rem; }
+.rules-match section > :is(p,details) { margin: .5rem 0; }
+.rules-reader [role=status]:not(.sr-only) { margin: .7rem 0; color: var(--ui-text-secondary); }
+.rules-examples button:hover { border-color: var(--ui-accent-action); }
