@@ -5932,6 +5932,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
             requested_work="discuss", source_need="source_lookup", read_optional_page=True,
             cite_optional_page=True, finish_after_reads=True, capture_pending=True,
             extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
+            message="Compare this page with the linen inventory and World records.",
             dispatch=send,
         )
     revoked = source_state == "revoke_app_only"
@@ -5944,6 +5945,9 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     kinds = {event.kind for event in events}
     observed, = [event for event in events if event.kind == "build_app_page_catalog_observed_v1"]
     assert observed.shared_ballot is True
+    assert "current_page_only" in requests[0]["questions"]["source_need"]["criteria"]
+    if source_state == "available":
+        assert any(type(event) is NativeBuildSourceSettledV1 for event in events)
     assert len(requests) == 2
     assert not kinds & {"build_app_page_selection_authorized_v1",
                         "build_app_coverage_authorized_v1", "build_app_coverage_decided_v1"}
@@ -7897,7 +7901,7 @@ def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monke
     assert "partial retrieval" in case.turn.assistant_text
 
 
-@pytest.mark.parametrize("mutation", [None, "content", "revision"])
+@pytest.mark.parametrize("mutation", [None, "content", "revision", "catalog"])
 def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp_path, monkeypatch, mutation):
     from apps.live_control_server.services import build_related_pages, build_pending_source
     from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
@@ -7912,8 +7916,31 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     monkeypatch.setattr(build_related_pages, "discover", unexpected)
     monkeypatch.setattr(build_pending_source.PendingBuildSourcePreparation, "prepare", unexpected)
     materialize = build_related_pages.materialize
+    substituted = []
+    if mutation == "catalog":
+        from apps.live_control_server.services import build_pending_app_pages
+        commit = build_pending_app_pages._commit
+
+        def substitute(adapter, method, **kwargs):
+            source = adapter.work.build_source
+            copy = create_page_fixture(tmp_path, world_id=adapter.world_id, campaign_id=adapter.world_id,
+                title="Other page", kind="worldbuilding_source", source_domain="worldbuilding",
+                document_class="lore", authority_state="draft", visibility_state="internal")
+            save_page(tmp_path, copy.document_id, source.markdown)
+            original = kwargs["discover_pages"]
+            def changed_catalog(turn):
+                pointer = original(turn)[0] | {"document_id": str(copy.document_id)}
+                substituted.append(pointer)
+                return [pointer]
+
+            kwargs["discover_pages"] = changed_catalog
+            return commit(adapter, method, **kwargs)
+
+        monkeypatch.setattr(build_pending_app_pages, "_commit", substitute)
 
     def changed_page(pointer):
+        if mutation == "catalog":
+            pytest.fail("A substituted catalog reached the reader")
         from hashlib import sha256
         page = materialize(pointer)
         if mutation == "content":
@@ -7929,6 +7956,9 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
         cite_optional_page=True, finish_after_reads=True)
     events = case.turn.graph_context_execution.events
     if mutation:
+        if mutation == "catalog":
+            assert len(substituted) == 1
+            assert not any(type(e) is BuildAppPageCatalogObservedV1 for e in events)
         assert case.response.status_code >= 400
         assert not case.writer.calls and not any(type(e) is t.RelatedPageRead for e in events)
         return
