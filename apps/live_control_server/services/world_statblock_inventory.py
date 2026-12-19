@@ -1,6 +1,8 @@
 """Bind World draft review to the job files retained for each selected draft."""
 
+import fcntl
 import stat
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
@@ -11,8 +13,8 @@ from apps.live_control_server.services import (
     statblock_generation_reconciliation as generation,
     statblock_revise_reconciliation as revision,
 )
-from application_state.errors import ApplicationStateIntegrityError
-from apps.live_control_server.services.world_draft_inventory import WorldDraftInventory, review_draft_batch
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from apps.live_control_server.services.world_draft_inventory import WorldDraftInventory, locked_draft_batch, review_draft_batch
 
 
 @dataclass(frozen=True)
@@ -75,12 +77,32 @@ def _files(directory: Path, lock_name: str | None) -> dict[str, str]:
     return result
 
 
-def _jobs(root: Path, draft_id: str, world: str | None, statblock: str | None) -> tuple[JobFile, ...]:
-    # Acquire each journal lock separately, after the draft scan released its lock.
+class _JournalLocks(ExitStack):
+    """Cleanup already holds the draft store. Never wait in reverse lock order."""
+
+    def __init__(self):
+        super().__init__()
+        self.held = set()
+
+    def pin(self, path: Path):
+        if path not in self.held:
+            handle = self.enter_context(path.open("a+"))
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ApplicationStateConflictError("Statblock jobs are busy. Retry cleanup.") from exc
+            self.held.add(path)
+        return nullcontext()
+
+
+def _jobs(
+    root: Path, draft_id: str, world: str | None, statblock: str | None, locks: _JournalLocks | None,
+) -> tuple[JobFile, ...]:
     jobs = []
     directory = acceptance.acceptance_root(root) / draft_id
-    if _present(directory, directory / acceptance.LOCK_NAME):
-        with acceptance._draft_acceptance_lock(root, draft_id):
+    path = directory / acceptance.LOCK_NAME
+    if _present(directory, path):
+        with locks.pin(path) if locks else acceptance._draft_acceptance_lock(root, draft_id):
             files = _files(directory, acceptance.LOCK_NAME)
             for record in acceptance._list_operations_unlocked(root, draft_id=draft_id):
                 name = record.operation_id + ".json"
@@ -95,8 +117,9 @@ def _jobs(root: Path, draft_id: str, world: str | None, statblock: str | None) -
                 raise ValueError("Unverified acceptance files")
 
     directory = revision.revise_root(root) / draft_id
-    if _present(directory, directory / revision.LOCK_NAME):
-        with revision._draft_revise_lock(root, draft_id):
+    path = directory / revision.LOCK_NAME
+    if _present(directory, path):
+        with locks.pin(path) if locks else revision._draft_revise_lock(root, draft_id):
             files = _files(directory, revision.LOCK_NAME)
             for record in revision._list_operations_unlocked(root, draft_id=draft_id):
                 name = record.request_id + ".json"
@@ -106,8 +129,9 @@ def _jobs(root: Path, draft_id: str, world: str | None, statblock: str | None) -
                 raise ValueError("Unverified revision files")
 
     directory = generation.reconciliation_root(root) / draft_id
-    if _present(directory, directory.parent / generation.LOCK_NAME):
-        with generation._reconciliation_lock(root):
+    path = directory.parent / generation.LOCK_NAME
+    if _present(directory, path):
+        with locks.pin(path) if locks else generation._reconciliation_lock(root):
             files = _files(directory, None)
             for entry in generation._list_draft_entries_unlocked(root, draft_id=draft_id):
                 name = f"v{entry.draft_version}__{entry.request_id}.json"
@@ -121,26 +145,36 @@ def _jobs(root: Path, draft_id: str, world: str | None, statblock: str | None) -
 
 def review_world_statblocks(root: Path, world_ids: set[str]) -> dict[str, WorldStatblockInventory]:
     """Review selected draft histories. Repeat under World admission before confirmation."""
+    return _review(root, *review_draft_batch(root, world_ids), locks=None)
+
+
+@contextmanager
+def locked_statblock_review(root: Path, world: str):
+    """Hold current drafts, cache publication and retained journals through unlink."""
+    with locked_draft_batch(root, {world}) as batch, _JournalLocks() as locks:
+        yield _review(root, *batch, locks=locks)[world]
+
+
+def _review(root, batch, uses, locks):
     result = {}
     uncertain = False
-    batch, uses = review_draft_batch(root, world_ids)
     for world, drafts in batch.items():
         jobs = []
         blockers = set(drafts.blockers)
         for draft in drafts.files:
             try:
-                jobs.extend(_jobs(root, draft.draft_id, world, draft.statblock_id))
+                jobs.extend(_jobs(root, draft.draft_id, world, draft.statblock_id, locks))
             except (OSError, ValueError, TypeError, KeyError, ApplicationStateIntegrityError):
                 uncertain = True
                 blockers.add("Verify the statblock job history before deletion.")
         if any(job.state not in {"terminal_failure", "terminal_expired", "reconciled"} for job in jobs):
             blockers.add("Resolve unfinished statblock jobs before deletion.")
         result[world] = WorldStatblockInventory(drafts, tuple(jobs), tuple(sorted(blockers)))
-    _review_candidates(root, result, uses, uncertain)
+    _review_candidates(root, result, uses, uncertain, locks)
     return result
 
 
-def _other_jobs(root: Path, selected: set[str]):
+def _other_jobs(root: Path, selected: set[str], locks: _JournalLocks | None):
     # A removed draft can leave a journal behind. Its references still count.
     keys = set()
     for base in (acceptance.acceptance_root(root), revision.revise_root(root), generation.reconciliation_root(root)):
@@ -159,11 +193,12 @@ def _other_jobs(root: Path, selected: set[str]):
             if path.name not in selected:
                 keys.add(path.name)
     for key in keys:
-        yield from _jobs(root, key, None, None)
+        yield from _jobs(root, key, None, None, locks)
 
 
 def _review_candidates(
     root: Path, batch: dict[str, WorldStatblockInventory], uses: dict[str, set[str]], uncertain: bool,
+    locks: _JournalLocks | None,
 ) -> None:
     requests = {}
     selected = set()
@@ -180,7 +215,7 @@ def _review_candidates(
                 uses.setdefault(job.candidate_id, set()).add(job.draft_id)
                 if job.request_id:
                     requests[world].setdefault(job.candidate_id, set()).add(job.request_id)
-    remaining = _other_jobs(root, selected)
+    remaining = _other_jobs(root, selected, locks)
 
     directory = cache.candidate_cache_root(root)
     for world, targets in requests.items():

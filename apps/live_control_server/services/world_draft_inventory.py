@@ -3,6 +3,7 @@
 import json
 import stat
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -42,6 +43,12 @@ def review_draft_batch(
     """
     if not world_ids:
         return {}, {}
+    with locked_draft_batch(root, world_ids) as batch:
+        return batch
+
+
+@contextmanager
+def locked_draft_batch(root: Path, world_ids: set[str]):
     directory = store.threat_drafts_root(root)
     try:
         component = root
@@ -50,7 +57,8 @@ def review_draft_batch(
             if component.is_symlink():
                 raise store.ThreatDraftStoreError("Linked draft store", status_code=409)
         with store._store_lock(root):
-            return _scan(root, directory, world_ids)
+            batch = _scan(root, directory, world_ids)
+            yield batch
     except store.ThreatDraftStoreError:
         raise
     except (OSError, ValueError, TypeError) as exc:
