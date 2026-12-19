@@ -2209,12 +2209,15 @@ def insert_turn(
         row = cur.fetchone()
     if (client_turn_id := getattr(submission, "client_turn_id", None)) is not None:
         baseline = submission.conversation_baseline
+        intent = submission.submitted_intent_v2 or submission.submitted_intent_v1
         conn.execute(
             """
-            INSERT INTO agent.turn_client_identity (turn_id, client_turn_id, conversation_baseline_sha256)
-            VALUES (%s, %s, %s)
+            INSERT INTO agent.turn_client_identity
+                (turn_id, client_turn_id, conversation_baseline_sha256, client_thread_id)
+            VALUES (%s, %s, %s, %s)
             """,
-            (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None),
+            (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None,
+             intent.client_thread_id if intent is not None else None),
         )
     if provenance.direct_graph_write:
         root_turn_id = provenance.graph_write_root_turn_id or turn_id

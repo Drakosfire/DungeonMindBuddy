@@ -198,14 +198,15 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, draft_available=False, delivery_status=None, transferred_thread=None,
+    plan_action_id=None, draft_available=False, delivery_status=None, client_thread_id=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
     meta, base = turn_parts(turn)
     execution = getattr(base, "graph_context_execution", None)
     action = getattr(getattr(execution, "policy", None), "action", None)
     intent = getattr(action, "intent", None)
-    thread = intent.client_thread_id if isinstance(intent, types.WorldQuestionIntentV1) else transferred_thread
+    if client_thread_id is None and isinstance(intent, types.WorldQuestionIntentV1):
+        client_thread_id = intent.client_thread_id
     from .revision_commit import saved_passage_link
     passage = saved_passage_link(meta) if (delivery_status or meta.status) == "completed" else None
     return {
@@ -217,7 +218,7 @@ def project_saved_turn(
         "client_turn_id": client_turn_id,
         **({"graph_write_receipt": meta.graph_write_receipt.model_dump(mode="json")}
            if getattr(meta, "graph_write_receipt", None) else {}),
-        **({"client_thread_id": thread} if thread else {}),
+        **({"client_thread_id": client_thread_id} if client_thread_id else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         "sequence": meta.sequence,
         "revision": meta.revision,

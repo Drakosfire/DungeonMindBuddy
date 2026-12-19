@@ -616,18 +616,10 @@ def _project_saved_turns(conn, world, owner, turns):
         and pointer.active_conversation_id == conversation
     )
     metadata = [getattr(turn, "envelope", turn) for turn in turns]
-    # Transfer moves execution to the claim. Fetch the original thread key
-    # alongside the client key without loading the opening into the response.
-    transferred = [m.turn_id for m in metadata if m.provenance.owner_reply]
     identities = conn.execute(
-        """SELECT i.turn_id, i.client_turn_id,
-                  CASE WHEN i.turn_id = ANY(%s::uuid[]) THEN (
-                    SELECT opening #>> '{execution,policy,action,intent,client_thread_id}'
-                    FROM agent.capability_claim c WHERE c.turn_id=i.turn_id
-                      AND opening #>> '{execution,policy,action,intent,schema}' = 'dmb_world_question_intent_v1'
-                  ) END
-             FROM agent.turn_client_identity i WHERE i.turn_id = ANY(%s)""",
-        (transferred, [turn.turn_id for turn in metadata]),
+        """SELECT turn_id, client_turn_id, client_thread_id
+             FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
+        ([turn.turn_id for turn in metadata],),
     ).fetchall()
     client_turn_ids = {turn: key for turn, key, _ in identities}
     threads = {turn: thread for turn, _, thread in identities if thread}
@@ -656,7 +648,7 @@ def _project_saved_turns(conn, world, owner, turns):
             turn,
             delivery_status=delivery.get(meta.turn_id),
             client_turn_id=client_turn_ids.get(meta.turn_id),
-            transferred_thread=threads.get(meta.turn_id),
+            client_thread_id=threads.get(meta.turn_id),
             retry_context=retry_context,
             retry_lineage=lineage,
             plan_action_id=plan_authoring_action_id(conn, turn),

@@ -998,14 +998,14 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         "message": message,
     }
+    payload["client_thread_id"] = str(uuid4())
     for _ in range(2):
         response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert response.json()["saved_turn"] == saved
         assert "capability_key" not in saved["provenance"]
-        if message != ADD:
-            assert saved["client_thread_id"] == payload["client_thread_id"]
+        assert saved["client_thread_id"] == payload["client_thread_id"]
         assert response.json().get("capability_reply") == saved["provenance"].get("capability_reply")
         if expected == "clarify" and message != ADD:
             assert response.json()["capability_reply"] is True
