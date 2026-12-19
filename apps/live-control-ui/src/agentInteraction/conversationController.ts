@@ -99,6 +99,9 @@ export function createConversation(
   let disposed = false;
   let active: {key: string; abort: AbortController; timer: ReturnType<typeof setTimeout>} | undefined;
   const listeners = new Set<() => void>();
+  // A fresh empty selection can release distinct sends. The original key
+  // stays uncertain and can only be inspected, never selected by pump.
+  const unassigned = new Set<string>();
   const readers = new Map<string, DraftReader>();
   const deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   const publish = (next: readonly Row[]) => {
@@ -177,7 +180,7 @@ export function createConversation(
 
   async function pump() {
     if (disposed || active || !thread) return;
-    if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain")) return;
+    if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain" && !unassigned.has(row.key))) return;
     const row = rows.find(item => item.observation === "queued" || item.observation === "held");
     if (!row) return;
     const {key, origin, text, observedReply} = row;
@@ -250,6 +253,14 @@ export function createConversation(
       return true;
     },
     reconcile,
+    confirmUnassigned(key:string, revision:number) {
+      if (disposed || thread?.expected_active_conversation_id !== null
+        || thread.expected_pointer_revision !== revision
+        || !rows.some(row=>row.key===key && row.observation==="uncertain" && !row.saved)) return false;
+      unassigned.add(key);
+      queueMicrotask(pump);
+      return true;
+    },
     // A retained key may reserve a first send, never supply transcript text.
     observe(key:string, origin:Origin) {
       if (disposed || !thread || rows.some(row => row.key === key)) return false;
