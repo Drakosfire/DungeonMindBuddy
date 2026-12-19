@@ -842,3 +842,58 @@ These are independent observations, not an estimate of deployment cost.
 
 Completed receipt SHA-256
 `9d65ef5dfa22df504fdf05cd27339d97900a1ecda08fd16bdd30a7b73bb7f91b`.
+
+## Does requested depth explain the failures?
+
+**Defer a general E3 writer instruction.** The strongest contrast is B07
+versus B08. Asking what protection changes about the fight often produced a
+source warning or a recap. Simply acknowledging protection usually worked.
+Test the integrated handling of hypothetical questions before tuning length.
+
+This retrospective covers eight complete development scorecards across
+different configurations. They share prompts and are not independent trials.
+Keep all prior grades, including missing delivery. No fresh provider calls,
+GM votes, transfer access or new qualification credit.
+
+| Turn | Fit 2 | Pass | Card proposals | Generic missing-detail warning | Starts with card recap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A07 | 5 | 1 | 0 | 2 | 0 |
+| A09 | 6 | 4 | 1 | 0 | 2 |
+| B05 | 6 | 6 | 0 | 0 | 0 |
+| B06 | 3 | 1 | 3 | 1 | 5 |
+| B07 | 0 | 0 | 0 | 5 | 5 |
+| B08 | 7 | 6 | 0 | 0 | 1 |
+
+Columns overlap. On B07 all five question marks came from the warning
+quoting the GM's question. Counting punctuation would invent five follow-up
+questions. Review actual requests for more work, including imperatives.
+The three B07 answers without this warning also missed full fit. Inspect
+conditional framing, concrete tactics and irrelevant recap separately.
+
+The exact A06 correction appeared in all eight A07 writer inputs after
+reload and all eight A09 inputs. A07 earned full continuity once and A09
+four times. Presence alone does not show that the writer used the correction.
+Check how the hidden rescue changes the clue before blaming reload or
+adding more history. Keep A09 as a longer continuity control.
+
+For the next agreed candidate, separate delivery and destination failures
+first. Check whether B07 still treats a hypothetical as missing history and
+whether B08 stays brief. If correctly routed answers still expand or truncate
+the requested work, isolate E3 on matched writer inputs with B05/B06 and
+A07/A09 controls. Resolve how reviewers treat short complete sentences on
+B05 before making that distinction a gate. Preserve the original denominator.
+
+### Recheck from private records
+
+Use the two complete buddy-think-with-me runs, two authorization-development
+runs, one sources-development, one delivery-development and two fixed-delivery
+runs in the original development archive. Require completed receipts and
+20 reviews each. Verify the report input hash with
+`score.binding([captures, reviews])`. For each row above match the final trace
+attempt's turn ID to the capture and verify the sole gpt-6-luna request
+payload against its recorded SHA-256. Join input content strings with newlines
+and check for the literal user message and, on A07/A09, the A06 message.
+Read fit from reviews and pass from report turn status. Count card_proposal
+destinations, answers containing “The retrieved evidence does not establish”
+and answers starting “Six level-six adventurers must cross”. Inspect every
+line containing a question mark. Keep the underlying records private.
