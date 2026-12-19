@@ -506,6 +506,13 @@ def test_bath_house_saved_roster_journey(scene_case, tmp_path, monkeypatch):  # 
                 assert (actor.ac, actor.hp) == stats[name]
                 assert actor.mechanics_snapshot.locator == sources[name][1]
                 assert actor.team == "enemy" and actor.init is None
+        sibling_view = p.client.get(
+            f"{p.base}/{p.obj.work_object_id}/scenes/scene:bridge?world_id={WORLD}"
+        )
+        assert sibling_view.status_code == 200, sibling_view.text
+        assert sibling_view.json()["encounter"] == guard.model_dump(
+            mode="json", by_alias=True
+        )
         assert tracker(guard.encounter_id) == guard
         assert tracker(unrelated.encounter_id) == unrelated
         return record
