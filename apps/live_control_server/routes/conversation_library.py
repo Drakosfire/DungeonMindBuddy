@@ -116,7 +116,7 @@ def _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slot
         if (pointer.active_conversation_id, pointer.revision) != (conversation, pointer_revision):
             return "pointer_changed"
         if slots is None:
-            service.list_turns(world, conversation, opening=True)
+            service.opening_context(world, conversation)
         else:
             service.list_build_dialogue(world, conversation)
         _dialogue_warmup_snapshots[key] = None

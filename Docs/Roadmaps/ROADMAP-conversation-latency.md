@@ -1423,3 +1423,12 @@ The three slowest dispatches were turns 2, 5 and 7. History took
 231/86/235 ms, claim 149/84/52 ms and committed Plan resolution
 38/130/59 ms. Different phases dominated. Start with history, which
 also has the largest measured median of these three storage operations.
+
+### Warm Adventure through the Send projection
+
+The idle reader requested detached full turns and discarded them.
+Use the same opening context projection as ordinary Send. Keep fresh
+pointer checks, scope, validation, supplemental offer accounts and the
+50-turn window. Graph navigation still requests complete turns. Verify
+mixed history, failed retries, focus, cache isolation and a retained tab
+on a replacement worker. This removes background copying only.

@@ -541,7 +541,7 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
             return SimpleNamespace(active_conversation_id=conversation, revision=4)
 
     read = Mock(side_effect=read_page)
-    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock(), list_turns=Mock())
+    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock(), opening_context=Mock())
     snapshots = routes.OrderedDict()
     if case in {"already_warm", "mixed"}:
         snapshots[(world, conversation, 4, tuple((row["turn_id"], row["revision"], row["status"]) for row in page["messages"]))] = None
@@ -600,7 +600,7 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
             assert receipt["warmup"] == {"adventure": "ready", "build": "already_warm"}
             assert offsets["response_start"] <= offsets["adventure_dialogue_warmup_start"]
             assert offsets["adventure_dialogue_warmup_end"] <= offsets["build_dialogue_warmup_start"]
-            service.list_turns.assert_called_once_with(world, conversation, opening=True)
+            service.opening_context.assert_called_once_with(world, conversation)
             service.list_build_dialogue.assert_not_called()
         else:
             assert receipt["warmup"] == {"build": "already_warm"}

@@ -407,7 +407,7 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     pointer = SimpleNamespace(active_conversation_id=cid, revision=3)
     service = Mock()
     service.get_world_pointer.return_value = pointer
-    service.list_turns.side_effect = [RuntimeError("unavailable"), [], [], []]
+    service.opening_context.side_effect = [RuntimeError("unavailable"), [], [], []]
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
     monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
@@ -422,17 +422,17 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     service.get_world_pointer.assert_not_called()
     row["status"] = "completed"
     read()
-    service.list_turns.assert_not_called()
+    service.opening_context.assert_not_called()
     pointer.revision = 4
     read()
-    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    service.opening_context.assert_called_once_with("world-one", cid)
     read()
     row["turn_id"] = str(uuid4())
     read()
-    assert service.list_turns.call_count == 2
+    assert service.opening_context.call_count == 2
     pointer.revision = page["pointer_revision"] = 5
     read()
-    assert service.list_turns.call_count == 3
+    assert service.opening_context.call_count == 3
     service.list_build_dialogue.assert_not_called()
 
     page["messages"].insert(0, {**row, "turn_id": str(uuid4()), "provenance": {"surface_id": "build"}})
@@ -440,7 +440,8 @@ def test_adventure_warms_once_per_selection_and_retries_failed_reads(client, mon
     read()
     row["turn_id"] = str(uuid4())
     read()
-    assert service.list_turns.call_count == 4
+    assert service.opening_context.call_count == 4
+    service.list_turns.assert_not_called()
     assert service.list_build_dialogue.call_count == 2
 
 
@@ -465,14 +466,14 @@ def test_mixed_opening_primes_adventure_beyond_build_window(client, monkeypatch)
     assert client.client.get(url).json() == page
     rows.append(message("build"))
     assert client.client.get(url).json() == page
-    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    service.opening_context.assert_called_once_with("world-one", cid)
     assert service.list_build_dialogue.call_count == 2
 
 
 def test_composer_warm_checks_current_pointer_without_returning_messages(client, monkeypatch):
     cid = uuid4()
     pointer = SimpleNamespace(active_conversation_id=cid, revision=4)
-    service = SimpleNamespace(get_world_pointer=Mock(return_value=pointer), list_turns=Mock(), list_build_dialogue=Mock())
+    service = SimpleNamespace(get_world_pointer=Mock(return_value=pointer), opening_context=Mock(), list_build_dialogue=Mock())
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", routes.OrderedDict())
     monkeypatch.setattr(routes, "_conversation_service", lambda request: service)
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
@@ -485,11 +486,11 @@ def test_composer_warm_checks_current_pointer_without_returning_messages(client,
     service.get_world_pointer.assert_not_called()
     for change in ({"warm_revision": 3}, {"warm_conversation": str(uuid4())}):
         assert client.client.get(url, params=query | change).status_code == 204
-    service.list_turns.assert_not_called()
+    service.opening_context.assert_not_called()
     for _ in range(2):
         response = client.client.get(url, params=query)
         assert response.status_code == 204 and not response.content
-    service.list_turns.assert_called_once_with("world-one", cid, opening=True)
+    service.opening_context.assert_called_once_with("world-one", cid)
     build = query | {"warm_surface": "build"}
     assert client.client.get(url, params=build | {"warm_revision": 3}).status_code == 204
     service.list_build_dialogue.assert_not_called()
@@ -497,5 +498,5 @@ def test_composer_warm_checks_current_pointer_without_returning_messages(client,
         response = client.client.get(url, params=build)
         assert response.status_code == 204 and not response.content
     service.list_build_dialogue.assert_called_once_with("world-one", cid)
-    service.list_turns.assert_called_once()
+    service.opening_context.assert_called_once()
     client.service.read_active_messages.assert_not_called()
