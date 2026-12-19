@@ -406,3 +406,9 @@ Unsettled jobs or unverifiable files block the affected World. Recheck
 file hashes under exclusive World admission before dispatch. Detached
 journals without draft files, candidate caches and provider history
 remain separate cleanup work.
+
+D4 · Candidate generation, revision and replay now recheck the committed
+draft and hold shared World admission through cache publication. A direct
+provider read can refill a missing file only while a current draft lists
+that candidate. Mismatched provider IDs cannot populate the cache.
+Shared file ownership still needs review before erasure.

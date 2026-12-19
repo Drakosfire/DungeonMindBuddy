@@ -11,6 +11,9 @@ from apps.live_control_server.integrations.dungeonmind_statblocks.config import 
 from apps.live_control_server.integrations.dungeonmind_statblocks.models import (
     GeneratedStatblockCandidateV1,
 )
+from apps.live_control_server.services.threat_draft_store import (
+    ThreatDraftStoreError, _draft_write, locked_threat_draft,
+)
 from live_store import load_json, write_json
 
 DEFAULT_CACHE_REL = "out/statblock_candidates"
@@ -55,7 +58,27 @@ def _payload_digest(candidate: GeneratedStatblockCandidateV1) -> str:
 def store_candidate_payload(
     root: Path,
     candidate: GeneratedStatblockCandidateV1,
+    *,
+    draft_id: str,
+    require_reference: bool = False,
 ) -> None:
+    """Recheck the draft after provider IO. A direct read needs a retained reference."""
+    try:
+        with locked_threat_draft(root, draft_id) as draft:
+            if require_reference:
+                receipt = candidate.generation_receipt
+                if receipt is None or not any(
+                    ref.candidate_id == candidate.candidate_id and ref.request_id == receipt.request_id
+                    for ref in draft.candidate_refs
+                ):
+                    raise CandidateCacheError("Candidate reference changed", status_code=409)
+            with _draft_write(root, draft):
+                _store_payload(root, candidate)
+    except ThreatDraftStoreError as exc:
+        raise CandidateCacheError(str(exc), status_code=exc.status_code) from exc
+
+
+def _store_payload(root: Path, candidate: GeneratedStatblockCandidateV1) -> None:
     path = _candidate_path(root, candidate.candidate_id)
     document = {
         "schema": CACHE_SCHEMA,
