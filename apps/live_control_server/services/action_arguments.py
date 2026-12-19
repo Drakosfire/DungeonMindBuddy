@@ -1,0 +1,118 @@
+"""One scoped, metered structured call for arguments after an action is selected."""
+import json
+from hashlib import sha256
+from time import perf_counter
+
+from application_state.agent_conversation.source_writer_output import strict_json
+from .build_jev_writer import MODEL
+
+
+async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate):
+    from generationengine import GenerationClient, TextRequest
+    from generationengine.text_dispatch import TextDispatchGate
+    from .plan_jev_writer import PlanWriterProvider
+
+    messages = [dict(role="user", content=json.dumps(state, ensure_ascii=False))]
+    admitted = None
+    call = None
+
+    async def authorize(prepared):
+        nonlocal admitted
+        expected = dict(
+            model=MODEL,
+            input=messages,
+            instructions=instructions,
+            max_output_tokens=1024,
+            tools=[],
+            stream=False,
+            service_tier="fast",
+            reasoning={"effort": effort},
+            text={"format": dict(type="json_schema", name=name, schema=schema, strict=True)},
+        )
+        if (
+            admitted is not None
+            or prepared.url != "https://api.openai.com/v1/responses"
+            or (prepared.provider, prepared.model, prepared.method, prepared.api_mode)
+            != ("openai", MODEL, "POST", "responses")
+            or prepared.body_size != len(prepared.body)
+            or sha256(prepared.body).hexdigest() != prepared.body_sha256
+            or strict_json(prepared.body.decode()) != expected
+        ):
+            return False
+        action.renew()
+        admitted = prepared
+        return True
+
+    async def record(event):
+        nonlocal call
+        if admitted is None or event.request != admitted:
+            return False
+        if event.outcome == "sending":
+            if call is not None:
+                return False
+            call = dict(
+                provider="openai",
+                requested_model=MODEL,
+                request_summary={"reasoning_effort": effort},
+                status="error",
+                runtime_api_request_id=f"generationengine:{admitted.attempt_id}",
+                usage=dict(status="unavailable"),
+            )
+            action.calls.append(call)
+        return True
+
+    provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record))
+    client = GenerationClient(text_providers={"openai": provider})
+    started = perf_counter()
+    try:
+        result = await client.generate_structured(
+            TextRequest(
+                provider="openai",
+                model=MODEL,
+                user_prompt=json.dumps(messages),
+                system_prompt=instructions,
+                temperature=None,
+                reasoning_effort=effort,
+                max_output_tokens=1024,
+                max_transport_retries=0,
+                max_conformance_retries=0,
+                json_schema=schema,
+                schema_name=name,
+            )
+        )
+        if call is None or provider.consume_completed_text(provider.actual_response, MODEL) != result.text:
+            raise ValueError("Unverified action interpretation")
+        obs = result.observation
+        elapsed = (perf_counter() - started) * 1000
+        call.update(
+            status="ok",
+            duration_ms=elapsed,
+            response_model=obs.response_model,
+            usage=dict(
+                status="reported" if obs.input_tokens is not None else "unavailable",
+                input_tokens=obs.input_tokens,
+                output_tokens=obs.output_tokens,
+            ),
+        )
+        answer = strict_json(result.text)
+        data, fields = validate(answer)
+        if action.observe:
+            action.observe(
+                dict(
+                    kind="provider_call",
+                    provider_attempt_id=admitted.attempt_id,
+                    provider="openai", **fields,
+                    model=MODEL,
+                    outcome="response_received",
+                    input_tokens=obs.input_tokens,
+                    output_tokens=obs.output_tokens,
+                    duration_ms=elapsed,
+                )
+            )
+        return data
+    finally:
+        if call is not None:
+            call.setdefault("duration_ms", (perf_counter() - started) * 1000)
+            if action.trace:
+                action.trace.capture_accounting(model_calls=action.calls)
+        await client.aclose()
