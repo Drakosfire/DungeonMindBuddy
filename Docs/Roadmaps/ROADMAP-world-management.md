@@ -80,7 +80,7 @@ were distinct on the dark drawer. No whole-World delete action ships here.
 D4 starts with the [isolated restore](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md).
 Track batch inventory, exact identity and dependency checks, writer exclusion,
 provider receipt recovery and local cleanup separately. Keep D5 execution
-behind those checks. D6 still needs authoritative retry reconciliation.
+behind those checks. See the D6 interruption recovery record below.
 
 The D4 hosted inventory uses the batch read from #7837. On explicit
 selection review, send up to 64 distinct IDs per POST to
@@ -105,3 +105,50 @@ unavailable results. Both were provisioning. Narrowing to one retained
 gold focus and selection, and no horizontal overflow. Clear preserved
 the active World. Include provisioning in the APP read only. A reserved
 native identity does not prove absence of data or authorize a purge.
+
+### D4 cleanup audit at APP 0260
+
+On disposable PostgreSQL 16, the application schemas have 115 base tables.
+61 have a direct `world_id`. Three additional hits are ingest views.
+54 tables lack that column. Nine foreign keys reference
+`workspace.managed_world`, with only the guest owner generation cascading.
+Dropping the catalog row alone would leave work behind.
+
+Recheck the boundaries below at each schema change. Table discovery is
+diagnostic only. Never generate deletion statements from column names.
+
+| Boundary | Required treatment |
+| --- | --- |
+| Catalog and access | Recheck exact subject, binding, native aliases, grants, guest releases, pointers and publication receipts. Protect shared content. Serialize final cleanup with Create. [#7846](https://github.com/Drakosfire/DungeonMindBuddy/pull/7846) permits detaching the creation key before removing admission. Three disposable tests covered delayed replay, revocation, name reuse and quota. APP 0260 has not shipped with inventory. |
+| Journal and retries | Preserve the private purge operation and the detached key. Preserve first-save UUID allocations so a late save cannot recreate a document. Leave policy, attempt history, migration state and unrelated sessions alone. |
+| Graph and files | Explorer operations use managed and native IDs. Resolve index bindings and in-flight operations separately. Identify media by actual references, never by account alone. Protect shared bytes and publications. Finish queued evidence erasure even after the conversation row disappears. |
+| Work and ingestion | Include archived work, revisions, drafts, page presentation, writer profiles and layout metadata. Trace ingestion runs, payloads, candidates and assessments to the source and document. Recheck support work queued by work-object deletion before recording completion. |
+| Agent and play | Follow conversation and turn children, recovery records, executions, Play manifests and edits. Command resolution, retries, recovery and execution events have mutation triggers. Play rejects even a zero-row DELETE on prepared receipts. Design narrowly authorized removal with ordinary immutability preserved. Never disable triggers globally. |
+| Combat and players | Link template versions and roster receipts through their owning objects. Resolve character and sheet copies, portraits, revisions and mechanics associations by exact scope. Protect records with unresolved or shared ownership. |
+
+Before dispatch, prove these dependencies have not changed and exclude
+ordinary writers. After native receipt verification, complete local work
+and verify file erasure before marking the operation clean. A provisioning
+reservation needs a serialized native decision even if it has no head.
+[Core #342](https://github.com/Drakosfire/DungeonMind/issues/342) tracks
+terminal proof when a confirmed operation cannot finish. Keep native
+activation held under [OverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+
+### D6 interruption recovery
+
+[#7840](https://github.com/Drakosfire/DungeonMindBuddy/pull/7840) shipped
+via [#7841](https://github.com/Drakosfire/DungeonMindBuddy/pull/7841).
+One automatic replay uses the same command and pointer after transport
+loss or 502/504. A subsequent denial or missing row leaves the command
+unconfirmed. Focused tests covered those faults and PG receipt replay.
+Signed-in production verification covered selection, hidden-row protection
+and clearing. No production fault injection was performed.
+
+### Provisioning follow-up
+
+[Serving #7848](https://github.com/Drakosfire/DungeonMindBuddy/pull/7848)
+passed nine focused PG checks on the serving schema and activated in
+[run 50532082696](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50532082696).
+After reload, signed-in review returned 21 of 21 summaries with no
+horizontal overflow. One provisioning World already held saved work.
+Clearing kept the current World. This verifies the read path only.
