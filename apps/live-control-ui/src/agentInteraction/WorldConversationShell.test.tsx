@@ -4,6 +4,7 @@ import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
+import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
@@ -507,14 +508,26 @@ it("isolates workspace drafts from route admission even for identical instance n
   expect(input()).toHaveValue("An unsent Prep thought.");
 });
 
-it("ignores unadmitted, foreign and mislabelled registrations",async()=>{
-  const view=render(fourth(atlas,false));
-  for(const binding of [{...atlas,account:"user:other"},{...atlas,world:"elsewhere"},
-    {...atlas,origin:{surface:"plan" as const,instance:"wrong"}}]) {
-    view.rerender(fourth(binding));
-    expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+it("keeps conversation when the workspace registration is pending, foreign or mislabelled",async()=>{
+  const reader={current:vi.fn(()=>true),read:vi.fn()};
+  const binding={...atlas,draftReader:reader};
+  const view=render(fourth(binding,false));
+  send("One");
+  await screen.findByText("Reply 1");
+  for(const invalid of [{...binding,account:"user:other"},{...binding,world:"elsewhere"},
+    {...binding,origin:{surface:"plan" as const,instance:"wrong"}}]) {
+    view.rerender(fourth(invalid));
+    const count=requests.length+1;
+    send("Follow up "+count,true);
+    await screen.findByText("Reply "+count);
   }
-  expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
+  for(const request of requests) {
+    expect(request.surface).toEqual({surface_id:"workspace",instance_id:"admission-combat"});
+    expect(request.origin_work).toBeUndefined();
+  }
+  expect(reader.current).not.toHaveBeenCalled();
+  expect(reader.read).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(4);
 });
 
 
@@ -971,16 +984,50 @@ it("does not move pending Build typing to an unrelated Prep admission",()=>{
   expect(input()).toHaveValue("Build thought.");
 });
 
-it("does not read conversation history on an unrelated first route",async()=>{
-  const view=render(<StrictMode><WorldWorkspaceLayout route="combat" pageAdmitted Conversation={RegisteredWorldConversation}>
-    <div>Combat</div>
-  </WorldWorkspaceLayout></StrictMode>);
-  await act(async()=>{});
-  expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
-  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
-  view.rerender(shell("play"));
-  send("Ready?");
+function page(route:AppRouteKey) {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    <div>Page without a document</div>
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+const routes = {
+  index:"workspace",graph:"workspace",surface:"workspace",ingest:"workspace",players:"workspace",
+  combat:"workspace",statblock:"workspace",build:"build",plan:"plan",play:"play",
+} as const satisfies Record<AppRouteKey,DiscussionRequest["surface"]["surface_id"]>;
+
+it.each(Object.entries(routes))("takes a first question on the managed %s route without a page adapter",async(route,surface)=>{
+  const view=render(page(route as AppRouteKey));
+  send("Which threats did I actually run last session?");
   await screen.findByText("Reply saved.");
+  expect(requests[0].surface.surface_id).toBe(surface);
+  expect(requests[0].origin_work).toBeUndefined();
+  expect(requests[0].primary_work).toBeNull();
+  view.rerender(page(route==="index"?"combat":"index"));
+  send("I meant the session before that.",true);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(requests[1].conversation_baseline.expected_active_conversation_id).toBe(thread);
+});
+
+it("keeps a reply in flight and separates unsent text on pages without adapters",async()=>{
+  const view=render(page("index"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Who actually took part?",true);
+  await screen.findByText("Reply 1");
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Home thought"}});
+  view.rerender(page("combat"));
+  expect(input()).toHaveValue("");
+  send("Which ones were only prepared?");
+  view.rerender(page("index"));
+  expect(input()).toHaveValue("Home thought");
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.instance_id)).toEqual(["admission-index","admission-combat"]);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 
 it.each(["build","plan","play"] as const)("preserves text entered before the admitted %s route publishes work",async route=>{
