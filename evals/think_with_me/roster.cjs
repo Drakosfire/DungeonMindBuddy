@@ -117,6 +117,9 @@ function checkCardLink(origin, world, firstPin, view, observation) {
   const target = new URL(link.href);
   assert.equal(target.origin, origin);
   assert.equal(target.pathname, '/combat');
+  assert.equal(target.hash, '');
+  assert.equal(target.username + target.password, '');
+  assert.deepEqual([...target.searchParams.keys()].sort(), ['encounter', 'world']);
   assert.deepEqual(target.searchParams.getAll('world'), [world]);
   assert.deepEqual(target.searchParams.getAll('encounter'), [encounter_id]);
 }

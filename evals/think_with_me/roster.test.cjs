@@ -76,7 +76,8 @@ test('counted link belongs to Adventure card tools before the GM opens Tracker',
   assert.throws(() => checkCardLink(origin, 'pool', {...pin, scene_id: 'scene:sibling'}, view, first));
   assert.throws(() => check({...first, url: first.url + '&documentId=other'}));
   const anchor = page.locator('section a');
-  for (const bad of [href + '&world=other', href + '&encounter=other',
+  for (const bad of [href + '&card=other', href + '#unrelated',
+    'https://user@example.org' + href, href + '&world=other', href + '&encounter=other',
     'https://other.example.org' + href, href.replace(ids.encounter_id, randomUUID())]) {
     await anchor.evaluate((a, url) => { a.href = url; }, bad);
     const observed = await observeCardLink(page);
