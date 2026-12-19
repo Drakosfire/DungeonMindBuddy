@@ -163,5 +163,8 @@ commit and excludes pending Worlds from support callbacks.
 
 APP 0265 filters claimed Worlds from the shared current document input and
 guards queue mutations, including late completion. PDF-only requests leave
-Page processing available. Publication writes outside this queue still need
-separate verification. Keep the provider and production holds above.
+Page processing available. #7861 guards the four dependent processing and
+publication journals. APP 0267 covers private statement proposals, which
+have no document foreign key. A rollback restores proposals and saved work
+together. These local guards do not cancel native work already dispatched.
+Keep the provider and production holds above.

@@ -79,6 +79,7 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
         """DELETE FROM content.page_presentation p USING content.work_revision r
            WHERE r.world_id=%s AND p.work_revision_id=r.work_revision_id""", (world,),
     )
+    conn.execute("DELETE FROM ingest.statement_proposal_operation WHERE world_id=%s", (world,))
     conn.execute("DELETE FROM content.connected_page_operation WHERE world_id=%s", (world,))
     # Heads reference revisions and revisions reference documents. Delete
     # both in one statement so the immediate NO ACTION constraints see the
@@ -91,6 +92,7 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
         """SELECT 1 FROM content.work_object WHERE world_id=%(world)s
            UNION ALL SELECT 1 FROM content.work_revision WHERE world_id=%(world)s
            UNION ALL SELECT 1 FROM content.connected_page_operation WHERE world_id=%(world)s
+           UNION ALL SELECT 1 FROM ingest.statement_proposal_operation WHERE world_id=%(world)s
            UNION ALL SELECT 1 FROM ingest.document_revision_work WHERE world_id=%(world)s LIMIT 1""",
         {"world": world},
     ).fetchone():
