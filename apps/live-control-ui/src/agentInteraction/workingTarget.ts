@@ -133,22 +133,22 @@ export function editorExcerpt(editor: Editor, title: string): Excerpt {
 
 // Once shared across sessions, this editor cannot establish who authored
 // the remaining text. A fresh editor starts a new ownership lifetime.
-export function useEditorAccount(editor:Editor | null) {
+export function useDraftAccount(source:object | null) {
   const auth = useHostedAuthStatus();
   const account = guestBuildActive() ? null : conversationAccount(auth.status, auth.subject);
-  const owners = useRef(new WeakMap<Editor,string|null>());
+  const owners = useRef(new WeakMap<object,string|null>());
   useLayoutEffect(() => {
-    if (!editor) return;
+    if (!source) return;
     const known = owners.current;
-    if (!known.has(editor)) known.set(editor,account);
-    else if (known.get(editor) !== account) known.set(editor,null);
-  }, [editor,account]);
-  return editor && owners.current.has(editor) && owners.current.get(editor) !== account ? null : account;
+    if (!known.has(source)) known.set(source,account);
+    else if (known.get(source) !== account) known.set(source,null);
+  }, [source,account]);
+  return source && owners.current.has(source) && owners.current.get(source) !== account ? null : account;
 }
 
 /** A retained registration cannot return a replacement editor after unmount. */
 export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
-  const account = useEditorAccount(copy.editor);
+  const account = useDraftAccount(copy.editor);
   const {editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty} = copy;
   const target = useMemo(() => workingTarget({
     editor, title, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,

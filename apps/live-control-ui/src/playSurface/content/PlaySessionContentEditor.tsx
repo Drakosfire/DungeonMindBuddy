@@ -2,7 +2,7 @@ import { useToolboxImages } from "../../media/useToolboxImages";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
-import { editorExcerpt, watchEditorExcerpt, useEditorAccount } from "../../agentInteraction/workingTarget";
+import { editorExcerpt, watchEditorExcerpt, useDraftAccount } from "../../agentInteraction/workingTarget";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -133,9 +133,16 @@ export function PlaySessionContentEditor({
   }, [bodyTarget, editEnabled]);
   const editing = activeBody === bodyTarget && bodyTarget !== null;
   // Never capture the full Run or invoke the edit bridge for a discussion.
-  const account = useEditorAccount(visualEditor);
+  // The Run controller outlives inline editors. Its recovery journal has no
+  // account identity, so only offer work after a clean baseline on this mount.
+  const [runDraft] = useState(() => ({}));
+  const account = useDraftAccount(runDraft);
+  const cleanBasis = useRef(!controller.hasUnsubmittedContent);
+  useEffect(() => {
+    if (!controller.hasUnsubmittedContent) cleanBasis.current = true;
+  }, [controller.hasUnsubmittedContent]);
   const sceneDraft = useMemo(() => {
-    if (!account || !editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
+    if (!account || !cleanBasis.current || !editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
         || !controller.hasUnsubmittedContent || controller.state.serializationIssues.length) return;
     return {account, worldId:content.world_id, runId:content.run_id, revision:runRevision ?? content.observed_run_revision, sceneId:displayedSceneId,
       watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(visualEditor,invalidate),

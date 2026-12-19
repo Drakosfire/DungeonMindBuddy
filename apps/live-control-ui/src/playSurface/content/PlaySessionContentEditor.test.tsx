@@ -205,6 +205,12 @@ describe("Inline Play card editor", () => {
     host.rerender(view(true));
     expect(registration.draftReader).toBeUndefined();
     expect(restored.read()).toBeNull();
+    fireEvent.keyDown(node!,{key:"Escape"});
+    await waitFor(() => expect(node).not.toBeInTheDocument());
+    await userEvent.click(screen.getByText("Read scene"));
+    const reopened = await screen.findByRole("textbox",{name:"Scene text"});
+    expect(reopened).toHaveTextContent("Other user's note.");
+    expect(registration.draftReader).toBeUndefined();
   });
 
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {
