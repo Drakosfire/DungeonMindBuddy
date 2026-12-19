@@ -1290,7 +1290,15 @@ def read_candidate(
         if found is None:
             return response
         draft, ref = found
-        if cached is None and response.candidate is not None:
+        if response.candidate is None:
+            return response
+        receipt = response.candidate.generation_receipt
+        if receipt is None or receipt.request_id != ref.request_id:
+            return ReadStatblockCandidateResponseV1(
+                candidate_id=candidate_id, status="unavailable", failure_category="integrity_failure",
+                failure_message="Candidate request mismatch",
+            )
+        if cached is None:
             try:
                 store_candidate_payload(root, response.candidate, draft_id=draft.draft_id, require_reference=True)
             except CandidateCacheError:

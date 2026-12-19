@@ -65,8 +65,13 @@ def store_candidate_payload(
     """Recheck the draft after provider IO. A direct read needs a retained reference."""
     try:
         with locked_threat_draft(root, draft_id) as draft:
-            if require_reference and not any(ref.candidate_id == candidate.candidate_id for ref in draft.candidate_refs):
-                raise CandidateCacheError("Candidate reference changed", status_code=409)
+            if require_reference:
+                receipt = candidate.generation_receipt
+                if receipt is None or not any(
+                    ref.candidate_id == candidate.candidate_id and ref.request_id == receipt.request_id
+                    for ref in draft.candidate_refs
+                ):
+                    raise CandidateCacheError("Candidate reference changed", status_code=409)
             with _draft_write(root, draft):
                 _store_payload(root, candidate)
     except ThreatDraftStoreError as exc:

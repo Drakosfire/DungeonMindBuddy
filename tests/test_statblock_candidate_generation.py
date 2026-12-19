@@ -3374,3 +3374,28 @@ def test_late_candidate_cache_requires_committed_draft(tmp_path):
         store_candidate_payload(tmp_path, candidate, draft_id=draft.draft_id)
     assert error.value.status_code == 404
     assert not candidate_cache_root(tmp_path).exists()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_candidate_refill_requires_matching_receipt(tmp_path, missing):
+    from apps.live_control_server.services.statblock_candidate_cache import _candidate_path
+
+    draft = _create_draft(tmp_path)
+    valid = _candidate_payload(candidate_id="cand_read1", request_id="req-real")
+    invalid = _candidate_payload(candidate_id="cand_read1", request_id="req-other")
+    if missing:
+        invalid = invalid.model_copy(update={"generation_receipt": None})
+    append_candidate_ref(
+        tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+        candidate_ref=ThreatDraftCandidateRefV1(
+            candidate_id=valid.candidate_id, generated_from_draft_version=draft.version,
+            request_id="req-real", created_at="2026-01-01T00:00:00Z",
+        ),
+    )
+    path = _candidate_path(tmp_path, valid.candidate_id)
+    with pytest.raises(CandidateCacheError, match="reference changed"):
+        store_candidate_payload(tmp_path, invalid, draft_id=draft.draft_id, require_reference=True)
+    result = read_candidate(tmp_path, candidate_id=valid.candidate_id, client=FakeClient(payload=invalid))
+    assert result.failure_category == "integrity_failure" and not path.exists()
+    result = read_candidate(tmp_path, candidate_id=valid.candidate_id, client=FakeClient(payload=valid))
+    assert result.candidate == valid and path.is_file()
