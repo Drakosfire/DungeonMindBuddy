@@ -1375,7 +1375,7 @@ $0.000243) and 5942/614 on gpt-6-luna. Adventure used 13423/408 on
 jev-1.14.0 (estimated $0.000564) and 10629/176 on gpt-6-luna. Writer
 pricing unavailable. Provider durations varied. These checks establish
 workflow behavior only. Retain the 20-repeat sample on #7696 for tail
-timings. The original single report has no recoverable server breakdown.
+timings. The later reconstruction below uses the durable context trace.
 
 ### Desktop Adventure acceptance check · #7731 · 2026-12-19
 
@@ -1659,7 +1659,7 @@ and 37.4%. This meets the numerical targets in this run. The median
 is only 12 ms inside the half-time threshold. Host load varied and
 this is not a guarantee for other scenes, requests or deployments.
 DOM observations precede paint. The original 7969 ms interval lacks
-a matching server receipt. The #7744 outlier above demonstrates a
+a matching container log. The #7744 outlier above demonstrates a
 mechanism for a similar delay without establishing its original cause.
 
 Measured server medians in ms, with nested spans kept separate:
@@ -1712,5 +1712,50 @@ cache splits unavailable. Build checks establish behavior only.
 
 The serving host retained only the current Buddy service container with
 Docker json-file logging. No matches for the four supplied browser receipt
-identifiers. Historical attribution remains limited to the browser timeline.
+identifiers. The durable context trace below survived container replacement.
 The reproduced slow turn and paired measurements above are separate evidence.
+
+### Original Adventure delay reconstructed from durable observations
+
+The four browser request identifiers belong to adjacent reads. The
+database preserved the turn independently of the missing container log.
+A read-only comparison found two turns for the supplied committed Plan
+and WorkRevision. Exactly one matched the primary revision, object revision,
+content digest, supporting scene identity, marker version and quoted answer
+status together. It had one attempt and 16 observations, capture complete.
+No content, private identifiers or provider payloads are reproduced here.
+
+Dispatch to terminal was 10941.1 ms. Acceptance to completion was 7902.5
+ms, leaving 3038.6 ms **combined** before acceptance and after completion.
+Context arrived 2971.8 ms before terminal. The writer path signals ready
+after routing and before writer authorization. The browser observes it
+after transport. Using the trace start timestamp and monotonic event
+offsets on this fresh attempt gives the following approximate accounting.
+
+| Work | ms |
+| --- | ---: |
+| Acceptance to capture start | 1364 |
+| Capture start to first controller authorization | 369 |
+| First authorization to first response observation | 732 |
+| First response to second authorization | 733 |
+| Second authorization to second response observation | 983 |
+| Second response to final controller accounting | 404 |
+| Before acceptance plus final accounting to browser readiness | 3383 |
+
+The rounded rows cover the 7969.3 ms dispatch-to-ready wait. The two
+response intervals include host work. Usage observations describe the
+same calls and must not be counted twice. The controller finished at
+3222 ms on the capture clock. Writer authorization followed at 4265 ms,
+first writer response at 6072 and validated answer at 6301. The writer
+response therefore came after the readiness signal.
+
+Completion was about 2273 ms after writer authorization. Of the 2972 ms
+from browser readiness to terminal, at most about 699 ms could follow
+completion assuming negligible clock drift and ordered delivery. Thus
+roughly 2340–3039 ms preceded acceptance, and roughly 344–1043 ms
+separated final controller accounting and observed readiness. These are
+bounds, not individual HTTP or SQL timings. No retained data separates
+the original ingress, storage and scheduling costs further. In particular,
+CPU pressure on a later reproduction cannot be attributed to this turn.
+The repeat benchmark used a different scene and one controller call,
+so it cannot establish the speedup of this exact two-call request.
