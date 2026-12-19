@@ -1555,3 +1555,9 @@ then occupied its old position. Hide both receipt shortcuts while Trace
 is open and loading the same receipt. Keep direct citation and page review
 actions when closed, defaults, keyboard controls and retry. Verify rendered geometry,
 first-click selection and retained browser timings after reload.
+
+On #7742 the strip measured 423 px during the fetch but only 325 px
+in the first native open frame, before React processed toggle. An
+immediate Diagnostics click still missed. Use the native open attribute
+to hide the adjacent shortcut immediately. Compare the first frame,
+loading and loaded positions and check the closed shortcut separately.
