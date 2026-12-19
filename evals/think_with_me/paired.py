@@ -46,9 +46,15 @@ def run_pair(channel, spec, pins, output, run_group):
     for index, groups in enumerate(BLOCKS):
         leader = ARMS[(ARMS.index(first) + index) % 2]
         for current in (leader, ARMS[1 - ARMS.index(leader)]):
-            if current == arm:
-                for group in groups:
+            for group in groups:
+                if current == arm:
+                    channel.sendall(f"start {arm} {group}".encode("ascii"))
+                    expect(f"ready {other} {group}")
                     run_group(group)
+                else:
+                    expect(f"start {other} {group}")
+                    channel.sendall(f"ready {arm} {group}".encode("ascii"))
+            if current == arm:
                 immutable_save(
                     output,
                     f"pair-{index}",

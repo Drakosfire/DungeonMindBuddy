@@ -103,15 +103,7 @@ class Worker:
             != Path(os.environ["DMB_BENCHMARK_NODE"]).resolve()
         ):
             raise ValueError("Scheduler and browser require the pinned Node")
-        self.spec["pins_check"] = dict(
-            revision=admission.git("rev-parse", "HEAD"),
-            plan=gate.digest(self.plan),
-            scheduler=gate.digest(admission.ROOT / "apps/pi-worker/dist/worker.mjs"),
-            node=gate.digest(os.environ["DMB_BENCHMARK_NODE"]),
-            chromium=gate.digest(os.environ["DMB_BENCHMARK_CHROMIUM"]),
-            catalog=gate.digest(gate.ROOT / "catalog.json"),
-            gate=gate.digest(gate.ROOT / "gate.py"),
-        )
+        self.spec["pins_check"] = self.current_pins(gate)
         if self.spec["pins"] != self.spec["pins_check"]:
             raise ValueError("Unpinned runner or research checkout")
         immutable_save(self.output, "recipe", self.spec)
@@ -198,13 +190,21 @@ class Worker:
         immutable_save(directory, "clone", clone)
         return stack, session, directory
 
+    def current_pins(self, gate):
+        return dict(
+            revision=admission.git("rev-parse", "HEAD"),
+            plan=gate.digest(self.plan),
+            scheduler=gate.digest(admission.ROOT / "apps/pi-worker/dist/worker.mjs"),
+            node=gate.digest(os.environ["DMB_BENCHMARK_NODE"]),
+            chromium=gate.digest(os.environ["DMB_BENCHMARK_CHROMIUM"]),
+            catalog=gate.digest(gate.ROOT / "catalog.json"),
+            gate=gate.digest(gate.ROOT / "gate.py"),
+        )
+
     def check_after_wait(self, gate, verified):
-        pins = self.spec["pins"]
         if (
-            gate.digest(self.plan) != pins["plan"]
-            or gate.digest(gate.ROOT / "catalog.json") != pins["catalog"]
-            or gate.digest(gate.ROOT / "gate.py") != pins["gate"]
-            or admission.git("rev-parse", "HEAD") != pins["revision"]
+            self.current_pins(gate) != self.spec["pins"]
+            or gate.digest(admission.EVIDENCE) != verified["plan"]["evidence_sha256"]
             or admission.inspect(gate) != (verified["actual"], verified["frozen"])
         ):
             raise ValueError("Paired worker inputs changed while waiting")

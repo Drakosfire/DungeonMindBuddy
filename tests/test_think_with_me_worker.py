@@ -477,7 +477,7 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("first", ["control", "candidate"])
-@pytest.mark.parametrize("failure", [None, "mismatch", "interrupt"])
+@pytest.mark.parametrize("failure", [None, "mismatch", "interrupt", "disconnect"])
 def test_counterbalanced_worker_blocks(tmp_path, first, failure):
     from concurrent.futures import ThreadPoolExecutor
     import socket
@@ -491,6 +491,8 @@ def test_counterbalanced_worker_blocks(tmp_path, first, failure):
 
             def record(index):
                 order.append((arm, index))
+                if failure == "disconnect" and index == 0:
+                    (b if channel is a else a).shutdown(socket.SHUT_RDWR)
                 if failure == "interrupt" and index == 1:
                     raise RuntimeError("capture stopped")
 
@@ -515,6 +517,8 @@ def test_counterbalanced_worker_blocks(tmp_path, first, failure):
     second = "candidate" if first == "control" else "control"
     if failure == "mismatch":
         assert order == []
+    elif failure == "disconnect":
+        assert order == [(first, 0)]
     elif failure:
         assert order == [(first, 0), (first, 1)]
         assert not list(tmp_path.glob("*/pair-*.json"))
@@ -532,19 +536,43 @@ def test_pair_rechecks_inputs_after_waiting(tmp_path, monkeypatch):
     from evals.think_with_me.worker import Worker
 
     gate = SimpleNamespace(
-        ROOT=tmp_path, digest=lambda p: sha256(p.read_bytes()).hexdigest()
+        ROOT=tmp_path, digest=lambda p: sha256((tmp_path / p).read_bytes()).hexdigest()
     )
     worker = Worker(tmp_path / "plan.json", None, tmp_path, None)
-    pins = {"revision": "base"}
-    for name in ("plan.json", "catalog.json", "gate.py"):
-        path = tmp_path / name
-        path.write_text(name)
-        pins[path.stem] = gate.digest(path)
-    worker.spec = {"pins": pins}
+    scheduler = tmp_path / "apps/pi-worker/dist/worker.mjs"
+    scheduler.parent.mkdir(parents=True)
+    for name in (
+        "plan.json",
+        "catalog.json",
+        "gate.py",
+        "node",
+        "chromium",
+        "evidence",
+        scheduler,
+    ):
+        (tmp_path / name).write_text(str(name))
+    monkeypatch.setattr(admission, "ROOT", tmp_path)
+    monkeypatch.setattr(admission, "EVIDENCE", tmp_path / "evidence")
+    monkeypatch.setenv("DMB_BENCHMARK_NODE", str(tmp_path / "node"))
+    monkeypatch.setenv("DMB_BENCHMARK_CHROMIUM", str(tmp_path / "chromium"))
     monkeypatch.setattr(admission, "git", lambda *args: "base")
     monkeypatch.setattr(admission, "inspect", lambda gate: ("runtime", "inputs"))
-    verified = dict(actual="runtime", frozen="inputs")
+    worker.spec = {"pins": worker.current_pins(gate)}
+    verified = dict(
+        actual="runtime",
+        frozen="inputs",
+        plan=dict(evidence_sha256=gate.digest(admission.EVIDENCE)),
+    )
     worker.check_after_wait(gate, verified)
-    worker.plan.write_text("changed")
-    with pytest.raises(ValueError, match="inputs changed"):
-        worker.check_after_wait(gate, verified)
+    for path in (
+        worker.plan,
+        scheduler,
+        admission.EVIDENCE,
+        tmp_path / "node",
+        tmp_path / "chromium",
+    ):
+        original = path.read_bytes()
+        path.write_text("changed")
+        with pytest.raises(ValueError, match="inputs changed"):
+            worker.check_after_wait(gate, verified)
+        path.write_bytes(original)
