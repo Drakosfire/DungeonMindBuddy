@@ -167,6 +167,46 @@ export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discu
   }, [registry?.registerSceneEditor, registry?.unregisterSceneEditor, bridge, discussion]);
 }
 
+const positiveRevision = (n:number) => Number.isSafeInteger(n) && n>0;
+const savedId = (id:string) => typeof id==="string" && id.length>0 && id.length<=128 && id.trim()===id;
+const digest = (value:string) => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
+const marker = (id:string,kind:string) => typeof id==="string" && id.startsWith(kind+":")
+  && /^(beat|scene|choice|option):[a-z0-9][a-z0-9._-]{0,127}$/.test(id);
+
+/** Copy admitted coordinates only. Resolving the document belongs to a later, authorized read. */
+function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|null,
+    plan?:WorldPlanAgentConversationProps, play?:AdmittedWorldPlayConversationContext|null):Origin["saved"] {
+  if (build?.worldId===world && savedId(build.documentId) && positiveRevision(build.revision) && digest(build.contentSha256)) {
+    return {work:{kind:"build",object_id:build.documentId,expected_revision:build.revision,
+      expected_content_sha256:build.contentSha256}};
+  }
+  const pin=plan?.snapshotPin;
+  if (pin && plan?.worldId===world && pin.worldId===world && pin.documentId===plan.documentId
+      && savedId(pin.documentId) && pin.objectRevision===plan.revision && positiveRevision(pin.objectRevision)
+      && positiveRevision(pin.revisionN) && digest(pin.contentSha256)) {
+    const target=plan.playableTarget;
+    const basis=plan.playableTargetBasis;
+    if (target && (plan.playableTargetStale || basis?.revision!==pin.objectRevision
+        || basis.contentSha256!==pin.contentSha256 || !marker(target.id,target.kind))) return;
+    return {work:{kind:"plan",object_id:pin.documentId,expected_revision:pin.objectRevision,
+        expected_revision_n:pin.revisionN,expected_content_sha256:pin.contentSha256},
+      ...(target && {playable_target:{schema:"dmb_plan_playable_target_v1",kind:target.kind,id:target.id}})};
+  }
+  const edition=play?.contentBasis;
+  if (play?.worldId===world && edition && savedId(play.runId) && positiveRevision(play.runRevision)
+      && play.beatId && marker(play.beatId,"beat") && (play.sceneId===null || marker(play.sceneId,"scene"))
+      && (play.inspectedSceneId===undefined || marker(play.inspectedSceneId,"scene"))
+      && digest(edition.content_sha256) && (edition.edition_revision===0 ? edition.edition_revision_id===null :
+        positiveRevision(edition.edition_revision) && typeof edition.edition_revision_id==="string"
+        && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(edition.edition_revision_id))) {
+    return {work:{kind:"run",object_id:play.runId,expected_revision:play.runRevision,
+        play_content_basis:{edition_revision:edition.edition_revision,edition_revision_id:edition.edition_revision_id,
+          content_sha256:edition.content_sha256}},
+      play_target:{beat_id:play.beatId,scene_id:play.sceneId,marker_grammar_version:"v2",
+        ...(play.inspectedSceneId && {inspected_scene_id:play.inspectedSceneId})}};
+  }
+}
+
 /** The composer binds a capability, never a snapshot, to the queued message. */
 export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace"> | WorkspaceBinding, account:string, world:string, admissionDraftKey?:string):WorkspaceBinding {
   const surface = typeof binding === "string" ? binding : binding.origin.surface;
@@ -227,7 +267,12 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
     : play?.parentPlanId ? "plan:" + play.parentPlanId : "play:" + (play?.runId ?? "unadmitted");
   const identity = build?.savedSource?.documentId ?? build?.localDraftKey
     ?? plan?.documentId ?? plan?.localPlanDraftKey ?? plan?.surfaceInstanceId ?? play?.runId;
-  return {account,world,origin,draftReader,draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
+  let saved:Origin["saved"];
+  try {
+    saved=savedOrigin(world,build?.savedSource,plan,registry?.play?.unavailableReason ? undefined : play);
+  } catch { /* An unavailable registration cannot veto the message. */ }
+  return {account,world,origin:saved ? {...origin,saved} : origin,draftReader,
+    draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
 }
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */

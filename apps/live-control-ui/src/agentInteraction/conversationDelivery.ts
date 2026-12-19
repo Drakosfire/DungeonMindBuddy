@@ -20,6 +20,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     schema:"dmb_agent_turn_request_v1", turn_id:message.key, client_thread_id:message.key,
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
+    ...(message.origin.saved && {origin_work:message.origin.saved}),
     primary_work:null, client_work_state:"none", message:message.text,
     graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
       focus:{kind:"none", campaign_id:null, session_id:null}},

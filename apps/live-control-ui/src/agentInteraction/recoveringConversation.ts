@@ -31,7 +31,7 @@ export function createRecoveringConversation(account:string, world:string, curre
     const record: Pending = {lookup:{account,world,message:delivery.message,baseline:delivery.baseline}};
     pending.set(key,record);
     try {
-      const bytes = JSON.stringify({origin,conversation:delivery.baseline.expected_active_conversation_id,
+      const bytes = JSON.stringify({origin:{surface:origin.surface,instance:origin.instance},conversation:delivery.baseline.expected_active_conversation_id,
         revision:delivery.baseline.expected_pointer_revision});
       saveConversationRequest(localStorage,prefix+key,bytes);
       record.bytes = bytes;

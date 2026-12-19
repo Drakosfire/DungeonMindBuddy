@@ -1,6 +1,6 @@
 import {composerDraftStorageKey} from "./conversationComposerDrafts";
 import {registerWorkspace} from "./WorldConversationSession";
-import {StrictMode} from "react";
+import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
@@ -717,6 +717,77 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   send("What happens next?",true);
   await screen.findByText("Reply 2");
   expect(requests).toHaveLength(2);
+});
+
+function SavedBuild({revision}:{revision:number}) {
+  const worldId=scope.world;
+  const source=useMemo(()=>({worldId,documentId:"bridge",revision,contentSha256:"a".repeat(64),
+    surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,revision]);
+  usePublishWorldBuildConversation(source);
+  return null;
+}
+
+function SavedRun() {
+  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",
+    sceneId:"scene:one",inspectedSceneId:"scene:two",surfaceInstanceId:"private-run",
+    contentBasis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}});
+  return null;
+}
+
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
+  const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
+    revisionN:4,contentSha256:"b".repeat(64)};
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    {route==="build" ? <SavedBuild revision={revision}/> : route==="play" ? <SavedRun/> :
+      <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+        documentId="crossing" revision={revision} snapshotPin={pin} surfaceInstanceId="private-plan"
+        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale}
+        playableTargetBasis={{revision,contentSha256:pin.contentSha256}}
+        editBridge={null} draftGeneration={1} selectionGeneration={0}
+        savedDirty pageReady={false} saveInFlight/>}
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+it("pins saved origins at Send across queued workspace and revision changes without reading content",async()=>{
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const view=render(savedView("build"));
+  send("A house crosses the marsh.");
+  await screen.findByText("Reply 1");
+  const recovery=Object.keys(localStorage).find(k=>k.startsWith("buddy.discussion.v1:"))!;
+  expect(JSON.parse(localStorage.getItem(recovery)!).origin).toEqual({surface:"build",instance:requests[0].surface.instance_id});
+  view.rerender(savedView("plan",8));
+  send("It walks on stilts.",true);
+  view.rerender(savedView("play"));
+  send("Who is watching from here?");
+  view.rerender(savedView("build",7));
+  send("Bring them home.");
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await screen.findByText("Reply 4");
+  const build={kind:"build",object_id:"bridge",expected_revision:3,expected_content_sha256:"a".repeat(64)};
+  expect(requests.map(r=>r.origin_work)).toEqual([
+    {work:build},
+    {work:{kind:"plan",object_id:"crossing",expected_revision:8,expected_revision_n:4,expected_content_sha256:"b".repeat(64)},
+      playable_target:{schema:"dmb_plan_playable_target_v1",kind:"scene",id:"scene:bell"}},
+    {work:{kind:"run",object_id:"journey",expected_revision:6,
+      play_content_basis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}},
+      play_target:{beat_id:"beat:dawn",scene_id:"scene:one",inspected_scene_id:"scene:two",marker_grammar_version:"v2"}},
+    {work:{...build,expected_revision:7}},
+  ]);
+  expect(requests.every(r=>r.primary_work===null && r.client_work_state==="none")).toBe(true);
+  expect(JSON.stringify(requests)).not.toContain("Private page");
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("keeps talking without an invalid saved basis or a stale card",async()=>{
+  const view=render(savedView("plan",3,true));
+  send("Imagine a festival.");
+  await screen.findByText("Reply 1");
+  view.rerender(savedView("build",0));
+  send("What happens next?");
+  await screen.findByText("Reply 2");
+  expect(requests.map(r=>r.origin_work)).toEqual([undefined,undefined]);
 });
 
 it("uses one World owner across Build, pending navigation, locked Prep, Run and reload",async()=>{

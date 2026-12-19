@@ -6,7 +6,11 @@ export class QuestionUnavailable extends Error {
 }
 type Baseline = WorldConversationSubmission["conversation_baseline"];
 export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" | "expected_pointer_revision">>;
-export type Origin = Readonly<{surface: import("../api/types").DiscussionSurface; instance: string}>;
+export type Origin = Readonly<{
+  surface: import("../api/types").DiscussionSurface;
+  instance: string;
+  saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
+}>;
 export type Message = Readonly<{
   key: string;
   text: string;
