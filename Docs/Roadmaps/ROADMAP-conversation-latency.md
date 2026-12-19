@@ -1442,3 +1442,15 @@ writer to use the shortest sufficient offered scene excerpt once. Preserve
 draft-only requests and keep Rules, Build, Play and World profiles unchanged.
 Check actual SDK instructions, saved citations, duplication, generation and
 delivery timing. Do not infer support for paraphrases or rewrite quotations.
+
+### Separate Jev connection setup from provider wait
+
+On #7735 all five Adventure answers cited the scene once. Browser
+preparation cleared at 651/544/512/511/563 ms. Context arrived at
+1247/814/816/783/861 ms. All five writer results used 52 tokens.
+The four warm Jev calls took 362/368/355/384 ms through SDK return.
+Before introducing a long-lived transport, measure the share through
+TCP connection, TLS and body upload separately from waiting for headers
+and finishing the response. Share the existing writer hook. Preserve
+any previous observer and retain only offsets on admitted attempts in
+private logs. Check interrupts, vetoes, hook cleanup and live timings.

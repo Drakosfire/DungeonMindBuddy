@@ -52,6 +52,9 @@ def test_shared_jev_transport_joins_actual_wire_and_response_to_the_admitted_att
             assert attempt_id not in repr(request.extensions)
             assert attempt_id not in str(request.headers)
             assert attempt_id.encode() not in request.content
+            for event in ("connection.connect_tcp.complete", "connection.start_tls.complete",
+                          "http2.send_request_body.complete"):
+                await request.extensions["trace"](event, {"headers": "private-sentinel"})
             if case == 'transport_timeout':
                 raise httpx2.ReadTimeout('synthetic wire timeout', request=request)
             return httpx2.Response(200, request=request, stream=Body(),
@@ -104,6 +107,8 @@ def test_shared_jev_transport_joins_actual_wire_and_response_to_the_admitted_att
         'transport_timeout': ['dispatch', 'transport_interrupted'],
         'body_timeout': ['dispatch', 'response_headers', 'response_acknowledged', 'response_body_interrupted'],
     }[case]
+    assert all("trace" not in request.extensions for request in wire_requests)
+    expected[1:1] = ["tcp_connected", "tls_ready", "body_sent"]
     for row in transports:
         offsets = [row[f'{milestone}_offset_ms'] for milestone in expected]
         assert len(row) == len(offsets) + 1

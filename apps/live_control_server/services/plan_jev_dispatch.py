@@ -98,7 +98,12 @@ class _ObservedJevTransport(httpx2.AsyncBaseTransport):
             self.on_dispatch()
         self.observe(attempt_id, "dispatch")
         try:
-            response = await self.transport.handle_async_request(request)
+            if self.trace is not None and attempt_id is not None:
+                from .agent_turn_trace import send_with_wire_timing
+                response = await send_with_wire_timing(
+                    self.transport, request, lambda mark: self.observe(attempt_id, mark))
+            else:
+                response = await self.transport.handle_async_request(request)
         except BaseException:
             self.observe(attempt_id, "transport_interrupted")
             raise
