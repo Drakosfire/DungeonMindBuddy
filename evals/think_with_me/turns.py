@@ -53,7 +53,7 @@ def settled_history(client, route, dest, world):
         matches = workflow._request_turns(history, request, world, browser_plan=True)
         if matches and (
             len(matches) != 1
-            or matches[0]["lifecycle_status"] not in {"accepted", "running"}
+            or matches[0]["lifecycle_status"] not in {"accepted", "running", "checking"}
         ):
             return history
         sleep(0.5)
