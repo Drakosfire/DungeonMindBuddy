@@ -1859,3 +1859,21 @@ authorization with the prompt and grant trace append under the existing
 turn transaction and lock. Preserve independent SDK entry and outcomes.
 Force a failure after trace write and verify neither record commits and
 no inference runs. Check production trace on reload and timing separately.
+
+### Warm a retained composer without a focus transition
+
+On #7756 both signed-in Adventure answers cited both facts once. The
+first took two routing decisions and the repeat took one. The combined
+grant and prompt committed once in 50/27 ms. Cleared 1135/525 ms, ready
+2346/857, usable 4236/2353 and saved 4620/2669. Timing and provider
+observations survived reload. Jev 1.14.0 and gpt-6-luna matched with
+21487 input and 522 output tokens total. Cost and cache split unavailable.
+
+The retained tab already had keyboard focus after worker replacement.
+First history took 450 ms with 392 decoding, repeat 44 with 5 decoding.
+The first warmup completed only after reply. On the first change from
+empty in Adventure and Build, reuse the focus hint and two-minute limit.
+Check one zero-body hint during typing, unchanged text, no extra reads
+on continued typing, independent Send and fresh history. A rapid paste
+and Send may still run cold. Do not infer fresh worker savings from a
+worker primed by a normal page load.

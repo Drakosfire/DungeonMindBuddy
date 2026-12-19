@@ -7472,6 +7472,14 @@ export function WorldPlanAgentConversation({
   const composerBusy = availability.blocked !== null;
   const sendDisabled = !availability.sendReady || !composerMessage.trim();
   const evidenceDisabled = !!continuationOfActionId || !workspaceAvailability.questionReady || !composerMessage.trim();
+  function warmComposerHistory() {
+    if (visible && !guestBuildActive() && verifiedWorldId === worldId
+        && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
+        && !activityBusy && !historyLoading && !historyError && !historyReadBusy.current) {
+      warmIdleConversation(messagePage, lastHistoryRead.current, isBuild ? "build" : "adventure");
+    }
+  }
+
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -8909,17 +8917,13 @@ export function WorldPlanAgentConversation({
         <label className="sr-only" htmlFor="world-plan-agent-message">Message DungeonBuddy</label>
         <textarea
           id="world-plan-agent-message"
-          onFocus={() => {
-            if (visible && !guestBuildActive() && verifiedWorldId === worldId
-                && messagePage && messagePage.world_id === verifiedWorldId && latestMessage?.status === "completed"
-                && !activityBusy && !historyLoading && !historyError && !historyReadBusy.current) {
-              warmIdleConversation(messagePage, lastHistoryRead.current, isBuild ? "build" : "adventure");
-            }
-          }}
+          onFocus={warmComposerHistory}
           data-guided-control={visible && agent.paneState.isOpen ? "memory" : undefined}
           rows={1}
           value={composerMessage}
           onChange={(event) => {
+            // An idle tab can keep focus across a worker replacement.
+            if (!composerMessage && event.currentTarget.value && (isBuild || !isReadOnly)) warmComposerHistory();
             composerEditGenerationRef.current += 1;
             setComposerMessage(event.currentTarget.value);
             setComposerIntentCorrection(null);

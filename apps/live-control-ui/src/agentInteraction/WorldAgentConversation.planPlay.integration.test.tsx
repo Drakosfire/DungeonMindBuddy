@@ -1222,6 +1222,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     } else {
       expect(warmIdleConversation).not.toHaveBeenCalled();
     }
+    vi.mocked(warmIdleConversation).mockClear();
+    const input = screen.getByRole("textbox", {name:"Message DungeonBuddy"});
+    fireEvent.change(input, {target: {value: "W"}});
+    fireEvent.change(input, {target: {value: "What"}});
+    expect(warmIdleConversation).toHaveBeenCalledTimes(mode === "plan" || mode === "build" ? 1 : 0);
+    expect(input).toHaveValue("What");
   });
 
   it("hands keyboard focus between the Play launcher and its mounted dock", async () => {
