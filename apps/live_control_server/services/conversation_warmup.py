@@ -17,6 +17,7 @@ _MODULES = (
     # Hosted startup loads Build. Plan and Play are also imported before selection.
     "apps.live_control_server.services.plan_jev_harness",
     "apps.live_control_server.services.play_jev_harness",
+    "apps.live_control_server.services.conversation_graph_write",
 )
 _lock = Lock()
 _log = logging.getLogger("uvicorn.error")

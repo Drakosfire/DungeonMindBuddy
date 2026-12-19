@@ -1058,3 +1058,27 @@ single idle slot. No model call, user input, new turn, or readiness wait.
 A competing send can proceed cold. Failure must leave normal cold startup
 available. Verify production probe timing and the first actual mutation
 cost separately from repeated turns and end-to-end delivery.
+
+### Load shared command routing before first Send
+
+On #7700 the read-only probe completed in 311 ms before any admission.
+Acceptance mutations took 39/27/18/19/17 ms versus 207 ms on the prior
+first turn. Five signed-in Adventure sends cleared preparation at
+1057/815/573/518/524 ms, reached context at 1535/1193/808/792/779,
+usable at 2898/2367/1600/1784/1500 and saved at 3233/3084/1918/2085/1817.
+All traces opened with both facts cited. Five calls per model used the
+same per-turn counts as #7695. Price unavailable.
+
+Trace offsets place 360 ms between owner resolution and reconciliation
+on first use versus about 1 ms on repeats. This includes lazy conversation
+routing imports, command detection and intent construction. A local
+process after normal imports measured 5.3 ms to load routing and 0.09 ms
+to classify the disposable question. These do not explain the full
+production gap. Include the shared routing module in the existing hosted
+warmup and skip the Build-only lore import outside governed Build.
+Check the production import log and exact phase gap before attribution.
+
+The older test_turn_service_plan_harness_delivers_and_replays_without_another_call
+fixture fails before dispatch on unchanged main and this branch because
+it submits a retired Plan contract. Use the current shared guidance
+admission and replay fixture. Keep the retired contract closed.
