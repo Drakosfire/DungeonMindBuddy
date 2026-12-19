@@ -1274,3 +1274,19 @@ each time. Lazily retain one independent connection until turn exit. Never
 reuse a grant or snapshot. Keep nested reads independent when both sessions
 are busy. Verify peer revocation and transfer under repeatable read, target
 isolation, rollback and cleanup. Compare production counts and latency.
+
+### Reuse the worker session for opening intent and Rules
+
+On #7727 three signed-in sends each opened nine measured connections,
+down from 21. All cited the correct revision. Controller storage took
+94/160/214 ms and catalog plus page read 73/61/62. Preparation cleared at
+1870/1521/1559 ms, context arrived at 2494/2045/2090, usable at
+4304/3970/3137 and saved at 5486/5088/4436. Jev 1.14.0 used 5842 input
+and 708 output tokens ($0.000246 estimate), gpt-6-luna 5975 input
+including 3819 cached and 740 output (price unavailable).
+
+Recording opening intent took 57/68/48 ms and opening Rules took 58/45/49.
+Each opened two connections. Use the worker append transaction for each
+with separate commits and live schema checks. Test lost acknowledgment
+and reopening the exact Rules scope. Compare both spans, connection counts,
+visible preparation and full reply delivery.
