@@ -282,3 +282,16 @@ local transaction. A rollback preserves both. Reject mismatched receipts,
 missing acknowledgements, unfinished uploads and residual images. Remove
 local depiction and map links without deleting account-owned assets.
 Provider dispatch and lost-response recovery remain to be connected.
+
+### D4 · Public image recovery
+
+After native receipt verification and before setting the local cleanup
+marker, call `erase_world_images` with the authenticated owner and original
+operation. False means retry that operation. A per-World session lock
+excludes duplicate drains. Reauthorize on each image, release shared
+catalog locks before network I/O, verify the provider object and commit
+each acknowledgement separately. A failed object does not starve later
+objects. Recovery checks for the exact provider missing-object response
+after a lost acknowledgement. The disposable integration checks use
+PostgreSQL and a simulated Cloudflare transport. Coordinator wiring and
+live verification remain open.
