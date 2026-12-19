@@ -102,3 +102,7 @@ The [#7793 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) re
 ### C3 · Repeated detail in a question
 
 The [#7806 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) reproduced a Plan delivery failure on `f7b62c9fd8b`. With one validated authored excerpt and no collaboration, a single repeated literal can retain the declared missing-detail notice without quoting an ambiguous span. The same response must replay. Invalid or absent literals remain subject to the existing validation.
+
+### C3 · Requested draft at writer admission
+
+Only an admitted World retrieval selection can request a read from the original instance. The test host supplies a bounded, untrusted excerpt or an unavailable result. Writer authorization retains that result for interrupted handoff. The opening request, saved reply and local recovery keys receive no copy of the snapshot. Read failure, malformed input and edit instructions in the read envelope preserve discussion without acquiring write authority. See test_world_draft_opening for the three origin surfaces. Browser registration and transport remain pending.

@@ -342,12 +342,23 @@ class BuildPendingExecutionPolicyV1(Strict):
         return self
 
 
+def requested_draft_origin(execution):
+    if execution.policy.action.surface_id == "world":
+        for event in execution.events:
+            if isinstance(event, NativeRetrievalSelectedV1) and event.draft_origin:
+                return event.draft_origin
+    return None
+
+
 class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     """One native producing frame and exact read set for every new surface.
 
     When recorded, its response_sha256 commits the selected assistant text UTF8,
     not the enclosing SDK HTTP response object.
     """
+    # Rebuild an admitted, unstarted request without consulting a changed editor.
+    discussion_draft: t.WorkingText | Literal["unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     prior_empty_wording: str | None = Field(default=None, max_length=512, exclude_if=lambda value: value is None)
     kind: Literal["native_writer_authorized_v1"] = "native_writer_authorized_v1"
     frame_sha256: Digest
@@ -362,6 +373,8 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
 
     @model_validator(mode="after")
     def exact_read_ids(self):
+        if isinstance(self.discussion_draft, t.WorkingText) and self.discussion_draft.requested_change:
+            raise ValueError("A discussion read cannot request an edit")
         if self.native_read_event_ids != tuple(sorted(set(self.native_read_event_ids), key=str)):
             raise ValueError("Native writer read IDs must be sorted and unique")
         return self
@@ -874,6 +887,8 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 t.RelatedPagesSelection, t.RelatedPageRead) and any(
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
+        if type(event) in NATIVE_WRITER_TYPES and event.discussion_draft is not None:
+            raise ValueError("Build writer cannot carry a World discussion draft")
         if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
             from .revision_output import producing_writer
             if producing_writer(execution) != event:
@@ -1181,6 +1196,9 @@ class SurfaceNativeExecutionV1(Strict):
                 if type(event) in NATIVE_WRITER_TYPES:
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
+                    prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    if bool(requested_draft_origin(prefix)) != (event.discussion_draft is not None):
+                        raise ValueError("Discussion draft must match the preceding World draft choice")
                     writer_role = roles.writer
                     if identity != writer_role.identity():
                         raise ValueError("Shared native inclusion belongs only to its exact writer role")
