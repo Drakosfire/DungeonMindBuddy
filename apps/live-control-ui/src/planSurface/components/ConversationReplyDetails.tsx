@@ -143,15 +143,18 @@ export function TraceFold({ children }: { children: ReactNode }) {
 }
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
-export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
+export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
   id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
-  load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
+  load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
 }) {
   // Send retires observations several times. Wait for settlement unless
   // the reader explicitly asks to inspect this reply during the request.
   const [inspectDuringSend, setInspectDuringSend] = useState(false);
+  const previousOpen = useRef(open);
   useLayoutEffect(() => {
     if (!sending || !open) setInspectDuringSend(false);
+    else if (!previousOpen.current) setInspectDuringSend(true);
+    previousOpen.current = open;
   }, [sending, open]);
   const details = useRef<HTMLDetailsElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
@@ -187,6 +190,11 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   }, [open, loaded, id]);
 
   const [tab, setTab] = useState<TraceTab>(initialTab);
+  function selectTab(next: TraceTab) {
+    if (sending) setInspectDuringSend(true);
+    setTab(next);
+    onTabChange?.(next);
+  }
   const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
   const tabId = useId();
   const [busy, setBusy] = useState(false);
@@ -217,7 +225,6 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {!open && error && <p role="alert">{error}</p>}
     <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
-      if (next && sending) setInspectDuringSend(true);
       onOpenChange(next);
       if (next && !loaded && !busy && !error) inspect();
     }}>
@@ -226,15 +233,14 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
-        tabIndex={tab === key ? 0 : -1} onClick={() => { if (sending) setInspectDuringSend(true); setTab(key); }}
+        tabIndex={tab === key ? 0 : -1} onClick={() => selectTab(key)}
         onKeyDown={event => {
           const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
             : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
               : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
           if (next >= 0) {
             event.preventDefault();
-            if (sending) setInspectDuringSend(true);
-            setTab(tabs[next][0]);
+            selectTab(tabs[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }
         }}>{label}</button>)}

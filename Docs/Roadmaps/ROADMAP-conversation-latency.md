@@ -1614,3 +1614,20 @@ settlement. Keep all invalidations. Wait for conversation settlement
 before automatically replacing a visible terminal observation. Preserve
 explicit opens, tab selection and running-turn polling. Compare twenty
 sends with the same six expanded traces and check reload and replay.
+
+### Preserve trace selection when the previous reply remounts
+
+On #7746 the same twenty sends made 74 trace requests for 21 turns.
+Median/p95/max ms from Send were 617/791/1065 to preparation cleared,
+895/1397/1429 to context, 1786/2452/2618 to usable, 2099/2827/2946
+to saved. All cited both facts once. Combined 162870 input and 3760
+output tokens, cost unknown. No overall delivery gain established.
+
+A separate production Send changed the previous reply from Diagnostics
+to Evidence immediately. React remounts the previous streamed row when
+its temporary key retires. Restoring native open also emits toggle, which
+was treated as a deliberate inspection. Remember only the selected tab
+with the open World and turn. Infer inspection from a closed to open
+transition or explicit tab choice. Keep active progress polling and fresh
+authorization. Check selection during the next Send, direct reopening
+and the same twenty-send comparison.
