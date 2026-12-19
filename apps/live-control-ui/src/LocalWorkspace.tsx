@@ -6,9 +6,9 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
-import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
+import { useConversationWorldId, useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
-import { WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
+import { RegisteredWorldConversation, useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
 import { AgentInteractionChrome } from "./agentInteraction/AgentInteractionChrome";
 import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProjectionHostAdapter";
@@ -25,6 +25,33 @@ type WorkspaceProps = {
   children: ReactNode;
 };
 
+function placement(route:AppRouteKey,pageAdmitted:boolean,workspace?:WorkspaceBinding) {
+  const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
+  return {
+    surface:pageAdmitted && origin ? origin : "other",
+    workspaceRoute:route,
+    workspace:pageAdmitted && !origin ? workspace : undefined,
+    pendingRoute:pageAdmitted ? undefined : origin,
+  } as const;
+}
+
+// Mounted above page selection. Changing pages only changes the optional binding.
+export function WorldConversationHost({route,pageAdmitted,children,workspace}:WorkspaceProps) {
+  const worldId=useConversationWorldId();
+  const auth=useHostedAuthStatus();
+  const scope=JSON.stringify([auth.status,auth.subject,worldId]);
+  return <WorldAgentConversationProvider key={scope} worldId={worldId}>
+    {children}
+    <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+  </WorldAgentConversationProvider>;
+}
+
+function PageRegistration({worldId,children}:{worldId:string|null;children:ReactNode}) {
+  const inherited=useWorldAgentConversationState();
+  if (inherited) return children;
+  return <WorldAgentConversationProvider worldId={worldId}>{children}</WorldAgentConversationProvider>;
+}
+
 export function LocalWorkspace(props:WorkspaceProps) {
   return <WorldWorkspaceLayout {...props} Conversation={WorldAgentConversation}/>;
 }
@@ -33,7 +60,7 @@ export function LocalWorkspace(props:WorkspaceProps) {
 export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
   Conversation:ComponentType<{workspaceRoute?:AppRouteKey;workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
-  const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
+  const hosted = useWorldAgentConversationState();
   const selectedWorld = useSelectedWorld();
   const guestBuild = guestBuildActive();
   const buddyAvailable = !guestBuild || (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" && (route !== "play" || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1")
@@ -49,7 +76,7 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
   return (
     <AgentInteractionProvider>
       <AskPluginSlotProvider>
-        <WorldAgentConversationProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
+        <PageRegistration key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
           worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}>
           <SavedStatblockProvider worldId={selectedWorld.kind === 'managed' ? selectedWorld.worldId : null}>
             <SurfaceContextProvider>
@@ -62,16 +89,14 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
                     <LegacyProjectionHostAdapter />
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
-                  {buddyAvailable && <Conversation surface={pageAdmitted && origin ? origin : "other"}
-                    workspaceRoute={route} workspace={pageAdmitted && !origin ? workspace : undefined}
-                    pendingRoute={pageAdmitted ? undefined : origin}
+                  {buddyAvailable && !hosted && <Conversation {...placement(route,pageAdmitted,workspace)}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
                 </DocumentReferenceSurfaceHost>
               </PeekRegionProvider>
             </SurfaceContextProvider>
           </SavedStatblockProvider>
-        </WorldAgentConversationProvider>
+        </PageRegistration>
       </AskPluginSlotProvider>
     </AgentInteractionProvider>
   );
