@@ -1,5 +1,6 @@
 import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
+import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
@@ -175,20 +176,22 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const transcript = useMemo(() => {
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
+      conversation:string|null;
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
-        answer:turn.assistant_text,status:turn.status});
+        answer:turn.assistant_text,status:turn.status,conversation:page?.conversation_id ?? null,result:turn});
     }
     for (const row of rows) {
       if (!row.saved) continue;
       const prior = saved.get(row.saved.turn);
       if (prior && (terminal(prior.status) || prior.sequence !== row.saved.sequence || prior.text !== row.text)) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
-        answer:row.saved.answer,status:row.saved.status,row});
+        answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
-  },[earlier.messages,rows]);
+  },[earlier.messages,rows,page?.conversation_id]);
   // Only latest history and verified receipts can establish conversational
   // context. Scrolling cannot add or suppress an independently observed reply.
   const observedReply = useMemo(() => {
@@ -239,6 +242,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
         <p>{item.answer ?? item.row?.preview}</p>
+        {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
+          <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
+            graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."

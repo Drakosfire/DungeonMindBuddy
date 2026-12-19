@@ -616,10 +616,13 @@ def _project_saved_turns(conn, world, owner, turns):
         and pointer.active_conversation_id == conversation
     )
     metadata = [getattr(turn, "envelope", turn) for turn in turns]
-    client_turn_ids = dict(conn.execute(
-        """SELECT turn_id, client_turn_id FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
+    identities = conn.execute(
+        """SELECT turn_id, client_turn_id, client_thread_id
+             FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
         ([turn.turn_id for turn in metadata],),
-    ).fetchall())
+    ).fetchall()
+    client_turn_ids = {turn: key for turn, key, _ in identities}
+    threads = {turn: thread for turn, _, thread in identities if thread}
     for meta in metadata:
         client_key = client_turn_ids.get(meta.turn_id)
         if client_key is not None and world_turn_key(world, client_key) != meta.idempotency_key:
@@ -645,6 +648,7 @@ def _project_saved_turns(conn, world, owner, turns):
             turn,
             delivery_status=delivery.get(meta.turn_id),
             client_turn_id=client_turn_ids.get(meta.turn_id),
+            client_thread_id=threads.get(meta.turn_id),
             retry_context=retry_context,
             retry_lineage=lineage,
             plan_action_id=plan_authoring_action_id(conn, turn),

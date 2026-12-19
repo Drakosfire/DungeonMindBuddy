@@ -89,6 +89,18 @@ it("refuses mismatched or incomplete receipts", () => {
     expect(() => decodeDiscussion(delivery,{...s,...change})).toThrow();
 });
 
+it("refuses conflicting action receipts and unrelated operation roots",()=>{
+  const {saved_turn:s}=fixture();
+  const provenance={...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn};
+  const graph_write_receipt={node_id:"person",assertion_id:"edge",change:{before:null,after:"A fact"}};
+  const saved_passage={turn_id:key,document_id:conversation,title:"Watch",change:{before:"Old",after:"New"}};
+  for(const value of [{graph_write_receipt},{graph_write_receipt,provenance,saved_passage},
+      {graph_write_receipt,provenance:{...provenance,graph_write_root_turn_id:key}},
+      {graph_write_receipt,provenance,status:"interrupted"},
+      {saved_passage,provenance:{...s.provenance,capability_reply:true}}])
+    expect(()=>decodeDiscussion(delivery,{...s,...value})).toThrow();
+});
+
 it("never posts when ownership changed and discards a late read", async () => {
   const scope = vi.fn().mockReturnValue(false);
   const {signal} = new AbortController();

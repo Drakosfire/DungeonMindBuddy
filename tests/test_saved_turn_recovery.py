@@ -156,6 +156,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert saved["world_id"] == chat.world
     assert saved["conversation_id"] == str(original.active_conversation_id)
     assert saved["client_turn_id"] == key
+    assert saved["client_thread_id"] == chat.payload["client_thread_id"]
     assert saved["user_text"] == chat.payload["message"]
     assert saved["assistant_text"] == "A simple answer."
     assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
@@ -414,6 +415,7 @@ def test_historical_turn_preserves_fingerprint_and_reads_without_raw_client_id(
 
         saved, = _saved_history(chat.client, chat.world, conversation_id)
         assert saved["client_turn_id"] is None
+        assert "client_thread_id" not in saved
         assert saved["turn_id"] == str(turn_id)
         assert saved["user_text"] == "A historically saved question."
         assert saved["failure_code"] == "legacy_unanswered"

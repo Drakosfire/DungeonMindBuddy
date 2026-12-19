@@ -54,12 +54,14 @@ function shell(route:"plan"|"build"|"play",admitted=true,editable=true) {
 const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
+let effect:"graph"|"passage"|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
 const drafts:unknown[] = [];
 beforeEach(()=>{
   loseTerminal=false;
+  effect=undefined;
   scope.world="world";
   scope.subject="gm";
   barrier=requestDraft=undefined;
@@ -94,6 +96,15 @@ beforeEach(()=>{
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
+    if (effect==="graph") {
+      Object.assign(row.provenance,{direct_graph_write:true,graph_write_root_turn_id:turn_id});
+      Object.assign(row,{graph_write_receipt:{node_id:"person",assertion_id:"fact",
+        change:{before:null,after:"Elira watches the tower."}}});
+    } else if (effect==="passage") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{saved_passage:{turn_id,document_id:thread,title:"Watch",
+        change:{before:"The watch is gone.",after:"Elira watches the tower."}}});
+    }
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
       conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
@@ -210,6 +221,36 @@ it("ignores unadmitted, foreign and mislabelled registrations",async()=>{
     expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
   }
   expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
+});
+
+it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{
+  effect=kind;
+  loseTerminal=kind==="graph";
+  const view=render(shell("build"));
+  send("Record the change.");
+  await screen.findByText("Reply saved.");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(kind==="graph"?1:0);
+  const turn=String(saved[0].turn_id);
+  const link=kind==="graph"?"Open saved relationship":"Open saved passage in Watch ↗";
+  expect(screen.getByRole("link",{name:link})).toHaveAttribute("href",kind==="graph"
+    ? "/graph?world=world&edge=fact" : "/build?world=world&documentId="+thread+"&savedPassage="+turn);
+  view.rerender(shell("play"));
+  fireEvent.click(screen.getByText("View changes"));
+  expect(screen.getByText("Elira watches the tower.")).toBeVisible();
+  view.unmount();
+  render(fourth());
+  const undo=await screen.findByRole("button",{name:"Undo"});
+  const inverse={operation_id:crypto.randomUUID(),receipt:"confirmed"};
+  history.mockResolvedValueOnce({response:Response.json({turn_id:turn,undo:inverse})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+  fireEvent.click(undo);
+  await screen.findByText("Undone");
+  expect(history).toHaveBeenCalledWith("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+turn+"/undo",
+    expect.objectContaining({method:"POST"}));
+  expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+  effect=undefined;
+  send("What happens next?",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
 });
 
 it("uses one World owner across Build, pending navigation, locked Prep, Run and reload",async()=>{

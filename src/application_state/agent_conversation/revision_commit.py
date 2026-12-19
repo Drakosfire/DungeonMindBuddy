@@ -56,6 +56,18 @@ class SavedPassageLink(Closed):
         return cls(turn_id=replay.accepting_turn_id, document_id=replay.document_id, title=replay.title)
 
 
+def saved_passage_link(turn):
+    """Project only the verified binding from this completed turn."""
+    link = getattr(turn, "saved_passage", None)
+    events = getattr(getattr(turn, "graph_context_execution", None), "events", ())
+    if not events:
+        return link
+    return SavedPassageLink.historical(
+        getattr(events[-1], "revision_receipt", None), getattr(events[-1], "revision_replay", None),
+        turn.turn_id, turn.assistant_text,
+    )
+
+
 def _fingerprint(response, turn_id, before, after, title):
     from .types import canonical_sha256
     return canonical_sha256(dict(response=response.model_dump(mode="json"),
