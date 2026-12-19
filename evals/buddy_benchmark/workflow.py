@@ -1337,7 +1337,8 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
             "ordinary_delivery": "not_exercised", "automatic_resume": False})
         raise
     finally:
-        if directory is not None and provider.actual_response is not None:
+        # Interrupted streams retain an SDK stream handle, not a final response.
+        if directory is not None and callable(getattr(provider.actual_response, "model_dump", None)):
             immutable_save(directory, "sdk-response", provider.actual_response.model_dump(mode="json"))
         await client.aclose()
 

@@ -2223,3 +2223,28 @@ def test_writer_stream_replay_matches_frozen_sdk_request(writer_replay, tmp_path
     result = json.loads((tmp_path / "same/result.json").read_text())
     assert json.loads(result["raw_text"]) == {"answer": "Supported."}
     assert result["ordinary_delivery"] == "not_exercised"
+
+
+def test_writer_stream_replay_rejects_partial_text(writer_replay, tmp_path):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+
+    packet = dict(writer_replay.packet, stream=True)
+    replay = w._writer_replay_call
+    pin = asyncio.run(replay(packet, streaming=True))
+    sent = []
+
+    def send(request):
+        sent.append(request)
+        event = dict(type="response.output_text.delta", sequence_number=1, item_id="message-fixture",
+                     output_index=0, content_index=0, delta='{"answer":"Partial."}')
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text=f"event: response.output_text.delta\ndata: {json.dumps(event)}\n\n")
+
+    with pytest.raises(GenerationEngineError):
+        asyncio.run(replay(packet, tmp_path, streaming=True, expected_wire=pin,
+                           transport=httpx.MockTransport(send)))
+    assert len(sent) == 1
+    assert (tmp_path / "failure.json").exists()
+    assert not (tmp_path / "result.json").exists()
