@@ -437,3 +437,26 @@ def test_nested_catalog_reuses_only_reset_session_across_turns(application_state
     finally:
         idle.close()
     assert first.closed and writer.closed
+
+
+def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(application_state_dsn):
+    _enable(application_state_dsn, owner_world_limit=1)
+    args = dict(subject="alice", name="Carnival", request_key="request_key_0001")
+    original = create_owned_world(**args).record.world_id
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
+            conn.execute("DELETE FROM workspace.hosted_world_admission WHERE world_id=%s", (original,))
+
+    # Model the final APP cleanup transaction on this disposable catalog only.
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.hosted_world_creation_receipt SET world_id=NULL WHERE world_id=%s", (original,))
+        for table in ("hosted_world_admission", "world_native_binding", "managed_world"):
+            conn.execute(f"DELETE FROM workspace.{table} WHERE world_id=%s", (original,))
+
+    with pytest.raises(ApplicationStateConflictError, match="creation receipt is unavailable"):
+        create_owned_world(**args)
+    replacement = create_owned_world(**{**args, "request_key": "request_key_0002"})
+    assert replacement.record.world_id != original
+    with pytest.raises(ApplicationStateConflictError, match="creation receipt is unavailable"):
+        create_owned_world(**args)
+    assert create_owned_world(**{**args, "subject": "bob"}).record.owner_subject == "bob"

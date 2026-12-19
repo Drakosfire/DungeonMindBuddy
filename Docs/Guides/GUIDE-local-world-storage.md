@@ -191,3 +191,17 @@ Campaign-only work has no World owner and is outside these counts.
 This display summary excludes native graph objects, files, and indirect
 dependencies. Never use equal counts as a confirmation token or as proof
 that a World is empty. Recheck exact identities and versions at commit.
+
+### Hosted creation after permanent removal
+
+APP 0260 allows a detached creation receipt. Retain the owner-scoped request
+key and fingerprint so a delayed Create cannot allocate another World.
+Read the receipt even if no admission remains. Reject a detached, mismatched
+or revoked receipt before allocating a new ID. Revocation still consumes
+quota. Only removal frees the name and admission slot for a fresh key.
+
+Keep the restrictive admission foreign key. Only verified final cleanup
+may clear the receipt's World reference, in the same transaction that
+removes the admission and catalog row. Serialize against Create using the
+managed World table lock. No ordinary writer should detach the receipt.
+The migration does not detach existing rows or activate a deletion route.
