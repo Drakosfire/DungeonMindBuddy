@@ -547,7 +547,7 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
     monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
 
     app = FastAPI()
-    app.state.idle_turn_connection = idle
+    app.state.idle_history_connection = idle
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
     app.include_router(routes.router)
     install_hosted_request_boundary(app, world_scope_resolvers={
@@ -1444,12 +1444,19 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted)
             if hosted:
                 assert isinstance(slot, service.IdleTurnConnection)
                 assert slot is app.state.idle_turn_connection
+                history = app.state.idle_history_connection
+                assert isinstance(history, service.IdleTurnConnection)
+                assert history is not slot
+                history_close = Mock(wraps=history.close)
+                monkeypatch.setattr(history, "close", history_close)
                 close = Mock(wraps=slot.close)
                 monkeypatch.setattr(slot, "close", close)
             else:
                 assert slot is None
         if hosted:
             close.assert_called_once_with()
+            history_close.assert_called_once_with()
+        assert getattr(app.state, "idle_history_connection", None) is None
         assert getattr(app.state, "idle_turn_connection", None) is None
 
     asyncio.run(run())

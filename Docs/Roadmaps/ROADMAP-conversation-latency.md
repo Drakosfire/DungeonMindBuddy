@@ -832,3 +832,22 @@ and release it before the repeatable-read snapshot. As on Send, avoid
 repeating the built-in resolver's grant inside middleware. Preserve route
 reauthorization, alternate resolver checks and all snapshot validation.
 Compare connection counts, scope timing, saved DOM and Send latency.
+
+### Isolate refreshes from warmed turn sessions
+
+On #7686, 40 active message requests opened 20 route-scope connections
+instead of 80. Median World access / scope / snapshot / HTTP start in ms
+was 22/21/78/160. Terminal to saved DOM improved to 265/431/967 ms
+(median/p95/max). But median acceptance rose from 38 to 254 ms and
+writer completion from 112 to 230 ms. Twenty signed-in sends in the
+same Adventure gave 968/1689/2832 ms to preparation cleared,
+1243/2682/3316 to context, 2234/4968/5185 to usable and 2774/5450/5785
+to saved. All traces loaded and both facts were cited. Forty calls used
+161680 input and 3760 output tokens. Price unavailable.
+
+A refresh overlaps the worker. The first connection returned fills
+the idle slot, so a short catalog read can displace the worker session
+and its compiled trigger plans. Use one separate lazy idle slot per
+hosted process for refresh scope only. Same reset and shutdown rules.
+Check for fewer refresh connections and recovery of warm acceptance
+and completion costs without attributing all host variance to this race.
