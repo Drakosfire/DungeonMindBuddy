@@ -62,7 +62,18 @@ async function measureReply(page, launcher, sequence, started, timeout=10000) {
   }
   return {visibleTurn:null,visible_ms:null,reopenedForReply};
 }
-module.exports = { ensureComposer, readyToSend, measureReply };
+async function cleanBoundary(page) {
+  const evidence = await page.evaluate(() => window.__twmEffects.drain());
+  if (!evidence.complete || evidence.events.length)
+    throw new Error("Unattributed browser effects: "+JSON.stringify(evidence));
+  return evidence;
+}
+async function guardedReload(page) {
+  const priorEffects = await cleanBoundary(page);
+  await page.reload();
+  return priorEffects;
+}
+module.exports = { ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -103,16 +114,13 @@ async function main() {
       }
       if (cmd.drain) return {effects:await page.evaluate(() => window.__twmEffects.drain())};
       if (cmd.reload) {
-        const priorEffects = await page.evaluate(() => window.__twmEffects.drain());
-        await page.reload();
+        const priorEffects = await guardedReload(page);
         await mount(cmd.body);
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
         return {priorEffects};
       }
       if (cmd.message) {
-        const before = await page.evaluate(() => window.__twmEffects.drain());
-        if (!before.complete || before.events.length)
-          throw new Error("Unattributed browser effects: "+JSON.stringify(before));
+        await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
         try {

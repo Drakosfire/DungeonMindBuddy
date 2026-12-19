@@ -73,3 +73,15 @@ test("observe transient changes without collecting draft text",async t=>{
   ]});
   assert.equal(result.detached.complete,false);
 });
+
+test("planned and assisted reloads preserve dirty or detached evidence before navigation",async ()=>{
+  const {guardedReload}=require("./page.cjs");
+  let count=0;
+  for (const evidence of [{complete:true,events:[{kind:"document"}]},{complete:false,events:[]}]) {
+    const page={evaluate:async()=>evidence,reload:async()=>count++};
+    await assert.rejects(guardedReload(page),error=>error.message.includes(JSON.stringify(evidence)));
+  }
+  assert.equal(count,0);
+  await guardedReload({evaluate:async()=>({complete:true,events:[]}),reload:async()=>count++});
+  assert.equal(count,1);
+});
