@@ -514,3 +514,45 @@ each in control and candidate order.
 161c7293332650a1dca8a4b5a60a0f4cdb7b0991dee09d1c432d6cfc4a74b5d7
 6fd0e478bb8447c36b18987da37febec6d3bb2acfe9d9f2ec231224d54064f0c
 ```
+
+### A02 exact request reproduction
+
+**Identical request bytes produced both decisions for every history.**
+The GM chose a design constraint without requesting a card change.
+Seven of 18 opening calls chose the current document. These calls stopped
+at the selector. They created no proposals and did not run the writer.
+
+[Registration ce0b48b2](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+bound the adapter, runtime, previous full candidate evidence and three
+request digests. Extract the candidate opening from the isolated routing
+test (I), first delivery run (D) and repaired history run (F). Confirm
+that removing only the text of the assistant's A01 reply leaves identical
+objects. Verify SDK serialization against each original SHA-256 with
+transport denied before sending and again at dispatch. Run once per
+position in IDF, IFD, DIF, DFI, FID, FDI. No retries.
+
+| History | Current document in rounds | Discussion | Input | Output | Provider ms median (range) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| I | 1, 2, 5, 6 | 2 | 5,472 | 592 | 266 (235–568) |
+| D | 3, 6 | 4 | 5,328 | 590 | 228 (218–261) |
+| F | 5 | 5 | 5,412 | 589 | 261 (217–314) |
+
+All 18 requested and returned jev-1.14.0. All selected conversation-only
+source use. Cache counts and cost unavailable. The first I call took
+568 ms for 99 output tokens. Subsequent I calls took 235–269 ms for
+98–99 tokens. Provider timing varies even for fixed input. No separate
+transport attribution or user-visible timing in this diagnostic.
+
+The sample cannot isolate a causal phrase or exclude history effects.
+A majority rule alone would still admit four erroneous document choices
+above 0.50. The original F failure separately exceeded it
+(0.52). Model confidence cannot establish authority under the
+[Jev contract](../../Docs/Design/DESIGN-jev-first-pi.md).
+Keep the menu rejected. Evaluate the evidence of a current instruction
+at the shared effect boundary, including direct instructions and
+continuations. Preserve ordinary discussion when authority is absent.
+Do not add a second intent vote. Require repeated identical inputs in
+future routing diagnostics before drawing conclusions from a clean sweep.
+
+Completed receipt SHA-256
+`2c1ba481a45ddb8e7c1a31cc39c5e3bff8c962e7355ffbbb7d9b734767cc7245`.
