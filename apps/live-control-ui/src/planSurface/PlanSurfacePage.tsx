@@ -1,3 +1,4 @@
+import {CardCombatLink} from '../combat/CardCombatLink';
 import { useToolboxImages } from "../media/useToolboxImages";
 import { useWorkingTarget } from "../agentInteraction/workingTarget";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
@@ -3645,6 +3646,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         {focusedCardEditable && navigationSceneId && !sourceEditing && !composing && playableStructure.status === "ready"
           && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId) && (
           <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
+            {sceneEncounterContext && !guestBuildActive() && <CardCombatLink context={sceneEncounterContext}/>}
             <SceneChoiceForm key={editorMount + navigationSceneId} onClose={() => setChoiceFormSceneId(null)} scenes={navigationScenes}
               openRequested={choiceFormSceneId === navigationSceneId}
               disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
