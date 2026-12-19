@@ -101,3 +101,31 @@ async def test_no_dispatch_without_exact_authority(application_state_dsn, images
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('world-image-erasure:reviewed',0))")
             assert not await attempt(op)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("damage", ["missing", "owner", "digest", "url"])
+async def test_invalid_receipt_skips_only_affected_copy(application_state_dsn, images, damage):
+    from psycopg.types.json import Jsonb
+
+    _, second, _ = images
+    with psycopg.connect(application_state_dsn) as conn:
+        stored, = conn.execute("SELECT receipt FROM media.storage WHERE asset_id=%s", (UUID(int=1),)).fetchone()
+        if damage == "missing":
+            del stored["object_id"]
+        else:
+            key = {"owner": "owner_id", "digest": "original_sha256", "url": "delivery_url"}[damage]
+            stored[key] = "https://[" if damage == "url" else "foreign"
+        conn.execute("UPDATE media.storage SET receipt=%s WHERE asset_id=%s", (Jsonb(stored), UUID(int=1)))
+    op = _receipt(application_state_dsn)
+    calls = []
+
+    def missing(request):
+        calls.append(request.url.path.split("/")[-1])
+        return httpx.Response(404, json={"errors": [{"code": 5404}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(missing)) as client:
+        assert not await erase_world_images(actor_subject="owner", world_id="reviewed", operation_id=op, client=client)
+    assert calls == [second]
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT asset_id FROM workspace.image_erasure_ack").fetchall() == [(UUID(int=2),)]
