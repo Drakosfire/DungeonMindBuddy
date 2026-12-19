@@ -2,6 +2,8 @@
 
 Active · 2026-12-18 · Buddy conversation owner
 
+[Conversation first](ROADMAP-conversation-first.md) sequences the shared module and its cross-surface acceptance checks.
+
 A GM should be able to use the same conversation in Build and Adventure.
 Adventure supplies the work in view, the permitted actions and the destination
 for approved changes. Homebrew play must work without a published book.
