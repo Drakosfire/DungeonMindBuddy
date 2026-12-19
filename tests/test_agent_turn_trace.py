@@ -889,6 +889,25 @@ def test_writer_transport_marks_only_completed_phases_and_preserves_existing_hoo
     asyncio.run(run())
 
 
+def test_writer_transport_disconnect_keeps_only_completed_marks():
+    import asyncio
+    import httpx
+    import pytest
+    from apps.live_control_server.services.plan_jev_writer import _ObservedWriterTransport
+
+    async def interrupt(request):
+        await request.extensions["trace"]("connection.connect_tcp.complete", {})
+        raise httpx.ConnectError("disconnected")
+
+    marks = []
+    request = httpx.Request("POST", "https://example.invalid/")
+    transport = _ObservedWriterTransport(httpx.MockTransport(interrupt), marks.append)
+    with pytest.raises(httpx.ConnectError, match="disconnected"):
+        asyncio.run(transport.handle_async_request(request))
+    assert "trace" not in request.extensions
+    assert marks == ["dispatch", "tcp_connected"]
+
+
 def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 
