@@ -184,3 +184,15 @@ def test_production_app_mounts_the_authenticated_rules_router():
     app = create_app()
     routes = {route.path for route in app.routes}
     assert {'/api/live/rules/catalog', '/api/live/rules/query', '/api/live/rules/passages/{citation_id}'} <= routes
+
+
+def test_catalog_examples_belong_to_each_admitted_source(tmp_path, monkeypatch):
+    for source in service.catalog()['sources']:
+        assert source['examples']
+        for question in source['examples']:
+            packet = service.query_rules(source['corpus'], question)
+            assert packet['status'] == 'evidence'
+            assert packet['ruleset_id'] == source['ruleset_id']
+    digest, _ = install(tmp_path, monkeypatch)
+    source, = service.catalog()['sources']
+    assert source['examples'] == [service.admitted_bundle(digest).units[0].section]

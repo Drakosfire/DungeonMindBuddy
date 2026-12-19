@@ -1,3 +1,5 @@
+import './rulesReader.css';
+import {useHostedAuthStatus} from '../auth/HostedAuthGate';
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { RulesPassageView } from './RulesPassageView';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -26,16 +28,20 @@ function validatePacket(packet: RulesLookupPacket, corpus: string) {
   }
 }
 export type RulesMemory = {current: {
-  epoch: number; worldId?: string; corpus: string; question: string; packet: RulesLookupPacket | null;
+  epoch: number; preference: string | null; worldId?: string; corpus: string; question: string; packet: RulesLookupPacket | null;
 } | null};
 
 export default function RulesLookupTool({memory}: {memory?: RulesMemory} = {}) {
+  const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : undefined;
-  return <RulesSession key={JSON.stringify([worldId, !!memory])} worldId={worldId} memory={memory} />;
+  const owner = auth.status === 'local_operator' ? 'local' : auth.subject;
+  const preference = owner && worldId ? JSON.stringify(['rules-source',auth.status,owner,worldId]) : null;
+  return <RulesSession preference={preference} key={JSON.stringify([worldId, preference, !!memory])} worldId={worldId} memory={memory} />;
 }
 
-function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory}) {
+function RulesSession({worldId, memory, preference}: {preference:string|null; worldId?: string; memory?: RulesMemory}) {
+  const input = useRef<HTMLTextAreaElement>(null);
   const [catalog, setCatalog] = useState<RulesCatalog | null>(null);
   const [corpus, setCorpus] = useState('');
   const [question, setQuestion] = useState('');
@@ -67,7 +73,8 @@ function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory
       accessEpoch.current = getNativeGraphAccessGeneration();
       setCatalog(null); setCorpus(''); setPacket(null); setPassage(null);
     }
-    setError(reason instanceof Error ? reason.message : fallback);
+    const message = reason instanceof Error ? reason.message : fallback;
+    setError(memory && !message.startsWith('Access changed') ? fallback : message);
   }
   useEffect(() => {
     setCatalog(null); setCorpus(""); setPacket(null); setPassage(null);
@@ -77,28 +84,34 @@ function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory
       if (value.schema !== 'dmb_rules_catalog_v1' || !Array.isArray(value.sources) || value.sources.length > 8
         || new Set(value.sources.map(item => item.corpus)).size !== value.sources.length
         || value.sources.some(item => !digest(item.corpus) || typeof item.available !== 'boolean'
-          || (item.available && (typeof item.title !== 'string' || item.title.length > 500
+          || (item.available && (typeof item.title !== 'string' || !item.title.trim() || item.title.length > 500
+            || (item.examples !== undefined && (!Array.isArray(item.examples) || item.examples.length > 2
+              || item.examples.some(example => typeof example !== 'string' || !example.trim() || example.length > 800)))
             || typeof item.coverage !== 'string' || item.coverage.length > 1000
             || typeof item.ruleset_id !== 'string' || !/^[a-z0-9_]{1,80}$/.test(item.ruleset_id)
             || !Number.isSafeInteger(item.unit_count) || item.unit_count! < 1 || item.unit_count! > 10000)))) throw new Error('The rules source catalog is invalid.');
       const last = memory?.current;
-      const remembered = last && last.epoch === getNativeGraphAccessGeneration() && last.worldId === worldId
+      const remembered = last && last.epoch === getNativeGraphAccessGeneration() && last.worldId === worldId && last.preference === preference
         && value.sources.find(item => item.available && item.corpus === last.corpus);
+      let preferred: string | null = null;
+      try { if (preference) preferred = localStorage.getItem(preference); } catch { /* optional */ }
+      const choice = value.sources.find(item => item.available && item.corpus === preferred)
+        ?? (remembered || value.sources.find(item => item.available));
       setCatalog(value);
-      setCorpus((remembered || value.sources.find(item => item.available))?.corpus ?? '');
-      if (remembered && last) {
+      setCorpus(choice?.corpus ?? '');
+      if (remembered && last && choice === remembered) {
         setQuestion(last.question);
         if (last.packet?.ruleset_id === remembered.ruleset_id) setPacket(last.packet);
       } else if (memory) setQuestion('');
     }).catch(reason => failed(action, reason, 'Rules sources unavailable.'))
       .finally(() => { if (action.ownerCurrent()) setBusy(false); });
     return retire;
-  }, [retry, worldId, memory]);
+  }, [retry, worldId, memory, preference]);
   useLayoutEffect(() => {
     if (memory && catalog && corpus && accessEpoch.current === getNativeGraphAccessGeneration()) {
-      memory.current = {epoch:accessEpoch.current, worldId, corpus, question, packet};
+      memory.current = {epoch:accessEpoch.current, preference, worldId, corpus, question, packet};
     }
-  }, [catalog, corpus, memory, packet, question, worldId]);
+  }, [catalog, corpus, memory, packet, question, worldId, preference]);
   // Access loss retires visible private evidence immediately, not only on the next request.
   useLayoutEffect(() => {
     const changed = () => { const next = getNativeGraphAccessGeneration(); if (next === accessEpoch.current) return; accessEpoch.current = next; retire(); setCatalog(null); setCorpus(''); setPacket(null); setPassage(null); setBusy(false); setError('Access changed. Reload rules sources.'); };
@@ -106,13 +119,15 @@ function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory
     changed();
     return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, changed);
   }, []);
-  async function search() {
+  async function search(query = question) {
     const action = begin(); setPacket(null); setPassage(null);
     try {
-      const value = await queryRulesEvidence(corpus, question.trim(), action.controller.signal, worldId);
+      const value = await queryRulesEvidence(corpus, query.trim(), action.controller.signal, worldId);
       if (!action.current()) return;
-      validatePacket(value, corpus); setPacket(value);
-    } catch (reason) { failed(action, reason, 'Rules lookup failed.'); }
+      validatePacket(value, corpus);
+      if (value.ruleset_id !== selected?.ruleset_id) throw new Error('The rules evidence did not match this source.');
+      setPacket(value);
+    } catch (reason) { failed(action, reason, 'Couldn’t check that question. Try again or choose another source.'); }
     finally { if (action.ownerCurrent()) setBusy(false); }
   }
   async function inspect(hit: RulesHit) {
@@ -130,37 +145,89 @@ function RulesSession({worldId, memory}: {worldId?: string; memory?: RulesMemory
       if (!action.current()) return;
       if (actual !== hit.text_sha256) throw new Error('This exact rules passage could not be verified.');
       setPassage(value);
-    } catch (reason) { failed(action, reason, 'Rules passage unavailable.'); }
+    } catch (reason) { failed(action, reason, 'Couldn’t verify the full passage. Try opening it again.'); }
     finally { if (action.ownerCurrent()) setBusy(false); }
   }
   const selected = catalog?.sources.find(item => item.corpus === corpus);
-  return <section aria-label="Rules lookup">
-    <h2>{memory ? 'Rules Lawyer' : 'Rules Lookup'}</h2>
-    <p>Find source text to support a ruling.</p>
+  function reset() {
+    retire();
+    setPacket(null);
+    setPassage(null);
+    setError(null);
+    setBusy(false);
+  }
+  function match(hit: RulesHit) {
+    const reading = passage?.citation_id === hit.citation_id;
+    return <article key={hit.citation_id} className="rules-match">
+      {!reading && <>
+      <h3>{hit.section}</h3>
+      <p className="rules-credit">{hit.source_title} · {rulesPageLabel(hit)}</p>
+      <blockquote>{hit.excerpt}</blockquote>
+      {!hit.excerpt_complete && <p>Excerpt. Open the passage for full text.</p>}
+      </>}
+      {!reading ? <button type="button" disabled={busy} onClick={() => void inspect(hit)}>Inspect cited passage</button>
+        : <RulesPassageView section={passage.section} title={passage.source_title} page={rulesPageLabel(passage)}
+          text={passage.text} attribution={passage.attribution} sourceUri={passage.source_uri} corpus={passage.corpus}
+          textSha256={passage.text_sha256} onClose={() => setPassage(null)} />}
+    </article>;
+  }
+  return <section aria-label="Rules lookup" className="rules-reader">
+    <h2 className={memory ? "sr-only" : undefined}>{memory ? 'Rules Lawyer' : 'Rules Lookup'}</h2>
     {error && <p role="alert">{error}</p>}
-    {!catalog && !busy && <button type="button" onClick={() => setRetry(value => value + 1)}>Reload rules sources</button>}
+    {!busy && (!catalog || !corpus) && <button type="button" onClick={() => setRetry(value => value + 1)}>Reload rules sources</button>}
     {catalog && <>
-      <label>Rules source <select value={corpus} onChange={event => { retire(); setCorpus(event.target.value); setPacket(null); setPassage(null); setError(null); setBusy(false); }}>
-        {!corpus && <option value="">No available sources</option>}
-        {catalog.sources.map(item => <option key={item.corpus} value={item.corpus} disabled={!item.available}>{item.title ?? 'Source unavailable'}</option>)}
-      </select></label>
-      <p>{selected?.coverage ?? 'No rules source is available.'}</p>
-      <form onSubmit={event => { event.preventDefault(); if (corpus && question.trim() && !busy) void search(); }}>
-        <label>Rules question <textarea autoFocus={!!memory} value={question} maxLength={800} onChange={event => { retire(); setQuestion(event.target.value); setPacket(null); setPassage(null); setError(null); setBusy(false); }} /></label>
-        <button type="submit" disabled={busy || !corpus || !question.trim()}>Look up rules</button>
-      </form>
+      <label className="rules-source">Rules source
+        <select value={corpus} onChange={event => {
+          const next = event.target.value;
+          reset();
+          setCorpus(next);
+          try { if (preference) localStorage.setItem(preference,next); } catch { /* browser storage optional */ }
+          input.current?.focus({preventScroll:true});
+        }}>
+          {!corpus && <option value="">No available sources</option>}
+          {catalog.sources.map(item => <option key={item.corpus} value={item.corpus} disabled={!item.available}>
+            {item.available ? item.title : 'Source unavailable'}
+          </option>)}
+        </select>
+      </label>
+      <p className="rules-coverage">{selected?.coverage ?? 'No rules source is available.'}</p>
+      {selected && <form onSubmit={event => {
+        event.preventDefault();
+        if (question.trim() && !busy) void search();
+      }}>
+        <label>Rules question
+          <textarea ref={input} autoFocus={!!memory} rows={2} value={question} maxLength={800}
+            placeholder="What happened at the table?"
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            onChange={event => { reset(); setQuestion(event.target.value); }} />
+        </label>
+        <div className="rules-submit">
+          {question && <button type="button" onClick={() => {
+            reset(); setQuestion(''); input.current?.focus();
+          }}>Clear</button>}
+          <button type="submit" disabled={busy || !question.trim()}>Look up rules</button>
+        </div>
+      </form>}
+      {!question && !!selected?.examples?.length && <div className="rules-examples">
+        <h3>Try a question</h3>
+        {selected.examples.map(example => <button type="button" key={example} disabled={busy}
+          onClick={() => { setQuestion(example); void search(example); }}>{example}</button>)}
+      </div>}
     </>}
-    {busy && <p role="status">Reading rules evidence…</p>}
-    {packet?.status === 'no_evidence' && <p role="status">No matching evidence in this source set. Use another rules reference or make a GM ruling for now.</p>}
-    {packet?.status === 'evidence' && <p role="status">Matching passages. Check which parts of your question the source addresses.</p>}
-    {packet?.hits.map(hit => <article key={hit.citation_id}>
-      <h3>{hit.section}</h3><p>{hit.source_title} · {rulesPageLabel(hit)}</p>
-      <blockquote style={{ whiteSpace: 'pre-wrap' }}>{hit.excerpt}</blockquote>
-      {!hit.excerpt_complete && <p>Excerpt; open the passage for full text.</p>}
-      <button type="button" disabled={busy} onClick={() => void inspect(hit)}>Inspect cited passage</button>
-    </article>)}
-    {passage && <RulesPassageView section={passage.section} title={passage.source_title} page={rulesPageLabel(passage)}
-      text={passage.text} attribution={passage.attribution} sourceUri={passage.source_uri} corpus={passage.corpus}
-      textSha256={passage.text_sha256} onClose={() => setPassage(null)} />}
+    {busy && <p role="status">{catalog ? 'Reading rules evidence…' : 'Opening rules sources…'}</p>}
+    {packet?.status === 'no_evidence' && <p role="status">No matching evidence in this source. Use another rules reference or make a GM ruling for now.</p>}
+    {packet?.status === 'evidence' && <>
+      <p className="sr-only" role="status">Matching passages. Check which parts of your question the source addresses.</p>
+      {match(packet.hits[0])}
+      {packet.hits.length > 1 && <details key={packet.query_id}><summary>More passages ({packet.hits.length - 1})</summary>
+        {packet.hits.slice(1).map(match)}
+      </details>}
+      {packet.additional_matches && <p>More passages match. Add a specific term to narrow the search.</p>}
+    </>}
   </section>;
 }
