@@ -359,10 +359,8 @@ def test_conversation_warmup_only_after_authorized_newest_page(client, monkeypat
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
     warmup = routes.conversation_warmup
     assert {
-        "apps.live_control_server.services.build_jev_harness",
         "apps.live_control_server.services.plan_jev_harness",
         "apps.live_control_server.services.play_jev_harness",
-        "apps.live_control_server.services.build_jev_runtime",
     }.issubset(warmup._MODULES)
     name = warmup._MODULES[0]
     modules = {}

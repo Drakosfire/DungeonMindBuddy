@@ -676,9 +676,10 @@ and 940 output tokens, price unavailable.
 The first send reached context at 3220 ms. HTTP start to trace was
 451 ms, trace to Jev dispatch 1692 ms and Jev dispatch to SDK result
 774 ms. Runtime creation within that path took 190 ms then rounded to
-zero on four repeats. A fresh local server import and SDK warmup left all
-four runtime imports cold (18.5 ms combined locally). Include them in
-the existing authorized background task without constructing a runtime,
-opening a connection or requesting inference. A local repeat found all
-four loaded before selection. Check actual production order and timing
-before attributing any first-send improvement to these imports.
+zero on four repeats. A local probe including the hosted startup import
+of build_jev_runtime and the existing SDK warmup found Build loaded,
+while Plan and Play harness imports still cost 3.9 and 0.11 ms locally.
+Include those two in the authorized background task without constructing
+a runtime, opening a connection or requesting inference. Check actual
+production order and timing. The 190 ms phase also includes runtime
+construction and descriptor selection.

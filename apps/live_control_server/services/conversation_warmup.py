@@ -13,11 +13,9 @@ _MODULES = (
     "generationengine.providers.typesafe_decision",
     "generationengine.providers.typesafe_dispatch",
     "openai.resources.responses",
-    # These are imported together on the first Send, before runtime selection.
-    "apps.live_control_server.services.build_jev_harness",
+    # Hosted startup loads Build. Plan and Play are also imported before selection.
     "apps.live_control_server.services.plan_jev_harness",
     "apps.live_control_server.services.play_jev_harness",
-    "apps.live_control_server.services.build_jev_runtime",
 )
 _lock = Lock()
 _log = logging.getLogger("uvicorn.error")
