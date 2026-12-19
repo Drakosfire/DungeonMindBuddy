@@ -9,7 +9,7 @@ import RulesLookupTool from './RulesLookupTool';
 vi.mock('./lawyerApi',async original=>({...await original<typeof import('./lawyerApi')>(),askBook:vi.fn(),booksFor:vi.fn()}));
 const books=['A','B'].map((title,i)=>({title,book:title,edition:(i?'b':'a').repeat(64),examples:['Ask '+title]}));
 const id='c'.repeat(64);
-const answer={kind:'answer' as const,segments:[{text:'Answer one',sources:[id]}],passages:[{id,page:'III',section:'Rule',text:'Exact text'}]};
+const answer={kind:'answer' as const,segments:[{text:'Answer one (R1, R11, R12) [R1]',sources:[id]}],passages:[{id,page:'III',section:'Rule',text:'Exact text'}]};
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.clearAllMocks();sessionStorage.clear();localStorage.clear()});
 function open(){
   vi.mocked(booksFor).mockResolvedValue(books);

@@ -22,3 +22,7 @@
 .lawyer .lawyer-save:disabled { opacity:1; color:var(--ui-text-secondary); }
 .lawyer-library > summary { position:sticky; top:0; z-index:1; background:var(--ui-background-ops); }
 .lawyer-source { scroll-margin-top:3.2rem; }
+@media(max-width:600px){
+  .rules-reader.lawyer { gap:.5rem; }
+  .lawyer-log { max-height:clamp(10rem,28dvh,18rem); }
+}
