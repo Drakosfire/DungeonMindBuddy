@@ -2,6 +2,7 @@ import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternal
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
+import {deferredComponent} from "../ui/deferredComponent";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {useConversationComposerDrafts} from "./conversationComposerDrafts";
@@ -12,6 +13,12 @@ import {selectThread,type Selection} from "./conversationSelection";
 import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
+
+const CitedAnswer = deferredComponent(
+  async () => ({default:(await import("../planSurface/components/SavedCitationAnswer")).SavedCitationAnswer}),
+  "sources", {reloadAfterLoadFailure:false, loadingFallback:()=>null,
+    wrapFallback:(content,{answer})=><><p>{answer}</p>{content}</>},
+);
 
 const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
 
@@ -198,7 +205,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage"|"user_question">;
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage"|"user_question">
+        & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
@@ -262,7 +270,12 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     <ol aria-label="Conversation messages" aria-live="polite">
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
-        <p>{item.answer ?? item.row?.preview}</p>
+        {item.status === "completed" && item.answer && item.result.citation_preview?.status === "ready"
+          && item.result.citation_preview.answer_segments.some(s => [
+            "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_summary",
+          ].includes(s.kind))
+          ? <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
+          : <p>{item.answer ?? item.row?.preview}</p>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
             graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}

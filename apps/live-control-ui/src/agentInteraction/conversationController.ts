@@ -29,6 +29,7 @@ export type SavedReply = Readonly<{
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   saved_passage?: import("../api/types").SavedPassageLink;
+  citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {

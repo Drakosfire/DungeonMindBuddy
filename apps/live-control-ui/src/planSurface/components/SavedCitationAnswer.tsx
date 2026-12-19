@@ -28,6 +28,6 @@ export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope
     ...(isRelatedPageClaim(segment,worldId)?[relatedPageChoice(segment,worldId,turnId,index)]:[]),
     ...(preview.source_basis?nativeSavedChoices(preview,preview.source_basis,worldId,turnId,index):[]),
   ].map(choice=>({...choice,segmentIndex:index,number:++next}))};});
-  return <SourceCitationEvidence evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([worldId,turnId,preview])} statements={statements}
+  return <SourceCitationEvidence clearOnHide evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([worldId,turnId,preview])} statements={statements}
     answer={displaySegments.join("\n")} displaySegments={displaySegments} allowedInternalLinks={targets}/>;
 }

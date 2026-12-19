@@ -209,7 +209,10 @@ def project_saved_turn(
     if client_thread_id is None and isinstance(intent, types.WorldQuestionIntentV1):
         client_thread_id = intent.client_thread_id
     from .revision_commit import saved_passage_link
-    passage = saved_passage_link(meta) if (delivery_status or meta.status) == "completed" else None
+    from .saved_citation_preview import delivery_preview
+    completed = (delivery_status or meta.status) == "completed"
+    passage = saved_passage_link(meta) if completed else None
+    preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     return {
         "schema": "dmb_saved_turn_v1",
         "world_id": meta.world_id,
@@ -230,6 +233,7 @@ def project_saved_turn(
         "assistant_text": turn.assistant_text,
         "failure_code": meta.failure_code,
         "provenance": meta.provenance.model_dump(mode="json"),
+        **({"citation_preview": preview} if preview else {}),
         "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_available)),
         "trace_ref": {"turn_id": str(meta.turn_id)},
         "retry_context": retry_context,
