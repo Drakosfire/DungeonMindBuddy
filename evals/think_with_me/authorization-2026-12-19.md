@@ -106,3 +106,64 @@ The fresh control also misrouted A09 compared with the saved control. Destinatio
 Both arms requested and returned jev-1.14.0 on 26 calls without retries. Control used 27,748 input and 2,668 output tokens. Candidate used 30,114 input and 3,344 output tokens. Cache split and price unavailable. Median SDK latency moved from 259 to 245.5 ms. A01, B05, B09, B10 and P2 exceeded 20% latency growth. Each received 91 more input tokens and returned 26 or 27 more output tokens from the expanded choice set. B05 rose most, from 218 to 439 ms. Single samples cannot isolate service variability.
 
 Keep the original product. The recurrent errors include creating something fictional and altering the fictional situation. The next design question is whether the user wants an artifact changed at all. Avoid using a creative job label or available editor as permission. Separate that question from selecting placement. Investigate missing evidence acquisition before experimenting with evidence reuse.
+
+## Reload diagnosis for E4
+
+The GM correction survived reload in both full development replays above.
+The immediate failure was applying it. In A07 both replies described tendons
+and rising water without a clue to the hidden rescue. Both recaps later
+mentioned the motive. This rules out missing correction text at the provider
+boundary for these samples. It does not establish why the writers chose
+those details. The histories diverged and neither arm tested E4.
+
+| Evidence after the planned A07 reload | Control | Rejected candidate |
+| --- | --- | --- |
+| A07–A10 Jev states containing the A06 user correction | 4/4 | 5/5 |
+| Writer requests containing all prior user and assistant texts with role labels | 4/4 | 4/4 |
+| A10 discussion segments | 3 | 2 |
+| A10 authored excerpts between discussion segments | 1 | 1 |
+
+The writer received a single input message. [Plan evidence rendering](../../src/application_state/agent_conversation/native_evidence_view.py)
+places prior dialogue before the current draft, focused edit target and
+question. The unmodified card remained visible alongside the proposed A06
+change. Presence of an assistant proposal cannot establish GM acceptance.
+
+The control recap promoted the suggested phase sequence to a decision.
+Both saved answers interrupted the requested bullets with a card excerpt.
+The excerpt already appeared in the HTTP completion, so a browser-only
+formatting change would leave that selection in the answer. The candidate
+also lacked a discussion bullet for established facts. A04 missed the source
+lookup, limiting what either recap could establish about the wheel and gate.
+
+**Next comparison.** Preserve the ordinary history. Test only whether a
+turn-referenced record of decisions derived from visible messages improves
+A07 and A10. Require the clue to work before a player releases the water,
+without giving away the motive. Check that A10 separates GM commitments
+from suggested details. Audit proposed versus accepted changes, unsupported
+commitments, corrections, calls, latency and tokens across A06–A10. Keep
+excerpt selection and source acquisition fixed. Record their failures
+separately and keep the full journey blocked while they persist. Do not
+insert a human-written answer key or infer approval from a proposal.
+
+### Reproduce from private evidence
+
+Use the authorization replay captures, control then candidate. SHA-256
+of each `captures.json` in order follows.
+
+```
+3204d7dff9b0969705ce47ac52299200f679dbddd285039c5554267e9757cf54
+65bae16661cf8acb1fc88d6cdd12b387bf3f7b7bdd8b65e072c26521bf95a45e
+```
+
+1. Verify A07 reloaded. For each A07–A10 folder under `run/group-10`,
+   verify `context-trace.json` and `answer-http.json` against the turn in
+   `evidence-index.json`.
+2. For every observation with a payload digest in the last trace attempt,
+   hash the group’s `artifacts/out/agent_request_evidence/<evidence_id>.json`
+   and match it to `payload_sha256`. Check the entire A06 message in each
+   Jev state. For the writer, inspect decoded `input[0].content` for every
+   earlier A-turn message and answer, each prefixed by `content: ` and
+   followed by `; role: user` or `; role: assistant` respectively.
+3. Compare HTTP `body.answer.text` with the captured reply. Count kinds in
+   `body.plan_context.completion.answer_segments` for A10 and compare with
+   the existing blind reviews. No new provider calls or score changes.
