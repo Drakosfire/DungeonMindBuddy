@@ -2,6 +2,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
+import {isConversationGraphWriteReceipt,isSavedPassage} from "../api/conversationLibraryApi";
 import {isConversationLifecycle} from "../api/types";
 import type {Delivery, SavedReply, Submit} from "./conversationController";
 
@@ -46,12 +47,22 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       || saved.provenance.surface_instance_id !== message.origin.instance
       || saved.provenance.surface_resolution !== "resolved"
       || !record(saved.provenance.primary_work) || saved.provenance.primary_work.resolution !== "absent"
-      || saved.provenance.direct_graph_write || saved.provenance.graph_write_root_turn_id
-      || saved.graph_write_receipt != null
       || !(saved.assistant_text === null || typeof saved.assistant_text === "string")
       || (saved.status === "completed" && !saved.assistant_text?.trim()))
     throw new Error("Saved discussion identity or content mismatch.");
+  const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
+  const graph = saved.graph_write_receipt;
+  const passage = saved.saved_passage;
+  if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
+    throw new Error("Unexpected operation identity.");
+  if (graph !== undefined && (saved.status !== "completed" || direct !== true || passage !== undefined
+      || !isConversationGraphWriteReceipt(graph,saved.provenance)))
+    throw new Error("Invalid saved Graph receipt.");
+  if (passage !== undefined && (saved.status !== "completed" || direct != null || !isSavedPassage(passage,saved)))
+    throw new Error("Invalid saved passage.");
   return {
+    ...(graph && {graph_write_receipt:graph}),
+    ...(passage && {saved_passage:passage}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
     sequence:saved.sequence, revision:saved.revision, status:saved.status,
     origin:message.origin, text:saved.user_text, answer:saved.status === "completed" ? saved.assistant_text : null,

@@ -797,6 +797,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         ]
         assert {row["turn_id"] for row in rows} == {str(info["turn_id"])}
         assert [row["status"] for row in rows] == [expected] * len(rows)
+        if run_owner and expected == "completed":
+            assert rows[3]["saved_passage"] == rows[4]["saved_passage"] == rows[0]["saved_passage"]
         pointer, conversation, turns, delivery = service.read_active_turn_page(
             world, limit=50, before_sequence=None)
         history_page = agent._project_conversation_history(

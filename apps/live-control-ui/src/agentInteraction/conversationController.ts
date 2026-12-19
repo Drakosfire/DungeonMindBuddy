@@ -20,6 +20,8 @@ export type SavedReply = Readonly<{
   origin: Origin;
   text: string;
   answer: string | null;
+  graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
+  saved_passage?: import("../api/types").SavedPassageLink;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {

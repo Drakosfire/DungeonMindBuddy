@@ -1618,13 +1618,9 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             "provenance": turn.provenance,
         }
         # Turn validation has already verified the final binding against the objective.
-        events = getattr(turn.graph_context_execution, "events", ())
         if values["lifecycle_status"] == "completed":
-            from application_state.agent_conversation.revision_commit import SavedPassageLink
-            link = getattr(turn, "saved_passage", None)
-            if events:
-                link = SavedPassageLink.historical(getattr(events[-1], "revision_receipt", None),
-                    getattr(events[-1], "revision_replay", None), turn.turn_id, turn.assistant_text)
+            from application_state.agent_conversation.revision_commit import saved_passage_link
+            link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link
         if include_turn_correlation or source_only_play(turn) or isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):

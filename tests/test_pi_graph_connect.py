@@ -999,10 +999,13 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         "message": message,
     }
     for _ in range(2):
-        response = chat.client.post(TURN_URL, json=payload)
+        response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert response.json()["saved_turn"] == saved
         assert "capability_key" not in saved["provenance"]
+        if message != ADD:
+            assert saved["client_thread_id"] == payload["client_thread_id"]
         assert response.json().get("capability_reply") == saved["provenance"].get("capability_reply")
         if expected == "clarify" and message != ADD:
             assert response.json()["capability_reply"] is True
@@ -1024,6 +1027,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert attempt["observations"][-1]["node_id"] == node["id"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
+            assert saved["provenance"]["graph_write_root_turn_id"] == saved["turn_id"]
         *providers, decision, invocation, result = attempt["observations"]
         providers = [item for item in providers if item["kind"] == "provider_call" and item["outcome"] == "response_received"]
         assert len({call["provider_attempt_id"] for call in providers}) == wire.calls
