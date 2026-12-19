@@ -7901,10 +7901,29 @@ def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monke
     assert "partial retrieval" in case.turn.assistant_text
 
 
-@pytest.mark.parametrize("mutation", [None, "content", "revision", "catalog"])
+@pytest.mark.parametrize("mutation", [None, "content", "revision", "catalog", "rules_checkpoint", "writer_checkpoint"])
 def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp_path, monkeypatch, mutation):
     from apps.live_control_server.services import build_related_pages, build_pending_source, build_pending_app_pages
     from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
+
+    from application_state.agent_conversation import repository
+    guard = repository.guard_retrieval_checkpoint
+    guarded_reads = []
+    reject_at = {"rules_checkpoint": 1, "writer_checkpoint": 2}.get(mutation)
+
+    def check_read(conn, turn, image):
+        events = turn.graph_context_execution.events
+        if events and type(events[-1]) is t.RelatedPageRead:
+            guarded_reads.append(events[-1].read_id)
+            if len(guarded_reads) == reject_at:
+                with conn.transaction(force_rollback=True):
+                    assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                        "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
+                    guard(conn, turn, image)
+                    pytest.fail("Writer accepted a changed checkpoint")
+        return guard(conn, turn, image)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", check_read)
 
     def unexpected(*args, **kwargs):
         pytest.fail("Current page discussion attempted World discovery")
@@ -7970,6 +7989,10 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
         source_need="current_page_only", dispatch=send, capture_pending=True, read_optional_page=True,
         cite_optional_page=True, finish_after_reads=True)
     events = case.turn.graph_context_execution.events
+    if reject_at is not None:
+        assert len(guarded_reads) == reject_at
+        assert case.response.status_code >= 400 and not case.writer.calls
+        return
     if mutation:
         if mutation == "catalog":
             assert len(substituted) == 1
@@ -7980,6 +8003,7 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     assert case.response.status_code == 200, case.response.text
     catalog, = [e for e in events if type(e) is BuildAppPageCatalogObservedV1]
     read, = [e for e in events if type(e) is t.RelatedPageRead]
+    assert guarded_reads == [read.read_id, read.read_id]
     basis = case.turn.graph_context_receipt.work_context.source_basis
     assert len(catalog.pages) == 1 and str(read.page.document_id) == basis.document_id
     assert read.page.content_sha256 == basis.content_sha256
