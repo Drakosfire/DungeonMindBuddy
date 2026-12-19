@@ -551,3 +551,15 @@ Several unrelated operations slowed together. Investigate shared load and
 repeated decoding before attributing the outlier to any single query.
 The 40 reported model calls used 160861 input and 3820 output tokens.
 Pricing and cache breakdown were unavailable.
+
+### Avoid copying execution records to read dialogue
+
+The same 50-turn opening can reconstruct an entire mutable execution
+tree per cached turn to produce role/content strings. Keep all admitted
+history and supplemental offer evidence. For a standard service opening
+without graph bootstrap, project inside the repository after the same
+fresh reads and checks. Only the detached revision objective, new
+message dictionaries and prior graph-save digest leave that boundary.
+Full history callers and retained graph navigation still get independent
+turn copies. Preserve before-sequence recovery. Compare validation and
+total Send times against the 20-send sample, including slow runs.

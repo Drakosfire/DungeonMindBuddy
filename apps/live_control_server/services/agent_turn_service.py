@@ -9209,21 +9209,26 @@ def execute_agent_turn(
             if has_history:
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
+                page = {"before_sequence": durable_turn.sequence} if durable_turn is not None else {}
                 with trace.measure_app_storage("turn_opening_conversation_history"):
-                    previous_turns = conversation_service.list_turns(
-                        canonical_world_id, conversation_id, opening=True,
-                        **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
-                    )
-                from application_state.agent_conversation.dialogue_projection import opening_dialogue
-                from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
-                history, adapter.revision_objective = opening_dialogue(
-                    previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                    if adapter.bootstrap is None and type(conversation_service) is AgentConversationService:
+                        history, adapter.revision_objective, adapter.prior_graph_save_sha256 = (
+                            conversation_service.opening_context(canonical_world_id, conversation_id, **page)
+                        )
+                    else:
+                        # Retained graph navigation needs the complete validated turns.
+                        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+                        from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
+                        from application_state.agent_conversation.native_plan_opening import prior_graph_save
+                        previous_turns = conversation_service.list_turns(
+                            canonical_world_id, conversation_id, opening=True, **page)
+                        history, adapter.revision_objective = opening_dialogue(
+                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                        previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
+                        adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
                 if adapter.revision_objective is not None and callable(authorize_build_world):
                     adapter.revision_access = _pending_build_app_access(
                         canonical_world_id, authorize_build_world, native_principal)
-                previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
-                from application_state.agent_conversation.native_plan_opening import prior_graph_save
-                adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
             capture = request.plan_authoring_capture
             if capture is not None and capture.saved_reply is not None:
                 from application_state.plan_action_dialogue.service import PlanActionDialogueService
