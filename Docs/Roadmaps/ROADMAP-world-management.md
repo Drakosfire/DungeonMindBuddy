@@ -272,3 +272,13 @@ editions before consent and under the confirmation lock. Stream Markdown
 candidates once for the set and parse them as the writer does, including
 reference destinations, escapes and entities. Keep private titles and
 content out of the blocker. Repeat the check before provider removal.
+
+### D4 · Image acknowledgements (APP 0278)
+
+After the native receipt, a trusted provider adapter may record the exact
+hosted image's removal against the owning operation and original storage
+receipt. Keep the private original and acknowledgement until the final
+local transaction. A rollback preserves both. Reject mismatched receipts,
+missing acknowledgements, unfinished uploads and residual images. Remove
+local depiction and map links without deleting account-owned assets.
+Provider dispatch and lost-response recovery remain to be connected.
