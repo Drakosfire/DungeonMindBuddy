@@ -368,3 +368,10 @@ review. The review checks the owner, admission, sharing and guest releases
 and returns the provisioning ID and reserved native ID together with both
 catalog and binding versions. Active cleanup still rejects that reservation.
 Content verification and native resolution remain outstanding.
+
+D4 · APP 0283 extends private conversation and guest graph checks to
+owner-bound reservations. The content digest checks identity, status,
+catalog revision, binding version and reservation in the same query.
+First publication invalidates the old review even if the native ID stays
+the same. Only active bindings can take the confirmation lock. Native
+resolution, rollout and production verification remain open.
