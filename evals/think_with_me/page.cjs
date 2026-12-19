@@ -25,7 +25,7 @@ async function sendSnapshot(page) {
 async function blockedSend(page, composer, message, reopened) {
   const sendState = await sendSnapshot(page).catch(() => null);
   const draft = await composer.inputValue({timeout:1000}).catch(() => null);
-  if (draft === null || (draft && draft !== message)) {
+  if (draft !== message) {
     const error = new Error(draft === null ? "Unknown draft" : "Unexpected draft");
     error.sendState = sendState;
     throw error;

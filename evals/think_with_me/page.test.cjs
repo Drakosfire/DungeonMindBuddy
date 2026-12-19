@@ -156,6 +156,8 @@ test("a vanished composer stops recovery and retains the missing Send observatio
     assert.deepEqual(error.sendState.buttons,[{visible:true,enabled:false}]);
     return true;
   });
+  await composer.fill("");
+  await assert.rejects(blockedSend(page,composer,"private",false),/Unexpected draft/);
   await page.locator("section").evaluate(node=>node.remove());
   await assert.rejects(blockedSend(page,composer,"private",false), error => {
     assert.equal(error.message,"Unknown draft");
