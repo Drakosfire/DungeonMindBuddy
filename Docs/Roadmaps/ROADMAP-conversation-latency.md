@@ -1536,3 +1536,22 @@ and selected references together. The plain PostgreSQL fixture now
 requires three mutation statements for 0, 1 or 32 supporting references.
 Verify rollback, first command races and duplicate submissions. Compare
 hosted mutation counts separately from elapsed time and total delivery.
+
+### Keep trace navigation stable during saved reply loading
+
+On #7741 all four signed-in sends (Build, Adventure, Build, alternate
+Adventure question) cited the correct document. Acceptance used four
+mutation statements each, down from seven. Acceptance plus claim took
+197/167/172/186 ms. Preparation cleared at 973/796/844/873 ms, context
+arrived at 1735/1108/1237/1159, usable at 3650/2007/2361/1919 and saved
+at 4734/2364/3311/2255. Jev 1.14.0 used 12829/744 tokens and gpt-6-luna
+11419/434. Combined cost unknown. First saved delivery was slower.
+The sample establishes fewer writes, without isolating their time effect.
+
+Diagnostics twice needed another click. Controlled hydration retained
+selection and focus. Live measurement found the tab shifting from x=807
+to 1014 at y=728 when Show citations disappeared. Execution timeline
+then occupied its old position. Hide that shortcut while Trace is open
+and loading the same receipt. Keep the closed shortcut, separate review
+action, defaults, keyboard controls and retry. Verify rendered geometry,
+first-click selection and retained browser timings after reload.

@@ -5660,6 +5660,33 @@ describe("World Plan conversation consumer", () => {
     expect(api.historyCalls).toContainEqual({ limit: 50, beforeSequence: 2, signal: expect.any(AbortSignal) });
   });
 
+  it("keeps Diagnostics selected while the saved turn loads", async () => {
+    const context = await planGraphContext("graph_grounded");
+    const api = setupApi({ ...history("conversation-a", 4, []), schema: "dmb_agent_conversation_history_v2",
+      turns: [policyHistoryTurn(1, "turn-trace", "Question", "Answer", context)] }, false);
+    render(conversationElement());
+    await screen.findByText("Question");
+    await waitForConversationReady(false);
+    const gate = deferred<void>();
+    const read = api.getHistory.getMockImplementation()!;
+    api.getHistory.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return read(...args);
+    });
+    fireEvent.click(screen.getByText("Trace", {selector: "summary"}));
+    await screen.findByText("Loading reply details…");
+    expect(screen.queryByRole("button", {name: "Show citations"})).not.toBeInTheDocument();
+    const diagnostics = screen.getByRole("tab", {name: "Diagnostics"});
+    diagnostics.focus();
+    fireEvent.click(diagnostics);
+    gate.resolve();
+    await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
+    expect(screen.queryByText("Retry details")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", {name: "Diagnostics", selected: true})).toBe(diagnostics);
+    expect(diagnostics).toHaveFocus();
+    expect(liveApi.getWorldAgentTurnContextTrace).toHaveBeenCalledTimes(1);
+  });
+
   it("loads the persisted execution trace only when the turn Debug is expanded", async () => {
     const context = await planGraphContext("graph_grounded");
     setupApi({ ...history("conversation-a", 4, []), schema: "dmb_agent_conversation_history_v2",
@@ -5679,7 +5706,9 @@ describe("World Plan conversation consumer", () => {
     fireEvent.click(screen.getByText("Trace"));
     await screen.findByRole("tab", { name: "Execution timeline" });
     fireEvent.click(screen.getByRole("tab", { name: "Execution timeline" }));
-    await screen.findByText("trace-model");
+    await screen.findByText("Ask the answer writer");
+    fireEvent.click(screen.getByRole("tab", { name: "Diagnostics" }));
+    await screen.findByText(/trace-model/);
     expect(screen.getByText(/Provider-reported usage: 42 input · 7 output/)).toBeInTheDocument();
     expect(loadTrace).toHaveBeenCalledWith(worldId, "turn-trace", expect.any(AbortSignal));
     openLatestTurnDetails();
