@@ -258,7 +258,7 @@ def audit_browser(run, captures):
             history["active_conversation_id"] != capture["conversation_id"]
             or [t["turn_id"] for t in history["turns"]] != arc
             or history["turns"][-1]["user_text"] != message
-            or ids(browser).count(key) != 1
+            or ids(browser).count(key) > 1
         ):
             raise ValueError(f"{case} browser history mismatch")
         if (
@@ -278,6 +278,14 @@ def audit_browser(run, captures):
             raise ValueError(f"{case} visible timing mismatch")
         if latency is None:
             missing.append(case)
+        elif (
+            ids(browser).count(key) != 1
+            or browser.get("status") != 200
+            or history["turns"][-1].get("lifecycle_status") != "completed"
+            or not isinstance(history["turns"][-1].get("assistant_text"), str)
+            or (directory / "delivery-failure.json").exists()
+        ):
+            raise ValueError(f"{case} unconfirmed visible reply")
     return dict(
         missing_visible=missing,
         assisted_cases=interventions,

@@ -235,7 +235,14 @@ def test_browser_evidence_matches_saved_arc_and_visible_turns(tmp_path):
                     priorEffects=dict(complete=True, events=[]),
                 ),
             )
-        history.append(dict(turn_id=case, user_text=c["message"]))
+        history.append(
+            dict(
+                turn_id=case,
+                user_text=c["message"],
+                lifecycle_status="completed",
+                assistant_text="synthetic",
+            )
+        )
         save(
             case,
             "history-after",
@@ -246,6 +253,7 @@ def test_browser_evidence_matches_saved_arc_and_visible_turns(tmp_path):
             case,
             "browser",
             dict(
+                status=200,
                 visibleTurn=case,
                 visible_ms=15,
                 turns=[dict(id=case)],
@@ -259,6 +267,14 @@ def test_browser_evidence_matches_saved_arc_and_visible_turns(tmp_path):
         return audit_browser(tmp_path, data)
 
     assert audit()["unassisted_visible"] and audit()["composer_reopens"] == 1
+    first = tmp_path / "group-10" / "A01" / "history-after.json"
+    original = json.loads(first.read_bytes())
+    interrupted = json.loads(first.read_bytes())
+    interrupted["turns"][0].update(lifecycle_status="interrupted", assistant_text=None)
+    save("A01", "history-after", interrupted)
+    with pytest.raises(ValueError, match="unconfirmed visible"):
+        audit()
+    save("A01", "history-after", original)
     data["A01"]["visible_ms"] = 16
     with pytest.raises(ValueError, match="timing"):
         audit()
@@ -270,7 +286,7 @@ def test_browser_evidence_matches_saved_arc_and_visible_turns(tmp_path):
         dict(
             visibleTurn=None,
             visible_ms=None,
-            turns=[dict(id="A10")],
+            turns=[],
             assisted=False,
             reopened=False,
             reopenedForReply=False,
