@@ -209,3 +209,19 @@ def test_partial_pdf_purge_keeps_page_support_available(work):
     calls = []
     assert complete_document_support_work(pending, lambda _, item: calls.append(item.source_id))
     assert calls == [work[1]]
+
+
+def test_support_callback_excludes_claim_until_commit(work):
+    from application_state.ingest.document_support_work import complete_document_support_work, pending_document_support_work
+
+    pending, = pending_document_support_work()
+    with psycopg.connect(work[0], autocommit=True) as claimant:
+        claimant.execute("SET lock_timeout='1s'")
+
+        def attempt_claim(*_):
+            with pytest.raises(psycopg.errors.LockNotAvailable, match="concurrent writer"):
+                _insert(claimant, "reviewed", "native:reviewed", target_kind="world")
+
+        assert complete_document_support_work(pending, attempt_claim)
+        _insert(claimant, "reviewed", "native:reviewed", target_kind="world")
+        assert claimant.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (1,)
