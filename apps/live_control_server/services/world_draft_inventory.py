@@ -37,8 +37,11 @@ def review_world_drafts(root: Path, world_ids: set[str]) -> dict[str, WorldDraft
         return {}
     directory = store.threat_drafts_root(root)
     try:
-        if directory.is_symlink() or (directory / store.LOCK_NAME).is_symlink():
-            raise store.ThreatDraftStoreError("Linked draft store", status_code=409)
+        component = root
+        for name in (directory / store.LOCK_NAME).relative_to(root).parts:
+            component /= name
+            if component.is_symlink():
+                raise store.ThreatDraftStoreError("Linked draft store", status_code=409)
         with store._store_lock(root):
             return _scan(root, directory, world_ids)
     except store.ThreatDraftStoreError:

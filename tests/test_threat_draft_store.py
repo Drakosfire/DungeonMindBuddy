@@ -1865,3 +1865,16 @@ def test_world_inventory_rejects_uncertain_storage(tmp_path, damage):
         (path.parent / ".interrupted.tmp").write_bytes(path.read_bytes())
     with pytest.raises(ThreatDraftStoreError):
         review_world_drafts(tmp_path, {"world_1"})
+
+
+def test_world_inventory_rejects_redirect_before_lock_creation(tmp_path):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "out").symlink_to(external, target_is_directory=True)
+    with pytest.raises(ThreatDraftStoreError, match="Linked draft store"):
+        review_world_drafts(root, {"world_1"})
+    assert not list(external.iterdir())
