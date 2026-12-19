@@ -1,3 +1,4 @@
+import {CombatSheetNavigation, type SheetPosition} from './CombatSheetNavigation';
 import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 import {CombatRosterTable} from './CombatRosterTable';
@@ -25,6 +26,7 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
   const workspace = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const regionId = useId();
+  const [positions] = useState(() => new Map<string, SheetPosition>());
   // Resolve live draft ownership; never retain a second copy of source mechanics.
   const selected = draft.entities.find(entity => entity.id === selection?.id);
   const snapshot = selected?.mechanics_snapshot;
@@ -72,14 +74,21 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer}: {
     else workspace.current?.focus({preventScroll: true});
   }
 
+  const controls = <>
+    <button type="button" aria-label={modal ? 'Dock statblock' : 'Open as modal'} onClick={() => {
+      dialog.current?.close();
+      setModal(!modal);
+    }}>{modal ? 'Dock' : 'Expand'}</button>
+    <button type="button" onClick={close} aria-label="Close projected statblock">Close</button>
+  </>;
+  const readingKey = JSON.stringify([selected?.id, snapshot?.resource.definition_digest]);
   const sheet = hasSource && selected && <>
+    {snapshot && <CombatSheetNavigation key={readingKey} actor={readingKey} positions={positions}>
+      {controls}
+    </CombatSheetNavigation>}
     <header>
       <div><strong>{selected.name}</strong><p>{snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
-      <button type="button" onClick={() => {
-        dialog.current?.close();
-        setModal(!modal);
-      }}>{modal ? 'Dock statblock' : 'Open as modal'}</button>
-      <button type="button" onClick={close}>Close projected statblock</button>
+      {!snapshot && controls}
     </header>
     {snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>

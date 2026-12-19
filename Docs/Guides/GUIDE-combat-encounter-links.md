@@ -21,3 +21,11 @@ A future map can derive its display from each committed snapshot and key
 its own token bindings by encounter and participant ID. Keep private notes
 and exact mechanics within the current Combat audience. Map positions and
 player-facing disclosure belong to the future map or VTT owner.
+
+## Reading a saved statblock during combat
+
+Use the section buttons above the sheet to jump to the creature’s available
+actions or traits. Overview returns to the top. Switching actors or docking
+the expanded sheet keeps your place for each actor while the encounter stays
+open. Reading an action never spends it or changes the turn. Imported original
+documents retain their own layout.
