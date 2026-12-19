@@ -543,6 +543,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             segments = [segment]
+            if surface == "play" and evidence == "source":
+                segments.append(dict(kind="discussion", text="What if the bells call the players home?"))
             if evidence == "offer" and not reply_relation:
                 assert "revision_offer" in json.loads(req.content)["instructions"]
                 if quoted:
@@ -910,6 +912,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     saved = asyncio.run(recover(conversation)).json()["saved_turn"]
     assert saved["assistant_text"] == result["answer"]["text"]
     assert saved["provenance"]["surface_id"] == surface
+    if surface == "play" and evidence == "source":
+        assert "What if the bells call the players home?" in saved["assistant_text"].splitlines()
     assert saved["provenance"]["primary_work"]["resolution"] == "absent"
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id

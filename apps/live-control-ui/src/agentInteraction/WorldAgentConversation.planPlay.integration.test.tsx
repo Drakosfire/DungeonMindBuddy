@@ -1176,6 +1176,28 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }finally{spy?.mockRestore();}
   });
 
+  it("reopens Play World discussion in Prep without claiming a Run", async () => {
+    const answer = "The players could follow the bells.";
+    const row = turn("play", 1, answer);
+    const provenance = {...row.provenance, primary_work:row.provenance.selected_object};
+    const pending = {schema:"dmb_native_play_world_pending_v1",managed_world_id:WORLD,question:row.user_text};
+    const seed = nativePlanOpeningWire.context;
+    const body = {schema:"dmb_surface_native_context_receipt_v1",receipt_serializer_version:"canonical-json-utf8-v1",
+      provenance_sha256:await sha256Hex(canonicalJson(provenance)),
+      work_context:{surface_id:"world",origin_surface_id:"play",world_id:WORLD},
+      native_query:pending,source_authority:pending,assembled_input:seed.receipt.assembled_input};
+    const context_receipt_sha256 = await sha256Hex(canonicalJson(body));
+    const plan_context = {...seed,delivery_replay:true,receipt:{...body,context_receipt_sha256},
+      completion:{...seed.completion!,surface_id:"play",context_receipt_sha256,answer_context_status:"discussion",
+        answer_segments:[{kind:"discussion",text:answer}]}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),schema:"dmb_agent_conversation_history_v3",
+      turns:[{...row,turn_id:"44444444-4444-4444-8444-444444444444",provenance,plan_context,
+        idempotency_key:await expectedHistoryCorrelationKey(WORLD,"play-question")}]} as WorldAgentConversationHistoryResponse);
+    render(<Harness initial="plan" />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open",exact:true}));
+    expect(await screen.findByText(answer)).toBeVisible();
+  });
+
   it("loads Build history despite an invalid local request without overwriting it", async () => {
     const key = canonicalPendingKey(WORLD, pendingSurfaceTurn);
     localStorage.setItem(key, "{");
