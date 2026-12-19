@@ -1258,3 +1258,19 @@ each and together took 260/307/512 ms. Use the existing append transaction
 for each, retaining separate commits and schema checks. Preserve atomic
 prompt capture and one-shot dispatch. Compare hosted connection counts,
 phase times and full delivery separately.
+
+### Share one independent catalog connection within a hosted turn
+
+On #7726 three signed-in repeats cited the correct revision. Controller
+storage took 131/235/231 ms with three new connections per send. Preparation
+cleared at 2151/1449/1554 ms, context arrived at 2926/2185/2397, usable at
+5103/4320/3739 and saved at 6320/5704/4870. Jev 1.14.0 used 5848 input
+and 708 output tokens ($0.000246 estimate), gpt-6-luna 5983 and 689
+(price unavailable). Overall delivery did not improve.
+
+All three traces counted 21 connections across measured storage operations.
+A World grant check inside a busy transaction opened its own connection
+each time. Lazily retain one independent connection until turn exit. Never
+reuse a grant or snapshot. Keep nested reads independent when both sessions
+are busy. Verify peer revocation and transfer under repeatable read, target
+isolation, rollback and cleanup. Compare production counts and latency.

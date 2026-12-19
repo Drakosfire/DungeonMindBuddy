@@ -434,6 +434,7 @@ class _ConversationSession:
     active: bool = True
     dsn: str | None = None
     connection: Connection | None = None
+    catalog: tuple[str, Connection] | None = None
 
 
 _session = ContextVar("_conversation_session", default=None)
@@ -447,7 +448,7 @@ def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None 
     session = _ConversationSession(get_ident(), source_only, idle)
     token = _session.set(session)
     try:
-        with use_world_read_transaction(_turn_write) if idle is not None else nullcontext():
+        with use_world_read_transaction(lambda: _turn_write(catalog_read=True)) if idle is not None else nullcontext():
             yield
     except BaseException:
         session.idle = None
@@ -455,6 +456,8 @@ def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None 
     finally:
         _session.reset(token)
         session.active = False
+        if session.catalog is not None:
+            session.catalog[1].close()
         if session.connection is not None:
             if session.idle is not None and session.dsn is not None:
                 session.idle.release(session.dsn, session.connection)
@@ -473,7 +476,7 @@ def reuse_source_append_connection():
 
 
 @contextmanager
-def _turn_write(dsn=None, *, source_append=False):
+def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
     session = _session.get()
     if (session is None or not session.active or session.thread != get_ident()
             or (session.source_only and not source_append)):
@@ -487,6 +490,14 @@ def _turn_write(dsn=None, *, source_append=False):
         session.connection = conn = (session.idle.take(target) if session.idle is not None
                                      else connect(target, observe_later=True))
         session.dsn = target
+    # A grant must see peer revocation even inside a repeatable-read write.
+    # Reuse only the connection, never its transaction or a grant decision.
+    if (catalog_read and session.dsn == target and session.idle is not None
+            and conn.info.transaction_status != TransactionStatus.IDLE):
+        if session.catalog is None or session.catalog[1].closed:
+            session.catalog = target, connect(target, observe_later=True)
+        if session.catalog[0] == target:
+            conn = session.catalog[1]
     if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
         # A nested operation must still have its own commit, never a savepoint.
         with unit_of_work(target) as independent:
