@@ -2449,7 +2449,7 @@ def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(
         "message": "Add what the players see and hear at the boardwalk. "
                    "Give me a private reminder to leave the tower sealed unless the players investigate.",
     })
-    from apps.live_control_server.services.build_construction_stream import PlanActivity, activity_sink, reply_sink
+    from apps.live_control_server.services.build_construction_stream import DocumentActivity, activity_sink, reply_sink
 
     activities = []
     activity_token = activity_sink.set(activities.append)
@@ -2468,7 +2468,7 @@ def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(
     from application_state.agent_conversation import AgentConversationService
     from uuid import UUID
     turn = AgentConversationService().inspect_turn(world_id=activity.world_id, turn_id=UUID(activity.turn_id))
-    assert activities == [PlanActivity(turn.world_id, str(turn.conversation_id),
+    assert activities == [DocumentActivity("plan", turn.world_id, str(turn.conversation_id),
         plan_adapter.request.primary_work.object_id, str(turn.idempotency_key), str(turn.turn_id))]
     assert frames == [None]
     assert result.plan_proposal.capture.target_kind == "insert_at_caret"

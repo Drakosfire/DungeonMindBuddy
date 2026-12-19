@@ -6764,11 +6764,12 @@ it.each(['ready','claimed','foreign','disconnect','unreserved','stream','wrong-k
     api.getHistory.mockClear();
     expect(api.getMessages).not.toHaveBeenCalled();
     if (mode !== 'ready') {
-      const plan = ['stream','wrong-key','wrong-chat'].includes(mode) ? {
+      const claim = ['stream','wrong-key','wrong-chat'].includes(mode) ? {
+        surface: 'plan' as const, document_id: documentId,
         conversation_id: mode === 'wrong-chat' ? durable : '00000000-0000-4000-8000-000000000228',
         turn_id: durable, idempotency_key: mode === 'wrong-key' ? durable : row.idempotency_key,
       } : undefined;
-      await act(async()=>post.mock.calls[0][3]!({kind:'activity_available',plan}));
+      await act(async()=>post.mock.calls[0][3]!({kind:'activity_available',claim}));
       if (mode === 'unreserved') {
         expect(api.getMessages).not.toHaveBeenCalled();
         await act(async()=>post.mock.calls[0][3]!({kind:'context_ready'}));

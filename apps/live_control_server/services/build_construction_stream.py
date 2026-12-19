@@ -20,7 +20,8 @@ deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | No
 )
 
 
-class PlanActivity(NamedTuple):
+class DocumentActivity(NamedTuple):
+    surface: str
     world_id: str
     conversation_id: str
     document_id: str
@@ -297,12 +298,12 @@ def turn_stream(
                 wake_pending = True
                 loop.call_soon_threadsafe(wake.set)
 
-        def publish_activity(identity: PlanActivity | None = None):
+        def publish_activity(identity: DocumentActivity | None = None):
             nonlocal activity_pending, wake_pending
             with lock:
                 if retired or terminal is not None or loop.is_closed():
                     return
-                activity_pending = identity if type(identity) is PlanActivity else True
+                activity_pending = identity if type(identity) is DocumentActivity else True
                 if not wake_pending:
                     wake_pending = True
                     loop.call_soon_threadsafe(wake.set)
@@ -422,7 +423,7 @@ def turn_stream(
                 if activity:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'activity_available',
-                        **({'plan': activity._asdict()} if isinstance(activity, PlanActivity) else {})}) + '\n\n'
+                        **({'claim': activity._asdict()} if isinstance(activity, DocumentActivity) else {})}) + '\n\n'
                 if ready:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'reply_context_ready'}) + '\n\n'

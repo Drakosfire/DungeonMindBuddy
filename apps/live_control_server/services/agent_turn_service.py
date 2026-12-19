@@ -2802,18 +2802,19 @@ class _PolicyExecutionAdapter:
             capture_input(self)
         if plan_request_dialogue is not None or self._is_build_turn():
             # The claim has established both the durable row and its trace.
-            from .build_construction_stream import PlanActivity, activity_sink
+            from .build_construction_stream import DocumentActivity, activity_sink
             activity = activity_sink.get()
             if activity is not None:
                 try:
                     turn = claim.turn
-                    if (plan_request_dialogue is not None and turn.status == "running"
+                    surface = "build" if self._is_build_turn() else "plan"
+                    if (turn.status == "running" and self.request.primary_work is not None
                             and turn.world_id == turn.provenance.world_id == self.world_id
-                            and turn.provenance.surface_id == "plan"
+                            and turn.provenance.surface_id == surface == self.request.primary_work.kind
                             and turn.provenance.primary_work.object_id == self.request.primary_work.object_id
                             and turn.user_text == self.request.message
                             and turn.idempotency_key == _turn_idempotency_key(self.world_id, self.request.turn_id)):
-                        activity(PlanActivity(turn.world_id, str(turn.conversation_id),
+                        activity(DocumentActivity(surface, turn.world_id, str(turn.conversation_id),
                             turn.provenance.primary_work.object_id, str(turn.idempotency_key), str(turn.turn_id)))
                     else:
                         activity()

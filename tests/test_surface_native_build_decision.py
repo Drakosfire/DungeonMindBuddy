@@ -645,8 +645,9 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     action = record.policy.action
     intent = action.intent.model_copy(update={"build_draft_context_sha256": digest(draft.model_dump(mode="json", by_alias=True))})
     policy = record.policy.model_copy(update={"action": action.model_copy(update={"intent": intent})})
+    client_id = str(uuid4())
     submission = t.TurnSubmission(
-        world_id=owner.world_id, conversation_id=owner.conversation_id, idempotency_key=uuid4(),
+        world_id=owner.world_id, conversation_id=owner.conversation_id, idempotency_key=t.world_turn_key(owner.world_id, client_id),
         expected_conversation_revision=1, user_text=intent.message,
         provenance=provenance_for(context.work_context).model_copy(update={
             "surface_instance_id": intent.surface_instance_id,
@@ -660,11 +661,11 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     if mode == "activity":
         from types import SimpleNamespace
         from apps.live_control_server.services import agent_turn_service as turns
-        from apps.live_control_server.services.build_construction_stream import activity_sink
+        from apps.live_control_server.services.build_construction_stream import DocumentActivity, activity_sink
 
         def adapter():
             request = SimpleNamespace(surface=SimpleNamespace(surface_id="build"),
-                primary_work=intent.primary_work, graph_request=intent.graph_request,
+                turn_id=client_id, message=intent.message, primary_work=intent.primary_work, graph_request=intent.graph_request,
                 build_draft_context=draft, build_authored_references=None, world_question=False)
             return turns._PolicyExecutionAdapter(service=owner.service, request=request,
                 world_id=owner.world_id, work=context.work_context, bootstrap=None,
@@ -672,20 +673,23 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
                 budget=None, native_source_authority=context.source_authority)
 
         observed = []
-        def record():
+        def record(claim=None):
+            observed.append(claim)
             scope = dict(world_id=owner.world_id, turn_id=accepted.turn_id)
             observed.append((owner.service.inspect_turn(**scope).status,
                              len(owner.service.list_context_trace_attempts(**scope))))
 
+        expected = [DocumentActivity("build", owner.world_id, str(owner.conversation_id),
+            intent.primary_work.object_id, str(accepted.idempotency_key), str(accepted.turn_id)), ("running", 1)]
         first = adapter()
         token = activity_sink.set(record)
         try:
             view = {"payloadSha256": context.assembled_input.assembled_input_sha256}
             first._claim_initial(view)
-            assert observed == [("running", 1)]
+            assert observed == expected
             with pytest.raises(turns.AgentTurnServiceError):
                 adapter()._claim_initial(view)
-            assert observed == [("running", 1)]
+            assert observed == expected
         finally:
             activity_sink.reset(token)
             if first.fence:
@@ -702,11 +706,14 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     if mode == "external_authorization":
         monkeypatch.setattr(owner.service, "_authorize_transaction", lambda conn, *, read_only: None)
     if mode == "rollback":
-        persist = owner.service._persist_execution_append
+        append = owner.service._append_graph_execution_event
+
         def fail(*args, **kwargs):
-            assert persist(*args, **kwargs) is not None
+            updated, fresh = append(*args, **kwargs)
+            assert fresh and updated.graph_context_execution.events[-1] == kwargs["event"]
             raise RuntimeError("after final draft write")
-        monkeypatch.setattr(owner.service, "_persist_execution_append", fail)
+
+        monkeypatch.setattr(owner.service, "_append_graph_execution_event", fail)
         with pytest.raises(RuntimeError, match="after final draft write"):
             owner.service.claim_build_with_draft(*args, **kwargs)
         assert owner.service.inspect_turn(world_id=owner.world_id, turn_id=accepted.turn_id) == accepted

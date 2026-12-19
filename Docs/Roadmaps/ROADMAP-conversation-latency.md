@@ -2047,3 +2047,14 @@ The timeline survived reload. Opening the trace hid its shortcut and
 incorrectly redisplayed preparation. Only show that fallback without a
 bound activity turn. Confirm closing restores the shortcut without
 another transcript read. No change to readiness or delivery timing.
+
+### Share document activity with Build
+
+Use the claimed document identity for saved Build work too. Bind on
+surface and source before inspection, including when the same conversation
+moves between editors. Require the same message, World, request key and
+conversation checks as Adventure. Keep pending history for absent or
+unmatched identities. Check one ordinary terminal read, inspection on
+demand and retained recovery. The Build rollback test now fails after
+the actual draft append in the claim transaction. Its previous persistence
+hook no longer ran on that path.
