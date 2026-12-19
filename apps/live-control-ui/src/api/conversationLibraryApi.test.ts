@@ -9,6 +9,10 @@ const object={kind:'questions',questions:[{text:'Which shop?'}],source};
 const page=()=>({schema:'dmb_conversation_library_turns_v3',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,sequence:1,status:'completed',user_text:'Ask me',assistant_text:'',retry_context:null,reply_object:object}],next_before_sequence:null});
 function response(body:unknown,headers?:HeadersInit){vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json(body,{headers})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);}
 beforeEach(()=>vi.clearAllMocks());
+it.each([502,504,403])('preserves HTTP %i for non-JSON deletion errors',async status=>{
+ vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({response:new Response('<html>',{status})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+ await expect(changeConversationLifecycle({world_id:'world',conversation_id:cid,command_id:tid,expected_pointer_revision:8,expected_active_conversation_id:cid},'delete')).rejects.toMatchObject({status});
+});
 it.each([true, false])('joins the active message request, JSON and validation once with valid owner=%s', async valid => {
  const steps: string[] = [];
  const requestIds: string[] = [];
