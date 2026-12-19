@@ -1224,3 +1224,21 @@ connections each time. Admission and entry bypassed turn session reuse.
 Use the existing append transaction for both, keeping separate commits and
 checking schema on the connection doing the write. Check connection counts,
 SQL mutation and end-to-end delivery. Reply capture took 315/393/467 ms.
+
+### Reuse the worker session around catalog and saved-page reads
+
+On #7721 three signed-in Build repeats cited the correct revision. All
+terminal marks appeared. Preparation cleared at 2661/1561/1724 ms,
+context at 3495/2398/3037, usable at 5004/3720/4436 and saved at
+6337/4920/6154. Jev 1.14.0 used 5851 input and 708 output tokens
+($0.000246 estimate), gpt-6-luna 5986 and 697 (price unavailable).
+Writer admission took 112/77/142 ms, SDK entry 189/68/106 and capture
+74/76/337. SDK entry mutation fell to 131/15/24 ms. Hosted connections
+remained at 2/1/1 for admission, entry and capture. End-to-end medians
+did not improve.
+
+Catalog took 118/99/149 ms with four connections per turn. Saved-page
+reads took 132/104/168 with five. Move the four surrounding transactions
+to the existing worker session. Keep discovery and materialization outside
+locks and recheck storage, claim, World access and schema. Measure hosted
+connections and latency separately, including visible and saved delivery.
