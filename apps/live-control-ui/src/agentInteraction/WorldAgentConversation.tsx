@@ -232,22 +232,32 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
 
 /** Replacement slot for the shared World layout. Guest access remains separate. */
-export function RegisteredWorldConversation({surface,worldId}:{
+export function RegisteredWorldConversation({surface,worldId,pendingRoute}:{
+  pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;worldId:string|null;
 }) {
   const auth = useHostedAuthStatus();
   const account = conversationAccount(auth.status,auth.subject);
   if (!account || !worldId || guestBuildActive()) return null;
   return <ScopedRegistration key={JSON.stringify([account,worldId])}
-    account={account} worldId={worldId} surface={surface}/>;
+    account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}/>;
 }
 
-function ScopedRegistration({surface,account,worldId}:{
+function ScopedRegistration({surface,account,worldId,pendingRoute}:{
+  pendingRoute?:Exclude<WorldConversationSurface,"other">;
   surface:WorldConversationSurface;account:string;worldId:string;
 }) {
-  const empty = useMemo(() => registerWorkspace(account,worldId,"world"),[account,worldId]);
+  const route = pendingRoute ?? surface;
+  const [started,setStarted] = useState(route !== "other");
+  useLayoutEffect(() => { if (route !== "other") setStarted(true); },[route]);
+  const empty = useMemo(() => registerWorkspace(account,worldId,"admission-"+route),[account,worldId,route]);
   const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId);
-  return <WorldAgentConversation surface={registration} worldId={worldId}/>;
+  if (!started && route === "other") return null;
+  // No page capability until admission. Keep the original route's composer
+  // available while the editor publishes its final document identity.
+  return <div hidden={route === "other"}>
+    <WorldAgentConversation surface={{...registration,admissionDraftKey:empty.draftKey}} worldId={worldId}/>
+  </div>;
 }
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {

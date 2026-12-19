@@ -28,8 +28,9 @@ export function LocalWorkspace(props:WorkspaceProps) {
 
 // The World shell owns this single slot across route and page admission changes.
 export function WorldWorkspaceLayout({route,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
-  Conversation:ComponentType<{surface:"build"|"plan"|"play"|"other";worldId:string|null;worldName?:string}>;
+  Conversation:ComponentType<{surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
+  const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
   const selectedWorld = useSelectedWorld();
   const guestBuild = guestBuildActive();
   const buddyAvailable = !guestBuild || (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" && (route !== "play" || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1")
@@ -58,7 +59,8 @@ export function WorldWorkspaceLayout({route,pageAdmitted,projectionReuse,childre
                     <LegacyProjectionHostAdapter />
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
-                  {buddyAvailable && <Conversation surface={pageAdmitted && (route === "plan" || route === "play" || route === "build") ? route : "other"}
+                  {buddyAvailable && <Conversation surface={pageAdmitted && origin ? origin : "other"}
+                    pendingRoute={pageAdmitted ? undefined : origin}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
                 </DocumentReferenceSurfaceHost>

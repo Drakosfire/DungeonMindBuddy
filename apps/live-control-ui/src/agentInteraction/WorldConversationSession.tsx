@@ -17,6 +17,7 @@ export type WorkspaceBinding = Readonly<{
   world:string;
   origin: Origin;
   draftKey: string;
+  admissionDraftKey?: string;
   draftReader?: DraftReader;
 }>;
 
@@ -95,9 +96,13 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
-  const {origin,draftKey,draftReader} = workspace;
+  const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
   const [staged,stage] = useState<Record<string,string>>({});
+  // Consume an in-progress admission draft first. A destination's existing
+  // text stays in its original slot and returns after this message is sent.
+  const draftKey = admissionDraftKey && (staged[admissionDraftKey] ?? drafts.composerDrafts[admissionDraftKey])
+    ? admissionDraftKey : workspace.draftKey;
   useLayoutEffect(() => {
     if (!page || !Object.keys(staged).length) return;
     drafts.setComposerDrafts(previous => ({...previous,...staged}));

@@ -231,3 +231,42 @@ it.each([true,false])("recovers one dropped stream and takes the next question w
   expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
   expect(textBetween).not.toHaveBeenCalled();
 });
+
+it.each(["build","plan","play"] as const)("keeps typing through %s admission without replacing the destination draft",async route=>{
+  const view=render(shell(route));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Saved unsent thought."}});
+  view.rerender(shell(route,false));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"While loading."}});
+  view.rerender(shell(route));
+  expect(input()).toHaveValue("While loading.");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(input()).toHaveValue("Saved unsent thought.");
+  expect(requests.map(r=>[r.message,r.surface.surface_id])).toEqual([["While loading.",route]]);
+  view.rerender(shell("plan",false));
+  expect(input()).toHaveValue("");
+});
+
+it("does not move pending Build typing to an unrelated Prep admission",()=>{
+  const view=render(shell("build",false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Build thought."}});
+  view.rerender(shell("plan",false));
+  expect(input()).toHaveValue("");
+  view.rerender(shell("build"));
+  expect(input()).toHaveValue("Build thought.");
+});
+
+it("does not read conversation history on an unrelated first route",async()=>{
+  const view=render(<StrictMode><WorldWorkspaceLayout route="combat" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <div>Combat</div>
+  </WorldWorkspaceLayout></StrictMode>);
+  await act(async()=>{});
+  expect(history.mock.calls.filter(([url])=>String(url).includes("/active/messages"))).toHaveLength(0);
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  view.rerender(shell("play"));
+  send("Ready?");
+  await screen.findByText("Reply saved.");
+});
