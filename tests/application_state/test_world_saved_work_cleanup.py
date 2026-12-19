@@ -452,3 +452,52 @@ def test_world_image_cleanup_requires_exact_ack_and_retains_other_owners(work):
         for table in ("workspace.image_erasure_ack", "media.map_publication", "media.map_original",
                       "media.graph_depiction", "media.visual_reading"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("managed,native", [("reviewed", "native:old"), ("other", "native:reviewed")])
+def test_world_explorer_claim_and_cleanup(application_state_dsn, managed, native):
+    from datetime import UTC, datetime
+    from application_state.native_graph_explorer import NativeGraphExplorerStore
+    from application_state.native_graph_explorer.store import NativeGraphExplorerStoreUnavailable
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.test_native_graph_explorer_storage import _reserve
+
+    dsn = application_state_dsn
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    store = NativeGraphExplorerStore("principal", managed)
+    op = str(uuid4())
+    try:
+        with store.atomic():
+            _reserve(store, op, native_world_id=native)
+            store.mark_unknown(op, updated_at=datetime.now(UTC))
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _receipt(dsn)
+            store.checkpoint()
+            with pytest.raises(psycopg.errors.CheckViolation, match="uncertain Explorer"):
+                _receipt(dsn)
+        with psycopg.connect(dsn) as conn:
+            conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        with pytest.raises(ApplicationStateConflictError, match="uncertain Explorer"):
+            with _guard() as (conn, binding):
+                world_content_stamp(conn, binding)
+        with store.atomic():
+            store.mark_rejected(op, code="declined", error="No changes", updated_at=datetime.now(UTC))
+        _receipt(dsn)
+        with pytest.raises(NativeGraphExplorerStoreUnavailable):
+            with store.atomic():
+                store.mark_unknown(op, updated_at=datetime.now(UTC))
+        with pytest.raises(NativeGraphExplorerStoreUnavailable):
+            with store.atomic():
+                _reserve(store, str(uuid4()), native_world_id=native)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            terminal = "UPDATE workspace.purge_operation SET cleaned_at=now()"
+            with conn.transaction(force_rollback=True):
+                conn.execute(terminal)
+            with store.atomic():
+                assert store.get_operation(op)["status"] == "rejected"
+            conn.execute(terminal)
+        with store.atomic():
+            assert (store.get_operation(op) is None) == (managed == "reviewed")
+    finally:
+        store.close()
