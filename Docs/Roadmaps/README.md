@@ -30,6 +30,8 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Domain references
 
+[Think with me](ROADMAP-think-with-me.md) covers creative session preparation, paired experiments and transfer checks. Proposed design, no scores yet.
+
 - [World architecture](../Design/ARCHITECTURE-campaign-supergraph.md) defines World Supergraph authority. The [continuity spine record](../Design/STATUS-world-graph-continuity-spine.md) preserves the earlier read/write sequence.
 - [Application-state architecture](../Design/ARCHITECTURE-application-state-layer.md) defines recovery and storage boundaries. The [application-state roadmap](ROADMAP-application-state.md) records its initial delivery sequence.
 - The [presentation substrate plan](../Plans/PLAN-ui-presentation-substrate-sidequest-v1.md) owns independent Canvas F5/F6 convergence. The connected demo owns the basic-presentation pass and its bounded product polish.

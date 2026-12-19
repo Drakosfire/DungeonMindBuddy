@@ -49,7 +49,6 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
-| [Creative session preparation benchmark](#idea-creative-session-preparation-benchmark--captured-2026-12-18) | Follow a GM from an initial premise to a playable encounter. |
 | [Live GM combat operation benchmark](#idea-live-gm-combat-operation-benchmark--captured-2026-12-18) | Measure attention and continuity during a complex fight. |
 | [Capture, reflection and next-session preparation benchmark](#idea-capture-reflection-and-next-session-preparation-benchmark--captured-2026-12-18) | Carry played events and deferred thoughts into the next session. |
 | [Party NPC participation across a sequence](#idea-track-party-npc-participation-across-a-sequence--captured-2026-12-16) | Track what companions know, feel, and might do at each relevant beat so the GM can bring them into play. |
@@ -70,14 +69,6 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Background relationship suggestions](#deferred-background-suggestions-for-missing-world-graph-relationships) | One opt-in, source-backed suggested relationship with duplicate suppression. |
 | [Create a campaign inside an existing World](#deferred-create-a-campaign-inside-an-existing-world) | Define membership ownership and prove ordinary scoped creation. |
 | [Propose edits to a related page](#deferred-propose-edits-to-an-existing-related-page-from-the-current-workspace) | Target one existing passage without leaving or corrupting the current draft. |
-
-## [IDEA] Creative session preparation benchmark — captured 2026-12-18
-
-Session 32 preparation in ChatGPT provides a successful reference workflow. Evaluate Buddy with an adapted scenario and keep the original conversation private. Let the GM choose among short ideas for a town transformed into a dungeon, develop one location, check campaign history, revise a battlemap, and design a two-phase living building for six level-six characters. Create mechanics and prepare combat when asked.
-
-**First useful proof.** Carry a chosen environmental hazard through the map, card and linked encounter. Drop a rejected idea. Check whether the players have meaningful ways to change the fight. Count repeated instructions, premature edits, manual transfers, waits and external tool use. Judge usefulness without requiring the same creative answer as ChatGPT.
-
-**Surfaces when** extending [Living house monster design](evals/adventure-to-follow-up-benchmark.md#living-house-monster-design) and [card-driven preparation](evals/adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card).
 
 ## [IDEA] Live GM combat operation benchmark — captured 2026-12-18
 
@@ -160,6 +151,8 @@ During combat, mix a played event with a future one-shot idea, an unresolved ite
 
 
 ## Delegated workstreams
+
+[Think with me](Docs/Roadmaps/ROADMAP-think-with-me.md) owns the creative session preparation benchmark design captured 2026-12-18.
 
 ### [IDEA] High priority — structured clarification choices
 
