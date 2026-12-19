@@ -233,6 +233,7 @@ def test_foreign_answer_blocks_preview_and_final_cleanup(application_state_dsn, 
         _finish(service, world, conversation.conversation_id, running)
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
         conn.execute("""INSERT INTO agent.objective_transition
             (turn_id,actor_key,outcome,capability,previous_question)
             SELECT turn_id,'test','cancelled','test',NULL FROM agent.turn WHERE world_id=%s""", (question,))

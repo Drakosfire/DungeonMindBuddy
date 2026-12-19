@@ -478,6 +478,7 @@ def test_world_explorer_claim_and_cleanup(application_state_dsn, managed, native
                 _receipt(dsn)
         with psycopg.connect(dsn) as conn:
             conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+            conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
         with pytest.raises(ApplicationStateConflictError, match="uncertain Explorer"):
             with _guard() as (conn, binding):
                 world_content_stamp(conn, binding)

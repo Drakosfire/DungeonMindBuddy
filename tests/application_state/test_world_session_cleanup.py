@@ -69,6 +69,7 @@ def _session_fixture(case):
         conn.execute("""INSERT INTO play.prepared_table_receipt
                         SELECT run_id,2,gen_random_uuid(),repeat('a',64),'{}' FROM play.run""")
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
 
 
 def _claim(dsn):

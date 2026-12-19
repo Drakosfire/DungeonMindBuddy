@@ -312,3 +312,15 @@ managed and native IDs and reject late dispatch. Retire the selected
 managed World's journal, including older bindings, only during verified
 local cleanup. Never follow the native ID into another World's journal.
 An unresolved operation needs exact recovery before the next review.
+
+### D4 · Guest graph boundaries (APP 0280)
+
+Index Graph credentials, reservations and operations belong to a guest
+session. Its managed identity is derived from the session UUID and owned
+by the guest session principal. A hosted owner cannot remove those rows.
+Block claims for the guest identity, copied space or pinned source space,
+including interrupted bootstrap and retained expired sessions. Exclude
+new guest bindings to a claimed native graph. The runtime only needs an
+owner-bound conflict answer. Restore the PUBLIC execute revocation on
+`workspace.guest_graph_blocked(text,text,text)` alongside the private
+conversation stamp when recovering a snapshot without ACLs.
