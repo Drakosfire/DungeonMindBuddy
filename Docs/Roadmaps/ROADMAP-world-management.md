@@ -234,3 +234,14 @@ and artifacts. Retain only a private SHA-256 of retired source IDs so
 late jobs cannot recreate standalone runs under those IDs. Unrelated
 standalone runs and identical bytes under other IDs remain writable.
 This covers APP rows only. File and native cleanup remain separate gates.
+
+### D4 · Hosted image review
+
+Use the exact hosted World media owner key. Include image identity,
+provenance, storage bytes and receipts, map originals and visual readings
+in the review stamp. A foreign graph depiction or map publication pointing
+at these assets blocks review, as does missing or unresolved storage.
+Account images and identical uploads under other owners stay outside
+the removal set. Still required before activation are writer exclusion,
+document and session reference checks, and recoverable provider removal
+using the original Cloudflare account and asset-specific object receipt.
