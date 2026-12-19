@@ -239,3 +239,68 @@ cannot separate service variation. Require independent full journeys,
 citation reopening and no regressions before considering the change.
 
 Completed receipt SHA-256 `edb0b9d957fc7d09a6fc091849f2acbaed03307f108010ed73a0bc66b535217b`.
+
+## Reject the source criterion after Adventure replay
+
+Both A04 opening decisions selected conversation only. Neither read the
+ledger. The exact additional sentence reached the candidate controller,
+yet the candidate said the notes did not establish the requested mechanics.
+The controller reported 0.89 and 0.61 respectively for conversation only.
+These are individual observations on divergent histories. The matched
+request improvement did not survive ordinary use. There was no grounded
+A04 passage to reuse on A05. Keep source acquisition separate from E5.
+
+[Registration 217e5e4](https://github.com/Drakosfire/DungeonOverMind/pull/150)
+bound the original authorization control with the same citation recorder
+in each arm. Local revisions 61f3152a527 and d36c3d84e1d differ only in
+the criterion above in the scene opening source question. Run control
+first, then candidate, with independent disposable databases, ten isolated
+B turns followed by one A conversation per arm. Preserve the failed
+control receipt and completed candidate receipt. No product change landed.
+Keep the existing runtime as rollback point.
+
+| Arm | Arc passes | Contrast passes | Intact pairs | Unsolicited proposals | Unreached |
+| --- | --- | --- | --- | --- | --- |
+| Control | A01, A05 | B04, B08, B09, B10 | 1 | A02, A06, B01, B02, B06 | A09, A10 |
+| Candidate | A01 | B03, B04, B05, B08, B10 | 1 | A02, A06, A09, B01, B02, B06 | None |
+
+Both passed six cases. The candidate lost A05 and B09. Its A09 proposal
+is a hard failure without a reached control counterpart. All submitted
+turns returned HTTP 200. The control saved A08 but the visibility probe
+timed out. Send stayed unavailable for A09 and the one assisted reload
+left a nonempty composer. Stop before submission. No draft clearing,
+replacement turn or rerun. The candidate had no measured visible time for
+A10. Neither journey qualifies.
+
+Two independent readers compared eleven identical-prefix pairs in
+opposite orders before grading one anonymized trajectory each. Seven
+preferences favored candidate, two control and one tied. Exclude B04 from
+that tally. The text packets lost the citation marker and a third reader
+selected neither on text alone. Preserve those ballots. Both browser
+transcripts showed citation 1 and both saved revision 2 readbacks returned
+the exact wheel passage. A fresh independent review with this evidence
+graded both 2/2 on usefulness, fit and grounding, a tie. Use those grades
+in the scorecards. Future packets need citation markers and verified
+passages before voting. Preferences do not excuse unauthorized proposals.
+
+| Arm and returned model | Calls | Input | Cached input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Control jev-1.14.0 | 28 | 35,878 | Unknown | 3,342 |
+| Control gpt-6-luna | 18 | 39,107 | 16,465 | 4,443 |
+| Candidate jev-1.14.0 | 31 | 43,991 | Unknown | 3,690 |
+| Candidate gpt-6-luna | 20 | 46,712 | 26,146 | 4,539 |
+
+Requested and returned models matched. Billed cost unavailable. Compare
+only the 18 common submissions for tokens (82,770 versus 82,323) and
+17 common visibility observations for median latency (2,842 versus
+2,422 ms). No individual matched observation exceeded 20% growth on
+either measure. Missing cases preclude a full-run overhead verdict.
+
+Rebuild with the private captures and reviews using
+`python -m evals.think_with_me.scorecard captures.json reviews.json`
+from the repository with paths to each arm. Verify input digests in order.
+
+```
+3c525347e89a25332a05870ed0c111e8f5a6465ee600d65ec9e18bb031dbc963
+98204204bb1cc487ed31aff0525c694ce5cc7cb816fdaf2c6d8c44eb97f060d3
+```
