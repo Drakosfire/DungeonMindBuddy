@@ -1517,3 +1517,22 @@ before extracting fresh text pairs and serialized cards. Use the existing
 projection-only path. Keep fresh history reads, full validation on changed
 inputs and detached full-turn reads. Check cache isolation and same-revision
 drift. This only avoids copies on eligible misses, including surface switches.
+
+### Reduce turn acceptance writes
+
+On #7740 signed-in Build → Adventure → Build sends cited their active
+documents. Preparation cleared at 1000/864/1222 ms, context arrived
+at 1934/1145/1668, usable at 3794/1974/2479 and saved at 4611/2324/3418.
+Latest trace and timing survived reload. Jev 1.14.0 used 8336/608 tokens
+and gpt-6-luna 7699/330. Total cost unavailable. History took 16/80/66 ms.
+No speedup established.
+
+Acceptance plus claim took 203/268/284 ms, including 107/108/120 ms
+in mutations and 8/9/18 ms in commits. Keep both commits, replay checks
+and lock order. Lock existing World pointers directly and initialize
+missing rows only on the existing creation path. A fresh statement
+locks the winner after a racing insert. Insert primary, ordered supporting
+and selected references together. The plain PostgreSQL fixture now
+requires three mutation statements for 0, 1 or 32 supporting references.
+Verify rollback, first command races and duplicate submissions. Compare
+hosted mutation counts separately from elapsed time and total delivery.
