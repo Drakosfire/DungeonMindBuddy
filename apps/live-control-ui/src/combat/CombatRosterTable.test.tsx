@@ -1,4 +1,4 @@
-import {cleanup, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it} from 'vitest';
 import {stepCombatTurn} from './combatTurn';
 import {CombatRosterTable} from './CombatRosterTable';
@@ -36,4 +36,18 @@ it('keeps waiting reinforcements visible but skips them until they enter', () =>
   expect(stepCombatTurn(next, 'next').round).toBe(2);
   const joined = {...next, entities:[actor('a'), actor('b'), actor('c')]};
   expect(stepCombatTurn(joined, 'previous').active_turn_entity_id).toBe('b');
+});
+
+it('remembers visibility only for the chosen encounter', () => {
+  const board = (key:string) => <CombatRosterTable key={key} visibilityKey={key} draft={draft()}
+    renderRow={(actor, hidden) => <tr key={actor.id} hidden={hidden}><td>{actor.name}</td></tr>}/>;
+  const view = render(board('encounter-a'));
+  expect(screen.queryByRole('row',{name:'d'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
+  expect(screen.getByRole('row',{name:'d'})).toBeVisible();
+  view.rerender(board('encounter-b'));
+  expect(screen.queryByRole('row',{name:'d'})).toBeNull();
+  view.rerender(board('encounter-a'));
+  expect(screen.getByRole('row',{name:'d'})).toBeVisible();
+  localStorage.removeItem('encounter-a');
 });
