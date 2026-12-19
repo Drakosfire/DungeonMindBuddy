@@ -100,3 +100,22 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs():
     assert answer["segments"][0]["sources"] == [passage.id]
     with pytest.raises(KeyError):
         lawyer.resolve(text.replace("R1", "R2"), sources)
+
+
+def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import rules_lawyer as lawyer
+
+    def find(ask, question):
+        data = {"page":None, "section":"Test", "text":question}
+        raw = json.dumps([ask.edition, data], sort_keys=True, separators=(",", ":")).encode()
+        return rules.Packet(edition=ask.edition, passages=[rules.Passage(
+            id=sha256(raw).hexdigest(), **data)])
+    monkeypatch.setattr(rules, "retrieve", find)
+    for question in ["And after that?", "What is armor class?"]:
+        ask = lawyer.Ask(**selection.model_dump(), question=question, history=[
+            {"question":"Opportunity attacks?", "answer":"x"*8000},
+            {"question":"When shoved?", "answer":"No."}])
+        sources = asyncio.run(lawyer.search(ask))
+        assert sources["R1"].text == question
+        assert sources["R2"].text == "Opportunity attacks? When shoved?"

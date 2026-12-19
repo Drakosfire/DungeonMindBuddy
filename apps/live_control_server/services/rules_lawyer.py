@@ -21,7 +21,7 @@ log = logging.getLogger("uvicorn.error")
 
 class Exchange(books.Closed):
     question: Question
-    answer: str = Field(min_length=1, max_length=3200)
+    answer: str = Field(min_length=1, max_length=8000)
 
 
 class Ask(books.Selection):
@@ -49,10 +49,16 @@ support the ruling, return an empty answer_segments list. Do not print citation
 labels in prose. Use plain text. Never claim to change anything in the game."""
 
 
-def evidence(packet):
+def evidence(packet, context=None):
     # Preserve whole passages, using short local handles in the model request.
     chosen, remaining = {}, 24000
-    for p in packet.passages:
+    passages = packet.passages
+    if context is not None:
+        # Keep the current query independent. Supplement its strongest results
+        # with separately ranked anchors for short follow-ups.
+        passages = [*passages[:7], *context.passages[:5], *passages[7:]]
+    unique = {p.id: p for p in passages}
+    for p in list(unique.values())[:12]:
         size = len(p.text) + len(p.section)
         if size <= remaining:
             chosen[f"R{len(chosen)+1}"] = p
@@ -123,16 +129,24 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
         await client.aclose()
 
 
+async def search(ask):
+    current = run_in_threadpool(books.retrieve, ask, ask.question)
+    if not ask.history:
+        return evidence(await current)
+    first, last = ask.history[0].question, ask.history[-1].question
+    anchors = first if first == last else first[:399] + " " + last[:400]
+    # One additional retrieval at most, never a second writer. A stale edition
+    # on either search invalidates the turn.
+    primary, context = await asyncio.gather(current, run_in_threadpool(books.retrieve, ask, anchors))
+    return evidence(primary, context)
+
+
 async def events(ask, check):
     queue = asyncio.Queue()
     async def run():
         start = perf_counter()
         try:
-            query = ask.question
-            if ask.history:
-                query = (ask.question + " " + ask.history[-1].question)[:800]
-            packet = await run_in_threadpool(books.retrieve, ask, query)
-            sources = evidence(packet)
+            sources = await search(ask)
             await check()
             ready = perf_counter()
             if sources:
