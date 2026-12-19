@@ -768,3 +768,25 @@ The built-in chat resolver performs the full grant and current owner
 check. Avoid repeating the grant within middleware after selector matching.
 Keep independent stream and worker checks, and retain the generic check for
 any other resolver. Compare live World access and delivery after deployment.
+
+### Fresh turn claim reads
+
+On #7682, 20 signed-in sends on the same long Adventure conversation
+(first after deployment and 19 repeats) had median/p95/max in ms from
+Send of 732/2295/2828 to preparation cleared, 1003/3012/3217 to context,
+2059/4101/4252 to usable and 2641/4817/4919 to saved. DOM before paint,
+nearest-rank p95. All 20 traces loaded with both facts and citations.
+Forty calls used 162668 input and 3760 output tokens, price unavailable.
+World access median/max was 21.5/91 ms and stream preflight 4/16 ms.
+The slowest context sample spent 37 ms in World access, 463 ms in
+acceptance and 435 ms claiming, versus 36 ms each for acceptance and
+claim on a fast repeat. The spread spans multiple storage operations.
+
+Keep the acceptance commit and claim fence independent for recovery.
+Only running turns need a database clock read to check expiry. A shared
+opening without events creates its marker directly after claim settled
+any old checkpoint under the same root lock. Draft capture can already
+have a marker and retains the existing lookup. Verify insert readback,
+locked image capture, lease fencing and interrupted opening recovery.
+Compare claim and end-to-end timings separately. Two fewer queries
+do not explain all of the observed variation.
