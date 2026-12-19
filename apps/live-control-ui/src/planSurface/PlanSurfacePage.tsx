@@ -3646,7 +3646,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         {focusedCardEditable && navigationSceneId && !sourceEditing && !composing && playableStructure.status === "ready"
           && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId) && (
           <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
-            {sceneEncounterContext && <CardCombatLink context={sceneEncounterContext}/>}
+            {sceneEncounterContext && !guestBuildActive() && <CardCombatLink context={sceneEncounterContext}/>}
             <SceneChoiceForm key={editorMount + navigationSceneId} onClose={() => setChoiceFormSceneId(null)} scenes={navigationScenes}
               openRequested={choiceFormSceneId === navigationSceneId}
               disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}

@@ -6887,9 +6887,14 @@ it('opens bound combat for this card and drops stale responses after navigation'
   expect(link).toHaveAttribute('href', '/combat?world=' + worldId + '&encounter=' + encounter);
   const {refreshCardEncounter} = await import('../combat/CardCombatLink');
   const card = {worldId, documentId:savedAgentPlanId, sceneId:'scene:arrival'};
+  let rejectOld!: (reason: Error) => void;
+  get.mockImplementationOnce(() => new Promise((_, reject) => {rejectOld = reject;}));
+  fireEvent.focus(window);
   get.mockResolvedValue(view(card.sceneId, 3));
   act(() => refreshCardEncounter(card));
   await screen.findByRole('link', {name:'Open combat (3)'});
+  await act(async () => rejectOld(new Error('Old focus request failed')));
+  expect(screen.getByRole('link', {name:'Open combat (3)'})).toBeInTheDocument();
   let finish!: (result: ReturnType<typeof view>) => void;
   get.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;})).mockResolvedValue(null);
   act(() => refreshCardEncounter(card));
@@ -6906,4 +6911,16 @@ it('opens bound combat for this card and drops stale responses after navigation'
   fireEvent.click(await screen.findByRole('link', {name:'Open combat (0)'}));
   expect(window.location.pathname + window.location.search).toBe('/combat?world=' + worldId + '&encounter=' + encounter);
   expect(screen.getByTestId('world-owned-plan-editor')).toBeInTheDocument();
+});
+
+it('skips bound combat lookups on guest cards even after focus', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  vi.spyOn(await import('../guestWorld/guestBuildSession'), 'guestBuildActive').mockReturnValue(true);
+  const get = vi.spyOn(await import('../combat/sceneTemplatesApi'), 'getSceneTemplate').mockResolvedValue(null);
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <VerifiedPlanPage />
+  </SelectedWorldProvider>);
+  await screen.findByRole('region', {name:'Focused card'});
+  fireEvent.focus(window);
+  expect(get).not.toHaveBeenCalled();
 });

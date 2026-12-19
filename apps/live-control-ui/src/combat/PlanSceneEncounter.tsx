@@ -156,7 +156,7 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
  }
  async function refresh(){const current=epoch.current;setBusy(true);setError(null);try{const result=await getSceneTemplate(context);if(current===epoch.current){if(result)accept(result);setLoaded(true);}}catch(caught){if(current===epoch.current)setError(String(caught));}finally{if(current===epoch.current)setBusy(false);}}
  const currentView=admittedIdentity===identity?view:null;
- const savedRevision=roster?.record?.revision??currentView?.encounter.revision;
+ const savedRevision=Math.max(roster?.record?.revision??0,currentView?.encounter.revision??0);
  useEffect(()=>{
   if(savedRevision)refreshCardEncounter({worldId:context.worldId,documentId:context.documentId,sceneId:context.sceneId});
  },[context.worldId,context.documentId,context.sceneId,savedRevision]);

@@ -87,6 +87,7 @@ describe('Plan scene encounter preparation',()=>{
   expect(await screen.findByRole('button',{name:'Inspect version 2'})).toBeTruthy();
  });
  it('does not mistake a newer history refresh for a manual Save from the older open editor',async()=>{
+  const changed=vi.spyOn(await import('./CardCombatLink'),'refreshCardEncounter');
   const base=await result({schema_version:'dmb_scene_template_create_v1',operation_id:'operation',pin,encounter:{title:'Crossing'}});
   base.encounter={...manualCombatRecord(),world_id:'elderwyld',encounter_id:base.binding.encounter_id,revision:2};
   base.versions=[{revision:2,digest:'sha256:'+'b'.repeat(64),saved_at:base.encounter.updated_at}];
@@ -96,6 +97,7 @@ describe('Plan scene encounter preparation',()=>{
   await userEvent.click(screen.getByText('Prepared versions'));
   await userEvent.click(screen.getByRole('button',{name:'Refresh prepared versions'}));
   await screen.findByRole('button',{name:'Inspect version 3'});
+  expect(changed).toHaveBeenCalledTimes(2);
   expect(get).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).toBeNull();
  });
