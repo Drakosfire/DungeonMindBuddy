@@ -9,6 +9,7 @@ type Pending = {
   lookup: DiscussionLookup;
   bytes?: string;
   verifyFirst?: boolean;
+  unassigned?: boolean;
   candidate?: string;
   stop?: () => void;
   read?: AbortController;
@@ -58,9 +59,20 @@ export function createRecoveringConversation(account:string, world:string, curre
     record.read = abort;
     const timer = setTimeout(() => abort.abort(),timeoutMs);
     try {
+      let emptyRevision:number|undefined;
       const reply = await Promise.race([
         (async () => {
           const found = await readDiscussion(record.lookup,current,abort.signal);
+          if (!found && !record.unassigned && record.lookup.baseline.expected_active_conversation_id===null
+              && owner.pointer()?.expected_active_conversation_id===null) {
+            // An unseen outcome says nothing about reservations. Check the
+            // exact empty destination too. Admission still compares its revision
+            // under lock if a delayed first send or another tab wins the race.
+            const selection=await readActiveSelection(world,abort.signal);
+            if (selection.active_conversation_id===null
+                && selection.pointer_revision===record.lookup.baseline.expected_pointer_revision)
+              emptyRevision=selection.pointer_revision;
+          }
           if (found && record.verifyFirst) {
             // Local storage cannot assign a thread. Check the new pointer before
             // letting queued follow-ups inherit a recovered first response.
@@ -75,6 +87,7 @@ export function createRecoveringConversation(account:string, world:string, curre
       ]);
       if (!live() || pending.get(key) !== record || abort.signal.aborted) return;
       if (!reply) {
+        if (emptyRevision!==undefined) record.unassigned=owner.confirmUnassigned(key,emptyRevision);
         owner.note(key,{recovery:"unseen"});
         return;
       }

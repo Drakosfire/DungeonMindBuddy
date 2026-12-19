@@ -227,6 +227,108 @@ it("accepts a question through malformed history and resumes after a valid read"
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
 });
 
+const vacant={...page,conversation_state:"absent",active_conversation_id:null,conversation_id:null};
+const vacantSelection={schema:"dmb_active_conversation_selection_v1",world_id:world,
+  active_conversation_id:null,pointer_revision:vacant.pointer_revision,next_turn_sequence:1};
+
+it.each([false,true])("releases the next send to the unchanged empty destination without replaying the first (Enter %s)",async enter=>{
+  let confirm!:()=>void;
+  const selection=new Promise<void>(resolve=>{confirm=resolve;});
+  const check=vi.fn(async()=>{
+    await selection;
+    return payload(vacantSelection);
+  });
+  history.mockImplementation(async url=>String(url).includes("view=selection") ? check() : payload(vacant));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Gateway unavailable"));
+  const view=render(host("build"));
+  send("Which road?",enter);
+  await screen.findByRole("button",{name:"Check reply"});
+  view.rerender(host("plan"));
+  send("Describe the crossing.",!enter);
+  view.rerender(host("play"));
+  fireEvent.focus(window);
+  await waitFor(()=>expect(check).toHaveBeenCalledOnce());
+  expect(post).toHaveBeenCalledOnce();
+  await act(async()=>confirm());
+  await screen.findByText("Answer 2");
+  send("What can the party do?",enter);
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([r])=>[r.surface.surface_id,r.conversation_baseline.expected_active_conversation_id]))
+    .toEqual([["build",null],["plan",null],["play",id]]);
+  expect(new Set(post.mock.calls.map(([r])=>r.turn_id)).size).toBe(3);
+  expect(screen.getAllByText("Which road?")).toHaveLength(1);
+  expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+});
+
+it.each(["peer","revision","unavailable","retired"])("does not release a first follow-up on %s",async reason=>{
+  let confirm!:()=>void;
+  const selection=new Promise<void>(resolve=>{confirm=resolve;});
+  const check=vi.fn(async()=>{
+    await selection;
+    if(reason==="unavailable") throw new Error("Access lost");
+    return payload({...vacantSelection,active_conversation_id:reason==="peer"?id:null,
+      pointer_revision:reason==="revision" ? vacant.pointer_revision+2 : vacant.pointer_revision});
+  });
+  history.mockImplementation(async url=>String(url).includes("view=selection") ? check() : payload(vacant));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  post.mockRejectedValueOnce(new Error("No response"));
+  const view=render(host("plan"));
+  send("Start here.");
+  await screen.findByRole("button",{name:"Check reply"});
+  send("Keep this in the original conversation.",true);
+  fireEvent.focus(window);
+  await waitFor(()=>expect(check).toHaveBeenCalledOnce());
+  if(reason==="retired") view.unmount();
+  await act(async()=>confirm());
+  expect(post).toHaveBeenCalledOnce();
+  if(reason!=="retired") expect(screen.getByRole("button",{name:"Cancel send"})).toBeEnabled();
+});
+
+it("recovers a delayed first winner when a distinct send loses the empty pointer race",async()=>{
+  let winner:ReturnType<typeof response>|undefined;
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection")
+    ? (winner ? {...vacantSelection,active_conversation_id:id,pointer_revision:4,next_turn_sequence:2} : vacantSelection)
+    : vacant));
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async (_world,key)=>
+    winner && key===winner.turn_id ? {status:"found",saved_turn:winner.saved_turn} : {status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Connection lost")).mockImplementationOnce(async()=>{
+    winner=response(post.mock.calls[0][0],1);
+    throw new Error("conversation_changed");
+  });
+  const view=render(host("build"));
+  send("Was the road flooded?");
+  await screen.findByRole("button",{name:"Check reply"});
+  view.rerender(host("plan"));
+  send("What about the bridge?",true);
+  fireEvent.focus(window);
+  await waitFor(()=>expect(post).toHaveBeenCalledTimes(2));
+  fireEvent.focus(window);
+  await screen.findByText("Answer 1");
+  view.rerender(host("play"));
+  send("What can they do?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([null,null,id]);
+  expect(post.mock.calls[2][0].conversation_baseline.expected_pointer_revision).toBe(4);
+  expect(new Set(post.mock.calls.map(([r])=>r.turn_id)).size).toBe(3);
+  expect(screen.getAllByText("What about the bridge?")).toHaveLength(1);
+  expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+});
+
+it("keeps an ambiguous first outcome pending without using a contradictory unseen response",async()=>{
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection") ? vacantSelection : vacant));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen",saved_turn:{world_id:"other"}});
+  post.mockRejectedValueOnce(new Error("No response"));
+  render(host("build"));
+  send("Do we know?");
+  await screen.findByRole("button",{name:"Check reply"});
+  send("What about the gate?");
+  fireEvent.focus(window);
+  await screen.findByText("Buddy couldn’t check the saved reply.");
+  expect(post).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button",{name:"Cancel send"})).toBeEnabled();
+});
+
 it("recovers a first assignment after reload without either transcript projection",async()=>{
   let assigned=false;
   history.mockImplementation(async url=>{

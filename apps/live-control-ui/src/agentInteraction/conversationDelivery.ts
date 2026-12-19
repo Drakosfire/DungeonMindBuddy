@@ -103,7 +103,7 @@ export async function readDiscussion(delivery: DiscussionLookup, current: ScopeC
   const result = await getWorldTurnOutcome(delivery.world, delivery.message.key,
     delivery.baseline.expected_active_conversation_id, {signal});
   check(delivery, current, signal);
-  if (record(result) && result.status === "unseen") return null;
+  if (record(result) && result.status === "unseen" && Object.keys(result).length===1) return null;
   if (!record(result) || result.status !== "found") throw new Error("Invalid discussion outcome.");
   return decodeDiscussion(delivery, result.saved_turn);
 }
