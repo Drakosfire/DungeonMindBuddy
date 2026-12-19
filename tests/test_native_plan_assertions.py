@@ -2026,12 +2026,12 @@ def test_saved_navigation_stays_on_offered_revision_and_survives_lookup_failure(
     saved = pages.create_page(world_id=world, title="Ledger",
                               metadata=pages.PageMetadata(document_class="location"))
     key = saved.page.work_object_id
-    saved, _ = pages.commit_page(str(key), "Harbor.\n\nCopper Toll, private note.", world_id=world,
+    saved, _ = pages.commit_page(str(key), "Harbor.\n\nCopper Toll, Straße, private note.", world_id=world,
                                   expected_revision=saved.page.object_revision, expected_working_copy_revision=None)
     revision = saved.page.object_revision
-    request = SimpleNamespace(message="Harbor toll copper", owner_scope=SimpleNamespace(world_id=world))
+    request = SimpleNamespace(message="Harbor TOLL copper Straße", owner_scope=SimpleNamespace(world_id=world))
     pointer = SimpleNamespace(world_id=world, document_id=key, registry_revision=revision)
-    assert navigation_matches(request, [pointer]) == {(key, revision): ["copper", "toll"]}
+    assert navigation_matches(request, [pointer]) == {(key, revision): ["copper", "straße", "toll"]}
     pointer.registry_revision -= 1
     assert navigation_matches(request, [pointer]) == {}
     pointer.registry_revision = revision

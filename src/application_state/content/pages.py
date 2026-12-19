@@ -842,7 +842,7 @@ def saved_paragraph_matches(world_id, revisions, words):
             FROM offered CROSS JOIN LATERAL (
                 SELECT hits FROM (
                     SELECT n, ARRAY(
-                        SELECT unnest(%s::text[])
+                        SELECT lower(unnest(%s::text[]))
                         INTERSECT SELECT unnest(regexp_split_to_array(lower(paragraph), '\W+'))
                         ORDER BY 1
                     ) AS hits

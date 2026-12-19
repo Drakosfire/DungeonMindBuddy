@@ -62,7 +62,7 @@ def navigation_matches(request, catalog):
     import psycopg
 
     def tokenize(text):
-        return re.findall(r"\w+", text.casefold())
+        return re.findall(r"\w+", text)
 
     world = request.owner_scope.world_id
     revisions = {p.document_id: p.registry_revision for p in catalog if p.world_id == world}
