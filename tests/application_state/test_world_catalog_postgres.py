@@ -9,7 +9,7 @@ import psycopg
 import pytest
 
 from application_state.errors import (
-    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateMigrationError,
+    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateMigrationError, ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
 from application_state.storage_observation import observe_storage
@@ -840,11 +840,28 @@ def test_world_library_impact_batch_excludes_unavailable_targets(application_sta
 def test_world_library_impact_during_provisioning_never_authorizes_purge(application_state_dsn):
     from application_state.world_catalog.purge import WorldLibraryImpact, locked_purge_binding, world_library_impacts
 
+    from application_state.world_catalog.purge import ProvisioningReservation, locked_world_review
+
     service.adopt_world_catalog(_catalog(), dry_run=False)
     keys = dict(actor_subject="subject:owner", world_ids=["provisioning", "inactive"])
     assert world_library_impacts(**keys) == {}  # Shared Worlds remain unavailable.
+    def review(actor="subject:owner", world="provisioning"):
+        with locked_world_review(actor_subject=actor, world_id=world) as (_, reservation):
+            return reservation
+
+    with pytest.raises(ApplicationStateConflictError, match="shared"):
+        review()
     service.update_world_grants("provisioning", lambda _: [])
     service.update_world_grants("inactive", lambda _: [])
+    with pytest.raises(ApplicationStateNotFoundError):
+        review(actor="subject:other")
+    with pytest.raises(ApplicationStateConflictError):
+        review(world="inactive")
+    reservation = review()
+    assert isinstance(reservation, ProvisioningReservation)
+    assert reservation.reserved_space_id == "world:" + "a" * 32
+    assert reservation.provisioning_id == "provision:" + "b" * 32
+    assert reservation.binding_version == 1
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("""INSERT INTO content.work_object
                         (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
