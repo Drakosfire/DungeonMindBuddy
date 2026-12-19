@@ -1107,7 +1107,10 @@ def decode_opening_decision(request, result):
     return selected_work, _selection_from_choices(request, answers, applicable_indexes=applicable)
 
 
-def source_free_edit_intent(events):
+def can_finish_source_free_edit(parent, events):
+    if (type(parent) is not NativePlanOpeningInputV1 or parent.candidates
+            or 'discover_more' in parent.allowed_operations or 'finish_retrieval' not in parent.allowed_operations):
+        return False
     return any(type(event) is NativePlanAuthorScopeObservedV1
                and event.scope_observation.requested_work == 'write_current_page'
                and event.scope_observation.source_use == 'conversation_only' for event in events)
@@ -1129,9 +1132,7 @@ def validate_opening_parent(context, execution, parent, authorization):
             or any(getattr(parent, k) != v for k, v in _source_pins(context).items())):
         raise ValueError('Opening SDK parent differs from its actual request/source/dialogue admission')
     prefix = execution.events[:authorization.sequence]
-    if parent.finish_source_free_edit and (
-            type(parent) is not NativePlanOpeningInputV1 or parent.candidates
-            or 'discover_more' in parent.allowed_operations or not source_free_edit_intent(prefix)):
+    if parent.finish_source_free_edit and not can_finish_source_free_edit(parent, prefix):
         raise ValueError('Source-free edit requires its retained conversation-only intent')
     binding = getattr(parent, 'author_scope_binding', None)
     event_id = binding.observation_event_id if binding is not None else None

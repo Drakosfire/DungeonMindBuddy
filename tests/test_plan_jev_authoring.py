@@ -2354,6 +2354,26 @@ def _shared_plan_authoring_case(
     return response
 
 
+def test_source_free_append_requires_empty_offer_and_retained_intent():
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanAuthorScopeObservationV1, NativePlanAuthorScopeObservedV1,
+        NativePlanOpeningInputV1, can_finish_source_free_edit,
+    )
+
+    parent = NativePlanOpeningInputV1.model_construct(
+        finish_source_free_edit=True, candidates=(), allowed_operations=("finish_retrieval",))
+    observation = NativePlanAuthorScopeObservationV1.model_construct(
+        requested_work="write_current_page", source_use="conversation_only")
+    event = NativePlanAuthorScopeObservedV1.model_construct(scope_observation=observation)
+    assert can_finish_source_free_edit(parent, (event,))
+    assert not can_finish_source_free_edit(parent, ())
+    for change in ({"candidates": (object(),)}, {"allowed_operations": ("discover_more", "finish_retrieval")},
+                   {"allowed_operations": ("select_candidates",)}):
+        assert not can_finish_source_free_edit(parent.model_copy(update=change), (event,))
+    needed = observation.model_copy(update={"source_use": "source_needed"})
+    assert not can_finish_source_free_edit(parent, (event.model_copy(update={"scope_observation": needed}),))
+
+
 def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
     _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base", source_free_append=True)
 
