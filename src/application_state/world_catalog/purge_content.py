@@ -91,7 +91,7 @@ _CASCADE_CONFLICT = """
 CONVERSATION_CONFLICT = """
     SELECT 1 FROM agent.capability_claim c
     JOIN agent.turn t ON t.turn_id = c.turn_id
-    JOIN agent.turn origin ON origin.turn_id = c.origin_turn
+    JOIN agent.turn origin ON origin.turn_id IN (c.origin_turn, c.answer_to)
     WHERE (t.world_id = %(world)s OR origin.world_id = %(world)s)
       AND t.world_id IS DISTINCT FROM origin.world_id
     UNION ALL

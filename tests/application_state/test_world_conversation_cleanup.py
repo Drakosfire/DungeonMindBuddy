@@ -218,3 +218,32 @@ def test_conversation_alone_blocks_premature_completion(application_state_dsn):
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
     assert service.get_conversation("world-one", cid).status == "active"
+
+
+@pytest.mark.parametrize("question", ["world-one", "other"])
+def test_foreign_answer_blocks_preview_and_final_cleanup(application_state_dsn, question):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn
+
+    service = AgentConversationService()
+    for world in ("world-one", "other"):
+        conversation, _, _, running = _accepted_execution_turn(service, world)
+        _finish(service, world, conversation.conversation_id, running)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("""INSERT INTO agent.objective_transition
+            (turn_id,actor_key,outcome,capability,previous_question)
+            SELECT turn_id,'test','cancelled','test',NULL FROM agent.turn WHERE world_id=%s""", (question,))
+        conn.execute("""INSERT INTO agent.capability_claim
+            (turn_id,capability,origin_turn,answer_to,grant_basis,opening)
+            SELECT a.turn_id,'test',a.turn_id,q.turn_id,'historical','{"attempt":1,"receipt":{},"execution":{}}'
+            FROM agent.turn a CROSS JOIN agent.turn q
+            WHERE a.world_id<>q.world_id AND q.world_id=%s""", (question,))
+    operation = _world_claim(application_state_dsn)
+    with locked_purge_binding(actor_subject="owner", world_id="world-one") as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="crosses World"):
+            world_content_stamp(conn, binding)
+        with pytest.raises(ApplicationStateConflictError, match="crosses World"), conn.transaction():
+            _remove(conn, binding, operation)
