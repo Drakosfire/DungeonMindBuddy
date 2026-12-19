@@ -757,9 +757,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness initial="build" buildBridge={retryBridge()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open', exact: true }));
     fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'), { target: { value: 'Find Mossglade.' } });
+    vi.mocked(readActiveConversationMessages).mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     const [request, , reply, observe] = vi.mocked(postWorldBuildAgentTurn).mock.calls[0];
+    if (mode === 'reply completes') {
+      expect(readActiveConversationMessages).not.toHaveBeenCalled();
+      await act(async () => reply!({kind: 'activity_available'}));
+      await waitFor(() => expect(readActiveConversationMessages).toHaveBeenCalledTimes(1));
+    }
     expect(observe).toBeTypeOf('function');
     const region = () => screen.queryByRole('region', { name: 'Live retrieval trail' });
     act(() => observe!([{ sequence: 1, stage: 'intent', options: ['anchored', 'source_lookup'], selected: 'source_lookup' }]));

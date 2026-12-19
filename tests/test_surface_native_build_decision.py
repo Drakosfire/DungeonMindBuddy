@@ -623,7 +623,7 @@ def test_large_sdk_wire_passes_native_app_admission_and_retained_reload(applicat
     assert retained==stored
 
 
-@pytest.mark.parametrize("mode", ["ordinary", "rollback", "external_authorization"])
+@pytest.mark.parametrize("mode", ["ordinary", "rollback", "external_authorization", "activity"])
 def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     application_state_dsn, monkeypatch, mode,
 ):
@@ -657,6 +657,40 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     accepted = owner.service.accept_turn(submission)
     args = (owner.world_id, owner.conversation_id, accepted.turn_id)
     kwargs = dict(expected_revision=accepted.revision, lease_seconds=120, draft=draft)
+    if mode == "activity":
+        from types import SimpleNamespace
+        from apps.live_control_server.services import agent_turn_service as turns
+        from apps.live_control_server.services.build_construction_stream import activity_sink
+
+        def adapter():
+            request = SimpleNamespace(surface=SimpleNamespace(surface_id="build"),
+                primary_work=intent.primary_work, graph_request=intent.graph_request,
+                build_draft_context=draft, build_authored_references=None, world_question=False)
+            return turns._PolicyExecutionAdapter(service=owner.service, request=request,
+                world_id=owner.world_id, work=context.work_context, bootstrap=None,
+                playable_target=None, submitted_intent=intent, existing_turn=accepted,
+                budget=None, native_source_authority=context.source_authority)
+
+        observed = []
+        def record():
+            scope = dict(world_id=owner.world_id, turn_id=accepted.turn_id)
+            observed.append((owner.service.inspect_turn(**scope).status,
+                             len(owner.service.list_context_trace_attempts(**scope))))
+
+        first = adapter()
+        token = activity_sink.set(record)
+        try:
+            view = {"payloadSha256": context.assembled_input.assembled_input_sha256}
+            first._claim_initial(view)
+            assert observed == [("running", 1)]
+            with pytest.raises(turns.AgentTurnServiceError):
+                adapter()._claim_initial(view)
+            assert observed == [("running", 1)]
+        finally:
+            activity_sink.reset(token)
+            if first.fence:
+                first.fence.stop()
+        return
     loads = []
     load = owner.service._lock_execution_append_turn
 

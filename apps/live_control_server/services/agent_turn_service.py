@@ -2797,6 +2797,15 @@ class _PolicyExecutionAdapter:
         elif self.request.build_authored_references is not None:
             from .build_authored_references import capture_input
             capture_input(self)
+        if plan_request_dialogue is not None or self._is_build_turn():
+            # The claim has established both the durable row and its trace.
+            from .build_construction_stream import activity_sink
+            activity = activity_sink.get()
+            if activity is not None:
+                try:
+                    activity()
+                except Exception:
+                    pass  # A disconnected observer cannot abort the claim.
         return claim.turn, *membership
 
     def authorize(self, view: Mapping[str, Any]) -> bool:

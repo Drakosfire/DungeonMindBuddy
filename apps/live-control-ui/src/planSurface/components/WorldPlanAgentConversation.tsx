@@ -3994,10 +3994,14 @@ export function WorldPlanAgentConversation({
     || pendingAsks.some(item => item.envelope && !isPendingAskFailureConfirmed(item))
     || pendingCommands.some(item => item.envelope) || Boolean(confirmedAskNoticeRef.current);
 
-  // A streamed Ask has no durable row at dispatch. Read it at context
-  // readiness instead. Keep recovery and other surfaces demand-driven.
+  // A live Send has no durable row at dispatch. Wait for claim or context.
+  // Restored requests still start reconciliation immediately.
   const pendingSurface = sharedConversation?.pendingTurn?.surface;
-  const historySurface = pendingSurface === "plan" && presentationHosts && sending
+  const liveBuild = sending && pendingPlayTurn?.request.primary_work.kind === "build"
+    && replyTiming.current?.turnId === pendingPlayTurn.request.turn_id;
+  const historyRequest = liveBuild ? undefined : pendingPlayTurn?.serialized;
+  const historySurface = (pendingSurface === "plan" && presentationHosts && sending
+    || pendingSurface === "build" && liveBuild)
     && replyTiming.current?.turnId === sharedConversation?.pendingTurn?.turnId
     ? undefined : pendingSurface;
   useEffect(() => {
@@ -4334,7 +4338,7 @@ export function WorldPlanAgentConversation({
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
   }, [historyRequested, waitingForBuildRecovery, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
-    historySurface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
+    historySurface, historyRequest, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   const checkingHistory = messagePage?.world_id === verifiedWorldId
     && latestMessage && ["checking", "accepted", "running"].includes(latestMessage.status) && latestMessage;
@@ -5401,6 +5405,7 @@ export function WorldPlanAgentConversation({
     const timing = replyTiming.current?.turnId === request.turn_id ? replyTiming.current : null;
     if (timing) timing.conversationId = originConversationId;
     const transportObserver = observeReplyTransport(timing);
+    let activityRequested = false;
     let receivedBuildProse = false;
     let keepBuildPreviewUntilHistory = false;
     const replySurface = request.primary_work.kind === "build" ? "build" : "play";
@@ -5453,9 +5458,12 @@ export function WorldPlanAgentConversation({
       };
       const observeReply = (event: import("../../api/buildConstructionStream").BuildReplyEvent) => {
         if (!canPresentProse()) return;
-        if (event.kind === "activity_available") return;
-        if (event.kind === "context_ready") {
-          timing?.mark("context-ready");
+        if (event.kind !== "text") {
+          if (event.kind === "context_ready") timing?.mark("context-ready");
+          if (replySurface === "build" && sharedConversation && originConversationId && !activityRequested) {
+            activityRequested = true;
+            refreshWorldHistory();
+          }
           return;
         }
         if (event.text.trim()) {
