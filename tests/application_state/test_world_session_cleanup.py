@@ -41,3 +41,16 @@ def test_active_history_writer_excludes_world_claim(scene_case):
             _insert(claimant, "elderwyld", target_kind="world")
         writer.commit()
         _insert(claimant, "elderwyld", target_kind="world")
+
+
+def test_claim_checks_edition_owner_even_with_campaign_parent(application_state_dsn):
+    from tests.application_state.test_play_run_editions_postgres import WORLD, create_source_run, read, request_for, save
+
+    _, _, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    save(run_id, request_for(read(run_id)))
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE play.run SET world_id=NULL,campaign_id='outside' WHERE run_id=%s", (run_id,))
+        _insert(conn, WORLD, target_kind="world")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("UPDATE play.run_edition_revision SET committed_at=now() WHERE run_id=%s", (run_id,))
