@@ -1,3 +1,5 @@
+import * as worlds from '../selectedWorld/SelectedWorldContext';
+import * as auth from '../auth/HostedAuthGate';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {createHash,webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
@@ -69,4 +71,88 @@ it('restores a ruling only after rechecking the source and access generation',as
   render(<RulesLookupTool memory={memory}/>);
   expect(await screen.findByRole('textbox')).toHaveValue('');
   expect(screen.queryByText(text)).toBeNull();
+});
+
+it('admits new catalog entries, retires prior evidence and submits a source example', async()=>{
+ const other={...catalog.sources[0],corpus:'e'.repeat(64),ruleset_id:'other',title:'House rules',examples:['What is a turn?']};
+ vi.mocked(api.getRulesCatalog).mockResolvedValue({...catalog,sources:[...catalog.sources,other,{corpus:'9'.repeat(64),available:false}]});
+ render(<RulesLookupTool/>);
+ await search();
+ expect(screen.getByText(text)).toBeVisible();
+ const picker=screen.getByRole('combobox');
+ expect(screen.getByRole('option',{name:'Source unavailable'})).toBeDisabled();
+ fireEvent.change(picker,{target:{value:other.corpus}});
+ expect(screen.queryByText(text)).toBeNull();
+ expect(screen.getByRole('textbox')).toHaveValue('prone');
+ fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+ vi.mocked(api.queryRulesEvidence).mockResolvedValue({...packet,corpus:other.corpus,ruleset_id:'other',hits:[],status:'no_evidence'});
+ fireEvent.click(screen.getByText('What is a turn?'));
+ await screen.findByText(/No matching evidence/);
+ expect(api.queryRulesEvidence).toHaveBeenLastCalledWith(other.corpus,'What is a turn?',expect.any(AbortSignal),undefined);
+});
+
+it('rejects matching corpus evidence under a different ruleset',async()=>{
+ vi.mocked(api.queryRulesEvidence).mockResolvedValue({...packet,ruleset_id:'other',hits:[{...hit,ruleset_id:'other'}]});
+ render(<RulesLookupTool/>);await search();
+ expect(await screen.findByRole('alert')).toHaveTextContent('did not match');
+ expect(screen.queryByText(text)).toBeNull();
+});
+
+it('saves only an explicit source choice per World and account, then falls back if unavailable',async()=>{
+ const other={...catalog.sources[0],corpus:'e'.repeat(64),title:'House rules'};
+ const world=vi.spyOn(worlds,'useSelectedWorld').mockReturnValue({kind:'managed',worldId:'a',name:'A',documentId:null});
+ const account=vi.spyOn(auth,'useHostedAuthStatus').mockReturnValue({status:'authenticated',subject:'reader',displayName:null});
+ vi.mocked(api.getRulesCatalog).mockResolvedValue({...catalog,sources:[...catalog.sources,other]});
+ const key=JSON.stringify(['rules-source','authenticated','reader','a']);
+ try {
+   const first=render(<RulesLookupTool/>);
+   fireEvent.change(await screen.findByRole('combobox'),{target:{value:other.corpus}});
+   expect(localStorage.getItem(key)).toBe(other.corpus);
+   first.unmount();
+   const view=render(<RulesLookupTool/>);
+   expect(await screen.findByRole('combobox')).toHaveValue(other.corpus);
+   world.mockReturnValue({kind:'managed',worldId:'b',name:'B',documentId:null});
+   view.rerender(<RulesLookupTool/>);
+   expect(await screen.findByRole('combobox')).toHaveValue(corpus);
+   world.mockReturnValue({kind:'managed',worldId:'a',name:'A',documentId:null});
+   account.mockReturnValue({status:'authenticated',subject:'another',displayName:null});
+   view.rerender(<RulesLookupTool/>);
+   expect(await screen.findByRole('combobox')).toHaveValue(corpus);
+   account.mockReturnValue({status:'authenticated',subject:'reader',displayName:null});
+   vi.mocked(api.getRulesCatalog).mockResolvedValue({...catalog,sources:[...catalog.sources,{corpus:other.corpus,available:false}]});
+   view.rerender(<RulesLookupTool/>);
+   expect(await screen.findByRole('combobox')).toHaveValue(corpus);
+ } finally {
+   localStorage.removeItem(key);
+   world.mockRestore();
+   account.mockRestore();
+ }
+});
+
+it('keeps keyboard focus on the picker through consecutive source changes',async()=>{
+ const entries=[catalog.sources[0],...['7','8'].map(digit=>({...catalog.sources[0],corpus:digit.repeat(64),title:'Book '+digit}))];
+ vi.mocked(api.getRulesCatalog).mockResolvedValue({...catalog,sources:entries});
+ render(<RulesLookupTool/>);
+ const picker=await screen.findByRole('combobox');
+ picker.focus();
+ for (const source of entries.slice(1)) {
+   fireEvent.change(picker,{target:{value:source.corpus}});
+   expect(picker).toHaveFocus();
+   expect(picker).toHaveValue(source.corpus);
+ }
+});
+
+it('reads Unicode offsets and restores focus to the secondary citation',async()=>{
+ const excerpt='Use a 🎲';
+ const second={...hit,citation_id:'7'.repeat(64),section:'Second',excerpt,excerpt_end:Array.from(excerpt).length,text_sha256:hash(excerpt)};
+ vi.mocked(api.queryRulesEvidence).mockResolvedValue({...packet,hits:[hit,second]});
+ vi.mocked(api.getRulesPassage).mockResolvedValue({...passage,...second,text:excerpt});
+ render(<RulesLookupTool/>);await search();
+ fireEvent.click(screen.getByText(/More passages/));
+ const secondary=screen.getByText(excerpt).closest('article')!;
+ fireEvent.click(within(secondary).getByRole('button',{name:'Inspect cited passage'}));
+ const cited=await screen.findByRole('region',{name:'Cited rules passage'});
+ expect(within(cited).getByRole('heading')).toHaveFocus();
+ fireEvent.click(within(cited).getByRole('button',{name:'Close cited passage'}));
+ expect(within(secondary).getByRole('button',{name:'Inspect cited passage'})).toHaveFocus();
 });

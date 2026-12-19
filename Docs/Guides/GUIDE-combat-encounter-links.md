@@ -46,3 +46,14 @@ checking a rule in Play, Escape or the drawer close button returns to the
 encounter. The last question and matching passages stay in memory within
 the same surface and access session. Reopening checks source availability
 before showing them again.
+
+Choose **Rules source** to switch collections. Check the coverage below its
+name. Select an example or type a question and press Enter. Shift+Enter
+adds a line. The first match shows the source text and page. Open the citation
+to verify the full passage, or expand additional matches. Edit the question
+to refine a lookup. Each lookup searches the selected collection independently.
+
+Changing sources keeps your question and clears the previous passages.
+Only the selected source identifier is saved as a preference for this World
+and account in the browser. Newly admitted catalog entries supply their own
+title, coverage and examples. The direct reader never combines editions.
