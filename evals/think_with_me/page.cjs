@@ -1,8 +1,9 @@
 // Private line protocol. Only the current message is supplied to the composer.
-async function ensureComposer(composer, launcher) {
+async function ensureComposer(composer, launcher, ready) {
   const reopened = !await composer.isVisible();
   if (reopened) await launcher.click({timeout:15000});
   await composer.waitFor({state:"visible", timeout:15000});
+  await ready.waitFor({state:"attached",timeout:15000});
   if (await composer.inputValue()) throw new Error("Nonempty composer");
   return reopened;
 }
@@ -28,8 +29,9 @@ async function main() {
     });
     async function mount(body) {
       await page.getByText(body, {exact: false}).first().waitFor({timeout:20000});
-      await ensureComposer(composer, launcher);
+      await ensureComposer(composer, launcher, ready);
     }
+    const ready = page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
     const launcher = page.locator(".plan-conversation-dock__launcher").getByRole("button");
     async function command(cmd) {
       if (cmd.open) {
@@ -48,7 +50,7 @@ async function main() {
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
       }
       if (cmd.message) {
-        const reopened = await ensureComposer(composer, launcher);
+        const reopened = await ensureComposer(composer, launcher, ready);
         await composer.fill(cmd.message);
         const before = await turns.count();
         const started = performance.now();
