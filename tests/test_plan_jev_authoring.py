@@ -2363,11 +2363,19 @@ def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(
         "message": "Add what the players see and hear at the boardwalk. "
                    "Give me a private reminder to leave the tower sealed unless the players investigate.",
     })
-    result = _shared_plan_authoring_case(
-        plan_adapter, tmp_path, monkeypatch, "captured", "base",
-        dsn=application_state_dsn, placement_factory=native_paragraph_placement_fixture,
-        ordinary_caret=True,
-    )
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    frames = []
+    token = reply_sink.set(frames.append)
+    try:
+        result = _shared_plan_authoring_case(
+            plan_adapter, tmp_path, monkeypatch, "captured", "base",
+            dsn=application_state_dsn, placement_factory=native_paragraph_placement_fixture,
+            ordinary_caret=True,
+        )
+    finally:
+        reply_sink.reset(token)
+    assert frames == [None]
     assert result.plan_proposal.capture.target_kind == "insert_at_caret"
     assert result.plan_proposal.capture.from_ == result.plan_proposal.capture.to
 
