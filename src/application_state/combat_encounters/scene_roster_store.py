@@ -1,11 +1,15 @@
 """One APP transaction per authorized preparation. No Run or turn mutation."""
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import get_ident
 from uuid import uuid4
 
+from psycopg import Connection
+from psycopg.pq import TransactionStatus
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
@@ -18,6 +22,7 @@ from application_state.unit_of_work import checked_unit_of_work
 from . import adoption, repository as repo, scene_templates as templates
 from .access import guard
 from .rulesets import DND5E_MANUAL_V1, ruleset_digest
+from .scene_roster import PrepareSceneRosterRequest, ResolvedRow
 from .scene_template_types import CreateSceneTemplateRequest, SceneTemplateBinding
 from .service import _require_integrity
 from .types import (
@@ -202,40 +207,58 @@ def _receipt(conn, request, digest, result, actors):
     )
 
 
-_guarded = ContextVar("scene_roster_sources", default=None)
+@dataclass
+class _Guard:
+    thread: int
+    world_id: str
+    request: PrepareSceneRosterRequest
+    rows: tuple[ResolvedRow, ...]
+    authorize: Callable[[], None]
+    connection: Connection | None = None
+    active: bool = True
+
+
+_guarded: ContextVar[_Guard | None] = ContextVar("scene_roster_sources", default=None)
 
 
 @contextmanager
 def guarded_roster(*, world_id, request, authorize):
     """Acquire mechanics before the turn transaction and retain their guard through commit."""
-    from .scene_roster import PrepareSceneRosterRequest, verified_sources
+    from .scene_roster import verified_sources
 
     request = PrepareSceneRosterRequest.model_validate(request.model_dump(mode="python"))
     with verified_sources(world_id=world_id, request=request, authorize=authorize) as rows:
-        state = [get_ident(), world_id, request, rows, authorize]
+        state = _Guard(get_ident(), world_id, request, rows, authorize)
         token = _guarded.set(state)
         try:
             yield request
         finally:
-            state.clear()  # Invalidate copied contexts too.
+            state.active = False  # Invalidate copied contexts too.
             _guarded.reset(token)
+            conn = state.connection
+            if conn is not None and not conn.closed and conn.info.transaction_status != TransactionStatus.IDLE:
+                # The caller inverted the scopes. Never release the source lock
+                # with a still-committable write, even if it catches our error.
+                conn.close()
+                raise Conflict("The roster transaction must finish under the mechanics guard")
 
 
 def prepare_in_transaction(conn, *, world_id, request):
     """Use only the exact source selection held by the enclosing owner."""
-    from psycopg.pq import TransactionStatus
     from .scene_roster import PrepareSceneRosterResult, verify_card
 
     active = _guarded.get()
-    if (not active or active[:3] != [get_ident(), world_id, request]
-            or conn.info.transaction_status != TransactionStatus.INTRANS):
+    if (not active or not active.active or active.thread != get_ident()
+            or active.world_id != world_id or active.request != request
+            or active.connection is not None or conn.info.transaction_status != TransactionStatus.INTRANS):
         raise Conflict("A guarded roster and active transaction are required")
-    _, _, request, rows, authorize = active
+    request, rows, authorize = active.request, active.rows, active.authorize
 
     digest = templates.digest(
         dict(world_id=world_id, request=request.model_dump(mode="json"))
     )
     authorize()
+    active.connection = conn
     with conn.transaction():
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",

@@ -284,6 +284,18 @@ def test_outer_turn_failure_rolls_back_roster_and_receipt(selected):
     assert prepare(req).outcome == "created"
 
 
+def test_reversed_scopes_cannot_commit_after_mechanics_unlock(selected):
+    from application_state.combat_encounters import scene_roster_store as store
+
+    req = selected.selection
+    with pytest.raises(ApplicationStateConflictError, match="finish under"):
+        with unit_of_work(selected.dsn) as conn:
+            with store.guarded_roster(world_id=WORLD, request=req, authorize=lambda: None):
+                store.prepare_in_transaction(conn, world_id=WORLD, request=req)
+    assert conn.closed
+    assert read(selected).json() is None
+
+
 def test_turn_cannot_replace_guarded_selection_or_retain_revoked_access(selected):
     from application_state.combat_encounters import scene_roster_store as store
 
