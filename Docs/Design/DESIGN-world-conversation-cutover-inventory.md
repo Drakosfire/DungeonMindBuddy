@@ -144,3 +144,9 @@ Keep one World parent mounted. Pass `registerWorkspace(account, world, instance)
 ### C2 · Earlier messages
 
 [The mounted history reader](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) requests earlier messages only on demand. It checks the active pointer, thread, sequence, identities and retry links before prepending. Page reads cannot replace a live reply or change the submission baseline. Switching conversations retires the read. The viewport follows replies at the bottom and preserves the previous first row when prepending. Mounted tests simulate layout measurements. Verify actual scroll and keyboard behavior during signed-in desktop and narrow rehearsals.
+
+### C2 · World workspace layout
+
+[LocalWorkspace](../../apps/live-control-ui/src/LocalWorkspace.tsx) supplies a single conversation slot, outside the page and editor lifetimes. Production still supplies the existing dock. The [shell integration suite](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) mounts RegisteredWorldConversation in the same layout. It uses the Build, Prep and Run registration hooks, an empty registration during page admission, the actual composer, streaming decoder, saved message reader and recovery controller. The fourth workspace uses the same neutral protocol as the empty registration. An additional instance requires no module changes beyond registering the instance in a fixture.
+
+The suite simulates authorization, registered work, editor contents and HTTP responses. It checks input across a mid-stream change, reload, an inaccessible editor, lazy draft reads, replacement of an editor, scope retirement and exact lookup after a dropped terminal frame. It cannot establish live model continuity, real editor behavior, effect permissions or production readiness. The replacement still needs saved-domain routing, result presentation, full lifecycle controls and dock placement before the serving switch.

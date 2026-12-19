@@ -1,4 +1,4 @@
-import {WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
+import {registerWorkspace,WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
 import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
@@ -230,6 +230,25 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
 
 /** One persistent conversation controller; route adapters supply current context and portal hosts. */
 type WorldConversationSurface = "plan" | "play" | "build" | "other";
+
+/** Replacement slot for the shared World layout. Guest access remains separate. */
+export function RegisteredWorldConversation({surface,worldId}:{
+  surface:WorldConversationSurface;worldId:string|null;
+}) {
+  const auth = useHostedAuthStatus();
+  const account = conversationAccount(auth.status,auth.subject);
+  if (!account || !worldId || guestBuildActive()) return null;
+  return <ScopedRegistration key={JSON.stringify([account,worldId])}
+    account={account} worldId={worldId} surface={surface}/>;
+}
+
+function ScopedRegistration({surface,account,worldId}:{
+  surface:WorldConversationSurface;account:string;worldId:string;
+}) {
+  const empty = useMemo(() => registerWorkspace(account,worldId,"world"),[account,worldId]);
+  const registration = useDiscussionOrigin(surface === "other" ? empty : surface,account,worldId);
+  return <WorldAgentConversation surface={registration} worldId={worldId}/>;
+}
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {
   surface: WorldConversationSurface | WorkspaceBinding;
