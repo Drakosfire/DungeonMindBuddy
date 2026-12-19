@@ -489,6 +489,7 @@
       "apps/live-control-ui/src/shared/AdventureFlow.test.tsx",
       "apps/live-control-ui/src/shared/CardSceneNavigation.test.tsx",
       "apps/live-control-ui/src/shared/Contents.test.tsx",
+      "apps/live-control-ui/src/shared/LibrarySelection.test.tsx",
       "apps/live-control-ui/src/shared/SceneCard.adapters.test.tsx",
       "apps/live-control-ui/src/shared/SurfaceCardLayout.test.tsx",
       "apps/live-control-ui/src/shared/SurfaceImagePromptAction.test.tsx",
