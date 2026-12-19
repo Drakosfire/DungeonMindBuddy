@@ -734,3 +734,40 @@ def test_managed_projection_success_remains_available_beside_retired_routes(
     assert payload["projection"]["snapshot"]["revisionId"] == "rev:pinned"
     assert payload["projection"]["snapshot"]["isHead"] is False
     assert legacy_calls == []
+
+
+@pytest.mark.parametrize("deny", [False, True])
+def test_stream_preflight_releases_session_before_worker(monkeypatch, deny):
+    from apps.live_control_server.routes import agent as route
+    from apps.live_control_server.services import build_construction_stream
+    from application_state.agent_conversation import service
+
+    idle = object()
+    request = _request(
+        path="/api/live/agent/turn", headers={"accept": "text/event-stream"},
+        app=SimpleNamespace(state=SimpleNamespace(idle_turn_connection=idle)),
+    )
+    body = SimpleNamespace(primary_work=SimpleNamespace(kind="build"), world_question=True, turn_id="test")
+    sessions = []
+
+    def check(*args):
+        session = service._session.get()
+        assert session.idle is idle
+        sessions.append(session)
+        if deny:
+            raise HTTPException(403)
+
+    monkeypatch.setattr(route, "_chat_turn_principal", check)
+    monkeypatch.setattr(route, "_execute_turn_in_session", check)
+    monkeypatch.setattr(build_construction_stream, "turn_stream", lambda run, *args, **kwargs: run)
+    if deny:
+        with pytest.raises(HTTPException) as error:
+            route.post_agent_turn(body, request)
+        assert error.value.status_code == 403
+    else:
+        run = route.post_agent_turn(body, request)
+        assert not sessions[0].active
+        run()
+        assert sessions[0] is not sessions[1]
+    assert not sessions[-1].active
+    assert service._session.get() is None

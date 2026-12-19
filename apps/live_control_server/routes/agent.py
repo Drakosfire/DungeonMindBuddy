@@ -2597,7 +2597,9 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     streamed = request.headers.get("accept") == "text/event-stream"
     if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
-            _chat_turn_principal(body, request)
+            # Release before handing off to the worker, which authorizes again.
+            with _turn_connection(request):
+                _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
         retrieval_surface = body.world_question or (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
@@ -2625,9 +2627,13 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
 
 
+def _turn_connection(request: Request):
+    app = request.scope.get("app") if isinstance(request, Request) else getattr(request, "app", None)
+    return reuse_turn_connection(idle=getattr(getattr(app, "state", None), "idle_turn_connection", None))
+
+
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
-    state = getattr(getattr(request, "app", None), "state", None)
-    with reuse_turn_connection(idle=getattr(state, "idle_turn_connection", None)):
+    with _turn_connection(request):
         return _execute_turn_in_session(body, request)
 
 
