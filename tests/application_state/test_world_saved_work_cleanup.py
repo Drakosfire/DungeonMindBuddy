@@ -142,3 +142,29 @@ def test_remove_saved_work_respects_connected_page_scope(work, linked_world):
                 with pytest.raises(ApplicationStateConflictError, match="dependency remains"):
                     remove_saved_work(conn, binding, operation)
                 assert conn.execute("SELECT operation_id FROM content.connected_page_operation").fetchone() == (key,)
+
+
+@pytest.mark.parametrize("journal_world,page_world", [("reviewed", "other"), ("other", "reviewed")])
+def test_cleanup_blocks_cross_world_operation_id_even_when_page_ids_differ(work, journal_world, page_world):
+    from psycopg.types.json import Jsonb
+
+    dsn = work[0]
+    template = _catalog().records[0]
+    service.save_world(template.model_copy(update={"world_id": "other", "source_root_relpath": "corpus/other-markdown",
+                                                  "access_grants": []}), expected_revision=0)
+    key, reserved = uuid4(), uuid4()
+    pages.create_page(world_id=page_world, title="Connected", document_id=str(uuid4()),
+                      metadata=pages.PageMetadata(connected_page_operation_id=key))
+    payload = {"intent": {"world_id": journal_world, "operation_id": str(key)},
+               "page_id": str(reserved), "phase": "reserved"}
+    with psycopg.connect(dsn) as conn:
+        conn.execute("INSERT INTO content.connected_page_operation VALUES (%s,%s,%s,%s)",
+                     (key, journal_world, reserved, Jsonb(payload)))
+    operation = _receipt(dsn)
+    with pytest.raises(ApplicationStateConflictError, match="dependency remains"):
+        with _guard() as (conn, binding):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            remove_saved_work(conn, binding, operation)
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT operation_id FROM content.connected_page_operation").fetchone() == (key,)
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)

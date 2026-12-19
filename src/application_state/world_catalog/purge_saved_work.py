@@ -56,6 +56,10 @@ def remove_saved_work(conn: psycopg.Connection, binding: PurgeBinding, operation
         """SELECT 1 FROM content.connected_page_operation c
              JOIN content.work_object w ON w.work_object_id=c.page_id
              WHERE %(world)s IN (c.world_id, w.world_id) AND c.world_id IS DISTINCT FROM w.world_id
+           UNION ALL SELECT 1 FROM content.connected_page_operation c
+             JOIN content.page_metadata m ON m.connected_page_operation_id=c.operation_id
+             JOIN content.work_object w USING (work_object_id)
+             WHERE %(world)s IN (c.world_id, w.world_id) AND c.world_id IS DISTINCT FROM w.world_id
            UNION ALL SELECT 1 FROM play.run p JOIN content.work_object w ON w.work_object_id=p.playable_work_object_id
              WHERE w.world_id=%(world)s
            UNION ALL SELECT 1 FROM agent.lore_page_confirmation a
