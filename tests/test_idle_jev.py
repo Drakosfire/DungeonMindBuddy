@@ -127,3 +127,29 @@ def test_idle_jev_requires_new_authorization_on_every_borrow(monkeypatch):
         assert len(sends) == 2 and sends[0] is not sends[1]
     finally:
         slot.close()
+
+
+def test_idle_jev_discards_runner_with_unfinished_work():
+    slot = IdleJev()
+    cancelled = Event()
+
+    async def background():
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async def leave_task(transport):
+        asyncio.create_task(background())
+        await asyncio.sleep(0)
+        return asyncio.get_running_loop(), transport.handle_async_request.__self__
+
+    async def fresh(transport):
+        return transport.handle_async_request.__self__
+
+    try:
+        loop, original = slot.run(leave_task)
+        assert cancelled.is_set() and loop.is_closed()
+        assert slot.run(fresh) is not original
+    finally:
+        slot.close()
