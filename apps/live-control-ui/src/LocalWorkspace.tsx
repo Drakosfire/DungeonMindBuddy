@@ -6,7 +6,7 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
-import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
+import { useConversationWorldId, useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { RegisteredWorldConversation, useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
@@ -37,8 +37,7 @@ function placement(route:AppRouteKey,pageAdmitted:boolean,workspace?:WorkspaceBi
 
 // Mounted above page selection. Changing pages only changes the optional binding.
 export function WorldConversationHost({route,pageAdmitted,children,workspace}:WorkspaceProps) {
-  const selected=useSelectedWorld();
-  const worldId=selected.kind==="managed" ? selected.worldId : null;
+  const worldId=useConversationWorldId();
   const auth=useHostedAuthStatus();
   const scope=JSON.stringify([auth.status,auth.subject,worldId]);
   return <WorldAgentConversationProvider key={scope} worldId={worldId}>

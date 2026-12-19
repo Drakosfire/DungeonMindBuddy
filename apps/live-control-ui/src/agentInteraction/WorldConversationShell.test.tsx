@@ -12,7 +12,7 @@ import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgent
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -29,7 +29,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
@@ -1065,6 +1065,67 @@ it("does not read conversation history for an unverified requested World on Home
   expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
+});
+
+it.each(["document","world"] as const)("keeps the authorized conversation when Build fails (%s settles first)",async first=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  const view=render(app("/?world=world"));
+  const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Where did we leave off?");
+  await screen.findByText("Reply 1");
+  let verify!:()=>void, fail!:()=>void;
+  vi.mocked(getHostedWorldContainer).mockImplementationOnce(()=>new Promise(resolve=>{
+    verify=()=>resolve(managedWorld);
+  }));
+  vi.mocked(getWorkspaceDocumentAny).mockImplementationOnce(()=>new Promise((_,reject)=>{
+    fail=()=>reject(new Error("Missing document"));
+  }));
+  view.rerender(app("/build?world=world&documentId=missing"));
+  await act(async()=>first==="document" ? fail() : verify());
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  send("What was left unresolved?",true);
+  await act(async()=>first==="document" ? verify() : fail());
+  await screen.findByText("Missing document");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","workspace"]);
+  expect(requests[1].origin_work).toBeUndefined();
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["mismatch","denied","account change"] as const)("retires the previous World during a stalled document on %s",async reason=>{
+  const lookup=vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  const view=render(app("/?world=world"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("A private question.");
+  await screen.findByText("Reply saved.");
+  const reads=history.mock.calls.length;
+  vi.mocked(getWorkspaceDocumentAny).mockImplementation(()=>new Promise(()=>{}));
+  if (reason==="account change") {
+    scope.subject="another-gm";
+    lookup.mockImplementation(()=>new Promise(()=>{}));
+  } else if (reason==="denied") lookup.mockRejectedValue(new Error("Access denied"));
+  else lookup.mockResolvedValue({...managedWorld,world_id:"different"});
+  view.rerender(app("/build?world=world&documentId=stalled"));
+  await act(async()=>{});
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  expect(screen.queryByText("A private question.")).toBeNull();
+  expect(history.mock.calls.length).toBe(reads);
+});
+
+it("admits only conversation while a Build document is stalled",async()=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  vi.mocked(getWorkspaceDocumentAny).mockImplementation(()=>new Promise(()=>{}));
+  render(app("/build?world=world&documentId=slow"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("What is the next clue?");
+  await screen.findByText("Reply saved.");
+  expect(requests[0].surface.surface_id).toBe("workspace");
+  expect(screen.queryByText("App Build page")).toBeNull();
 });
 
 it("keeps one live conversation through BuddyApp Home, Build and Home again",async()=>{

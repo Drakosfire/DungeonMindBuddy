@@ -22,6 +22,9 @@ export type SelectedWorldState =
   | { kind: "error"; message: string }
   | VerifiedManagedWorld;
 
+const ConversationWorldContext=createContext<string|null>(null);
+export function useConversationWorldId() { return useContext(ConversationWorldContext); }
+
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
 // Route/work admission is separate from the lifetime of an already verified World.
 const SelectedWorldAdmissionContext = createContext<SelectedWorldState>({ kind: "legacy" });
@@ -115,7 +118,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const hostedPlanDocument = hosted && appRouteFromLocationSnapshot(locationSnapshot) === "plan" && selection.documentId !== null;
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Each selector transition owns fresh page admission, including A→B→A.
-  const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled, hosted ? auth.subject : null]);
+  const principal=JSON.stringify([auth.status,auth.subject]);
+  const selectionScope = useMemo(() => ({ key: selectionKey,principal }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled, principal]);
   const [loaded, setLoaded] = useState<{
     scope: typeof selectionScope;
     value: SelectedWorldState;
@@ -126,7 +130,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     setLoaded(null);
     setRetryGeneration((current) => current + 1);
   }, []);
-  const continuedWorldOnly = selection.explicit && Boolean(selection.worldId)
+  const continuedWorldOnly = loaded?.scope.principal===principal && selection.explicit && Boolean(selection.worldId)
     && !selection.documentId && !selection.runId && !selection.extractionRunId
     && loaded?.value.kind === "managed" && loaded.value.worldId === selection.worldId
     && (!isHome || loaded.scope === selectionScope);
@@ -139,17 +143,27 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
       : { kind: "loading", requestedWorldId: selection.worldId },
     [continuedWorldOnly, loaded, selectionScope]);
   const state = useMemo<SelectedWorldState>(() => admission.kind === "loading"
-    && selection.explicit && selection.worldId && loaded?.value.kind === "managed"
+    && selection.explicit && selection.worldId && loaded?.scope.principal===principal && loaded.value.kind === "managed"
     && loaded.value.worldId === selection.worldId
     ? { ...loaded.value, documentId: null }
-    : admission, [admission, loaded, selection.explicit, selection.worldId]);
+    : admission, [admission, loaded, selection.explicit, selection.worldId,principal]);
+
+  // A page may fail or stall independently of its explicit World lookup.
+  // Keep the receipt separate. It never admits a page or supplies an editor.
+  const [access,setAccess]=useState<{subject:string;worldId:string}>();
+  const sameAccess=enabled && hosted && access && access.subject===auth.subject
+    && selection.worldId===access.worldId;
+  useLayoutEffect(()=>{
+    if (access && !sameAccess) setAccess(undefined);
+  },[access,sameAccess]);
+  const conversationWorldId=state.kind==="managed" ? state.worldId : sameAccess ? access.worldId : null;
 
   const matchesExtractionHandoff = pathname === "/ingest"
     && loaded?.extractionRun?.search === location.search;
   useLayoutEffect(() => {
     if (!enabled) { setLoaded(null); return; }
     if (loaded?.value.kind === "managed" && loaded.scope !== selectionScope
-      && (!selection.explicit || selection.worldId !== loaded.value.worldId)) {
+      && (loaded.scope.principal!==selectionScope.principal || !selection.explicit || selection.worldId !== loaded.value.worldId)) {
       // A committed World boundary ends eligibility of the previous receipt.
       // It cannot be reused if navigation returns before the new read settles.
       setLoaded(null);
@@ -174,6 +188,22 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     if (!selection.explicit && !selection.documentId && !selection.runId && !selection.extractionRunId) return;
     const catalogRequest = new AbortController();
     let cancelled = false;
+    const lookupWorld=async (id:string)=>{
+      try {
+        const record=await getHostedWorldContainer(id,catalogRequest.signal);
+        // A mismatched response revokes the old receipt immediately, even
+        // if the concurrent page lookup never settles.
+        if (record.world_id!==id) throw new Error("World access could not be verified.");
+        if (!cancelled && selection.worldId===id && auth.subject) {
+          setAccess({subject:auth.subject,worldId:id});
+        }
+        return record;
+      } catch (error) {
+        if (!cancelled) setAccess(undefined);
+        throw error;
+      }
+    };
+
     void (async () => {
       try {
         if (selection.explicit && !selection.worldId) {
@@ -199,7 +229,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
         const [documentRead, resolvedWorld] = parallelHostedWorldId && selection.documentId
           ? await Promise.all([
             readDocument(selection.documentId),
-            getHostedWorldContainer(parallelHostedWorldId, catalogRequest.signal),
+            lookupWorld(parallelHostedWorldId),
           ])
           : [selection.documentId ? await readDocument(selection.documentId) : null, null] as const;
         if (cancelled) return;
@@ -237,7 +267,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
         const lookupId = requestedWorldId ?? document?.world_id?.trim();
         const worlds = resolvedWorld ? [resolvedWorld]
           : hosted && lookupId
-            ? [await getHostedWorldContainer(lookupId, catalogRequest.signal)]
+            ? [await lookupWorld(lookupId)]
             : (await listWorldContainers(catalogRequest.signal)).records;
         if (!cancelled) {
           const verified = verifyManagedWorldSelection({
@@ -268,7 +298,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
           }
         }
       } catch (error) {
-        catalogRequest.abort();
+        // A rejected document must not cancel a still-valid World read.
+        // Navigation cleanup below aborts it and retires the result.
         if (!cancelled) {
           setLoaded({
             scope: selectionScope,
@@ -288,7 +319,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const extractionRun = matchesExtractionHandoff && admission.kind === "managed"
     && loaded?.extractionRun?.accessGeneration === getNativeGraphAccessGeneration()
     ? loaded.extractionRun : null;
-  return { state, admission, retry, planSnapshot, extractionRun };
+  return { state, admission, retry, planSnapshot, extractionRun,conversationWorldId };
 }
 
 export function useAdmittedExtractionRun(): AdmittedExtractionRun | null {
@@ -400,7 +431,9 @@ export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, ch
       <SelectedWorldAdmissionContext.Provider value={admission}>
         <AdmittedPlanSnapshotContext.Provider value={guestBuild ? null : managed.planSnapshot}>
           <AdmittedExtractionRunContext.Provider value={guestBuild ? null : managed.extractionRun}>
-            {children}
+            <ConversationWorldContext.Provider value={guestBuild ? null : managed.conversationWorldId}>
+              {children}
+            </ConversationWorldContext.Provider>
           </AdmittedExtractionRunContext.Provider>
         </AdmittedPlanSnapshotContext.Provider>
       </SelectedWorldAdmissionContext.Provider>
