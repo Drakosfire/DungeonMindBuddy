@@ -695,6 +695,14 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     state.uow = uow
     monkeypatch.setattr(service_module, 'unit_of_work', uow)
     monkeypatch.setattr(service_module, '_ready_dsn', lambda: 'synthetic-no-database')
+    monkeypatch.setattr(service_module, "load_runtime_dsn", lambda: "synthetic-no-database")
+    state.schema_checks = 0
+
+    def check_schema(connection):
+        assert connection is conn and state.depth == 1
+        state.schema_checks += 1
+
+    monkeypatch.setattr(service_module, "assert_connection_at_head", check_schema)
     def world_lock(_conn, world):
         assert _conn is conn and state.depth == 1 and world == turn.world_id
         state.locks.append('world')
@@ -1030,6 +1038,7 @@ def test_service_app_catalog_without_core_discovers_outside_locks_and_replays_ex
     state, run = app_discovery_harness(monkeypatch)
     updated, changed = run()
     assert changed and updated.revision == 3 and state.discovered == state.persisted == 1
+    assert state.schema_checks == 2
     assert state.locks == ['world', 'conversation', 'turn'] * 2
     assert state.access_calls == 2 and state.materialized == 0 and state.depth == 0
     assert effective_pending_app_catalog(updated.graph_context_receipt, updated.graph_context_execution) == tuple(state.pages)
@@ -1486,6 +1495,7 @@ def test_pending_page_read_uses_public_snapshot_owner_once_without_core_or_app_l
     assert state.turn.graph_context_receipt.source_observation.binding is None
     updated, fresh = read()
     assert fresh and updated.revision == 8 and state.physical_page_reads == 1
+    assert state.schema_checks == 2
     event = updated.graph_context_execution.events[-1]
     assert event.page.document_id == page.document_id and event.markdown == state.snapshot.markdown
     assert effective_pending_source(updated.graph_context_receipt, updated.graph_context_execution) is None

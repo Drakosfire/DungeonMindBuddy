@@ -7908,11 +7908,15 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
 
     from application_state.agent_conversation import repository
     guard = repository.guard_retrieval_checkpoint
+    from psycopg.pq import TransactionStatus
+    page_transactions = []
     guarded_reads = []
     reject_at = {"rules_checkpoint": 1, "writer_checkpoint": 2}.get(mutation)
 
     def check_read(conn, turn, image):
         events = turn.graph_context_execution.events
+        if events and type(events[-1]) in (t.BuildRequestedWorkResolutionV1, BuildAppPageCatalogObservedV1):
+            page_transactions.append((conn, conn.execute("SELECT txid_current()").fetchone()[0]))
         if events and type(events[-1]) is t.RelatedPageRead:
             guarded_reads.append(events[-1].read_id)
             if len(guarded_reads) == reject_at:
@@ -7976,6 +7980,7 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
         if mutation == "catalog":
             pytest.fail("A substituted catalog reached the reader")
         from hashlib import sha256
+        assert page_transactions[-1][0].info.transaction_status == TransactionStatus.IDLE
         page = materialize(pointer)
         if mutation == "content":
             page.update(markdown="Substitute", content_sha256=sha256(b"Substitute").hexdigest())
@@ -8004,6 +8009,9 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     catalog, = [e for e in events if type(e) is BuildAppPageCatalogObservedV1]
     read, = [e for e in events if type(e) is t.RelatedPageRead]
     assert guarded_reads == [read.read_id, read.read_id]
+    assert len(page_transactions) == 4
+    assert all(conn is page_transactions[0][0] for conn, _ in page_transactions)
+    assert len({tx for _, tx in page_transactions}) == 4
     basis = case.turn.graph_context_receipt.work_context.source_basis
     assert len(catalog.pages) == 1 and str(read.page.document_id) == basis.document_id
     assert read.page.content_sha256 == basis.content_sha256

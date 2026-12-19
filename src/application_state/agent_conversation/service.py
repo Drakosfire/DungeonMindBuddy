@@ -4723,7 +4723,7 @@ class AgentConversationService:
         guarded_prefix = (checkpoint_handoff.take(world_id, conversation_id, turn_id,
             expected_revision, expected_attempt, final_event_types=(t.BuildRequestedWorkResolutionV1,))
             if type(checkpoint_handoff) is NativeCheckpointHandoff else None)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1,
@@ -4782,7 +4782,7 @@ class AgentConversationService:
                 effective_pending_app_catalog(before.graph_context_receipt, prepared_execution)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
@@ -5630,7 +5630,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
@@ -5728,7 +5728,7 @@ class AgentConversationService:
                     raise failure
                 break
         committed = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
