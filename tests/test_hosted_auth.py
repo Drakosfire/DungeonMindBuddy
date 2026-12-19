@@ -1452,6 +1452,8 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
             raise RuntimeError("worker unavailable")
 
     monkeypatch.setattr(conversation_warmup, "_load", warm)
+    admission = Mock(side_effect=RuntimeError("probe unavailable") if fail else None)
+    monkeypatch.setattr(service.IdleTurnConnection, "warm_admission", admission)
 
     monkeypatch.delenv(APPLICATION_STATE_DSN_ENV, raising=False)
     monkeypatch.setenv(DMS_API_ORIGIN_ENV, "https://example.invalid")
@@ -1489,6 +1491,7 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted,
             assert app.state.dms_http_client.is_closed
             close.assert_called_once_with()
             history_close.assert_called_once_with()
+        assert admission.call_count == int(hosted)
         assert getattr(app.state, "idle_history_connection", None) is None
         assert getattr(app.state, "idle_turn_connection", None) is None
 

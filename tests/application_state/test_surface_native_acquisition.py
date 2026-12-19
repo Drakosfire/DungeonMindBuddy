@@ -1557,6 +1557,45 @@ def test_turn_connection_reuse_keeps_transactions_and_scopes_independent(applica
     assert inherited.run(independent).closed
 
 
+def test_idle_turn_warmup_is_read_only_and_preserves_an_existing_session(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service
+
+    idle = service.IdleTurnConnection()
+    probes = []
+    opened = []
+    connect = service.connect
+
+    def track(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        opened.append(conn)
+        execute = conn.execute
+
+        def check(query, *args, **kwargs):
+            if "validate_turn_row" in str(query):
+                probes.append(conn)
+                assert execute("SHOW transaction_read_only").fetchone() == ("on",)
+            return execute(query, *args, **kwargs)
+
+        monkeypatch.setattr(conn, "execute", check)
+        return conn
+
+    monkeypatch.setattr(service, "connect", track)
+    try:
+        idle.warm_admission()
+        idle.warm_admission()
+        assert probes == opened and len(probes) == 2
+        assert opened[1].closed
+        with service.reuse_turn_connection(idle=idle), service._turn_write() as conn:
+            assert conn is opened[0]
+            assert conn.execute("SHOW transaction_read_only").fetchone() == ("off",)
+            assert conn.execute("SELECT count(*) FROM agent.turn").fetchone() == (0,)
+        idle.close()
+        idle.warm_admission()
+        assert opened[-1].closed
+    finally:
+        idle.close()
+
+
 def test_idle_turn_connection_resets_between_authorized_transactions(application_state_dsn):
     import psycopg
     from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection

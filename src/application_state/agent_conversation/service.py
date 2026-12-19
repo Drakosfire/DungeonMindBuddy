@@ -362,6 +362,25 @@ class IdleTurnConnection:
         self._idle: tuple[str, Connection] | None = None
         self._closed = False
 
+    def warm_admission(self) -> None:
+        """Compile the shared validator for the real row type without creating a turn."""
+        from psycopg.conninfo import make_conninfo
+
+        target = load_runtime_dsn()
+        conn = connect(make_conninfo(target, connect_timeout=5), observe_later=True)
+        try:
+            conn.prepare_threshold = None
+            with conn.transaction():
+                conn.execute("SET TRANSACTION READ ONLY")
+                conn.execute("SET LOCAL statement_timeout = '2s'")
+                assert_connection_at_head(conn)
+                conn.execute("SELECT agent.validate_turn_row('INSERT', NULL::agent.turn, NULL::agent.turn)")
+            # A real request may already have returned its session during startup.
+            self.release(target, conn)
+        except BaseException:
+            conn.close()
+            raise
+
     def take(self, target: str) -> Connection:
         with self._lock:
             idle, self._idle = self._idle, None
