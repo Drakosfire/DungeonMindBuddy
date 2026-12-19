@@ -432,3 +432,8 @@ inverting the acceptance lock order. Remove candidate files and settled
 jobs first, replace the shared index once, then unlink drafts. A retry
 checks that earlier files are absent and remaining files match. Keep
 lock files in place. Saved mechanics still require provider integration.
+
+First review creates a stable identity in
+`out/threat_drafts/world-store-id.json` under the draft lock. Back up
+and restore it with the draft files. A missing or different identity
+prevents treating an empty replacement volume as completed cleanup.

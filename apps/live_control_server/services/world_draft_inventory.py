@@ -7,8 +7,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from apps.live_control_server.services import threat_draft_store as store
+from live_store import load_json, write_json
+
+_STORE_ID = "world-store-id.json"
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,7 @@ class DraftFile:
 @dataclass(frozen=True)
 class WorldDraftInventory:
     world_id: str
+    store_id: str
     files: tuple[DraftFile, ...]
     blockers: tuple[str, ...]
 
@@ -69,10 +74,17 @@ def _scan(
     root: Path, directory: Path, world_ids: set[str],
 ) -> tuple[dict[str, WorldDraftInventory], dict[str, set[str]]]:
     paths = {}
+    store_id = None
     for path in directory.iterdir():
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise store.ThreatDraftStoreError("Unsafe draft storage entry", status_code=409)
+        if path.name == _STORE_ID:
+            value = load_json(path).get("store_id")
+            if not isinstance(value, str) or str(UUID(value)) != value:
+                raise store.ThreatDraftStoreError("Invalid statblock store identity", status_code=409)
+            store_id = value
+            continue
         if path.name in {store.INDEX_NAME, store.LOCK_NAME, store.PURGE_FENCES_NAME}:
             continue
         if path.suffix != ".json" or store._validated_draft_id(path.stem) != path.stem:
@@ -117,9 +129,14 @@ def _scan(
             tuple((item.candidate_id, item.request_id) for item in draft.candidate_refs),
         ))
 
+    # The draft lock serializes first review. A replacement volume gets a
+    # distinct identity even when mounted at the same deployment path.
+    if store_id is None:
+        store_id = str(uuid4())
+        write_json(directory / _STORE_ID, {"store_id": store_id})
     result = {}
     for world, entries in files.items():
         if any(claims[entry.statblock_id] > 1 for entry in entries):
             blockers[world].add("Multiple drafts claim the same statblock.")
-        result[world] = WorldDraftInventory(world, tuple(entries), tuple(sorted(blockers[world])))
+        result[world] = WorldDraftInventory(world, store_id, tuple(entries), tuple(sorted(blockers[world])))
     return result, uses

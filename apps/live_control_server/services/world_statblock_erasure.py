@@ -38,7 +38,7 @@ def statblock_manifest(binding: PurgeBinding, review: WorldStatblockInventory) -
     files.extend([f"{bases[job.journal]}/{job.draft_id}/{job.filename}", job.sha256] for job in review.jobs)
     files.extend([f"{drafts.DEFAULT_STORE_REL}/{item.draft_id}.json", item.sha256] for item in review.drafts.files)
     return {
-        "binding": asdict(binding), "files": files,
+        "binding": asdict(binding), "store_id": review.drafts.store_id, "files": files,
         "indexed": [item.draft_id for item in review.drafts.files if item.indexed],
         "archived": [item.draft_id for item in review.drafts.files if item.archived],
     }
@@ -48,6 +48,8 @@ def _check_remaining(root: Path, expected: dict, current: dict) -> None:
     """Only a missing prefix of the reviewed deletion sequence can be a retry."""
     changed = ApplicationStateConflictError("Statblock files changed after confirmation.")
     if not isinstance(expected, dict) or expected.get("binding") != current["binding"]:
+        raise changed
+    if expected.get("store_id") != current["store_id"]:
         raise changed
     files = expected.get("files")
     if not isinstance(files, list):

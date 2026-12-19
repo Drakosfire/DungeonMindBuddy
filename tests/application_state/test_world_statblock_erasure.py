@@ -97,14 +97,20 @@ def test_statblock_erasure_rechecks_new_foreign_reference(tmp_path, claimed):
     assert all(path.is_file() for path in files)
 
 
-def test_statblock_erasure_rejects_missing_store(tmp_path, claimed, monkeypatch):
+@pytest.mark.parametrize("populated", [False, True])
+def test_statblock_erasure_rejects_missing_store(tmp_path, claimed, monkeypatch, populated):
     args, files, _, _ = claimed
     empty = tmp_path / "empty"
     empty.mkdir()
+    if populated:
+        other = store.create_threat_draft(empty, _world_create_request(world_id="unrelated"))
+        review_world_statblocks(empty, {"unrelated"})
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(empty))
     with pytest.raises(ApplicationStateConflictError, match="changed"):
         erase_world_statblock_files(**args)
     assert all(path.is_file() for path in files)
+    if populated:
+        assert store.get_threat_draft(empty, other.draft_id) == other
 
 
 def test_statblock_erasure_stops_before_saved_provider_data(tmp_path):
