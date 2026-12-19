@@ -251,7 +251,8 @@ export function ConversationDock({
   }
 
   function fullscreenKeys(event: KeyboardEvent<HTMLElement>) {
-    if (!fullscreen) return;
+    // Portal events bubble through React. Native dialogs own Escape and Tab.
+    if (!fullscreen || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
     if (event.key === "Escape") {
       event.preventDefault(); setFullscreen(false); fullscreenButton.current?.focus({ preventScroll: true });
     } else if (event.key === "Tab") {

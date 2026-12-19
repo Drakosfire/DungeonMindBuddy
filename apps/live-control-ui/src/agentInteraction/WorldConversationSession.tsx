@@ -1,5 +1,5 @@
 import {WorldDockControls} from "./WorldDockControls";
-import {lazy,Suspense,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
+import {useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
@@ -22,7 +22,10 @@ const CitedAnswer = deferredComponent(
     wrapFallback:(content,{answer})=><><p>{answer}</p>{content}</>},
 );
 
-const Library = lazy(async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}));
+const Library = deferredComponent(
+  async () => ({default:(await import("./ConversationLibrary")).ConversationLibrary}),
+  "conversations", {reloadAfterLoadFailure:false},
+);
 
 export type WorkspaceBinding = Readonly<{
   account:string;
@@ -137,6 +140,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const [selectionOnly,setSelectionOnly] = useState<ActiveSelection>();
   const resolved = !!page || !!selectionOnly;
   const [library,setLibrary] = useState(false);
+  useLayoutEffect(()=>{if (!expanded) setLibrary(false);},[expanded]);
   const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
@@ -287,12 +291,10 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       <button type="button" disabled={!pointer} onClick={() => choose()}>New conversation</button>
       <button type="button" onClick={() => setLibrary(true)}>Saved conversations</button>
     </nav>
-    {library && <Suspense fallback={<span role="status">Loading conversations…</span>}>
-      <Library worldId={world} onClose={() => setLibrary(false)}
+    {expanded && library && <Library worldId={world} onClose={() => setLibrary(false)}
         pointer={pointer && {revision:pointer.expected_pointer_revision,activeId:pointer.expected_active_conversation_id}}
         continueDisabledReason={!pointer ? "Checking the current conversation." : null}
-        onContinue={async command => choose(command)}/>
-    </Suspense>}
+        onContinue={async command => choose(command)}/>}
     {switching && <span role="status">{unconfirmed
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}

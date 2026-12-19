@@ -34,6 +34,12 @@ vi.mock("../api/liveApi",async original => ({
   listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
+let libraryLoad:Promise<void>|undefined;
+vi.mock("./ConversationLibrary",async original=>{
+  await libraryLoad;
+  return original<typeof import("./ConversationLibrary")>();
+});
+
 const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
 const textBetween = vi.fn(()=>"Private editor text");
 const editor = {isEditable:true,on:vi.fn(),off:vi.fn(),state:{selection:{from:0,to:1},
@@ -1065,6 +1071,42 @@ function app(locationSnapshot:string) {
     <BuddyApp locationSnapshot={locationSnapshot} ConversationHost={WorldConversationHost}/>
   </SelectedWorldProvider></StrictMode>;
 }
+
+it("dismisses a pending library on collapse and leaves Escape to the fullscreen library dialog",async({onTestFinished})=>{
+  worldAccess(false);
+  const prototype=HTMLDialogElement.prototype;
+  const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
+  Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+  onTestFinished(()=>{
+    if (previous) Object.defineProperty(prototype,"showModal",previous);
+    else Reflect.deleteProperty(prototype,"showModal");
+    libraryLoad=undefined;
+  });
+  let finish!:()=>void;
+  libraryLoad=new Promise(resolve=>{finish=resolve;});
+  render(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  openDock();
+  const button=(name:string)=>screen.getByRole("button",{name});
+  fireEvent.click(button("Saved conversations"));
+  expect(screen.getByText("Loading conversations…")).toBeInTheDocument();
+  fireEvent.click(button("Close conversation"));
+  await act(async()=>{finish();await import("./ConversationLibrary");});
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  openDock();
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  fireEvent.click(button("Expand conversation fullscreen"));
+  fireEvent.click(button("Saved conversations"));
+  const list=await screen.findByRole("dialog",{name:"Conversations"});
+  expect(fireEvent.keyDown(list,{key:"Escape"})).toBe(true);
+  fireEvent(list,new Event("cancel",{cancelable:true}));
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  expect(screen.getByRole("dialog",{name:"Conversation"})).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{key:"Escape"});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  send("Keep going.");
+  await screen.findByText("Reply saved.");
+});
 
 function openDock() {
   fireEvent.click(screen.getByRole("button",{name:"Open conversation"}));
