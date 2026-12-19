@@ -8,7 +8,7 @@ import type { WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldPla
 interface WorldReplyTransportObserver {
   onDispatch?: () => void;
   onTerminal?: () => void;
-  onDraft?: (event:Record<string,unknown>) => void;
+  onDraft?: (event:Record<string,unknown>,open:()=>boolean) => void;
 }
 
 export function postWorldQuestion(

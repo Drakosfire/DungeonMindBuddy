@@ -382,3 +382,25 @@ it.each(["read","skipped","retired","changed","throws","wrong instance","wrong w
       draft:["read","denied"].includes(scenario) ? snapshot : null}]);
     expect(getWorldTurnOutcome).not.toHaveBeenCalled();
   });
+
+it("retires a draft awaiting session authorization before the first preview", async () => {
+  let delayed: (()=>void) | undefined;
+  let dispatched = false;
+  const reader = {current:()=>true,read:()=>({title:"",text:"Private",selection:"",truncated:false})};
+  vi.mocked(apiFetch).mockImplementation(async (path,_init,decode,onDispatch) => {
+    if (path.endsWith("/draft-reply")) {
+      delayed = () => { onDispatch!(); dispatched = true; };
+      return undefined;
+    }
+    const data = [{kind:"draft_requested",world_id:"w",surface_id:"plan",instance_id:"prep",
+      request_id:conversation,turn_id:turn,attempt:1},{kind:"reply_context_ready"},
+      {kind:"reply_text",sequence:1,text:"Answer"},{kind:"result",response:fixture()}]
+      .map(frame=>"data: "+JSON.stringify({schema:"dmb_build_turn_stream_v1",client_turn_id:key,...frame})+"\n\n").join("");
+    return decode!(new Response(data,{headers:{"Content-Type":"text/event-stream"}}),()=>{});
+  });
+  const preview = vi.fn(() => delayed!());
+  await discussionTransport(current)({...delivery,draftReader:reader},new AbortController().signal,preview);
+  expect(preview).toHaveBeenCalledOnce();
+  expect(delayed).toBeDefined();
+  expect(dispatched).toBe(false);
+});

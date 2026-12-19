@@ -112,10 +112,9 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     const verify = () => check(delivery, current, signal);
     verify();
     let text = "";
-    let open = true;
-    const onDraft = stream && delivery.draftReader ? (event:Record<string,unknown>) => {
+    const onDraft = stream && delivery.draftReader ? (event:Record<string,unknown>,open:()=>boolean) => {
       void replyToDraft(delivery,event,signal,() => {
-        if (!open) throw new Error("Draft read expired.");
+        if (!open()) throw new Error("Draft read expired.");
         verify();
       }).catch(() => { /* The writer continues on its own deadline. */ });
     } : undefined;
@@ -126,7 +125,6 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
         text += event.text;
         preview(text);
       } : undefined,onDraft);
-      open = false;
       verify();
       if (!record(result) || !matchesTerminalReply(request, result)
           || !record(result.conversation) || !record(result.answer))
@@ -137,7 +135,6 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
         throw new Error("The response differs from the saved answer.");
       return saved;
     } catch (error) {
-      open = false;
       verify();
       const found = await readDiscussion(delivery, current, signal);
       if (!found) throw error;

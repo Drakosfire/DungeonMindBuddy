@@ -108,7 +108,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
   onRetrieval?:RetrievalObserver, onTerminal?:()=>void,
-  onDraft?:(event:Record<string,unknown>)=>void):Promise<WorldPlanAgentTurnResponse> {
+  onDraft?:(event:Record<string,unknown>,open:()=>boolean)=>void):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -118,6 +118,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
   let retrievalSequence = 0;
   let activityAvailable = false;
   let replyReady = false;
+  let draftOpen = !!onDraft;
   let replySequence = 0;
   let replyLength = 0;
   let replyInvalid = false;
@@ -223,12 +224,12 @@ export async function readBuildConstructionStream(response:Response, request:Str
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
         // Even malformed reply output closes the earlier private read window.
-        if (event.kind === "reply_context_ready" || event.kind === "reply_text") onDraft = undefined;
+        if (event.kind === "reply_context_ready" || event.kind === "reply_text") draftOpen = false;
         if(event.kind==='draft_requested'){
-          if (onDraft) {
+          if (draftOpen && onDraft) {
             const read = onDraft;
             onDraft = undefined;
-            read(event);
+            read(event, () => draftOpen);
           }
           continue;
         }
@@ -268,6 +269,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
       if(chunk.done)throw new Error('The reply stream stopped. Check the saved request before retrying.');
     }
   }finally{
+    draftOpen = false;
     try{await reader.cancel();}catch{/* Cleanup cannot replace an already observed outcome. */}
     reader.releaseLock();
   }
