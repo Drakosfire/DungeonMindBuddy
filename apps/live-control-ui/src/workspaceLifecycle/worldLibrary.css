@@ -48,3 +48,19 @@ dialog.world-library {
 .world-library section button { display: inline-block; margin-right: .5rem; }
 .world-library .world-library__delete { background: #952b36; color: white; }
 .world-library .world-library__delete:hover { background: #b23240; }
+.world-library__heading { display: flex; align-items: center; gap: .25rem; }
+.world-library__heading input[type=checkbox] {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  padding: 0;
+  margin: .5rem;
+  accent-color: var(--ui-accent-action);
+  cursor: pointer;
+}
+.world-library__selection { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .4rem; }
+.world-library__selection details { width: 100%; padding-inline: .6rem; }
+.world-library__selection summary { cursor: pointer; color: var(--ui-accent-action); }
+.world-library__selection ul { max-height: 10rem; overflow: auto; }
+.world-library__selection button:disabled { opacity: .6; }

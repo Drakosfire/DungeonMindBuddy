@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
 
 type Selection = Map<string, string>;
 type Adapter<T> = { id: (row: T) => string; label: (row: T) => string };
@@ -27,10 +27,20 @@ export function useLibrarySelection<T>(
     });
   }
 
+  const toggle = useCallback((row: T) => {
+    setSelected(previous => {
+      const id = adapter.id(row);
+      const next = new Map(previous);
+      if (next.has(id)) next.delete(id);
+      else next.set(id, adapter.label(row));
+      return next;
+    });
+  }, [adapter, setSelected]);
+
   return {
     visible,
     hidden: selected.size - shown,
-    toggle: (row: T) => change([row], selected.has(adapter.id(row))),
+    toggle,
     actions: {
       allShown, empty: !visible.length, count: selected.size,
       toggleShown: () => change(visible, allShown),
