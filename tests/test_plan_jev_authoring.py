@@ -1881,6 +1881,10 @@ def _shared_plan_authoring_case(
                 return httpx2.Response(200, request=request, json=dict(model=body['model'], answers=answers,
                     usage=dict(input_tokens=31, output_tokens=7)))
             if "requested_work" in body["questions"]:
+                if source_free_append or (routing == "clarify" and first_intent == "write_current_page"):
+                    work = body["questions"]["requested_work"]
+                    assert "missing content" in work["criteria"]["clarify"]
+                    assert "even when the location is known" in work["instructions"]
                 if source_free:
                     assert not body["state"].get("candidates")
                     if "operation" in body["questions"]:
@@ -2404,8 +2408,36 @@ def test_source_free_append_rolls_back_failed_intent_trace(plan_adapter, tmp_pat
                                 failure="intent_trace", source_free_append=True)
 
 
+def test_conditional_scene_edit_can_ask_before_reserving(plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+    plan_adapter.request = plan_adapter.request.model_copy(update={
+        "message": "Add a warning after the paragraph. Ask first if the wording is unclear.",
+    })
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
+                                dsn=application_state_dsn, routing="clarify", first_intent="write_current_page")
+
+
 def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
+    from application_state.agent_conversation import native_plan_opening as opening
+
+    decode = opening.decode_opening_decision
+    checked = []
+
+    def check_replay(parent, result):
+        if parent.finish_source_free_edit:
+            prior = parent.model_copy(update={"work_choice_guidance_version": "v1"})
+            restored = type(parent).model_validate_json(prior.model_dump_json(by_alias=True))
+            question = opening.prepare_opening_decision(restored).questions[0]
+            assert "even when the location is known" not in question.question
+            assert "missing content" not in question.option_descriptions["clarify"]
+            assert decode(restored, result)[1].operation == "finish_retrieval"
+            with pytest.raises(ValueError, match="requires a source-free edit"):
+                opening.prepare_opening_decision(parent.model_copy(update={"finish_source_free_edit": None}))
+            checked.append(True)
+        return decode(parent, result)
+
+    monkeypatch.setattr(opening, "decode_opening_decision", check_replay)
     _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base", source_free_append=True)
+    assert checked
 
 
 def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(

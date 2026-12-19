@@ -1946,3 +1946,17 @@ for actual questions. Distinguish edit instructions with a request to ask
 if unclear from requests for advice. Preserve previous prompt replay,
 explicit modes, source choices, placement and review checks. Verify both
 paths and the retained first-edit hint across worker replacement.
+
+### Ask for missing wording before reserving an edit
+
+On #7758 an explicit request for a question followed by wording alone
+gave a clarification and a correctly placed, reviewable suggestion.
+Cleared 513/615 ms, ready 1294/1311, usable 2669/4704, saved 2905/4904.
+After dismissal the ambiguous conditional request instead reached
+current-page writing. Context was ready at 1470 ms but delivery failed
+after 3879 ms. The writer returned zero answer segments and one limitation.
+An empty edit is invalid. Do not weaken completion validation or rerun
+the model automatically. Guide the existing placement decision to ask
+for missing details reserved by the author. Retain earlier decision
+wires and check no action or reservation is created for clarification.
+A model instruction does not guarantee compliance.
