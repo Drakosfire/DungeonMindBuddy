@@ -46,6 +46,12 @@ Explain the intended meaning in your own words without quotation marks. If exact
 wording is unavailable, say so when asked for it.""")
 
 
+SCENE_EVIDENCE = ResponsePromptComponent("scene_evidence", "1", """For a factual question about the current scene, use the shortest offered authored_excerpt
+that answers it, if available. Buddy displays the exact excerpt with its citation. If it fully answers
+the question, stop there. Do not restate it in discussion or add a no-edit confirmation.
+Respect draft-only requests. Never use a saved excerpt to support different draft wording.""")
+
+
 BUILD_SOURCE_STATUS = ResponsePromptComponent("build_source_status", "2", """For factual questions about the open page, cite the offered saved page evidence that supports
 the answer even when the draft or a previous reply repeats it. Respect draft-only requests.
 If the draft differs, distinguish the versions. Never cite saved text for a draft-only detail.
@@ -241,6 +247,8 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "This is a historical readback. It cannot make a new save or confirm current World state."),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
+    if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):
+        components += (SCENE_EVIDENCE,)
     if build_source_status:
         if task not in ('answer', 'build_discussion', 'scoped_discussion'):
             raise ValueError('Build source status requires an evidence discussion')

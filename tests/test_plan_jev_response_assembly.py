@@ -82,7 +82,7 @@ def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface, monke
     writer, _ = staged(surface)
     assert len(bindings) == 1
     prompt = (compose_response_prompt(task='build_discussion', build_source_status=True)
-              if surface == 'build' else compose_response_prompt())
+              if surface == 'build' else compose_response_prompt(plan_discussion=surface in ('plan', 'plan_current')))
     assert writer.instructions == prompt.instructions
     assert writer.prompt_components == prompt.manifest()
     sent = []
@@ -153,7 +153,7 @@ def test_rules_guidance_requires_actual_supplied_lookup():
     assert active.output_format['type'] == 'json_schema'
     assert active.output_format['strict'] is True
     # The capability guidance must not leak into an ordinary no-lookup response.
-    assert plain.instructions == compose_response_prompt().instructions
+    assert plain.instructions == compose_response_prompt(plan_discussion=True).instructions
 
 
 def test_clarify_uses_only_its_active_task_component():
@@ -191,7 +191,7 @@ def test_frame_like_objects_cannot_select_a_product_response_contract():
 
 def test_current_plan_constructor_uses_its_reconstructed_native_work():
     writer, _ = staged('plan', current_plan=True)
-    assert writer.instructions == compose_response_prompt().instructions
+    assert writer.instructions == compose_response_prompt(plan_discussion=True).instructions
     assert writer.provider_work['requested_work'] == 'discuss'
 
 
@@ -201,7 +201,7 @@ def test_ordinary_assembly_does_not_construct_legacy_instructions_first(surface,
     monkeypatch.setattr(plan_jev_writer, 'INSTRUCTIONS', None)
     writer, _ = staged(surface)
     expected = (compose_response_prompt(task="build_discussion", build_source_status=True)
-                if surface == "build" else compose_response_prompt())
+                if surface == "build" else compose_response_prompt(plan_discussion=surface in ('plan', 'plan_current')))
     assert writer.instructions == expected.instructions
 
 

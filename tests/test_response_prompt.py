@@ -110,3 +110,15 @@ def test_graph_guidance_preserves_topic_without_action_or_revision_authority():
             prompt = compose_response_prompt(graph_guidance=active)
             assert ("Save connection" in prompt.instructions) is active
             assert ("graph_guidance" in [c.name for c in prompt.components]) is active
+
+
+@pytest.mark.parametrize("task", ["answer", "plan_contextual_discussion"])
+def test_scene_evidence_applies_only_to_adventure_discussion(task):
+    prompt = compose_response_prompt(task=task, plan_discussion=True, prior_dialogue=True)
+    assert prompt.components[-1].name == "scene_evidence"
+    assert "shortest offered authored_excerpt" in prompt.instructions
+    assert "Do not restate" in prompt.instructions
+    assert "Respect draft-only requests" in prompt.instructions
+    for profile in ({"world_discussion": True}, {"run_discussion": True},
+                    {"plan_discussion": True, "rules_instructions": "Use rules."}):
+        assert "shortest offered authored_excerpt" not in compose_response_prompt(**profile).instructions

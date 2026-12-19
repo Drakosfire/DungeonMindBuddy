@@ -12,6 +12,9 @@ on the card from one asking about World continuity, game rules or a published
 version. The former should use the current work without discovery. Test the
 latter with a conflicting local adaptation and require attributed evidence.
 Check exact selection and linked-page requests separately.
+For a factual scene question, check that a sufficient offered excerpt appears
+once with its citation. Do not count a repeated paraphrase as new evidence.
+Keep draft-only details and hypothetical advice separate from saved facts.
 
 **[Act, show and undo](#act-show-and-undo).** A clear instruction authorizes the specified change. Execute it from ordinary conversation, show the owner-verified difference and provide durable Undo. Test ambiguity, contextual corrections, preview and discussion separately.
 
