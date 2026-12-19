@@ -362,3 +362,9 @@ including a replay. The disposable APP and native tests exercise concurrent
 claims in both identity namespaces and unrelated work. A process loss can
 still leave a partially initialized space. The native authority must
 resolve the reservation before any provisioning cleanup is allowed.
+
+D4 · Buddy can now lock an unfinished World's catalog reservation for
+review. The review checks the owner, admission, sharing and guest releases
+and returns the provisioning ID and reserved native ID together with both
+catalog and binding versions. Active cleanup still rejects that reservation.
+Content verification and native resolution remain outstanding.
