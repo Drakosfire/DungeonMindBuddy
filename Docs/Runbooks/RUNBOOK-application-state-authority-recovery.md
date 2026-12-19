@@ -6,6 +6,19 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Adventure combat receipt permissions
+
+After App migration 0259, verify the target host, database, table owner and
+recovery backup. Before enabling combat preparation, run the
+[receipt grant](../../deploy/production/grant-scene-roster-receipt.sql)
+as the App table owner with psql error stopping enabled. The existing runtime
+role needs combat schema usage. The grant adds SELECT and INSERT on the receipt
+table only. If broader write privileges are detected, stop and have the owner
+review direct, inherited and PUBLIC grants before retrying. Keep receipts
+intact during rollback. Verify preparation and exact retry on a disposable
+card through the signed-in app. Check that only one encounter was created
+and that reopening the card after reload shows the same roster.
+
 ### Image Library deletion permissions
 
 Verify the production host, App database, table owner and current recovery backup.
