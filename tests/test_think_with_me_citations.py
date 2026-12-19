@@ -26,6 +26,9 @@ from evals.think_with_me.fixture import SOURCES
         "wrong_world",
         "wrong_segment",
         "wrong_title",
+        "extra_body",
+        "extra_passage",
+        "extra_claim_passage",
         "wrong_text",
         "wrong_passage",
         "timeout",
@@ -75,6 +78,7 @@ def test_related_readback(tmp_path, fault):
         "digest": (passages[1], "content_sha256", "0" * 64),
         "range": (passages[1], "end_byte", len(text) + 1),
         "read_path": (claim, "read_id", "../../elsewhere"),
+        "extra_claim_passage": (passages[0], "extra", "unexpected"),
         "blank": (claim, "passages", []),
     }
     if fault in invalid:
@@ -112,6 +116,10 @@ def test_related_readback(tmp_path, fault):
                 "wrong_world": dict(world_id="other"),
                 "wrong_segment": dict(segment_index=True),
                 "wrong_title": dict(title=title),
+                "extra_body": dict(markdown=text),
+                "extra_passage": dict(
+                    passages=[dict(passages[0], extra=True), passages[1]]
+                ),
                 "wrong_text": dict(excerpts=excerpts[:1]),
                 "wrong_passage": dict(passages=passages[::-1]),
             }.get(fault, {})

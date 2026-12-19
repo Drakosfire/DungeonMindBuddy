@@ -25,6 +25,8 @@ def _excerpts(record, claim):
         raise ValueError("Different source revision")
     excerpts = []
     for passage in claim["passages"]:
+        if set(passage) != {"start_byte", "end_byte", "content_sha256"}:
+            raise ValueError("Unexpected passage fields")
         start, end = passage["start_byte"], passage["end_byte"]
         if not (type(start) is type(end) is int and 0 <= start < end <= len(source)):
             raise ValueError("Invalid passage range")
@@ -64,7 +66,18 @@ def _read(client, route, record, turn_id, index, claim):
         return dict(result, status="invalid_response")
     result["body"] = body
     if not isinstance(body, dict) or not (
-        body.get("schema") == "dmb_agent_related_page_passage_read_v1"
+        set(body)
+        == {
+            "schema",
+            "world_id",
+            "turn_id",
+            "read_id",
+            "segment_index",
+            "title",
+            "passages",
+            "excerpts",
+        }
+        and body.get("schema") == "dmb_agent_related_page_passage_read_v1"
         and body.get("world_id") == record["world"]
         and body.get("turn_id") == turn_id
         and body.get("read_id") == read_id
