@@ -15,7 +15,7 @@ from application_state.agent_conversation.types import (
     TurnSubmission, TurnProvenance, HistoricalReference, SubmittedTurnIntentV1,
     SubmittedGraphRequestIntentV1, TurnFailure, TurnResult,
 )
-from application_state.errors import ApplicationStateValidationError
+from application_state.errors import ApplicationStateUnavailableError, ApplicationStateValidationError
 from tests.application_state.test_agent_conversation_postgres import _new
 
 
@@ -68,6 +68,43 @@ def _setup_turn():
                     attempt=turn.attempt, trace_id=uuid4())
     trace = service.start_context_trace(**identity, started_at=datetime.now(UTC))
     return service, turn, identity, trace
+
+
+def test_trace_start_checks_current_session_before_authorization(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service as owner
+
+    _, _, identity, trace = _setup_turn()
+    events = []
+    check = owner.assert_connection_at_head
+
+    def checked(conn):
+        check(conn)
+        events.append(("schema", conn))
+
+    def authorize(conn, *, read_only):
+        assert not read_only
+        events.append(("authorize", conn))
+
+    service = AgentConversationService(
+        authorize_transaction=authorize,
+        validate_transaction=lambda conn: events.append(("validate", conn)),
+    )
+    monkeypatch.setattr(owner, "assert_connection_at_head", checked)
+    with owner.reuse_turn_connection():
+        with owner._turn_write() as leased:
+            pass
+        assert service.start_context_trace(**identity, started_at=trace.started_at) == trace
+        assert events == [(stage, leased) for stage in ("schema", "authorize", "validate")]
+        events.clear()
+
+        def unavailable(conn):
+            assert conn is leased
+            raise ApplicationStateUnavailableError("schema changed")
+
+        monkeypatch.setattr(owner, "assert_connection_at_head", unavailable)
+        with pytest.raises(ApplicationStateUnavailableError, match="schema changed"):
+            service.start_context_trace(**identity, started_at=trace.started_at)
+        assert not events
 
 
 @pytest.mark.parametrize('label', ['unvalidated-native-retrieval-result', 'unvalidated-plan-jev-result'])

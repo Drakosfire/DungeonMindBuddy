@@ -621,3 +621,13 @@ not be added twice. The slowest saved answer was another turn with
 892 ms writer packet composition and 320 ms trace append. Investigate
 shared database and worker contention before increasing cache size
 again. Measure fresh-chat sends separately from long-history repeats.
+
+### Trace startup on the worker session
+
+The 20 bcaed96 traces show first Jev trace startup at 41.5 ms median,
+68 ms p95 and 254 ms maximum. Ten-minute host averages cannot identify
+contention on individual requests. Remove the separate schema connection
+and run the same revision check inside the independent trace transaction,
+before authorization. Use the worker session when available and preserve
+the locked claim, attempt identity and validation before commit.
+Compare trace startup and end-to-end delivery separately.

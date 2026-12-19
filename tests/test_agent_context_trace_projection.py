@@ -239,7 +239,7 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
     ]}
     conn = Mock()
     first, second = Mock(), Mock()
-    first.fetchone.return_value = (execution, conversation, None)
+    first.fetchone.return_value = (execution, conversation, None, None)
     second.fetchall.return_value = [(traces[0].model_dump(mode='json', by_alias=True), 1),
                                     (traces[1].model_dump(mode='json', by_alias=True), 2)]
     conn.execute.side_effect = [first, second]
