@@ -361,6 +361,7 @@ def test_conversation_warmup_only_after_authorized_newest_page(client, monkeypat
     assert {
         "apps.live_control_server.services.plan_jev_harness",
         "apps.live_control_server.services.play_jev_harness",
+        "apps.live_control_server.services.conversation_graph_write",
     }.issubset(warmup._MODULES)
     name = warmup._MODULES[0]
     modules = {}

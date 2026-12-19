@@ -147,10 +147,12 @@ def _governed_build_turn(request: AgentTurnRequest) -> bool:
 
 
 def _lore_save_followup(request: AgentTurnRequest) -> bool:
+    if not _governed_build_turn(request):
+        return False
     from application_state.agent_conversation.lore_page_confirmation import is_lore_save_followup
 
     return (
-        _governed_build_turn(request) and request.clarification_choice is None and is_lore_save_followup(request.message)
+        request.clarification_choice is None and is_lore_save_followup(request.message)
         and request.retry_of is None and request.build_write_capability is None
         and request.build_authored_references is None and request.graph_selection is None
     )
