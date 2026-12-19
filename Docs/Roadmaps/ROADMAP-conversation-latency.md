@@ -1207,3 +1207,20 @@ checkpoint for current_page_only at both boundaries. Lock and verify
 storage each time, refresh the image after Rules open, retain access and
 claim checks, and reject storage changes before dispatch. Compare live
 authorization separately from reply capture (664/479/523 ms).
+
+### Reuse the worker session for the pending Build writer
+
+On #7719 three signed-in Build repeats cited the saved revision.
+Preparation cleared at 1995/1749/1365 ms, context at 3043/2551/2271,
+usable at 6688/4020/3836 and saved at 6688/5592/5453. The first saved
+answer had no terminal or validation mark. Browser timing accepts later
+marks even after a saved frame. A saved answer alone cannot prove transport
+completion. Jev 1.14.0 used 5850 input and 708 output ($0.000246 estimate),
+gpt-6-luna 5978 and 634 (price unavailable).
+
+Rules opening took 45/45/50 ms, writer admission 304/262/329 and SDK entry
+856/279/278. Entry spent 724/206/211 ms in SQL mutation and opened two
+connections each time. Admission and entry bypassed turn session reuse.
+Use the existing append transaction for both, keeping separate commits and
+checking schema on the connection doing the write. Check connection counts,
+SQL mutation and end-to-end delivery. Reply capture took 315/393/467 ms.

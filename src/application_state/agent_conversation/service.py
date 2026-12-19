@@ -3757,7 +3757,7 @@ class AgentConversationService:
                         BuildWriterEvidenceSelectionV2, BuildPriorBodyEvidenceAdmittedV3, NativeReadBatchConcludedV1,
                         NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)):
                     guarded_prefix = owned
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
@@ -3813,7 +3813,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError('Pending writer lifecycle requires its actual SDK/request owner')
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:

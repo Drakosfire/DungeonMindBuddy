@@ -4629,8 +4629,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             from contextlib import contextmanager
             from application_state.agent_conversation import service as service_module
 
-            operation = "_execution_append_transaction" if interrupt_after == "source_grant_ack" else "unit_of_work"
-            original_uow = getattr(service_module, operation)
+            original_uow = service_module._execution_append_transaction
 
             @contextmanager
             def lose_ack(*args, **kwargs):
@@ -4639,7 +4638,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 if conn is acknowledged_connection:
                     raise ApplicationStateConflictError("Injected lost acknowledgement after checkpoint commit")
 
-            monkeypatch.setattr(service_module, operation, lose_ack)
+            monkeypatch.setattr(service_module, "_execution_append_transaction", lose_ack)
     elif interrupt_after in {"grant", "observation"}:
         original = AgentConversationService._pending_native_read_operation
         producers = {
@@ -4797,6 +4796,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     [entry] = [row for row in storage[writer_start+1:] if row['operation'] == 'record_pending_build_writer_lifecycle']
     assert storage[writer_start]['end_offset_ms'] <= entry['start_offset_ms']
     assert storage[writer_start]['metrics']['commit']['count'] == entry['metrics']['commit']['count'] == 1
+    assert all('connection' not in row['metrics'] for row in (storage[writer_start], entry))
     assert 'turn_decode_validation' not in storage[writer_start]['metrics']
     for method in ('enter_pending_app_page_sdk', 'record_pending_app_controller_outcome'):
         ballot_rows = [row for row in storage[:writer_start] if row['operation'] == method]
