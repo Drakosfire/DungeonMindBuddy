@@ -1,7 +1,7 @@
 import './BuddyEvidence.css';
 import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type TraceTab = 'evidence' | 'timeline' | 'prompt' | 'diagnostics';
 export const TraceTabContext = createContext<TraceTab | null>(null);
@@ -146,6 +146,29 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
   load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number} | null>(null);
+  useLayoutEffect(() => {
+    // The full cited answer above Trace can be taller than its preview.
+    // Correct only the open, visible strip if the reader has stayed put.
+    const before = anchor.current;
+    anchor.current = null;
+    const node = strip.current;
+    if (!open || !node || (loaded && !before)) return;
+    const reader = node.closest<HTMLElement>('.conversation-dock__messages');
+    if (!reader) return;
+    const bounds = reader.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    if (!rect.height) return;
+    const top = rect.top - bounds.top;
+    if (!loaded && rect.bottom > bounds.top && rect.top < bounds.bottom) {
+      anchor.current = {reader, top, scroll: reader.scrollTop, width: bounds.width};
+    } else if (loaded && before?.reader === reader && before.width === bounds.width
+        && before.scroll === reader.scrollTop) {
+      reader.scrollTop += top - before.top;
+    }
+  }, [open, loaded, id]);
+
   const [tab, setTab] = useState<TraceTab>(initialTab);
   const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
   const tabId = useId();
@@ -182,7 +205,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     }}>
     <summary>Trace</summary>
     <TraceFold>
-    <div role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
+    <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
         tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
