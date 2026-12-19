@@ -126,3 +126,20 @@ def test_reject_stale_receipt(readback, key):
     next(iter(receipts.values()))[key] = "stale"
     with pytest.raises(ValueError, match="admission differs"):
         verify()
+
+
+def test_writable_core_stops_before_source_access(monkeypatch):
+    monkeypatch.setattr(native, "_bind", lambda *args: "writer")
+
+    def reject(dsn):
+        assert dsn == "writer"
+        raise ValueError("writable login")
+
+    monkeypatch.setattr(native, "require_read_only_core", reject)
+    monkeypatch.setattr(
+        native.corpus,
+        "prepare_native_source_context",
+        lambda **kw: pytest.fail("opened source context"),
+    )
+    with pytest.raises(ValueError, match="writable login"):
+        native.verify({}, {}, {"world": "world"}, {}, None)
