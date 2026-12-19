@@ -2184,3 +2184,18 @@ it("admits only scoped Players calls over hosted cookie transport", async () => 
     expect(init).toMatchObject({credentials:"same-origin",redirect:"error",cache:"no-store"});
   }
 });
+
+it("restricts hosted inventory to exact cookie-scoped selection reads", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const path = "/api/live/world-containers/inventory";
+  const init = {method: "POST", body: JSON.stringify({world_ids:["w"]})};
+  await api.authenticatedApiFetch(path, init);
+  expect(fetch.mock.calls[0][1]).toMatchObject({credentials:"same-origin",redirect:"error",cache:"no-store"});
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path+"?all", init)).rejects.toThrow();
+  await expect(api.authenticatedApiFetch(path, {...init, body:'{"world_ids":["w"],"actor":"a"}'})).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
