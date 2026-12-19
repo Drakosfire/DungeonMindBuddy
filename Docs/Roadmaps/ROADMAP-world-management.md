@@ -96,3 +96,12 @@ from #7842. Closing the disclosure cancels the read. Changing selection
 discards old counts. Search alone preserves the review, including hidden
 targets. Open it again to refresh unavailable counts. A successful zero
 covers only the named APP categories. Graph and files remain outside it.
+
+[Release #7845](https://github.com/Drakosfire/DungeonMindBuddy/pull/7845)
+served the inventory in [run 50531169679](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50531169679).
+Signed-in review of 21 matching test Worlds returned 19 summaries and two
+unavailable results. Both were provisioning. Narrowing to one retained
+20 hidden selections. The dark drawer showed readable wrapped counts,
+gold focus and selection, and no horizontal overflow. Clear preserved
+the active World. Include provisioning in the APP read only. A reserved
+native identity does not prove absence of data or authorize a purge.
