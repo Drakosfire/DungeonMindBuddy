@@ -891,3 +891,20 @@ warmup verify the selection before decoding. Never publish the result
 or wait for it on Send. Verify cold pointer recovery, repeated focus and
 the unchanged normal history and Send paths. A tab already focused when
 a server is replaced can still encounter cold validation.
+
+### Distinguish per-surface history warmup outcomes
+
+On #7691 opening Adventure primed 50 rows in 510 ms. After 133 seconds,
+composer focus returned 204 with zero bytes and already_warm. Immediate
+keyboard refocus made no second request and all 50 rendered articles
+kept their text. Three sends validated history in 4/14/15 ms, cleared
+preparation in 886/546/578 ms, reached context at 1468/806/834 ms, usable
+text at 3450/2350/2216 ms and saved text at 3983/2799/2665 ms. All three
+traces loaded with both facts cited. Six calls used 24252 input and 564
+output tokens, price unavailable. This tested a warm worker only.
+
+The normal read reported not_scheduled despite the completed Adventure
+warmup. Use the measured wrapper on both paths and record a map of
+outcomes by surface so a later Build task cannot hide the Adventure
+result. No scheduled task yields an empty map. Check the retained tab
+against a replacement worker before opening history or sending.
