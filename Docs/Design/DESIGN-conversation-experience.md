@@ -8,6 +8,12 @@ The [conversation goals](GOALS-conversation-experience.md) define the intended e
 
 The [unified World conversation interface specification](DESIGN-unified-world-conversation.md) defines the replacement controller, saved-turn contract and single-cutover implementation sequence.
 
+## Conversation first in the dock
+
+Follow [G0](GOALS-conversation-experience.md) even during startup, navigation and recovery. The submitted row appears immediately and follow-up input remains available. Show progress and a bounded, accessible outcome on that row. A stale card, missing editor or unavailable citation affects only the requested operation. Offer useful help within available evidence. Do not require a mode change, unlock, refresh or retry to keep talking.
+
+If delivery fails, distinguish text held locally, an uncertain dispatch and a verified failure. Preserve the message, support cancellation of pending delivery and disclose any reload limitation. Never present local status as Buddy prose. Keep unavailable recovery records isolated from new messages and library actions.
+
 ## Where the conversation belongs
 
 The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.

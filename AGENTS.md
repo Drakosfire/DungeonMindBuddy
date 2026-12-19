@@ -19,6 +19,10 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
 - Check the proposed implementation against the established design principles before coding and verify the result during review.
 - Flag conflicts between existing code and governing contracts. Cite the relevant rule, describe the conflicting behavior and explain how the change addresses it or what remains unresolved.
 
+## Conversation first
+
+For changes to Buddy conversation, surfaces, model routing, access, recovery or tools, verify [G0](Docs/Design/GOALS-conversation-experience.md) against the [admission boundaries](Docs/Design/DESIGN-unified-world-conversation.md#g0-admission-boundaries). Show that losing the affected capability preserves intake and the next question. Follow the [fault matrix](Docs/Roadmaps/ROADMAP-conversation-first.md#fault-matrix) and [focused checks](Docs/Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory). Never use wording rules or an additional classification round to decide whether the GM may speak.
+
 ## Deliver the requested outcome
 
 - Identify the user-visible finish line and check the existing implementation,

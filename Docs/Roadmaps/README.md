@@ -7,7 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Conversation first](ROADMAP-conversation-first.md) | Proposed. One shared conversation module, uninterrupted intake and creative qualification across Build, Prep and Run. |
+| [Conversation first](ROADMAP-conversation-first.md) | Active. One shared conversation module, uninterrupted intake and creative qualification across Build, Prep and Run. |
 | [Conversation latency](ROADMAP-conversation-latency.md) | Active. Restore trace inspection and measure desktop Send through visible preparation and reply delivery. |
 | [Adventure conversation parity](ROADMAP-adventure-conversation.md) | Start with composer and answer parity. Verify live before retrieval, authoring and session continuity. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |

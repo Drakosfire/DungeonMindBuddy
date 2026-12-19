@@ -5,6 +5,10 @@ product responsibilities. This map identifies starting points in the repository;
 individual routes and deployed releases may support only a subset of the
 intended experience. For setup and commands use the [frontend guide](../../apps/live-control-ui/README.md).
 
+## Registering conversation capabilities
+
+[G0](../Design/GOALS-conversation-experience.md) applies to every composer. Register optional origin, context and action capabilities with the shared World host. Keep Send, delivery, recovery and history in the shared owner. Never veto intake from an adapter. Exercise [focused failure checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory) with the adapter missing, stale and throwing.
+
 ## What Buddy brings together
 
 Buddy is a campaign workspace for tabletop GMs: a place to create and organize
