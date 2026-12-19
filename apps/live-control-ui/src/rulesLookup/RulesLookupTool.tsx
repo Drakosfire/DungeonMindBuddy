@@ -22,8 +22,8 @@ function validatePacket(packet: RulesLookupPacket, corpus: string) {
       || !Number.isSafeInteger(hit.pdf_page_index) || hit.pdf_page_index < 0
       || (hit.printed_page !== null && (!Number.isSafeInteger(hit.printed_page) || hit.printed_page < 1))
       || typeof hit.source_uri !== 'string' || !/^https:\/\/[^\s]+$/.test(hit.source_uri) || hit.source_uri.length > 1000
-      || hit.excerpt_start !== 0 || typeof hit.excerpt !== 'string' || hit.excerpt_end !== hit.excerpt.length || typeof hit.excerpt_complete !== 'boolean'
-      || hit.excerpt.length > 1400)) {
+      || hit.excerpt_start !== 0 || typeof hit.excerpt !== 'string' || hit.excerpt_end !== Array.from(hit.excerpt).length || typeof hit.excerpt_complete !== 'boolean'
+      || hit.excerpt_end > 1400)) {
     throw new Error('The rules evidence did not match this source.');
   }
 }
@@ -41,6 +41,7 @@ export default function RulesLookupTool({memory}: {memory?: RulesMemory} = {}) {
 }
 
 function RulesSession({worldId, memory, preference}: {preference:string|null; worldId?: string; memory?: RulesMemory}) {
+  const restoreCitation = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [catalog, setCatalog] = useState<RulesCatalog | null>(null);
   const [corpus, setCorpus] = useState('');
@@ -165,10 +166,15 @@ function RulesSession({worldId, memory, preference}: {preference:string|null; wo
       <blockquote>{hit.excerpt}</blockquote>
       {!hit.excerpt_complete && <p>Excerpt. Open the passage for full text.</p>}
       </>}
-      {!reading ? <button type="button" disabled={busy} onClick={() => void inspect(hit)}>Inspect cited passage</button>
-        : <RulesPassageView section={passage.section} title={passage.source_title} page={rulesPageLabel(passage)}
+      {!reading ? <button type="button" ref={button => {
+        if (button && restoreCitation.current === hit.citation_id) {
+          restoreCitation.current = null;
+          button.focus();
+        }
+      }} disabled={busy} onClick={() => void inspect(hit)}>Inspect cited passage</button>
+        : <RulesPassageView focusHeading section={passage.section} title={passage.source_title} page={rulesPageLabel(passage)}
           text={passage.text} attribution={passage.attribution} sourceUri={passage.source_uri} corpus={passage.corpus}
-          textSha256={passage.text_sha256} onClose={() => setPassage(null)} />}
+          textSha256={passage.text_sha256} onClose={() => { restoreCitation.current = hit.citation_id; setPassage(null); }} />}
     </article>;
   }
   return <section aria-label="Rules lookup" className="rules-reader">
@@ -182,7 +188,6 @@ function RulesSession({worldId, memory, preference}: {preference:string|null; wo
           reset();
           setCorpus(next);
           try { if (preference) localStorage.setItem(preference,next); } catch { /* browser storage optional */ }
-          input.current?.focus({preventScroll:true});
         }}>
           {!corpus && <option value="">No available sources</option>}
           {catalog.sources.map(item => <option key={item.corpus} value={item.corpus} disabled={!item.available}>

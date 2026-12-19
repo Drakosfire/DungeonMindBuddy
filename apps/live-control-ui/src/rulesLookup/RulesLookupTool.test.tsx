@@ -128,3 +128,31 @@ it('saves only an explicit source choice per World and account, then falls back 
    account.mockRestore();
  }
 });
+
+it('keeps keyboard focus on the picker through consecutive source changes',async()=>{
+ const entries=[catalog.sources[0],...['7','8'].map(digit=>({...catalog.sources[0],corpus:digit.repeat(64),title:'Book '+digit}))];
+ vi.mocked(api.getRulesCatalog).mockResolvedValue({...catalog,sources:entries});
+ render(<RulesLookupTool/>);
+ const picker=await screen.findByRole('combobox');
+ picker.focus();
+ for (const source of entries.slice(1)) {
+   fireEvent.change(picker,{target:{value:source.corpus}});
+   expect(picker).toHaveFocus();
+   expect(picker).toHaveValue(source.corpus);
+ }
+});
+
+it('reads Unicode offsets and restores focus to the secondary citation',async()=>{
+ const excerpt='Use a 🎲';
+ const second={...hit,citation_id:'7'.repeat(64),section:'Second',excerpt,excerpt_end:Array.from(excerpt).length,text_sha256:hash(excerpt)};
+ vi.mocked(api.queryRulesEvidence).mockResolvedValue({...packet,hits:[hit,second]});
+ vi.mocked(api.getRulesPassage).mockResolvedValue({...passage,...second,text:excerpt});
+ render(<RulesLookupTool/>);await search();
+ fireEvent.click(screen.getByText(/More passages/));
+ const secondary=screen.getByText(excerpt).closest('article')!;
+ fireEvent.click(within(secondary).getByRole('button',{name:'Inspect cited passage'}));
+ const cited=await screen.findByRole('region',{name:'Cited rules passage'});
+ expect(within(cited).getByRole('heading')).toHaveFocus();
+ fireEvent.click(within(cited).getByRole('button',{name:'Close cited passage'}));
+ expect(within(secondary).getByRole('button',{name:'Inspect cited passage'})).toHaveFocus();
+});
