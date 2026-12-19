@@ -119,3 +119,11 @@ def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup
         sources = asyncio.run(lawyer.search(ask))
         assert sources["R1"].text == question
         assert sources["R2"].text == "Opportunity attacks? When shoved?"
+
+    scenario = "I am concentrating on a spell and take damage twice. How many saves?"
+    for history in ([], ask.history):
+        query = lawyer.Ask(**selection.model_dump(), question=scenario, history=history)
+        sources = asyncio.run(lawyer.search(query))
+        assert [p.text for p in sources.values()] == [scenario, "concentration"]
+    short = lawyer.Ask(**selection.model_dump(), question="Am I concentrating?", history=[])
+    assert len(asyncio.run(lawyer.search(short))) == 1
