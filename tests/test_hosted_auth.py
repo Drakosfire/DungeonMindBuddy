@@ -514,7 +514,18 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
                       "user_text": "synthetic-private-message", "provenance": {"surface_id": "build"}}],
     }
 
+    from application_state.agent_conversation import service as sessions
+
+    idle = object()
+    grant = Mock(wraps=authorize_world_access)
+    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", grant)
+
+    def verify_world(value):
+        assert sessions._session.get().idle is idle
+        return value
+
     def read_page(*_args, **_kwargs):
+        assert sessions._session.get() is None
         with storage_phase("history_message_fetch"):
             if case == "app_error":
                 raise ApplicationStateConflictError("snapshot changed")
@@ -531,11 +542,12 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         snapshots[(world, conversation, 4, ((str(turn), 2, "completed"),))] = None
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", snapshots)
     monkeypatch.setattr(routes.library, "read_active_messages", read)
-    monkeypatch.setattr(routes, "_verified_world_id", lambda value: value)
+    monkeypatch.setattr(routes, "_verified_world_id", verify_world)
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
     monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
 
     app = FastAPI()
+    app.state.idle_turn_connection = idle
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
     app.include_router(routes.router)
     install_hosted_request_boundary(app, world_scope_resolvers={
@@ -555,6 +567,7 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         world, principal.subject, str(conversation), str(turn), page["messages"][0]["user_text"],
     ))
 
+    assert grant.call_count == (0 if case == "denied" else 2)
     if case == "denied":
         assert response.status_code == 401
         assert receipt["app_storage"] == {}
@@ -1442,8 +1455,11 @@ def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted)
     asyncio.run(run())
 
 
-def test_chat_route_with_alternate_resolver_still_requires_grant():
-    path = "/api/live/agent/turn"
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/api/live/agent/turn"),
+    ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"),
+])
+def test_chat_route_with_alternate_resolver_still_requires_grant(method, path):
     app = FastAPI()
 
     async def principal(_request):
@@ -1451,13 +1467,15 @@ def test_chat_route_with_alternate_resolver_still_requires_grant():
 
     app.state.dms_principal_resolver = principal
     install_hosted_request_boundary(app, world_scope_resolvers={
-        ("POST", path): lambda request: "world-other",
+        (method, path): lambda request: "world-other",
     })
 
-    @app.post(path)
+    @app.api_route(path, methods=[method])
     def forbidden():
         pytest.fail("ungranted chat reached handler")
 
-    response = _AsyncASGITestClient(app).post(path, json={}, headers={"Origin": FRONTEND_ORIGIN})
+    client = _AsyncASGITestClient(app)
+    response = (client.get(path.format(world_id="world-other")) if method == "GET"
+                else client.post(path, json={}, headers={"Origin": FRONTEND_ORIGIN}))
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "hosted_world_forbidden"
