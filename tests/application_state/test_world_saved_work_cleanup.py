@@ -502,3 +502,46 @@ def test_world_explorer_claim_and_cleanup(application_state_dsn, managed, native
             assert (store.get_operation(op) is None) == (managed == "reviewed")
     finally:
         store.close()
+
+
+def test_world_claim_protects_catalog_grants_and_native_aliases(application_state_dsn):
+    from tests.application_state.test_hosted_world_creation_postgres import _enable
+
+    dsn = application_state_dsn
+    _enable(dsn)
+    for record in (_catalog().records[-1], _catalog().records[2]):
+        service.save_world(record.model_copy(update={"access_grants": [], "owner_subject": "owner"}), expected_revision=0)
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("""INSERT INTO workspace.hosted_world_admission (world_id,creator_subject)
+                        VALUES ('reviewed','owner')""")
+        conn.execute("""INSERT INTO workspace.hosted_world_creation_receipt
+            (world_id,creator_subject,request_key,request_sha256)
+            VALUES ('reviewed','owner','request_key_0001',repeat('a',64))""")
+        rename = "UPDATE workspace.managed_world SET name='Renamed' WHERE world_id='reviewed'"
+        with conn.transaction():
+            conn.execute(rename)
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _receipt(dsn)
+        _receipt(dsn)
+        for change in (
+            rename,
+            "UPDATE workspace.managed_world SET owner_subject='other' WHERE world_id='reviewed'",
+            "UPDATE workspace.world_native_binding SET binding_version=8 WHERE world_id='reviewed'",
+            "DELETE FROM workspace.world_native_binding WHERE world_id='reviewed'",
+            "UPDATE workspace.world_native_binding SET native_world_id='\u3000native:reviewed\t' WHERE world_id='inactive'",
+            """INSERT INTO workspace.world_access_grant VALUES
+               ('reviewed','reader','owner',0,true,false,false,false)""",
+            "UPDATE workspace.hosted_world_creation_receipt SET world_id=NULL WHERE world_id='reviewed'",
+        ):
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(change)
+        with pytest.raises(psycopg.errors.CheckViolation, match="replay key"):
+            with conn.transaction():
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+                conn.execute("DELETE FROM workspace.hosted_world_creation_receipt WHERE world_id='reviewed'")
+        conn.execute("UPDATE workspace.managed_world SET name='Available' WHERE world_id='inactive'")
+        conn.execute("UPDATE workspace.hosted_world_admission SET revoked_at=now() WHERE world_id='reviewed'")
+        from application_state.errors import ApplicationStateNotFoundError
+        with pytest.raises(ApplicationStateNotFoundError):
+            with _guard():
+                pytest.fail("revoked admission remained usable")

@@ -277,9 +277,12 @@ def test_player_cleanup_rechecks_authority(application_state_dsn, change):
 
     scope = _player_world()
     _sheet(scope)
-    operation = _receipt(application_state_dsn)
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        # A stale operation predating catalog protection still cannot finish.
         assert conn.execute(change).rowcount == 1
+        operation = _receipt(application_state_dsn)
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(change)
         with pytest.raises(psycopg.errors.CheckViolation, match="binding changed"):
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)

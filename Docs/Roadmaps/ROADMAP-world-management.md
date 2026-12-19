@@ -324,3 +324,12 @@ new guest bindings to a claimed native graph. The runtime only needs an
 owner-bound conflict answer. Restore the PUBLIC execute revocation on
 `workspace.guest_graph_blocked(text,text,text)` alongside the private
 conversation stamp when recovering a snapshot without ACLs.
+
+### D4 · Catalog writes (APP 0281)
+
+Keep ownership, grants, native bindings and guest publication identities
+stable through recovery, including indirect database writes. Protect
+native aliases with the same whitespace rules used at review. An explicit
+hosted admission revocation still works and denies subsequent owner checks.
+Creation receipts retain their original key and fingerprint. Final cleanup
+may detach the World ID while removing admission in the same transaction.
