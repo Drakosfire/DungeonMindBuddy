@@ -501,3 +501,17 @@ from historical graph/CUTOVER PR tables.
 - Buddy durable state: [`ARCHITECTURE-application-state-layer.md`](ARCHITECTURE-application-state-layer.md)
 - Play semantics: [`ARCHITECTURE-playable-material-and-runtime.md`](ARCHITECTURE-playable-material-and-runtime.md)
 - Source→World Agent target: [`DESIGN-magic-moment-contextual-source-to-world-graph.md`](DESIGN-magic-moment-contextual-source-to-world-graph.md)
+
+### Library selection
+
+[LibrarySelection](../../apps/live-control-ui/src/shared/LibrarySelection.tsx)
+filters loaded labels and updates a caller-owned map of stable ID to display
+label. Provide unique IDs and a stable adapter. The host owns the collection
+boundary, resets selection on owner or collection change, and keeps row focus
+and expansion independent. Hidden rows include selected IDs missing after a
+refresh. Clear them explicitly or reconcile against authoritative receipts.
+
+Use LibrarySelectionActions inside the host toolbar. Lock selection during
+submission. Pass complete only when all matching rows are present.
+Authorization, exact versions, confirmation, operation IDs, retry order
+and results belong to the domain adapter. Never use labels as authority.
