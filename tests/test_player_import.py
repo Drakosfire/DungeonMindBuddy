@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import asyncio
 from io import BytesIO
 import json
@@ -129,7 +130,7 @@ def test_explicit_level_free_save(monkeypatch, binary):
     monkeypatch.setattr(players, "catalog", lambda *_: {"characters": [{"id": "pilot"}]})
     monkeypatch.setattr(players, "check", lambda *_: None)
     monkeypatch.setattr(players, "validate_pdf", lambda *_: None)
-    monkeypatch.setattr(players.store, "reserve", lambda *_: None)
+    monkeypatch.setattr(players.store, "reserve", lambda *_: nullcontext())
     monkeypatch.setattr(players.store, "append", lambda _, **kw: kw)
     data = dict(native_world_id="test", binding_version=1, graph_revision="r",
                 operation_id=str(uuid4()), expected=0, pc_id="pilot", level_free=True,

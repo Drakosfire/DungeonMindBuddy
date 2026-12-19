@@ -118,15 +118,16 @@ def test_reservation_precedes_graph_dispatch(application_state_dsn):
     def attempt(digest):
         ready.wait()
         try:
-            reserve(scope, key, digest)
-            return digest
+            with reserve(scope, key, digest):
+                return digest
         except ApplicationStateConflictError:
             return None
 
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(attempt, ["create", "link"]))
     assert results.count(None) == 1
-    reserve(scope, key, next(result for result in results if result))
+    with reserve(scope, key, next(result for result in results if result)):
+        pass
 
 
 def test_player_runtime_grants(application_state_dsn, application_state_database):
@@ -199,10 +200,15 @@ def test_world_player_cleanup_keeps_identical_pdf_and_rolls_back(application_sta
         with psycopg.connect(application_state_dsn) as conn:
             _character(conn, target, "hosted_dms:owner")
     key = uuid4()
-    reserve(scope, key, "a"*64)
+    from tests.application_state.test_purge_journal import _insert
+    with reserve(scope, key, "a"*64), psycopg.connect(application_state_dsn, autocommit=True) as peer:
+        assert peer.execute("SELECT operation_id FROM public.player_sheet_save").fetchone() == (key,)
+        with pytest.raises(psycopg.errors.LockNotAvailable, match="concurrent writer"):
+            _insert(peer, "reviewed", "native:reviewed", target_kind="world")
     operation = _receipt(application_state_dsn)
-    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
-        reserve(scope, key, "a"*64)
+    with pytest.raises(ApplicationStateConflictError, match="being removed"):
+        with reserve(scope, key, "a"*64):
+            pytest.fail("late dispatch")
     with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
         _sheet(Scope(world_id="reviewed", native_world_id="native:late"))
     mark = "UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s"
@@ -257,4 +263,23 @@ def test_player_cleanup_uses_only_journal_permissions(application_state_dsn):
             conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
             conn.execute("RESET ROLE")
             assert conn.execute("SELECT count(*) FROM public.player_sheet_source").fetchone() == (0,)
+    assert source(scope, "scout", 1) == b"%PDF-same"
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE workspace.managed_world SET owner_subject='another' WHERE world_id='reviewed'",
+    "UPDATE workspace.world_native_binding SET native_world_id='native:other' WHERE world_id='reviewed'",
+])
+def test_player_cleanup_rechecks_authority(application_state_dsn, change):
+    import psycopg
+    from tests.application_state.test_world_saved_work_cleanup import _receipt
+
+    scope = _player_world()
+    _sheet(scope)
+    operation = _receipt(application_state_dsn)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        assert conn.execute(change).rowcount == 1
+        with pytest.raises(psycopg.errors.CheckViolation, match="binding changed"):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
     assert source(scope, "scout", 1) == b"%PDF-same"
