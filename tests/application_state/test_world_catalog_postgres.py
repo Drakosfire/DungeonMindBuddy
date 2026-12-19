@@ -861,6 +861,7 @@ def stamp_dsn(application_state_dsn):
     # only the production privilege required for ordinary content reads.
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
     return application_state_dsn
 
 
@@ -963,6 +964,7 @@ def test_world_content_stamp_private_scope_and_permissions(application_state_dsn
         assert not conn.execute("SELECT has_function_privilege(%s,'EXECUTE')", (function,)).fetchone()[0]
         conn.execute("RESET ROLE")
         conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) TO {}").format(role))
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) TO {}").format(role))
         conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
         assert not conn.execute("SELECT has_table_privilege('agent.conversation_identity','SELECT')").fetchone()[0]
         after = conn.execute(query, scope).fetchone()[0]
@@ -995,8 +997,12 @@ def test_world_content_stamp_as_runtime_without_private_table_access(stamp_dsn):
         conn.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(
             sql.SQL(",").join(sql.Identifier(*table.split(".")) for table in tables), role))
         conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) TO {}").format(role))
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) TO {}").format(role))
         conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
         assert world_content_stamp(conn, binding) == expected
+        assert not conn.execute("SELECT has_table_privilege('application_state.index_graph_bindings','SELECT')").fetchone()[0]
+        assert conn.execute("SELECT workspace.guest_graph_blocked('wrong','reviewed','native:reviewed')").fetchone() == (True,)
+        assert conn.execute("SELECT workspace.guest_graph_blocked('subject:owner','reviewed','wrong')").fetchone() == (True,)
         conn.execute("RESET ROLE")
         conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
         conn.execute(sql.SQL("DROP ROLE {}").format(role))
@@ -1490,3 +1496,56 @@ def test_world_image_structured_references(application_state_dsn):
         conn.execute("UPDATE mechanics_revision.operation SET state='refused',payload=%s WHERE operation_id=%s",
                      (Jsonb(body), record.operation_id))
         check_foreign_image_links(conn, "reviewed")
+
+
+@pytest.mark.parametrize("key", ["space_id", "source_snapshot"])
+def test_world_content_stamp_protects_guest_graph_and_source(stamp_dsn, key):
+    import json
+    from uuid import uuid4
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_purge_journal import _insert
+
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    session = uuid4()
+    value = "native:reviewed" if key == "space_id" else json.dumps(
+        {"space_id": "native:reviewed", "revision_id": "old", "created_at": "2025-01-01T00:00:00Z"})
+    insert = "INSERT INTO application_state.index_graph_bindings VALUES (%s,%s,%s)"
+    with psycopg.connect(stamp_dsn, autocommit=True) as conn, psycopg.connect(stamp_dsn, autocommit=True) as writer:
+        writer.execute("""INSERT INTO application_state.index_graph_sessions
+            (session_id,credential_hash,allocation_id,created_at,last_seen_at,expires_at)
+            VALUES (%s,%s,'allocation',now(),now(),now()-interval '1 day')""", (session, b"a"*32))
+        assert writer.execute("SELECT application_state.guest_graph_id('source_snapshot','broken')").fetchone() == (None,)
+        with pytest.raises(psycopg.errors.CheckViolation, match="Missing guest graph"):
+            writer.execute(insert, (session, "source_snapshot", "broken"))
+        with pytest.raises(psycopg.errors.CheckViolation, match="Guest graph"):
+            _insert(conn, "guest-" + session.hex, "other", target_kind="world")
+        with writer.transaction():
+            writer.execute(insert, (session, key, value))
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _insert(conn, "reviewed", "native:reviewed", target_kind="world")
+        with pytest.raises(ApplicationStateConflictError, match="guest graph"):
+            with locked_purge_binding(actor_subject="subject:owner", world_id="reviewed") as (tx, binding):
+                world_content_stamp(tx, binding)
+        with pytest.raises(psycopg.errors.CheckViolation, match="Guest graph"):
+            _insert(conn, "reviewed", "native:reviewed", target_kind="world")
+        writer.execute("DELETE FROM application_state.index_graph_bindings WHERE session_id=%s", (session,))
+        writer.execute(insert, (session, "space_id", "native:reviewed-copy"))
+        _insert(conn, "reviewed", "native:reviewed", target_kind="world")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            writer.execute("UPDATE application_state.index_graph_bindings SET key=%s,value=%s WHERE session_id=%s",
+                           (key, value, session))
+        assert writer.execute("SELECT value FROM application_state.index_graph_bindings WHERE session_id=%s",
+                              (session,)).fetchone() == ("native:reviewed-copy",)
+
+
+def test_world_guest_graph_rejects_lost_restore_acl(stamp_dsn):
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    query = "SELECT workspace.guest_graph_blocked('subject:owner','reviewed','native:reviewed')"
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute(query).fetchone() == (False,)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permissions require restoration"):
+            with conn.transaction(force_rollback=True):
+                conn.execute("GRANT EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) TO PUBLIC")
+                conn.execute(query)
+        assert conn.execute(query).fetchone() == (False,)

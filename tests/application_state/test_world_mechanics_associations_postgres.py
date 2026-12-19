@@ -165,6 +165,7 @@ def test_unsettled_mechanics_block_world_preview_and_claim(application_state_dsn
     record = intent()
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
         if state == "portrait":
             conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
                 (statblock_id,world_id,draft_id,review_id,jpeg)

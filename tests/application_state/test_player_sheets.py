@@ -234,6 +234,7 @@ def test_foreign_character_blocks_preview_and_claim(application_state_dsn):
     _sheet(scope)
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
         _character(conn, scope, "hosted_dms:another")
     with _guard() as (conn, binding):
         with pytest.raises(ApplicationStateConflictError, match="another owner"):
