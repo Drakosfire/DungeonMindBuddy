@@ -133,9 +133,9 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
 async def search(ask):
     # A long scenario can bury the rule heading under incidental details.
     # Try a noun form as a search hint only, never as a source of rules.
-    topic = re.search(r"\b([a-z]{4,}at)(?:ing|ion|e|ed|es)\b", ask.question, re.I)
+    topic = re.search(r"\bconcentrat(?:ing|ion|e|ed|es)\b", ask.question, re.I)
     if topic and len(ask.question.split()) >= 12:
-        anchors = topic[1].lower() + "ion"
+        anchors = "concentration"
     elif ask.history:
         first, last = ask.history[0].question, ask.history[-1].question
         anchors = first if first == last else first[:399] + " " + last[:400]

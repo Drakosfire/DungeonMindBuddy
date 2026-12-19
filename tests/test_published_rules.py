@@ -112,7 +112,8 @@ def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup
         return rules.Packet(edition=ask.edition, passages=[rules.Passage(
             id=sha256(raw).hexdigest(), **data)])
     monkeypatch.setattr(rules, "retrieve", find)
-    for question in ["And after that?", "What is armor class?"]:
+    for question in ["And after that?", "What is armor class?",
+                     "What if I take two separate hits while I maintain this spell?"]:
         ask = lawyer.Ask(**selection.model_dump(), question=question, history=[
             {"question":"Opportunity attacks?", "answer":"x"*8000},
             {"question":"When shoved?", "answer":"No."}])
@@ -120,7 +121,7 @@ def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup
         assert sources["R1"].text == question
         assert sources["R2"].text == "Opportunity attacks? When shoved?"
 
-    scenario = "I am concentrating on a spell and take damage twice. How many saves?"
+    scenario = "What if I take two separate hits while concentrating on this spell?"
     for history in ([], ask.history):
         query = lawyer.Ask(**selection.model_dump(), question=scenario, history=history)
         sources = asyncio.run(lawyer.search(query))
