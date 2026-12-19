@@ -52,6 +52,18 @@ Record the GM's actual request, approvals and the card link with its visible cou
 Let the GM choose the roster and follow the link. Capture the Tracker GET separately
 and compare it to the bound encounter. Preserve failures before any intervention.
 
+Before each open from Adventure, capture the card tools with Playwright. Use
+the first saved binding pin even after a later card edit. Independently verify
+the focused card ID and current revision in the interaction recording. The link
+itself carries only the World and encounter IDs.
+
+```js
+const {observeCardLink, checkCardLink} = require('./roster.cjs');
+const card = await observeCardLink(page);
+require('node:fs').writeFileSync(privateCardPath, JSON.stringify(card), {flag: 'wx', mode: 0o600});
+checkCardLink(origin, world, firstPin, view, card);
+```
+
 With the Playwright page on Tracker, use [roster.cjs](roster.cjs) at first open,
 after reload and after opening a different encounter and returning via the same
 card. Retain each observation privately before asserting. Use the independently
