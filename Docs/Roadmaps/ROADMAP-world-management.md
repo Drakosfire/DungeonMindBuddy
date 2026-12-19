@@ -1,0 +1,83 @@
+# World deletion and shared object management
+
+Active · Desktop first · Buddy lifecycle owner
+
+Open World Library from any surface, search for a group of Worlds, select
+all matches or individual rows, review the combined impact once and delete
+permanently. Keep unrelated Worlds usable. A failed item must be recoverable
+without repeating completed work. Never route World removal through Trash.
+
+## D1 · Audit
+
+* [WorldLibrary](../../apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.tsx)
+  already filters loaded World names and mounts folder contents on demand.
+  Preserve focus return, item-specific effects and inventory notifications.
+  Individual Page, Adventure, session and statblock actions have different
+  authority. None removes the World. Avoid opening each World to count children.
+* [ConversationLibrary](../../apps/live-control-ui/src/agentInteraction/ConversationLibrary.tsx)
+  separates transcript focus from checked IDs, searches loaded titles and
+  reports hidden selections. Keep those semantics. During production cleanup
+  the first of three commits succeeded with an unconfirmed response. The
+  missing row then counted as hidden and retry did not settle the batch.
+  Reload and a verified two-item retry succeeded. Test this exact sequence.
+  Never infer deletion from local absence or a filtered page.
+* [APP guard](../../src/application_state/world_catalog/purge.py) checks
+  ownership, active native binding, aliases, guest records and grants.
+  [#7813](https://github.com/Drakosfire/DungeonMindBuddy/pull/7813)
+  counts eight categories for one World in one snapshot. Five PG16 checks
+  passed. Counts omit graph and files and cannot establish exact consent.
+  In the initial aggregate inspection 128 bindings were active and 10
+  provisioning. Both need a supported removal path. A provisioning label
+  alone cannot prove native storage is empty.
+* [Journal and dependencies](../Guides/GUIDE-local-world-storage.md)
+  cover only part of writer exclusion. Inventory all direct and indirect
+  references including shared media, source revisions, cached transcripts,
+  published copies, guest access and pending edits. Classify each as owned,
+  shared, protected or outside scope. Block unknown dependencies.
+* [Provider coordination](https://github.com/Drakosfire/DungeonOverMind/issues/119)
+  holds the paired readers in #6844. Check #6845 recovery and the PDF stack
+  before extending them. Core #341 corrects privileges and #342 tracks
+  unresolved claims. Never install 0026 alone. Restore evidence, isolated
+  migration tests, reader approval and deletion activation are separate.
+
+## Delivery and acceptance
+
+Each stage can span independently reviewed PRs. D2 follows D1, D3 follows
+D2. D4 can run alongside D2–D3. D5 joins D3 and D4. D6 reuses D2 and D5.
+D7 closes after both surfaces ship. Keep the existing single-item workflows
+available until their replacements pass the corresponding checks.
+
+| Stage | Outcome | Evidence required |
+| --- | --- | --- |
+| D2 | Shared filter, selection and toolbar. Document placement and adapter boundaries in the [design guide](../Guides/GUIDE-buddy-design-patterns.md) and [architecture](../Design/ARCHITECTURE-surface-interaction-layer.md). | Stable IDs, duplicate names, scope reset, keyboard focus, hidden counts, refresh and disabled states. |
+| D3 | World checkboxes independent of open and expand. Select all matching, clear, and review hidden rows. | Complete catalog versus paginated data, zero matches, lazy folders, no reads per checkbox. |
+| D4 | Exact server preview, authenticated confirmation, durable per-World operation, native receipt and recoverable local cleanup. | Restore isolated backup, verify roles, exercise active and provisioning Worlds, grant loss, stale revisions, concurrent writes, shared objects, lost response and restart. Preserve unrelated data. |
+| D5 | One confirmation names selected Worlds, retained dependencies and totals. Show individual outcomes and retry only unresolved operations. | Freeze targets at review, reauthorize each, handle partial success and interrupted replies. Keep independent Worlds moving. No lock during user review. |
+| D6 | Move existing library and conversation actions onto the shared controls and outcome model. | Preserve conversation pointer ordering, restore and archive, item-specific confirmation, focus recovery and the D1 retry case. Remove duplicate state. |
+| D7 | Release and verify signed-in production on disposable fixtures only. | Record release, before/after requests and elapsed times, catalog size, search, mixed selection, cancel, active World exit, reload, cross-surface invalidation and absence by ID. Check unrelated fixture survival and clean up owned data. |
+
+## Cost and safety checks
+
+Filter local metadata once per query. Label loaded-only selection honestly.
+Batch server inventory by authorized IDs. Measure query count, lock duration,
+render time and network calls as selection grows. Keep independent work
+bounded. Serialize operations sharing a pointer or storage authority.
+Use immutable operation IDs across retries. Reconcile from durable receipts
+before redispatch. Never publish private titles, IDs, backups or credentials.
+
+## Delivery record
+
+D1 merged in #7825. D2 (#7826) and D3 (#7829) reached production via
+[serving PR #7830](https://github.com/Drakosfire/DungeonMindBuddy/pull/7830)
+and [run 50527656857](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50527656857).
+The UI-only release retained the live schema. Sixty focused tests, the UI
+type check and CI passed. On signed-in desktop 35 Worlds were available.
+Search selected 21 matches. Narrowing to one reported 20 hidden. Deselect
+matching kept those 20. Clear, Space, selection review, no-result disablement
+and focus return worked. The gold search outline, count and checked state
+were distinct on the dark drawer. No whole-World delete action ships here.
+
+D4 starts with the [isolated restore](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md).
+Track batch inventory, exact identity and dependency checks, writer exclusion,
+provider receipt recovery and local cleanup separately. Keep D5 execution
+behind those checks. D6 still needs authoritative retry reconciliation.
