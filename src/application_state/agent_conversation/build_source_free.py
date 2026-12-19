@@ -529,6 +529,21 @@ def shared_build_page_catalog(events):
                  if type(event) is BuildAppPageCatalogObservedV1 and event.shared_ballot is True), None)
 
 
+def direct_page_work(events):
+    """A current-page opening already chose the only permissible saved page."""
+    from . import types as t
+    from .native_retrieval import NativeRetrievalAuthorizedV1
+
+    if not current_page_only(events) or any(type(row) is NativeRetrievalAuthorizedV1 for row in events):
+        return None
+    work, = (row for row in events if type(row) is t.BuildRequestedWorkResolutionV1)
+    opening, = (row for row in events if type(row) is t.BuildOpeningIntentSelectedV1)
+    if (opening.discussion_scope != work.resolution["source_scope"]
+            or opening.controller_attempt_id != work.controller_attempt_id):
+        raise ValueError("Current-page read requires the acknowledged opening decision")
+    return work
+
+
 def shared_build_page_selection(events, document_id):
     from .build_related_pages import plan_handle
     from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
@@ -539,6 +554,10 @@ def shared_build_page_selection(events, document_id):
                           if type(event) is NativeRetrievalAuthorizedV1), None)
     selection = next((event for event in reversed(events)
                       if type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)), None)
+    if pointer is not None and authorization is None and selection is None:
+        work = direct_page_work(events)
+        if work is not None and len(pages) == 1:
+            return pointer, work
     if (pointer is None or authorization is None or selection is None
             or selection.controller_attempt_id != authorization.provider_attempt_id
             or selection.operation != 'select_candidates' or plan_handle(pointer) not in selection.selected_handles):

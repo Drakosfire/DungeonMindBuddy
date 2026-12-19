@@ -48,6 +48,8 @@ Check exact selection and linked-page requests separately.
 For ordinary Build with a mounted draft, contrast facts limited to this saved
 page (`current_page_only`) with a draft-only request (`anchored`) and a
 comparison with World sources (`source_lookup`). Check the actual read set.
+The saved-page choice must open that exact page with one controller decision.
+A second relevance vote must never discard the selected page.
 Repeat a factual question about the open Build page with identical saved evidence. Verify that
 both replies cite supporting saved text even when the draft or prior reply repeats it.
 Change only the draft and check that a draft-only detail never inherits a saved citation.

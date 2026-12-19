@@ -81,6 +81,12 @@ def pending_app_writer_terminal(execution):
     from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
     if not uses_build_source_observation(execution):
         return None
+    from .build_source_free import direct_page_work
+
+    work = direct_page_work(execution.events)
+    if work is not None and any(type(row) is t.RelatedPageRead and row.selection_event_id == work.event_id
+                                for row in execution.events):
+        return {'status': 'ready', 'reason': 'pending_saved_app_pages_sufficient'}
     decisions = [row for row in execution.events if type(row) is BuildAppCoverageDecidedV1]
     if (len(decisions) != 1 or decisions[0].verdict != 'saved_pages_sufficient'
             or any(type(row) is NativeBuildSourceSettledV1 for row in execution.events)):

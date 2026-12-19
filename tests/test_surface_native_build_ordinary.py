@@ -1568,7 +1568,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if read_optional_page:
                 selected.update(i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
-                    and (source_need == 'current_page_only' or candidate['label'] in optional_contents))
+                    and candidate['label'] in optional_contents)
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -7903,11 +7903,27 @@ def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monke
 
 @pytest.mark.parametrize("mutation", [None, "content", "revision", "catalog"])
 def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp_path, monkeypatch, mutation):
-    from apps.live_control_server.services import build_related_pages, build_pending_source
+    from apps.live_control_server.services import build_related_pages, build_pending_source, build_pending_app_pages
     from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
 
     def unexpected(*args, **kwargs):
         pytest.fail("Current page discussion attempted World discovery")
+
+    if mutation is None:
+        discover = build_pending_app_pages.discover_pending_app_pages
+
+        def resume(adapter):
+            # Stop at the committed catalog and resume twice. Only one read may run.
+            with monkeypatch.context() as patch:
+                patch.setattr(build_pending_app_pages, "acquire_selected_app_pages", lambda *_: ())
+                discover(adapter)
+            with monkeypatch.context() as patch:
+                patch.setattr(build_pending_app_pages, "_commit", unexpected)
+                discover(adapter)
+                patch.setattr(build_pending_app_pages, "acquire_selected_app_pages", unexpected)
+                discover(adapter)
+
+        monkeypatch.setattr(build_pending_app_pages, "discover_pending_app_pages", resume)
 
     def send(client, _world, body, _decisions):
         body["build_authored_references"] = None
@@ -7918,7 +7934,6 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     materialize = build_related_pages.materialize
     substituted = []
     if mutation == "catalog":
-        from apps.live_control_server.services import build_pending_app_pages
         commit = build_pending_app_pages._commit
 
         def substitute(adapter, method, **kwargs):
@@ -7968,7 +7983,9 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     basis = case.turn.graph_context_receipt.work_context.source_basis
     assert len(catalog.pages) == 1 and str(read.page.document_id) == basis.document_id
     assert read.page.content_sha256 == basis.content_sha256
-    assert len(case.decisions.calls) == 2
+    work, = [e for e in events if type(e) is t.BuildRequestedWorkResolutionV1]
+    assert read.selection_event_id == work.event_id
+    assert len(case.decisions.calls) == 1
     assert "The current saved Build page only." in json.loads(case.writer.calls[0].content)["input"][0]["content"]
     claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
     assert claim.read_id == read.read_id
@@ -7977,4 +7994,4 @@ def test_current_page_only_reads_exact_saved_page_without_world_search(lane, tmp
     assert opened.status_code == 200 and opened.json()["markdown"] == read.markdown
     replay = case.client.post("/api/live/agent/turn", json=case.request)
     assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
-    assert len(case.decisions.calls) == 2 and len(case.writer.calls) == 1
+    assert len(case.decisions.calls) == 1 and len(case.writer.calls) == 1

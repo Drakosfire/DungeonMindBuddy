@@ -465,7 +465,7 @@ The provider responses in these tests are simulated.
   ballot and creates no proposal.
 - Ordinary Build discussion with a captured draft and no explicit references
   also offers `current_page_only`. A request for facts from this page can open
-  its exact saved revision without World discovery. Draft-only discussion
+  its exact saved revision without World discovery or a second selection vote. Draft-only discussion
   remains `anchored`. Mixed questions and World facts use `source_lookup`.
   Verify attribution, changed content refusal and exact citation replay. A tie returns the existing clarification error before
   acquisition or writer dispatch. An unclear task uses the opening

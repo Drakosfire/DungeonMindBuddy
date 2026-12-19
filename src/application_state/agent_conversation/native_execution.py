@@ -893,6 +893,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                     raise ValueError("Build revision ballot requires its dispatch context")
             elif type(event) is NativeRetrievalAuthorizedV1:
                 if ((not settled and not (app_catalog and app_catalog.shared_ballot is True))
+                        or (page_reads and app_catalog and app_catalog.shared_ballot is True and not app_retrieval)
                         or event.build_context is None
                         or (event.provider, event.model, event.api_mode)
                         != execution.policy.provider_roles.controller.identity()):

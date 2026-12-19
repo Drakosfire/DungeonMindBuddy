@@ -50,16 +50,21 @@ def discover_pending_app_pages(adapter):
         return
     if not callable(adapter.pending_build_access) or adapter.fence is None:
         raise ValueError('Pending App navigation requires its live claim and App access owner')
-    if effective_pending_app_catalog(adapter._broker_receipt(), execution) is not None:
+    from application_state.agent_conversation.build_source_free import direct_page_work
+    catalog = effective_pending_app_catalog(adapter._broker_receipt(), execution)
+    if direct_page_work(execution.events) is None:
+        if catalog is None:
+            _discover(adapter, adapter.pending_build_access)
         return
-    from application_state.agent_conversation.build_source_free import current_page_only
-    if current_page_only(execution.events):
+    if catalog is None:
         basis = adapter._broker_receipt().work_context.source_basis
         pointer = basis.model_dump(mode="json", exclude={"content_sha256"}) | {"title": adapter.work.build_source.title}
         _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
                 discover_pages=lambda turn: [pointer], authorize_current_access=adapter.pending_build_access)
-        return
-    _discover(adapter, adapter.pending_build_access)
+        catalog = shared_build_page_catalog(adapter._broker_execution().events)
+    if not any(type(row) is ledger.RelatedPageRead for row in execution.events):
+        page, = catalog
+        acquire_selected_app_pages(adapter, (page.document_id,))
 
 
 def discover_explicit_app_pages(adapter):
