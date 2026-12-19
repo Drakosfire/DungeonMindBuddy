@@ -17,7 +17,7 @@ export function CombatSheetNavigation({actor, positions, children}: {
   positions: Map<string, SheetPosition>;
 }) {
   const nav = useRef<HTMLElement>(null);
-  const [sections, setSections] = useState<HTMLElement[]>([]);
+  const [sections, setSections] = useState<HTMLElement[] | null>(null);
   const target = useRef<{heading: HTMLElement; top: number} | null>(null);
   const [active, setActive] = useState('');
 
@@ -26,7 +26,7 @@ export function CombatSheetNavigation({actor, positions, children}: {
     const host = nav.current!.parentElement!;
     const read = () => {
       const headings = Array.from(host.querySelectorAll<HTMLElement>('.statblock-campaign-card__heading, [data-mechanic-kind="spellcasting"]'));
-      if (headings.length) {
+      if (headings.length || host.querySelector(".statblock-renderer--campaign h3")) {
         observer.disconnect();
         const firstSpell = headings.find(item => item.dataset.mechanicKind === 'spellcasting');
         setSections(headings.filter(item => item.dataset.mechanicKind !== 'spellcasting' || item === firstSpell));
@@ -51,7 +51,7 @@ export function CombatSheetNavigation({actor, positions, children}: {
   }
 
   useLayoutEffect(() => {
-    if (!sections.length) return;
+    if (!sections) return;
     const bar = nav.current!;
     const host = bar.parentElement!;
     const track = () => {
@@ -71,7 +71,7 @@ export function CombatSheetNavigation({actor, positions, children}: {
 
   return <nav ref={nav} className="combat-sheet-nav" aria-label="Statblock sections">
     <span className="combat-sheet-controls">{children}</span>
-    {[null, ...sections].map(item => {
+    {[null, ...(sections ?? [])].map(item => {
       const title = sectionId(item);
       return <button type="button" key={title} aria-current={active === title ? 'location' : undefined}
         onClick={() => jump(item)}>{item ? labels[title] ?? title : 'Overview'}</button>;

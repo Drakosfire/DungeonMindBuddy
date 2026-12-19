@@ -179,3 +179,19 @@ it('navigates only available cards and remembers the selected section per actor 
   await click('Overview');
   await current('Overview');
 });
+
+it('restores an overview-only sheet without action cards', async () => {
+  const value = draft();
+  value.entities[0].mechanics_snapshot!.resource.definition.rule_elements = [];
+  render(board(value));
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', {name:'Project Bridge brute'}));
+    await screen.findByRole('heading', {name:'Ironhide Brute'});
+    return screen.getByRole('complementary');
+  };
+  const panel = await open();
+  panel.scrollTop = 123;
+  fireEvent.scroll(panel);
+  await userEvent.click(screen.getByRole('button', {name:'Close projected statblock'}));
+  expect((await open()).scrollTop).toBe(123);
+});
