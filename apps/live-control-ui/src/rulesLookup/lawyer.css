@@ -15,3 +15,10 @@
 .lawyer-footer { justify-content:space-between; }
 .lawyer .lawyer-footer [role=status],.lawyer .lawyer-progress { margin:0; }
 @media(prefers-reduced-motion:reduce){ .lawyer-progress picture {display:none} }
+.lawyer .lawyer-library { border-block:1px solid var(--ui-border-subtle); font-size:.9rem; max-height:42dvh; overflow:auto; }
+.lawyer .lawyer-library > p { margin-bottom:.65rem; color:var(--ui-text-secondary); }
+.lawyer-library details { border-top:1px solid var(--ui-border-subtle); padding-bottom:.35rem; }
+.lawyer .lawyer-save { background:transparent; margin-bottom:.5rem; color:var(--ui-text-primary); }
+.lawyer .lawyer-save:disabled { opacity:1; color:var(--ui-text-secondary); }
+.lawyer-library > summary { position:sticky; top:0; z-index:1; background:var(--ui-background-ops); }
+.lawyer-source { scroll-margin-top:3.2rem; }
