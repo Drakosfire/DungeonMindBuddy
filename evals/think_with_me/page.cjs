@@ -52,8 +52,9 @@ async function main() {
             r.request().method() === "POST", {timeout:90000}),
           send.press("Enter", {timeout:15000}),
         ]);
-        const finished = await response.finished();
-        if (finished) throw finished;
+        await page.waitForFunction(async () =>
+          await (await fetch("/__benchmark/retained", {cache:"no-store"})).text() === "yes",
+          null, {polling:150,timeout:150000});
         const latest = turns.nth(before);
         let visible_ms = null;
         try {

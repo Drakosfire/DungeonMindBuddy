@@ -59,7 +59,7 @@ Run `python -m evals.think_with_me.worker PLAN RECIPE OUTPUT` in a clean pinned 
 
 Prepare the private JSON recipe with the following keys.
 
-* `pins` binds revision (Buddy HEAD), plan, catalog and gate (SHA-256 of the private plan, shared catalog.json and gate.py respectively).
+* `pins` binds revision (Buddy HEAD), plan, catalog and gate (SHA-256 of the private plan, shared catalog.json and gate.py respectively). Also pin scheduler, node and chromium by SHA-256. Build apps/pi-worker with its locked dependencies and put the pinned Node first on PATH. The worker exercises Pi with a synthetic local acknowledgment before the first send.
 * `runtime` and `browser_capture` use the [ordinary Right Action lab inventories](../README.md#reproduce-the-registered-local-right-action-cohort). Only bundle and bundle_inventory belong in browser_capture. Use absolute paths or resolve from RECIPE.
 * `app` and `core` are the two disposable database pins. Each includes inventory, a path and SHA-256 pin for the ordinary projected row inventory after publication. Keep the App template idle and Core read-only. Preserve both snapshots for matched experiments.
 * `record` and `receipts` are the App seed and native admission results. Do not include credentials. Supply the ordinary App and Core URLs, Node, Chromium, Playwright and provider configuration through the environment.

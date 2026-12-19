@@ -20,6 +20,7 @@ from .turns import record_group
 
 
 async def clients():
+    from apps.live_control_server.services import pi_world_loop
     from apps.live_control_server.services.plan_jev_dispatch import decision_client
     from apps.live_control_server.services.plan_jev_writer import PlanWriterProvider
     from generationengine import GenerationClient
@@ -33,6 +34,21 @@ async def clients():
         for key in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY")
     ):
         raise ValueError("Missing ordinary client credentials")
+
+    async def acknowledge():
+        return "checked"
+
+    if (
+        await pi_world_loop.run_loop(
+            dialogue=[],
+            question="Probe only",
+            rounds=None,
+            write=acknowledge,
+            trace=None,
+        )
+        != "checked"
+    ):
+        raise ValueError("Scheduler probe failed")
     controller = decision_client(authorize=reject, record=reject)
     try:
         writer = GenerationClient(
@@ -45,7 +61,7 @@ async def clients():
         await writer.aclose()
     finally:
         await controller.aclose()
-    return dict(controller_ready=1, writer_ready=1)
+    return dict(controller_ready=1, writer_ready=1, scheduler_roundtrip=1)
 
 
 class Worker:
@@ -74,9 +90,19 @@ class Worker:
         workflow.verify_capture_environment(expected)
         if admission.git("status", "--porcelain", "--untracked-files=all"):
             raise ValueError("Capture requires a clean checkout")
+        import shutil
+
+        if (
+            Path(shutil.which("node") or "").resolve()
+            != Path(os.environ["DMB_BENCHMARK_NODE"]).resolve()
+        ):
+            raise ValueError("Scheduler and browser require the pinned Node")
         self.spec["pins_check"] = dict(
             revision=admission.git("rev-parse", "HEAD"),
             plan=gate.digest(self.plan),
+            scheduler=gate.digest(admission.ROOT / "apps/pi-worker/dist/worker.mjs"),
+            node=gate.digest(os.environ["DMB_BENCHMARK_NODE"]),
+            chromium=gate.digest(os.environ["DMB_BENCHMARK_CHROMIUM"]),
             catalog=gate.digest(gate.ROOT / "catalog.json"),
             gate=gate.digest(gate.ROOT / "gate.py"),
         )

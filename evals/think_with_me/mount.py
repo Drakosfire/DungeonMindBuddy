@@ -39,6 +39,11 @@ class Mounted:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope["path"]
+        if path == "/__benchmark/retained":
+            return await PlainTextResponse(
+                "yes" if getattr(self, "retained", False) else "no",
+                headers={"Cache-Control": "no-store"},
+            )(scope, receive, send)
         if scope["method"] == "GET" and not path.startswith(("/api/", "/health/")):
             target = (self.bundle / path.lstrip("/")).resolve()
             if target.is_relative_to(self.bundle) and target.is_file():
@@ -61,6 +66,7 @@ class Mounted:
         pending, self.pending = self.pending, None
         if pending is None:
             return await PlainTextResponse("Unarmed request", 409)(scope, receive, send)
+        self.retained = False
         directory, question, history = pending
         frames = []
         while True:
@@ -129,6 +135,7 @@ class Mounted:
             immutable_save(
                 directory, "plan-wire-response", dict(metadata, raw_body_hex=wire.hex())
             )
+            self.retained = True
 
 
 def exchange(process, command):

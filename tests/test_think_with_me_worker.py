@@ -160,3 +160,46 @@ def test_reload_and_history(tmp_path, monkeypatch):
         len(json.loads((tmp_path / "A07/history-before.json").read_bytes())["turns"])
         == 6
     )
+
+
+def test_missing_scheduler_prevents_client_construction(monkeypatch, tmp_path):
+    from apps.live_control_server.services import pi_world_loop
+    from evals.think_with_me.worker import clients
+
+    monkeypatch.setenv("OPENAI_API_KEY", "no-send")
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "no-send")
+    from queue import LifoQueue
+
+    monkeypatch.setattr(pi_world_loop, "_IDLE", LifoQueue())
+    monkeypatch.setattr(pi_world_loop, "_BUNDLE", tmp_path / "missing")
+    with pytest.raises(pi_world_loop.PiUnavailable, match="not installed"):
+        asyncio.run(clients())
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout):
+    (tmp_path / "request.json").write_text(
+        json.dumps(dict(message="question", turn_id="client"))
+    )
+    times = iter([0, 1, 61 if timeout else 2])
+    calls = []
+
+    def get(route, params):
+        calls.append(route)
+        return SimpleNamespace(
+            raise_for_status=lambda: SimpleNamespace(json=lambda: dict(turns=[]))
+        )
+
+    monkeypatch.setattr(turns, "monotonic", lambda: next(times))
+    monkeypatch.setattr(turns, "sleep", lambda _: None)
+    monkeypatch.setattr(
+        turns.workflow,
+        "_request_turns",
+        lambda *a, **kw: (
+            [dict(lifecycle_status="completed")]
+            if len(calls) == 2 and not timeout
+            else []
+        ),
+    )
+    turns.settled_history(SimpleNamespace(get=get), "history", tmp_path, "test")
+    assert calls == ["history", "history"]
