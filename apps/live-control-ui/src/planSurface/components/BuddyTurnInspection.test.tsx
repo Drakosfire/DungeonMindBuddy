@@ -312,3 +312,36 @@ it.each(['none', 'click', 'arrow'])('coalesces reads during Send unless the read
   await screen.findByText('Debug: fresh')
   expect(load).toHaveBeenCalledTimes(2)
 })
+
+it('distinguishes a restored open Diagnostics panel from a new open during Send', async () => {
+  const load = vi.fn().mockResolvedValue(response('fresh'))
+  const remember = vi.fn()
+  const view = (key: string, open: boolean, sending: boolean) =>
+    <BuddyTurnInspection key={key} {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open={open} sending={sending} onOpenChange={(next, tab) => remember(next ? tab : undefined)}
+        initialTab={remember.mock.lastCall?.[0]} onTabChange={remember} loaded load={async () => {}}>
+        <Probe name="Debug" enabled={open} />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>
+  const reader = render(view('preview', true, false))
+  await screen.findByText('Debug: fresh')
+  fireEvent.keyDown(screen.getByRole('tab', {name: 'Evidence'}), {key: 'End'})
+  const details = screen.getByText('Trace').closest('details')!
+  details.open = false
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBeUndefined()
+  reader.rerender(view('preview', false, false))
+  details.open = true
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBe('diagnostics')
+  reader.rerender(view('preview', true, false))
+  reader.rerender(view('saved', true, true))
+  fireEvent(screen.getByText('Trace').closest('details')!, new Event('toggle'))
+  await act(async () => { startReadWave() })
+  expect(screen.getByRole('tab', {name: 'Diagnostics', selected: true})).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(1)
+  reader.rerender(view('saved', false, true))
+  reader.rerender(view('saved', true, true))
+  await screen.findByText('Debug: fresh')
+  expect(load).toHaveBeenCalledTimes(2)
+})

@@ -26,7 +26,7 @@ import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
 import { ownerResultKeys, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, warmIdleConversation, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
-import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
+import { BrowserReplyDiagnostics, ConversationReplyDetails, type TraceTab, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
 import { BuildGeneratedImageReview } from '../../buildSurface/BuildGeneratedImageReview';
@@ -3404,7 +3404,7 @@ export function WorldPlanAgentConversation({
   const connectionOptionsRef = useRef<HTMLDetailsElement | null>(null);
   const [traceVisible, setTraceVisible] = useState(false);
   const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
-  const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean>>({});
+  const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean | TraceTab>>({});
   const lastHistoryRead = useRef({build: performance.now(), adventure: performance.now()});
   const [historyLoading, setHistoryLoading] = useState(false);
   const [olderError, setOlderError] = useState<string | null>(null);
@@ -7608,10 +7608,12 @@ export function WorldPlanAgentConversation({
   };
   const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false, citations?: React.ReactNode) => {
     const key = `${verifiedWorldId}\u001f${turn.turn_id}`;
-    const open = Boolean(openedTraceTurns[key]);
+    const selection = openedTraceTurns[key];
+    const open = Boolean(selection);
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
-      sending={sending || buildCompose.busy || playCompose.busy} open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
-      initialTab={deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
+      sending={sending || buildCompose.busy || playCompose.busy} open={open} onOpenChange={(next, tab) => setOpenedTraceTurns(current => Boolean(current[key]) === next ? current : {...current, [key]: next ? tab : false})}
+      onTabChange={tab => setOpenedTraceTurns(current => current[key] === tab ? current : {...current, [key]: tab})}
+      initialTab={typeof selection === 'string' ? selection : deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
       loaded={loaded} load={(signal, disclose) => inspectSavedMessage(turn, signal, disclose)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
       {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence
