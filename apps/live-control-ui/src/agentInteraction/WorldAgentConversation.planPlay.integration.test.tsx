@@ -4672,7 +4672,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     "asks about saved Adventure without a writable editor: %s", async (message, dirty) => {
       const bridge = {canCaptureAuthoring: () => false, capture:vi.fn(), sealAuthoring:vi.fn(),
         freezeComposedAuthoring:vi.fn(), apply:vi.fn(), restoreSelection:vi.fn()};
-      vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce(() => new Promise(() => {}));
+      vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce(async request => ({
+        ...planResponse(request), client_work_state_reported:request.client_work_state, schema:"dmb_agent_turn_response_v2" as const,
+        plan_context:await planGraphContext("plan_only_graph_unused",{request}),
+      }));
       render(<Harness initial="plan" planDirty={dirty} editBridge={bridge} />);
       fireEvent.click(await screen.findByRole("button", {name:"Open"}));
       await screen.findByText("Original Plan answer");
@@ -4683,6 +4686,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(request).toMatchObject({message, primary_work:{kind:"plan",expected_revision:7}});
       expect(request).not.toHaveProperty("plan_authoring_capture");
       expect(request).not.toHaveProperty("plan_placement_catalog");
+      await waitFor(() => expect(Object.keys(localStorage).filter(k => k.startsWith("dmb:world-plan-pending-ask:v1:"))).toEqual([]));
       if (dirty) expect(screen.getByText(/Unsaved changes are unavailable/)).toBeVisible();
       expect(bridge.freezeComposedAuthoring).not.toHaveBeenCalled();
       expect(bridge.capture).not.toHaveBeenCalled();

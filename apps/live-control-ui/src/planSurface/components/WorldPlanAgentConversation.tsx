@@ -3500,6 +3500,7 @@ export function WorldPlanAgentConversation({
   const [uncertainStart, setUncertainStart] = useState<string | null>(null);
   const [newConversationError, setNewConversationError] = useState<string | null>(null);
   const [referenceTriggerHost, setReferenceTriggerHost] = useState<HTMLSpanElement | null>(null);
+  const [savedOnlyScope, setSavedOnlyScope] = useState<string | null>(null);
   const [conversationNotice, setConversationNotice] = useState<string | null>(null);
   const confirmedAskNoticeRef = useRef<{
     stored: StoredPendingAsk;
@@ -4784,8 +4785,9 @@ export function WorldPlanAgentConversation({
     const originScopeKey = `${envelope.origin.worldId}\u001f${envelope.origin.documentId}`;
     const submittedPresentationFenceKey = askPresentationFenceKey;
     setError(null);
-    setConversationNotice(envelope.request.client_work_state === "saved_dirty" && !envelope.request.plan_authoring_capture
-      ? "Buddy can read the saved Adventure only. Unsaved changes are unavailable for this message." : null);
+    setConversationNotice(null);
+    setSavedOnlyScope(envelope.request.client_work_state === "saved_dirty" && !envelope.request.plan_authoring_capture
+      ? scopeKey : null);
     // A changed selection only changes how this successful turn is presented; it must not abandon a server-accepted turn.
     const isCurrent = () => latestRef.current.mounted
       && latestRef.current.scopeMatches
@@ -5035,12 +5037,13 @@ export function WorldPlanAgentConversation({
     };
 
     try {
+      setSavedOnlyScope(null);
       const guestDiscussion = guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1";
       // A readable saved revision has no dependency on a writable editor.
       // Explicit edits and continuations must still validate their original targets.
       const needsTarget = planOperation === "write_current_page" || !!replyId;
       const captureAuthoring = useWorldGraphForAsk && !guestDiscussion && (needsTarget
-        || ((savedDirty || planOperation !== "discuss") && editBridge?.canCaptureAuthoring?.() !== false));
+        || ((savedDirty || editorSelectionActive || planOperation !== "discuss") && editBridge?.canCaptureAuthoring?.() !== false));
       const workingContextReady = captureAuthoring && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
         ? timing?.startSendWork("working-context") : undefined;
       const frozenComposed = captureAuthoring ? await editBridge?.freezeComposedAuthoring?.() : null;
@@ -8844,6 +8847,8 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
+        {savedOnlyScope === scopeKey && savedDirty && !isReadOnly &&
+          <p role="status">Buddy can read the saved Adventure only. Unsaved changes are unavailable for this message.</p>}
         {conversationNotice && conversationNotice !== "The server confirmed this Ask. World history refreshed."
           ? <p role="status">{conversationNotice}</p> : null}
         {(presentationHosts || isReadOnly) && newReplyAvailable ? (
