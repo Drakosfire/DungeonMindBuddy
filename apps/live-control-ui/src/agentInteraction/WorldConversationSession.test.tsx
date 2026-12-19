@@ -570,3 +570,29 @@ it("follows new replies until the reader scrolls back and resumes at the bottom"
   await screen.findByText("Answer 3");
   expect(viewport.scrollTop).toBe(700);
 });
+
+it("does not make a historical reply the observed answer when the latest page has only failures",async () => {
+  const failed = {...saved("failed"),sequence:2};
+  const first = {...saved("completed","Older reply."),user_text:"Earlier question."};
+  history.mockImplementation(async url => payload(String(url).includes("before_sequence=")
+    ? {...page,messages:[first]} : {...page,messages:[failed],next_before_sequence:2}));
+  post.mockImplementationOnce(async r => response(r,3));
+  render(host("plan"));
+  await loadPrevious();
+  await screen.findByText("Older reply.");
+  send("What next?");
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBeNull();
+});
+
+it("refreshes unfinished earlier messages by their original identity without resending",async () => {
+  const {earlier,first,resolve} = paginated();
+  await loadPrevious();
+  resolve({...earlier,messages:[{...first,status:"running",assistant_text:null}]});
+  await screen.findByText("Checking for a saved reply…");
+  history.mockImplementation(async () => payload({...earlier,messages:[{...first,revision:2}]}));
+  fireEvent.focus(window);
+  await screen.findByText("The clock broke.");
+  expect(screen.getByText("The bell rings.")).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});

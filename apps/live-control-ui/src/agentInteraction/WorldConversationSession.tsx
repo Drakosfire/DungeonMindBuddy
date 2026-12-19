@@ -184,7 +184,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     }
     return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
   },[earlier.messages,rows]);
-  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed" ? id : last,null);
+  const observedReply = transcript.reduce<string|null>((last,[id,item]) => item.status === "completed"
+    && (item.row || !earlier.olderIds.has(id)) ? id : last,null);
   const pointer = owner.pointer();
   const switching = !!selection && !page;
   function choose(command?:ResumeConversationCommand) {
@@ -219,7 +220,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
-            : paused ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
+            : (earlier.olderIds.has(id) ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key}>
@@ -229,6 +230,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       </li>)}
     </ol>
     </div>
+    {earlier.paused && <button type="button" onClick={earlier.check}>Check earlier replies</button>}
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
