@@ -851,3 +851,22 @@ and its compiled trigger plans. Use one separate lazy idle slot per
 hosted process for refresh scope only. Same reset and shutdown rules.
 Check for fewer refresh connections and recovery of warm acceptance
 and completion costs without attributing all host variance to this race.
+
+### Warm process imports when a server replaces an open tab's worker
+
+On #7688 only one of 40 message refreshes opened a scope connection.
+Median scope fell to 7.5 ms and response start to 134 ms. Acceptance
+and writer completion recovered to 35 and 96 ms median. Twenty signed-in
+Adventure sends had median/p95/max ms of 607/1701/3902 to preparation
+cleared, 868/3160/4824 to context, 1835/4634/6035 to usable, 2266/5000/6521
+to saved and 251/411/540 from terminal to saved. All 20 traces loaded
+with both cited facts. Forty calls used 161680 input and 3760 output
+tokens. Price unavailable. The first send missed the four-second target.
+
+First-send history validation took 648 ms. Jev client setup took 908 ms.
+The Responses SDK import took 779 ms about 50 seconds after startup,
+during the first send. Avoid waiting for another authorized page read
+to trigger process-only imports. Launch the existing nonblocking loader
+on a thread in hosted lifespan, retain surface entry retry and join on
+shutdown. No client construction, model calls or private history reads.
+Verify readiness, import order and first client setup independently.

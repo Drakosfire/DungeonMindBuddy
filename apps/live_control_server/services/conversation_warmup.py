@@ -1,5 +1,6 @@
-"""Import shared SDK and runtime code after a surface opens, without constructing a client."""
+"""Import shared SDK and runtime code on hosted startup or surface entry, without constructing a client."""
 
+import asyncio
 from importlib import import_module
 import logging
 import sys
@@ -19,6 +20,13 @@ _MODULES = (
 )
 _lock = Lock()
 _log = logging.getLogger("uvicorn.error")
+
+
+async def warm_hosted_worker():
+    try:
+        await asyncio.to_thread(_load)
+    except Exception as exc:
+        _log.warning("buddy_sdk_warmup error_type=%s", type(exc).__name__)
 
 
 def schedule(background_tasks: BackgroundTasks):
