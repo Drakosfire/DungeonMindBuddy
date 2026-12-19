@@ -1,6 +1,7 @@
+import { ConversationReplyDetails } from './ConversationReplyDetails'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BuddyTurnInspection, useBuddyTurnInspection } from './BuddyTurnInspection'
+import { BuddyTurnInspection, TraceVisible, useBuddyTurnInspection } from './BuddyTurnInspection'
 import type { WorldAgentTurnContextTraceResponse } from '../../api/buddyContextTraceTypes'
 import { startReadWave } from '../../api/inFlightReads'
 import { setNativeGraphAccessToken } from '../../api/liveApi'
@@ -229,3 +230,56 @@ it('retains recorded activity during delayed phase reads and reads the terminal 
   await act(async () => vi.advanceTimersByTimeAsync(10000));
   expect(load).toHaveBeenCalledTimes(3);
 });
+
+it('retires offscreen trace data immediately but defers replacement until visible', async () => {
+  let intersect!: (visible: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: (entries: {isIntersecting: boolean}[]) => void) {
+      intersect = visible => callback([{isIntersecting: visible}])
+    }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    const load = vi.fn().mockResolvedValueOnce(response('old')).mockResolvedValue(response('fresh'))
+    render(<BuddyTurnInspection {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open onOpenChange={() => {}} loaded load={async () => {}}>
+        <Probe name="Debug" enabled />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>)
+    act(() => intersect(true))
+    await screen.findByText('Debug: old')
+    act(() => intersect(false))
+    await act(async () => { startReadWave() })
+    await act(async () => { startReadWave() })
+    expect(screen.getByText('Debug: loading')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    act(() => intersect(true))
+    await screen.findByText('Debug: fresh')
+    expect(load).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('polls offscreen while running and defers invalidated terminal reads', async () => {
+  vi.useFakeTimers()
+  const load = vi.fn().mockResolvedValue(response())
+  const view = (lifecycle: 'running' | 'completed', visible: boolean) =>
+    <BuddyTurnInspection {...binding} lifecycle={lifecycle} load={load}>
+      <TraceVisible.Provider value={visible}><Probe name="Debug" enabled /></TraceVisible.Provider>
+    </BuddyTurnInspection>
+  const reader = render(view('running', false))
+  await act(async () => {})
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(load).toHaveBeenCalledTimes(2)
+  reader.rerender(view('completed', false))
+  await act(async () => {})
+  const count = load.mock.calls.length
+  await act(async () => { startReadWave() })
+  await act(async () => vi.advanceTimersByTimeAsync(4000))
+  expect(load).toHaveBeenCalledTimes(count)
+  reader.rerender(view('completed', true))
+  await act(async () => {})
+  expect(load).toHaveBeenCalledTimes(count + 1)
+})

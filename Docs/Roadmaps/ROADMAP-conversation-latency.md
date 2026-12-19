@@ -1568,3 +1568,31 @@ unchanged the cited answer grew from 88 to 135 px, moving the tabs
 from y=681 to 728. Preserve the visible tab strip position when the
 full receipt replaces the preview. Skip closed, offscreen, resized and
 manually scrolled readers. Measure before and after an immediate click.
+
+### Defer offscreen trace reads during Send
+
+On #7744 four saved turns retained Diagnostics on first click. The
+strip held x=1014 and y=681–682 through hydration. At 344 px wide the
+second row remained readable. A click during new reply settlement still
+needed a second selection once.
+
+Twenty signed-in sends with earlier diagnostics left open gave
+median/p95/max ms from Send of 3030/4005/7732 to preparation cleared,
+3413/4544/8171 to context, 4412/5742/9140 to usable and 5326/6627/10086
+to saved. Dispatch median 17 ms. All cited both facts once, using the
+two-sentence excerpt despite the one-sentence request. Combined input
+162322 and output 3760 tokens, cost unavailable.
+
+On the slowest turn HTTP entry to trace took 412 ms, then 7261 ms
+to first model dispatch including 1749 acceptance and 2447 claim.
+Jev took 285 ms. The host sampled 28 runnable tasks on two CPUs.
+During the last six sends a 42-second access log window counted 256
+context-trace requests. These measurements cannot identify the cause
+of the original untraced report.
+
+Every mutation retires private observations. Each expanded reply then
+requested the trace again even far above the viewport. Keep invalidation,
+live polling and focus. Defer fresh reads for offscreen terminal replies
+until they intersect the viewport. Check repeated sends with earlier
+traces open, scrolling back, credentials and reload. Compare request
+counts alongside reply times to separate inspection overhead from Send.
