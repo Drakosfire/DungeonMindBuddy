@@ -47,8 +47,21 @@ Switch Core to the benchmark's dedicated read-only login. For each restored App 
 
 ## Research admission
 
-Set DUNGEON_RESEARCH_ROOT to a trusted absolute DungeonOverMind checkout containing the [Think with me registration](https://github.com/Drakosfire/DungeonOverMind/blob/35ab5ba30817a54b4aeeff9d47d361ab443aff0d/Research/preflight/README.md#buddy-think-with-me). From a clean Buddy runtime checkout use `python -m evals.think_with_me.admission /private/path/plan.json --initial` once to create and validate the initial plan. Use a new private path. For a repeat, document what remains unresolved and why prior evidence cannot answer it. Recheck an existing plan by omitting --initial. The command sends nothing.
+Set DUNGEON_RESEARCH_ROOT to a trusted absolute DungeonOverMind checkout containing the [Think with me registration](https://github.com/Drakosfire/DungeonOverMind/blob/5a163fe1c29e23442977536d93ccddc8d4e705be/Research/preflight/README.md#buddy-think-with-me). From a clean Buddy runtime checkout use `python -m evals.think_with_me.admission /private/path/plan.json --initial` once to create and validate the initial plan. Use a new private path. For a repeat, document what remains unresolved and why prior evidence cannot answer it. Recheck an existing plan by omitting --initial. The command sends nothing.
 
 The capture worker must enter through `admission.execute(plan, worker)`. Its construct method verifies the installed dependencies, bundle, clients, browser, disposable App state, empty thread and native readback. The shared gate validates observed counts before run receives the receipt and eleven ordered groups. Keep the receipt and all pins with private evidence. A completed receipt establishes execution only. Score the captures separately.
 
 With that checkout configured, run `python -m pytest -q evals/think_with_me/test_admission.py` to test the real contract using temporary receipt storage and a synthetic worker. The tests intentionally detect drift from the registered control.
+
+## Mounted capture
+
+Run `python -m evals.think_with_me.worker PLAN RECIPE OUTPUT` in a clean pinned checkout using the ordinary local operator environment, private scratch and a fresh output path. This is the live provider boundary. Limit each invocation to one full development run with no automatic restart. Inspect receipts and retained turns before authorizing any further attempt.
+
+Prepare the private JSON recipe with the following keys.
+
+* `pins` binds revision (Buddy HEAD), plan, catalog and gate (SHA-256 of the private plan, shared catalog.json and gate.py respectively). Also pin scheduler, node and chromium by SHA-256. Build apps/pi-worker with its locked dependencies and put the pinned Node first on PATH. The worker exercises Pi with a synthetic local acknowledgment before the first send.
+* `runtime` and `browser_capture` use the [ordinary Right Action lab inventories](../README.md#reproduce-the-registered-local-right-action-cohort). Only bundle and bundle_inventory belong in browser_capture. Use absolute paths or resolve from RECIPE.
+* `app` and `core` are the two disposable database pins. Each includes inventory, a path and SHA-256 pin for the ordinary projected row inventory after publication. Keep the App template idle and Core read-only. Preserve both snapshots for matched experiments.
+* `record` and `receipts` are the App seed and native admission results. Do not include credentials. Supply the ordinary App and Core URLs, Node, Chromium, Playwright and provider configuration through the environment.
+
+The worker constructs provider clients without sending a prompt. This proves construction only. It mounts a fresh test conversation and holds the unrelated automatic Markdown reader during capture to keep the admitted sources stable. Each group has a new App clone. The browser keeps one page for A01–A10 and reloads before A07. Each successful turn retains the ordinary request, wire, history, trace, Python call inventory, rendered messages and database snapshots. The browser timing measures send through visible saved reply after transport completion. Distinguish missing or failed evidence from a negative review. The clone removal receipt covers the test conversation identified in thread.json. Retain the shared gate receipt after finalization alongside the private results.

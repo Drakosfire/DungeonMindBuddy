@@ -1,0 +1,220 @@
+"""No network or providers. Check capture boundaries with a synthetic browser."""
+
+import asyncio
+from contextlib import nullcontext
+import json
+from types import SimpleNamespace
+from uuid import uuid5, NAMESPACE_URL
+
+import pytest
+
+from evals.think_with_me import mount, turns, admission
+
+
+@pytest.mark.parametrize(
+    "field", ["dirty", "target", "selection", "thread", "policy", None]
+)
+def test_one_shot_placement(tmp_path, monkeypatch, field):
+    observed = []
+    status = []
+
+    async def application(scope, receive, send):
+        observed.append(await receive())
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    async def send(frame):
+        if "status" in frame:
+            status.append(frame["status"])
+
+    body = dict(
+        turn_id="client",
+        playable_target=dict(id="bad" if field == "target" else "scene:crossing"),
+        conversation_baseline=dict(
+            expected_active_conversation_id="other" if field == "thread" else "thread"
+        ),
+        plan_context_policy=dict(
+            policy="bad" if field == "policy" else "auto_plan_world"
+        ),
+    )
+
+    async def receive():
+        return {"type": "http.request", "body": json.dumps(body).encode()}
+
+    monkeypatch.setattr(
+        mount,
+        "validate_plan_browser_placement",
+        lambda *a, **kw: SimpleNamespace(
+            plan_authoring_capture=SimpleNamespace(
+                draft_sha256="different" if field == "dirty" else "hash",
+                selected_text="abc" if field == "selection" else "",
+            ),
+            client_work_state="saved_clean",
+            authored_references=None,
+            selected_knowledge=None,
+            graph_selection=None,
+            plan_requested_operation=None,
+            retry_of=None,
+        ),
+    )
+    monkeypatch.setattr(mount, "capture_turn_inventory", lambda *a, **kw: nullcontext())
+    monkeypatch.setattr(mount, "plan_source_readers", lambda: ())
+    mounted = mount.Mounted(
+        application,
+        tmp_path,
+        dict(world="test", work=dict(expected_content_sha256="hash")),
+    )
+    mounted.pending = (
+        tmp_path,
+        "prompt",
+        dict(active_conversation_id="thread", pointer_revision=1),
+    )
+
+    def send_one():
+        asyncio.run(
+            mounted(
+                dict(type="http", method="POST", path="/api/live/agent/turn"),
+                receive,
+                send,
+            )
+        )
+
+    if field:
+        with pytest.raises(ValueError):
+            send_one()
+    else:
+        send_one()
+    send_one()
+    assert len(observed) == int(field is None)
+    assert status[-1] == 409
+
+
+@pytest.mark.parametrize("disconnect", [True, False])
+def test_reload_and_history(tmp_path, monkeypatch, disconnect):
+    mount = SimpleNamespace(record=dict(world="test"))
+    history = dict(active_conversation_id="thread", turns=[])
+    (tmp_path / "thread.json").write_text(json.dumps(history))
+    reloads = []
+    reopened = []
+    monkeypatch.setattr(
+        turns.workflow,
+        "retain_citation_readbacks",
+        lambda client, dest, route, world, turn_id, answer: reopened.append(turn_id),
+    )
+
+    def exchange(process, command):
+        if "reload" in command:
+            reloads.append(command["reload"])
+            return {}
+        dest, question, _ = mount.pending
+        assert command == dict(message=question)
+        key = dest.name
+        request = dict(turn_id=key, message=question)
+        (dest / "request.json").write_text(json.dumps(request))
+        (dest / "plan-wire-response.json").write_text(
+            json.dumps(
+                dict(
+                    status=200,
+                    complete=True,
+                    content_type="application/json",
+                    raw_body_hex="7b7d",
+                )
+            )
+        )
+        history["turns"].append(
+            dict(
+                turn_id=key,
+                idempotency_key=str(uuid5(NAMESPACE_URL, f"dmb-agent-turn:test:{key}")),
+                sequence=len(history["turns"]) + 1,
+                lifecycle_status="completed",
+                user_text=question,
+                assistant_text="done",
+            )
+        )
+        if disconnect:
+            raise RuntimeError("lost browser")
+        return {}
+
+    monkeypatch.setenv(turns.APP_DSN, "synthetic")
+    monkeypatch.setattr(turns, "exchange", exchange)
+    monkeypatch.setattr(turns, "row_inventory", lambda *a, **kw: {})
+    monkeypatch.setattr(turns.workflow, "response_envelope", lambda value: {})
+
+    def get(url, params=None):
+        snapshot = json.loads(json.dumps(history))
+        if params != {"include_turn_correlation": "true"}:
+            for row in snapshot["turns"]:
+                row.pop("idempotency_key")
+        return SimpleNamespace(
+            raise_for_status=lambda: SimpleNamespace(json=lambda: snapshot)
+        )
+
+    client = SimpleNamespace(get=get)
+    monkeypatch.setattr(
+        turns, "sleep", lambda seconds: pytest.fail("correlation missing")
+    )
+    args = ((mount, client, "route", None), admission.schedule()[-1], tmp_path)
+    if disconnect:
+        with pytest.raises(RuntimeError, match="lost browser"):
+            turns.record_group(*args)
+        assert reopened == ["A01"]
+        assert len(history["turns"]) == 1
+        for name in (
+            "browser-failure",
+            "context-trace",
+            "answer-http",
+            "history-after",
+        ):
+            assert (tmp_path / "A01" / (name + ".json")).exists()
+        return
+    turns.record_group(*args)
+    assert reloads == ["A06"]
+    assert reopened == [key for key, _ in admission.schedule()[-1]]
+    assert len(list(tmp_path.glob("A*/context-trace.json"))) == 10
+    assert (
+        len(json.loads((tmp_path / "A07/history-before.json").read_bytes())["turns"])
+        == 6
+    )
+
+
+def test_missing_scheduler_prevents_client_construction(monkeypatch, tmp_path):
+    from apps.live_control_server.services import pi_world_loop
+    from evals.think_with_me.worker import clients
+
+    monkeypatch.setenv("OPENAI_API_KEY", "no-send")
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "no-send")
+    from queue import LifoQueue
+
+    monkeypatch.setattr(pi_world_loop, "_IDLE", LifoQueue())
+    monkeypatch.setattr(pi_world_loop, "_BUNDLE", tmp_path / "missing")
+    with pytest.raises(pi_world_loop.PiUnavailable, match="not installed"):
+        asyncio.run(clients())
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_polling_history_never_dispatches(monkeypatch, tmp_path, timeout):
+    (tmp_path / "request.json").write_text(
+        json.dumps(dict(message="question", turn_id="client"))
+    )
+    times = iter([0, 1, 61 if timeout else 2])
+    calls = []
+
+    def get(route, params):
+        calls.append(route)
+        return SimpleNamespace(
+            raise_for_status=lambda: SimpleNamespace(json=lambda: dict(turns=[]))
+        )
+
+    monkeypatch.setattr(turns, "monotonic", lambda: next(times))
+    monkeypatch.setattr(turns, "sleep", lambda _: None)
+    monkeypatch.setattr(
+        turns.workflow,
+        "_request_turns",
+        lambda *a, **kw: (
+            [dict(lifecycle_status="completed")]
+            if len(calls) == 2 and not timeout
+            else []
+        ),
+    )
+    turns.settled_history(SimpleNamespace(get=get), "history", tmp_path, "test")
+    assert calls == ["history", "history"]
