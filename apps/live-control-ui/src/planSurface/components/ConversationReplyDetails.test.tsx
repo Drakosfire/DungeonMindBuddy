@@ -50,6 +50,24 @@ it('loads citations directly without opening the advanced disclosure',async()=>{
   expect(screen.getByText('Advanced receipt')).not.toBeVisible();
 });
 
+it('moves a pending citation read inside Trace without a second read', async () => {
+  let finish!: () => void;
+  const load = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen}
+      loaded={false} showSources load={load}><p>Receipt</p></ConversationReplyDetails>;
+  }
+  render(<Harness/>);
+  fireEvent.click(screen.getByRole('button', {name: 'Show citations'}));
+  expect(screen.getByRole('status').closest('details')).toBeNull();
+  fireEvent.click(screen.getByText('Trace'));
+  await screen.findByText('Loading reply details…');
+  expect(screen.getByRole('status').closest('details')).toHaveAttribute('open');
+  await act(async () => finish());
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
 it('retires an old inspection error when the owner supplies verified details',async()=>{
  const load=vi.fn().mockRejectedValue(new Error('Old detail read failed'));
  function Harness(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false);return <>

@@ -1040,7 +1040,7 @@
 
 /* Native expansion precedes React's toggle handler. Reserve the full tab
    row immediately, before the saved-reply shortcut unmounts. */
-.world-plan-agent-conversation__turn-debug > button:has(~ .world-plan-agent-conversation__turn-details[open]) {
+.world-plan-agent-conversation__turn-debug > :is(button, p[role="status"], p[role="alert"]):has(~ .world-plan-agent-conversation__turn-details[open]) {
   display: none;
 }
 
