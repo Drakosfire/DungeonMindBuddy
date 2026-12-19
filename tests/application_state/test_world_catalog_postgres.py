@@ -1537,3 +1537,15 @@ def test_world_content_stamp_protects_guest_graph_and_source(stamp_dsn, key):
                            (key, value, session))
         assert writer.execute("SELECT value FROM application_state.index_graph_bindings WHERE session_id=%s",
                               (session,)).fetchone() == ("native:reviewed-copy",)
+
+
+def test_world_guest_graph_rejects_lost_restore_acl(stamp_dsn):
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": []}), expected_revision=0)
+    query = "SELECT workspace.guest_graph_blocked('subject:owner','reviewed','native:reviewed')"
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute(query).fetchone() == (False,)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permissions require restoration"):
+            with conn.transaction(force_rollback=True):
+                conn.execute("GRANT EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) TO PUBLIC")
+                conn.execute(query)
+        assert conn.execute(query).fetchone() == (False,)
