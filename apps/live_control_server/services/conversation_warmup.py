@@ -1,4 +1,4 @@
-"""Import shared SDK code after a surface opens, without constructing a client."""
+"""Import shared SDK and runtime code after a surface opens, without constructing a client."""
 
 from importlib import import_module
 import logging
@@ -13,6 +13,9 @@ _MODULES = (
     "generationengine.providers.typesafe_decision",
     "generationengine.providers.typesafe_dispatch",
     "openai.resources.responses",
+    # Hosted startup loads Build. Plan and Play are also imported before selection.
+    "apps.live_control_server.services.plan_jev_harness",
+    "apps.live_control_server.services.play_jev_harness",
 )
 _lock = Lock()
 _log = logging.getLogger("uvicorn.error")

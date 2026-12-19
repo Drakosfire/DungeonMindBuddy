@@ -358,6 +358,10 @@ def test_turn_page_digest_matches_full_view_and_changes_with_retry_lineage(clien
 def test_conversation_warmup_only_after_authorized_newest_page(client, monkeypatch):
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
     warmup = routes.conversation_warmup
+    assert {
+        "apps.live_control_server.services.plan_jev_harness",
+        "apps.live_control_server.services.play_jev_harness",
+    }.issubset(warmup._MODULES)
     name = warmup._MODULES[0]
     modules = {}
     monkeypatch.setattr(warmup, "sys", SimpleNamespace(modules=modules))
