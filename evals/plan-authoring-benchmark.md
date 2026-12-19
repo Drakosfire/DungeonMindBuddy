@@ -112,6 +112,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Offers from saved Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b3-offer-a-revision-in-prep) must retain a literal correction and supported account across a surface change. Verify the offer writes nothing. Accept from Build, reopen the passage, and verify the unrelated Plan and Build page are unchanged.
 
+[Play without a Run](../tests/test_plan_jev_harness.py) exercises World discussion through the server with synthetic decision and writer transports. Require a verified World, no draft or Run authority, a Play origin, correct source use and exact saved reply recovery without a second dispatch. The mounted dock and live creative qualification remain separate checks.
+
 [Run discussion](../Docs/Reports/REPORT-pi-conversation.md#p9a-run-discussion) starts Pi with the admitted Run question. Interrupt before writing, refuse a changed principal, then resume at the writer with the original source events and no new acquisition. The [work bounds](../tests/test_shared_anchored_turn.py) require zero turn copies for Run preparation and anchored answers.
 
 [Accept from GM Run](../Docs/Reports/REPORT-pi-conversation.md#p9b1-accept-a-correction-in-run) uses the first Run decision to resolve a pending correction. Preserve the original playable edition, scene, notes and outcomes. A repeat returns the original passage. Explicit references, guests and lost access must never grant a source edit.

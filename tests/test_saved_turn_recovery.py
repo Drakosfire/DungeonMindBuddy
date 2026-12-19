@@ -90,10 +90,13 @@ def test_authoring_admission_requires_explicit_reply_for_every_principal(world_c
     for method in ("local_operator", "hosted_guest", "hosted_owner"):
         principal = SimpleNamespace(role="gm", subject="fixture", auth_method=method)
         monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
-        for surface in ("build", "plan", "index"):
+        for surface in ("build", "plan", "index", "play"):
+            graph = ({"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
+                      "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+                     if surface == "play" else chat.payload["graph_request"])
             for baseline in (None, {"expected_active_conversation_id": None, "expected_pointer_revision": 0}):
                 response = chat.client.post(TURN_URL, json={
-                    **chat.payload, "conversation_baseline": baseline,
+                    **chat.payload, "conversation_baseline": baseline, "graph_request": graph,
                     "surface": {"surface_id": surface, "instance_id": "test"},
                 })
                 assert response.status_code == 422, response.text[:200]

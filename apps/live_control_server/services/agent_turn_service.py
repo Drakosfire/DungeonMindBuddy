@@ -6483,7 +6483,7 @@ def _completed_turn_replay(
     play_context = None
     if _governed_graph_turn(request) and not mixed and lore_reference is None:
         with reply_projection_phase("receipt_base_context_projection"):
-            if request.surface.surface_id == "play":
+            if request.play_target is not None:
                 play_context = project_play_turn_context(turn, delivery_replay=True)
             else:
                 plan_context = project_plan_turn_context(turn, delivery_replay=True)
@@ -7767,8 +7767,10 @@ def execute_agent_turn(
             )
         canonical_world_id = requested_world_id
 
-    authoring = canonical_world_id is not None and request.surface.surface_id in {"build", "plan", "index"}
-    if authoring and (request.conversation_baseline is None or conversation_service is None
+    requires_baseline = canonical_world_id is not None and (
+        request.world_question or request.surface.surface_id in {"build", "plan", "index"}
+    )
+    if requires_baseline and (request.conversation_baseline is None or conversation_service is None
                       or "observed_reply_id" not in request.conversation_baseline.model_fields_set):
         raise AgentTurnServiceError("World conversation submission requires the captured conversation and reply.",
                                     code="conversation_baseline_required", status_code=422, provider_dispatched=False)
@@ -7783,7 +7785,7 @@ def execute_agent_turn(
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
     answer = request.conversation_baseline and request.conversation_baseline.question_answer
-    world_reply = authoring and request.surface.surface_id in {"build", "plan"} and request.primary_work is None
+    world_reply = canonical_world_id is not None and request.world_question
     run_reply = (answer and request.surface.surface_id == "play" and canonical_world_id is not None
                  and conversation_service is not None and request.primary_work is not None
                  and request.primary_work.kind == "run" and _governed_graph_turn(request)
@@ -9286,7 +9288,7 @@ def execute_agent_turn(
                 assembly.invocation, plan_continuity_turn=plan_continuity,
                 graph_read_profile=("governed_build" if _governed_build_turn(request) else "world_graph"),
             )
-            if request.surface.surface_id == 'play':
+            if request.play_target is not None:
                 from application_state.agent_conversation.corpus_source_search import enabled as corpus_enabled
                 frozen_policy = (adapter.turn.graph_context_execution.policy if adapter.turn is not None else None)
                 invocation = replace(invocation,capability_policy=replace(invocation.capability_policy,
@@ -9620,7 +9622,7 @@ def execute_agent_turn(
                 None if pointer_binding is None else pointer_binding.pointer_id
             )
             return AgentRulesTurnResponseV1.model_validate(payload)
-        if request.surface.surface_id == "play" and _governed_graph_turn(request):
+        if request.play_target is not None and _governed_graph_turn(request):
             assert isinstance(response, AgentPlayGraphTurnResponseV1)
             return response.model_copy(update={
                 "play_context": response.play_context.model_copy(update={

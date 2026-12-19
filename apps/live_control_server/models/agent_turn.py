@@ -321,9 +321,11 @@ class AgentTurnRequest(BaseModel):
 
     @property
     def world_question(self) -> bool:
-        """A World read on an authoring surface carries no saved or editable work."""
+        """World discussion is independent of saved work, including a Play Run."""
         return (
-            self.surface.surface_id in {"build", "plan"}
+            (self.surface.surface_id in {"build", "plan"}
+             or (self.surface.surface_id == "play" and self.client_work_state == "none"
+                 and self.working_text is None))
             and self.primary_work is None
             and self.client_work_state in {"none", "new_unsaved"}
             and self.graph_request.mode == "world"
@@ -561,6 +563,7 @@ class AgentTurnRequest(BaseModel):
             self.surface.surface_id == "play"
             and self.graph_request.mode != "none"
             and self.primary_work is None
+            and not self.world_question
         ):
             raise ValueError("Play Graph requires an exact saved Run")
         if self.primary_work is not None and self.primary_work.kind == "run" and self.surface.surface_id != "play":
