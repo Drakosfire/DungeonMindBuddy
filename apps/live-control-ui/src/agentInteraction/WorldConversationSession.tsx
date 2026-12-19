@@ -107,7 +107,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
     for (const row of rows) {
       if (!row.saved) continue;
       const prior = saved.get(row.saved.turn);
-      if (prior?.status === "completed" || (prior && (prior.sequence !== row.saved.sequence || prior.text !== row.text))) continue;
+      if (prior && (terminal(prior.status) || prior.sequence !== row.saved.sequence || prior.text !== row.text)) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         answer:row.saved.answer,status:row.saved.status,row});
     }
@@ -123,7 +123,7 @@ function Conversation({account,world,workspace,owner}:Props & {owner:Session}) {
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
-            : paused ? "Checks paused. Delivery is still unconfirmed." : "Checking for a saved reply…"
+            : paused ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key}>

@@ -215,3 +215,22 @@ it.each([["failed","Buddy couldn’t finish this reply."],["interrupted","Buddy�
     expect(await screen.findByText(copy)).toBeVisible();
     expect(screen.getByRole("textbox")).toBeEnabled();
   });
+
+it.each([["failed","Buddy couldn’t finish this reply."],["interrupted","Buddy’s reply was interrupted."]])(
+  "keeps %s history over an earlier running receipt",async (status,copy) => {
+    post.mockImplementationOnce(() => new Promise(()=>{}));
+    const view = render(host("plan"));
+    send("Where does it land?");
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    const receipt = response(post.mock.calls[0][0],1).saved_turn;
+    view.unmount();
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",
+      saved_turn:{...receipt,status:"running",assistant_text:null}});
+    history.mockImplementation(async () => payload({...page,messages:[{...saved(status),
+      turn_id:receipt.turn_id,revision:3,idempotency_key:receipt.idempotency_key,provenance:receipt.provenance}]}));
+    render(host("play"));
+    fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+    await waitFor(() => expect(getWorldTurnOutcome).toHaveBeenCalledOnce());
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.getAllByText("Where does it land?")).toHaveLength(1);
+  });
