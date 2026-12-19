@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {createRecoveringConversation} from "./recoveringConversation";
-import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
+import {apiFetch, getWorldAgentConversationHistory, getWorldTurnOutcome} from "../api/liveApi";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {decodeDiscussion, discussionTransport, readDiscussion} from "./conversationDelivery";
 import {createConversation, type Delivery} from "./conversationController";
 
-vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), getWorldTurnOutcome:vi.fn()}));
+vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), getWorldAgentConversationHistory:vi.fn(), getWorldTurnOutcome:vi.fn()}));
 vi.mock("../guestWorld/guestBuildSession", () => ({guestBuildActive:vi.fn()}));
 
 const key = "45511017-e527-49ba-9e1a-906d5dcf691b";
@@ -205,7 +205,7 @@ it("checks a lost first send in two reloaded tabs without storing prose or repla
   localStorage.setItem(corrupt,"{");
   vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
   const tabs = [session(),session()];
-  tabs.forEach(tab => tab.bind(baseline));
+  tabs.forEach((tab,index) => tab.bind({...baseline,expected_pointer_revision:4+index*2}));
   await vi.advanceTimersByTimeAsync(751);
   for (const tab of tabs) {
     expect(tab.snapshot()).toHaveLength(1);
@@ -259,4 +259,50 @@ it("isolates a different conversation and discards a read after account retireme
   expect(other.snapshot()).toEqual([]);
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
   expect(localStorage.length).toBe(1);
+});
+
+it("reserves the empty pointer on reload and verifies the first assignment before a queued follow-up",async () => {
+  lostSend();
+  const empty = {expected_active_conversation_id:null,expected_pointer_revision:3};
+  const first = session();
+  first.bind(empty);
+  const key = first.accept(message.text,message.origin)!;
+  await vi.advanceTimersByTimeAsync(1);
+  first.dispose();
+  const tab = session();
+  const next = tab.accept("Follow up",message.origin);
+  tab.bind(empty);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
+  const page = {world_id:"w",conversation_id:conversation,active_conversation_id:conversation,pointer_revision:4};
+  type Page = Awaited<ReturnType<typeof getWorldAgentConversationHistory>>;
+  vi.mocked(getWorldAgentConversationHistory).mockResolvedValueOnce({...page,pointer_revision:8} as Page)
+    .mockResolvedValueOnce(page as Page);
+  await vi.advanceTimersByTimeAsync(751);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+  expect(tab.snapshot().find(row => row.key === key)).toMatchObject({text:"",lookupOnly:true,recovery:"inaccessible"});
+  await tab.check(key);
+  expect(tab.snapshot().find(row => row.key === key)).toMatchObject({text:message.text,observation:"settled"});
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[1]![1]?.body))).toMatchObject({
+    turn_id:next,conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:4},
+  });
+});
+
+it("keeps an inspectable status after exhausting reload checks and replaces it in place",async () => {
+  lostSend();
+  const original = session();
+  original.bind(baseline);
+  const key = original.accept(message.text,message.origin)!;
+  await vi.advanceTimersByTimeAsync(1);
+  original.dispose();
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  const tab = session();
+  tab.bind(baseline);
+  await vi.advanceTimersByTimeAsync(200000);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(12);
+  expect(tab.snapshot()).toMatchObject([{key,text:"",lookupOnly:true,recovery:"paused"}]);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
+  await tab.check(key);
+  expect(tab.snapshot()).toMatchObject([{key,text:message.text,observation:"settled"}]);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import {getWorldAgentConversationHistory} from "../api/liveApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
 import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
 import {saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
@@ -6,6 +7,7 @@ import {observeRecovery} from "./recoverySchedule";
 type Pending = {
   lookup: DiscussionLookup;
   bytes?: string;
+  verifyFirst?: boolean;
   stop?: () => void;
   read?: AbortController;
 };
@@ -55,7 +57,20 @@ export function createRecoveringConversation(account:string, world:string, curre
     const timer = setTimeout(() => abort.abort(),timeoutMs);
     try {
       const reply = await Promise.race([
-        readDiscussion(record.lookup,current,abort.signal),
+        (async () => {
+          const found = await readDiscussion(record.lookup,current,abort.signal);
+          if (found && record.verifyFirst) {
+            // Local storage cannot assign a thread. Check the new pointer before
+            // letting queued follow-ups inherit a recovered first response.
+            const page = await getWorldAgentConversationHistory(world,{limit:1,signal:abort.signal});
+            if (page.world_id !== world || page.active_conversation_id !== found.conversation
+                || page.conversation_id !== found.conversation
+                || page.pointer_revision !== record.lookup.baseline.expected_pointer_revision + 1)
+              throw new Error("First assignment could not be verified.");
+            record.verifyFirst = false;
+          }
+          return found;
+        })(),
         new Promise<never>((_,reject) => abort.signal.addEventListener("abort",() => reject(abort.signal.reason),{once:true})),
       ]);
       if (!live() || pending.get(key) !== record || abort.signal.aborted) return;
@@ -63,7 +78,7 @@ export function createRecoveringConversation(account:string, world:string, curre
         owner.note(key,{recovery:"unseen"});
         return;
       }
-      if (owner.restore(reply)) return reply.revision;
+      if (owner.reconcile(reply)) return reply.revision;
     } catch {
       if (live() && pending.get(key) === record)
         owner.note(key,{recovery:abort.signal.aborted ? "timeout" : "inaccessible"});
@@ -93,7 +108,7 @@ export function createRecoveringConversation(account:string, world:string, curre
 
   function resume(thread:Thread) {
     const conversation = thread.expected_active_conversation_id;
-    if (!live() || !conversation) return;
+    if (!live()) return;
     let keys:string[];
     try { keys = Object.keys(localStorage).filter(k => k.startsWith(prefix)); }
     catch { return; }
@@ -106,14 +121,15 @@ export function createRecoveringConversation(account:string, world:string, curre
         const data = JSON.parse(bytes);
         const {origin,revision} = data;
         if (!Number.isSafeInteger(revision) || revision < 0 || revision > thread.expected_pointer_revision
-            || (data.conversation !== conversation && !(data.conversation === null
-              && revision + 1 === thread.expected_pointer_revision))
+            || (conversation === null
+              ? data.conversation !== null || revision !== thread.expected_pointer_revision
+              : data.conversation !== conversation && !(data.conversation === null && revision < thread.expected_pointer_revision))
             || !["build","plan","play"].includes(origin.surface)
             || typeof origin.instance !== "string" || !origin.instance.trim()) continue;
-        const record:Pending = {bytes, lookup:{account,world,message:{key,origin},
+        const record:Pending = {bytes, verifyFirst:conversation === null, lookup:{account,world,message:{key,origin},
           baseline:{...thread,observed_reply_id:null}}};
         pending.set(key,record);
-        watch(key,record);
+        if (!owner.observe(key,origin)) pending.delete(key);
       } catch { /* Keep unreadable entries intact and continue scanning. */ }
     }
   }
@@ -122,8 +138,7 @@ export function createRecoveringConversation(account:string, world:string, curre
     ...owner,
     bind(thread:Thread) {
       if (!owner.bind(thread)) return false;
-      const initial = {...thread};
-      queueMicrotask(() => resume(initial));
+      resume(thread);
       return true;
     },
     check(key:string) {

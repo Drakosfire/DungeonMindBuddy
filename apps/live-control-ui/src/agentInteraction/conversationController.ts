@@ -27,6 +27,7 @@ export type Row = Readonly<Message & {
   saved?: SavedReply;
   preview?: string;
   memoryOnly?: boolean;
+  lookupOnly?: boolean;
   recovery?: "paused" | "timeout" | "unseen" | "inaccessible";
 }>;
 export type Delivery = Readonly<{
@@ -101,14 +102,11 @@ export function createConversation(
 
   // Both exact lookup and the terminal response use this path. A verified
   // late outcome can settle an uncertain row but cannot change another row.
-  function mergeReply(reply: SavedReply, restoring: boolean) {
+  function reconcile(reply: SavedReply) {
     if (disposed || !thread || reply.world !== world) return false;
-    const known = rows.find(item => item.key === reply.key);
-    const row: Row | undefined = known ?? (restoring && thread.expected_active_conversation_id
-      ? {key:reply.key, text:reply.text, origin:reply.origin, observedReply:null, observation:"uncertain"}
-      : undefined);
+    const row = rows.find(item => item.key === reply.key);
     if (!row || !["sending", "checking", "uncertain"].includes(row.observation)
-        || reply.text !== row.text || reply.origin.surface !== row.origin.surface
+        || (row.lookupOnly ? !reply.text.trim() : reply.text !== row.text) || reply.origin.surface !== row.origin.surface
         || reply.origin.instance !== row.origin.instance
         || !reply.conversation || !reply.turn
         || (thread.expected_active_conversation_id !== null
@@ -123,10 +121,9 @@ export function createConversation(
       thread = {expected_active_conversation_id:reply.conversation,
         expected_pointer_revision:thread.expected_pointer_revision + 1};
     }
-    if (!known) rows = [...rows, row];
     const done = terminal(reply.status);
     const observing = active?.key === row.key;
-    replace({...row, saved:{...reply, origin:row.origin},
+    replace({...row, text:reply.text, lookupOnly:undefined, saved:{...reply, origin:row.origin},
       observation:done ? "settled" : observing ? "checking" : "uncertain",
       recovery:undefined, memoryOnly:done ? undefined : row.memoryOnly,
       preview:done ? undefined : row.preview});
@@ -134,8 +131,6 @@ export function createConversation(
     if (!active) queueMicrotask(pump);
     return true;
   }
-
-  const reconcile = (reply: SavedReply) => mergeReply(reply, false);
 
   function uncertain(key: string) {
     if (disposed || active?.key !== key) return;
@@ -208,8 +203,12 @@ export function createConversation(
       return true;
     },
     reconcile,
-    // Reload may display only a server-verified outcome for the selected thread.
-    restore: (reply: SavedReply) => mergeReply(reply, true),
+    // A retained key may reserve a first send, never supply transcript text.
+    observe(key:string, origin:Origin) {
+      if (disposed || !thread || rows.some(row => row.key === key)) return false;
+      publish([...rows,{key, origin, text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
+      return true;
+    },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {
       const row = rows.find(item => item.key === key);
       if (!disposed && row && row.observation !== "settled") replace({...row,...patch});
