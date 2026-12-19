@@ -1759,3 +1759,18 @@ the original ingress, storage and scheduling costs further. In particular,
 CPU pressure on a later reproduction cannot be attributed to this turn.
 The repeat benchmark used a different scene and one controller call,
 so it cannot establish the speedup of this exact two-call request.
+
+### Reuse the Adventure connection on semantic follow-up
+
+The original execution recorded a conversation-only scope with unresolved
+work (clarify). Its next decision resolved discussion and finished retrieval
+without selecting any candidates. The repeat fixture resolved discussion
+in the first decision. It is unsafe to force an uncertain turn into direct
+discussion, particularly with edit options. Keep both decision gates.
+The hosted harness borrowed the idle transport for scope but opened a new
+connection for requested work. Borrow independently for that decision
+too. Keep overrides, fresh SDK authorization, busy fallback, shutdown
+and failure disposal. Never retain the turn, prompt or client on the slot.
+Check actual second-call TLS and upload timing separately from provider
+wait on a disposable ambiguous question. No claim about the historical
+TLS duration is possible.

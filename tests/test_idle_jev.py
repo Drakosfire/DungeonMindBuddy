@@ -186,3 +186,48 @@ def test_build_opening_releases_before_followup_on_turn_thread(monkeypatch):
         assert harness._opening_decision(None, None) == "finished"
     finally:
         slot.close()
+
+
+def test_plan_second_decision_borrows_after_scope_and_preserves_overrides(monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+
+    harness = PlanJevHarness()
+    slot = harness.idle_jev = IdleJev()
+    seen = []
+
+    async def run(*, transport, api_key, **options):
+        seen.append((transport, api_key, options))
+        return 'different_destination', ()
+
+    first = SimpleNamespace(run=run, parent=SimpleNamespace(intent_opening=None),
+                            call=None, selection_event='clarify')
+    from apps.live_control_server.services import plan_jev_harness as plan
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation import native_writer
+
+    second = SimpleNamespace(run=run, call=None)
+    receipt = t.PlanSourceContextReceiptV1.model_construct(
+        assembled_input=t.PlanSourceProviderInputV1.model_construct())
+    adapter = SimpleNamespace(work=SimpleNamespace(plan_markdown='# Plan'),
+        turn=SimpleNamespace(graph_context_receipt=receipt), fence=None)
+    monkeypatch.setattr(native_writer, 'recoverable_writer_handoff', lambda turn: False)
+    monkeypatch.setattr(plan, 'PlanRulesRuntime', lambda *args: None)
+    monkeypatch.setattr(plan.PlanJevDispatch, 'requested_work', lambda *args, **kw: second)
+    try:
+        assert harness._observe_author_scope(first, []) == 'clarify'
+        with pytest.raises(AgentTurnServiceError) as rejected:
+            harness.execute(adapter)
+        assert rejected.value.code == 'plan_authoring_destination_unavailable'
+        assert seen[0][0].handle_async_request == seen[1][0].handle_async_request
+        assert seen[0][2] == {'opening': None} and seen[1][2] == {}
+        harness.decision_api_key = 'test-only'
+        harness._run_decision(second)
+        assert seen[-1] == (None, 'test-only', {})
+        harness.decision_api_key = None
+        harness.decision_transport = object()
+        harness._run_decision(second)
+        assert seen[-1] == (harness.decision_transport, None, {})
+    finally:
+        slot.close()
