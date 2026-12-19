@@ -296,6 +296,53 @@ export function warmIdleConversation(page: ActiveConversationMessages, lastRead:
   }).catch(() => { /* Send always validates current history independently. */ });
 }
 
+export type ActiveSelection = Pick<ActiveConversationMessages,"active_conversation_id"|"pointer_revision">
+  & {next_turn_sequence:number};
+
+async function readSelection(world:string,signal:AbortSignal):Promise<ActiveSelection> {
+  const value = await read(path(world) + "/active/messages?view=selection",{signal});
+  if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence"])
+      || value.schema !== "dmb_active_conversation_selection_v1" || value.world_id !== world
+      || !Number.isSafeInteger(value.pointer_revision) || value.pointer_revision < 0
+      || !Number.isSafeInteger(value.next_turn_sequence) || value.next_turn_sequence < 1
+      || (value.active_conversation_id === null ? value.next_turn_sequence !== 1
+        : !uuid(value.active_conversation_id) || value.pointer_revision === 0))
+    throw new Error("Invalid active conversation selection.");
+  return value;
+}
+
+// Healthy history already resolves the destination. If projection fails or stalls,
+// the authorized owner can establish it without returning any messages.
+export async function openConversation(world:string,signal:AbortSignal):Promise<ActiveConversationMessages|ActiveSelection> {
+  signal.throwIfAborted();
+  const lifetime = new AbortController();
+  const scope = AbortSignal.any([signal,lifetime.signal]);
+  let pending:Promise<ActiveSelection>|undefined;
+  const selection = () => pending ??= readSelection(world,scope);
+  const denied = (error:unknown) => error instanceof LiveApiError && [401,403].includes(error.status);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    const page = readActiveConversationMessages(world,undefined,scope);
+    const delayed = new Promise<ActiveSelection>((resolve,reject)=>{
+      timer = setTimeout(()=>selection().then(resolve,reject),1500);
+    });
+    return await Promise.race([
+      page.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return selection();
+      }),
+      delayed.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return page;
+      }),
+      new Promise<never>((_,reject)=>scope.addEventListener("abort",()=>reject(scope.reason),{once:true})),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    lifetime.abort();
+  }
+}
+
 export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal,
   observe?: ObserveHistoryStep): Promise<ActiveConversationMessages> {
   const q = new URLSearchParams({ limit: '50', retry_lineage: 'true' }); if (before !== undefined) q.set('before_sequence', String(before));

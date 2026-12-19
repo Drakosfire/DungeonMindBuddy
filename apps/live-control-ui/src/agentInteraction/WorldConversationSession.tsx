@@ -1,5 +1,5 @@
 import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
-import {readActiveConversationMessages, type ActiveConversationMessages} from "../api/conversationLibraryApi";
+import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {SavedAction} from "./SavedAction";
@@ -95,6 +95,8 @@ type SelectedProps = Props & {selection?:Selection;drafts:ReturnType<typeof useC
 function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   const [page,setPage] = useState<ActiveConversationMessages>();
+  const [selectionOnly,setSelectionOnly] = useState<ActiveSelection>();
+  const resolved = !!page || !!selectionOnly;
   const [library,setLibrary] = useState(false);
   const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
@@ -107,14 +109,15 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const draftKey = admissionDraftKey && (staged[admissionDraftKey] ?? drafts.composerDrafts[admissionDraftKey])
     ? admissionDraftKey : workspace.draftKey;
   useLayoutEffect(() => {
-    if (!page || !Object.keys(staged).length) return;
+    if (!resolved || !Object.keys(staged).length) return;
     drafts.setComposerDrafts(previous => ({...previous,...staged}));
     stage({});
-  },[page,staged,drafts.setComposerDrafts]);
+  },[resolved,staged,drafts.setComposerDrafts]);
 
   useLayoutEffect(() => {
     let live = true;
     let bound = page;
+    let head = selectionOnly;
     let pending:AbortController | undefined;
     let stop:(()=>void) | undefined;
     async function read():Promise<undefined> {
@@ -125,9 +128,11 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       try {
         const history = await Promise.race([
           (async () => {
-            const intended = !bound && selection ? await selection.verify(abort.signal) : undefined;
+            const opening = !bound && !head;
+            const intended = opening && selection ? await selection.verify(abort.signal) : undefined;
             if (abort.signal.aborted) throw abort.signal.reason;
-            const history = await readActiveConversationMessages(world,undefined,abort.signal);
+            const history = opening ? await openConversation(world,abort.signal)
+              : await readActiveConversationMessages(world,head?.next_turn_sequence,abort.signal);
             if (intended && (intended.expected_pointer_revision !== history.pointer_revision
                 || intended.expected_active_conversation_id !== history.active_conversation_id))
               throw new Error("Selected conversation is no longer active");
@@ -136,11 +141,25 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           new Promise<never>((_,reject) => abort.signal.addEventListener("abort",() => reject(abort.signal.reason),{once:true})),
         ]);
         if (!live || abort.signal.aborted) return;
-        if (!bound) {
+        if (!bound && !head) {
           if (!owner.bind({expected_active_conversation_id:history.active_conversation_id,
                            expected_pointer_revision:history.pointer_revision})) return;
-          bound = history;
           setUnconfirmed(false);
+        }
+        if ("next_turn_sequence" in history) {
+          // Limit backfill to the range before this owner started dispatching.
+          // No peer switch or newly admitted turn may be merged into that range.
+          head = history;
+          setSelectionOnly(head);
+          setPaused(false);
+          if (head.next_turn_sequence > 1) stop ??= observeRecovery(read,setPaused);
+          else { live = false; stop?.(); }
+          return;
+        }
+        if (head && (head.pointer_revision !== history.pointer_revision
+          || head.active_conversation_id !== history.conversation_id)) throw new Error("Earlier conversation changed");
+        if (!bound) {
+          bound = history;
         } else {
           if (history.pointer_revision !== bound.pointer_revision || history.conversation_id !== bound.conversation_id)
             throw new Error("Conversation changed during recovery");
@@ -163,7 +182,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           stop?.();
         }
       } catch {
-        if (live && selection && !bound) setUnconfirmed(true);
+        if (live && selection && !bound && !head) setUnconfirmed(true);
         if (live) stop ??= observeRecovery(read,setPaused);
       } finally {
         clearTimeout(timer);
@@ -215,7 +234,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     return observed;
   },[page,rows]);
   const pointer = owner.pointer();
-  const switching = !!selection && !page;
+  const switching = !!selection && !resolved;
   function choose(command?:ResumeConversationCommand) {
     if (!pointer) return;
     select(selectThread(world,pointer,command));

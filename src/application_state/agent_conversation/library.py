@@ -520,28 +520,47 @@ def read_messages(
     }
 
 
+def _active_owner(conn, world):
+    from . import repository as repo
+    from application_state.errors import ApplicationStateIntegrityError
+
+    conn.row_factory = dict_row
+    with storage_phase("history_active_pointer"):
+        pointer, active = repo.get_active_conversation_snapshot(conn, world)
+    ident = pointer.active_conversation_id if pointer else None
+    if (
+        (active.conversation_id if active else None) != ident
+        or active
+        and active.status != "active"
+    ):
+        raise ApplicationStateIntegrityError(
+            "Active conversation pointer has no matching owner"
+        )
+    return pointer, active
+
+
+def read_active_selection(world: str):
+    """Resolve Send independently of transcript decoding, with a fixed history boundary."""
+    with _history_snapshot(active=True) as conn:
+        pointer, active = _active_owner(conn, world)
+        return {
+            "schema": "dmb_active_conversation_selection_v1",
+            "world_id": world,
+            "active_conversation_id": str(active.conversation_id) if active else None,
+            "pointer_revision": pointer.revision if pointer else 0,
+            "next_turn_sequence": active.next_turn_sequence if active else 1,
+        }
+
+
 def read_active_messages(
     world: str, *, limit: int = 50, before_sequence: int | None = None,
     retry_lineage: bool = False,
 ):
     """Pointer and message metadata share one APP snapshot, never a replay authority."""
-    from . import repository as repo
-    from application_state.errors import ApplicationStateIntegrityError
-
     _message_selector(limit, before_sequence)
     with _history_snapshot(active=True) as conn:
-        conn.row_factory = dict_row
-        with storage_phase("history_active_pointer"):
-            pointer, active = repo.get_active_conversation_snapshot(conn, world)
-        ident = pointer.active_conversation_id if pointer else None
-        if (
-            (active.conversation_id if active else None) != ident
-            or active
-            and active.status != "active"
-        ):
-            raise ApplicationStateIntegrityError(
-                "Active conversation pointer has no matching owner"
-            )
+        pointer, active = _active_owner(conn, world)
+        ident = active.conversation_id if active else None
         messages, cursor = (
             _message_page(conn, world, ident, limit, before_sequence, metadata=True, retry_lineage=retry_lineage)
             if ident

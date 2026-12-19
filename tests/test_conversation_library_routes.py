@@ -242,6 +242,21 @@ def test_message_preview_is_scoped_and_does_not_request_execution_details(client
     assert client.client.get(url + "?unknown=1").status_code == 422
 
 
+def test_active_selection_has_its_own_signed_in_read(client, monkeypatch):
+    url = "/api/live/agent/worlds/world-one/conversations/active/messages?view=selection"
+    selection = Mock(return_value={"schema": "dmb_active_conversation_selection_v1"})
+    monkeypatch.setattr(routes.library, "read_active_selection", selection)
+    assert TestClient(client.app).get(url).status_code == 403
+    for extra in ("&view=selection", "&warm_surface=build", "&limit=1", "&retry_lineage=true"):
+        assert client.client.get(url + extra).status_code == 422
+    selection.assert_not_called()
+    result = client.client.get(url)
+    assert result.status_code == 200 and result.json() == selection.return_value
+    assert result.headers["cache-control"] == "no-store"
+    selection.assert_called_once_with("world-one")
+    client.service.read_active_messages.assert_not_called()
+
+
 def test_active_messages_auth_scope_and_selector_use_the_light_owner(client):
     url = "/api/live/agent/worlds/world-one/conversations/active/messages"
     assert (

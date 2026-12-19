@@ -169,6 +169,111 @@ function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat")
   </WorldWorkspaceLayout></StrictMode>;
 }
 
+const head = {schema:"dmb_active_conversation_selection_v1",world_id:"world",active_conversation_id:thread,
+  pointer_revision:3,next_turn_sequence:1};
+function respond(data:unknown,status=200) {
+  return {response:Response.json(data,{status})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+}
+it.each([true,false])("keeps sending through broken history with fourth workspace %s",async registered=>{
+  const view=render(registered ? fourth() : shell("play",false));
+  send("The roof is a garden.",registered);
+  await screen.findByText("Reply saved.");
+  expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(false);
+  view.unmount();
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async url=>{
+    if (String(url).includes("view=selection")) return respond({...head,next_turn_sequence:2});
+    if (!String(url).includes("before_sequence=2")) return respond({},503);
+    await wait;
+    return respond({schema:"dmb_active_conversation_messages_v5",world_id:"world",conversation_state:"active",
+      active_conversation_id:thread,conversation_id:thread,pointer_revision:3,
+      messages:saved.slice(0,1),next_before_sequence:null});
+  });
+  render(registered ? fourth() : shell("play",false));
+  send("What grows there?",!registered);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:thread,
+    expected_pointer_revision:3,observed_reply_id:null});
+  send("What would the gardener hide?",registered);
+  await screen.findByText("Reply 3");
+  expect(requests[2].conversation_baseline.observed_reply_id).toBe(saved[1].turn_id);
+  expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled();
+  fireEvent.focus(window);
+  await act(async()=>release());
+  await screen.findByText("Reply 1");
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  expect(requests).toHaveLength(3);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("keeps a competing selection out of New conversation until both identity and revision match",async()=>{
+  render(fourth());
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  let competing=true;
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) return respond({},503);
+    const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0]!.value;
+    return respond({...head,active_conversation_id:competing ? thread : created.conversation_id,pointer_revision:4});
+  });
+  fireEvent.click(button);
+  send("The birds have gone.");
+  await screen.findByText(/couldn’t confirm the switch/);
+  send("What replaces them?",true);
+  expect(requests).toHaveLength(0);
+  competing=false;
+  fireEvent.focus(window);
+  await screen.findByText("Reply 2");
+  expect(postWorldAgentNewConversation).toHaveBeenCalledOnce();
+  const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0]!.value;
+  expect(requests.map(r=>r.conversation_baseline.expected_active_conversation_id))
+    .toEqual([created.conversation_id,created.conversation_id]);
+});
+
+it("drops a late selection read on account retirement",async()=>{
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) return respond({},503);
+    await pending;
+    return respond(head);
+  });
+  const view=render(shell("plan"));
+  send("The secret is in the tower.");
+  await waitFor(()=>expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(true));
+  scope.subject="someone-else";
+  view.rerender(shell("build"));
+  await act(async()=>release());
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByText("The secret is in the tower.")).toBeNull();
+});
+
+it("isolates a stalled history read from a verified send",async()=>{
+  vi.useFakeTimers();
+  try {
+    history.mockImplementation(async url=>String(url).includes("view=selection") ? respond(head) : new Promise(()=>{}));
+    render(fourth());
+    send("What do the crows want?");
+    await act(async()=>vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Reply saved.")).toBeVisible();
+    expect(requests).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([401,403,503])("preserves unsent text when scope cannot be verified after HTTP %s",async status=>{
+  history.mockImplementation(async url=>String(url).includes("view=selection")
+    ? respond({...head,world_id:"foreign"}) : respond({},status));
+  render(fourth());
+  send("First idea.");
+  await act(async()=>{});
+  send("Keep the second one.",true);
+  await act(async()=>{});
+  expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(status===503);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(requests).toHaveLength(0);
+});
+
 it.each([true,false])("accepts a fourth workspace through the World layout and restores the thread (Enter %s)",async enter=>{
   const view=render(fourth());
   send("A house on stilts.",enter);
