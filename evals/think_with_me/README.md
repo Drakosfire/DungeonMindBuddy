@@ -32,3 +32,9 @@ Only the message column goes to the composer. Keep IDs, assessments, source keys
 Record both the first broken step and later consequences. A wrong answer about the wheel in A04 can explain a bad tactic in A07. To localize it, replay the failing turn with the same frozen prefix in both arms. Report that result separately from a fresh conversation. Replaying an answer in isolation cannot establish continuity.
 
 After A10, evaluate requested card writing, battlemap revision, monster mechanics and encounter assembly through [Adventure-to-follow-up](../adventure-to-follow-up-benchmark.md). Carry the agreed hazard, physical layout and rejected idea into that handoff. Record manual transfers. A missing executor blocks the joined journey without erasing a useful discussion score. Live combat management and session debrief belong to separate backlog ideas.
+
+## App fixture
+
+Inside a migrated, empty disposable benchmark clone use `fixture.seed(clone)` once. Keep the returned World, Plan and page pins private. Restore from that seed for each independent conversation and call `fixture.verify(clone, record)` before use. Discard a partially seeded clone on failure. The caller owns clone identity, migration and cleanup through the ordinary disposable database workflow.
+
+This checks the typed card, saved prose search and exact revision readback in App. Separately require native source admission and retrieval under the actual worker authority before sending any prompts. Never supply the seed record or source key to the composer.
