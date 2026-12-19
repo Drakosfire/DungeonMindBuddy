@@ -227,6 +227,34 @@ it("accepts a question through malformed history and resumes after a valid read"
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
 });
 
+it("recovers a first assignment after reload without either transcript projection",async()=>{
+  let assigned=false;
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) throw new Error("History unavailable");
+    return payload({schema:"dmb_active_conversation_selection_v1",world_id:world,
+      active_conversation_id:assigned ? id : null,pointer_revision:assigned ? 4 : 3,next_turn_sequence:assigned ? 2 : 1});
+  });
+  post.mockImplementationOnce(()=>new Promise(()=>{}));
+  const view=render(host("plan"));
+  send("The house floats.");
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const reply=response(post.mock.calls[0][0],1);
+  view.unmount();
+  render(host("play"));
+  send("What can the crew try?",true);
+  const check=await screen.findByRole("button",{name:"Check reply"});
+  expect(post).toHaveBeenCalledOnce();
+  assigned=true;
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:reply.saved_turn});
+  fireEvent.click(check);
+  await screen.findByText("Answer 2");
+  expect(screen.getAllByText("The house floats.")).toHaveLength(1);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][0].conversation_baseline).toMatchObject({
+    expected_active_conversation_id:id,expected_pointer_revision:4,
+  });
+});
+
 it("observes a running saved turn without local storage or a second send",async () => {
   const item = saved("running");
   const denied = vi.spyOn(Storage.prototype,"getItem").mockImplementation(() => { throw new Error("denied"); });

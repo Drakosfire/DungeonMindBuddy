@@ -299,7 +299,7 @@ export function warmIdleConversation(page: ActiveConversationMessages, lastRead:
 export type ActiveSelection = Pick<ActiveConversationMessages,"active_conversation_id"|"pointer_revision">
   & {next_turn_sequence:number};
 
-async function readSelection(world:string,signal:AbortSignal):Promise<ActiveSelection> {
+export async function readActiveSelection(world:string,signal:AbortSignal):Promise<ActiveSelection> {
   const value = await read(path(world) + "/active/messages?view=selection",{signal});
   if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence"])
       || value.schema !== "dmb_active_conversation_selection_v1" || value.world_id !== world
@@ -318,7 +318,7 @@ export async function openConversation(world:string,signal:AbortSignal):Promise<
   const lifetime = new AbortController();
   const scope = AbortSignal.any([signal,lifetime.signal]);
   let pending:Promise<ActiveSelection>|undefined;
-  const selection = () => pending ??= readSelection(world,scope);
+  const selection = () => pending ??= readActiveSelection(world,scope);
   const denied = (error:unknown) => error instanceof LiveApiError && [401,403].includes(error.status);
   let timer:ReturnType<typeof setTimeout>|undefined;
   try {

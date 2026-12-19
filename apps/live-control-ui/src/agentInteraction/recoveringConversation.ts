@@ -1,4 +1,4 @@
-import {getWorldAgentConversationHistory} from "../api/liveApi";
+import {readActiveSelection} from "../api/conversationLibraryApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
 import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
 import {saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
@@ -64,9 +64,8 @@ export function createRecoveringConversation(account:string, world:string, curre
           if (found && record.verifyFirst) {
             // Local storage cannot assign a thread. Check the new pointer before
             // letting queued follow-ups inherit a recovered first response.
-            const page = await getWorldAgentConversationHistory(world,{limit:1,signal:abort.signal});
-            if (page.world_id !== world || page.active_conversation_id !== found.conversation
-                || page.conversation_id !== found.conversation
+            const page = await readActiveSelection(world,abort.signal);
+            if (page.active_conversation_id !== found.conversation || page.next_turn_sequence <= found.sequence
                 || page.pointer_revision !== record.lookup.baseline.expected_pointer_revision + 1)
               throw new Error("First assignment could not be verified.");
           }
