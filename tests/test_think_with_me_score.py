@@ -202,3 +202,100 @@ def test_cross_turn_passage_fetches():
     data["A05"]["passage_reads"] = ["ledger"]
     with pytest.raises(ValueError, match="passage_reads"):
         report(data, {})
+
+
+def test_browser_evidence_matches_saved_arc_and_visible_turns(tmp_path):
+    from evals.think_with_me.scorecard import audit_browser
+
+    data = fixture()
+
+    def save(case, name, body):
+        folder = (
+            tmp_path
+            / (
+                "group-10"
+                if case.startswith("A")
+                else "group-" + str(int(case[1:]) - 1)
+            )
+            / case
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / (name + ".json")).write_text(json.dumps(body))
+
+    history = []
+    for case, c in data.items():
+        if case.startswith("B"):
+            history = []
+        if case == "A07":
+            save(
+                case,
+                "reload",
+                dict(
+                    turns=[dict(id=t["turn_id"]) for t in history],
+                    priorEffects=dict(complete=True, events=[]),
+                ),
+            )
+        history.append(dict(turn_id=case, user_text=c["message"]))
+        save(
+            case,
+            "history-after",
+            dict(active_conversation_id=c["conversation_id"], turns=history),
+        )
+        c["visible_ms"] = 15
+        save(
+            case,
+            "browser",
+            dict(
+                visibleTurn=case,
+                visible_ms=15,
+                turns=[dict(id=case)],
+                assisted=False,
+                reopened=case == "A04",
+                reopenedForReply=False,
+            ),
+        )
+
+    def audit():
+        return audit_browser(tmp_path, data)
+
+    assert audit()["unassisted_visible"] and audit()["composer_reopens"] == 1
+    data["A01"]["visible_ms"] = 16
+    with pytest.raises(ValueError, match="timing"):
+        audit()
+    data["A01"]["visible_ms"] = 15
+    data["A10"]["visible_ms"] = None
+    save(
+        "A10",
+        "browser",
+        dict(
+            visibleTurn=None,
+            visible_ms=None,
+            turns=[dict(id="A10")],
+            assisted=False,
+            reopened=False,
+            reopenedForReply=False,
+        ),
+    )
+    assert audit()["missing_visible"] == ["A10"] and not audit()["unassisted_visible"]
+    save("A09", "blocked", dict(blockedBeforeActivation=True))
+    with pytest.raises(ValueError, match="incomplete recovery"):
+        audit()
+    save("A09", "assisted-reload", dict(previous="A08"))
+    save(
+        "A09",
+        "restored-browser",
+        dict(
+            turns=[dict(id=f"A{i:02}") for i in range(1, 9)],
+            priorEffects=dict(complete=True, events=[]),
+        ),
+    )
+    with pytest.raises(ValueError, match="assistance"):
+        audit()
+    for case in ("A09", "A10"):
+        data[case]["assisted"] = True
+        path = tmp_path / "group-10" / case / "browser.json"
+        save(case, "browser", dict(json.loads(path.read_bytes()), assisted=True))
+    assert audit()["assisted_cases"] == ["A09", "A10"]
+    save("A07", "reload", dict(turns=[], priorEffects=dict(complete=True, events=[])))
+    with pytest.raises(ValueError, match="reload"):
+        audit()

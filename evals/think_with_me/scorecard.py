@@ -187,6 +187,106 @@ def audit_saved_pages(run, captures):
     return checked
 
 
+def audit_browser(run, captures):
+    """Check a complete development run against the worker's browser evidence."""
+    from .score import messages
+
+    def load(path):
+        return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+    def ids(observation):
+        return [turn["id"] for turn in observation["turns"]]
+
+    cases = messages()
+    if set(captures) != set(cases):
+        raise ValueError("Browser audit requires all development cases")
+    arc = []
+    assisted = False
+    missing, interventions = [], []
+    reopened = reply_opens = 0
+    for case, message in cases.items():
+        (directory,) = run.glob(f"group-*/{case}")
+        capture = captures[case]
+        browser = load(directory / "browser.json")
+        history = load(directory / "history-after.json")
+        key = capture["turn_id"]
+        if case.startswith("B"):
+            assisted = False
+            arc = []
+        if case == "A07":
+            reload = load(directory / "reload.json")
+            if (
+                capture.get("reloaded") is not True
+                or ids(reload) != arc
+                or reload.get("priorEffects") != {"complete": True, "events": []}
+            ):
+                raise ValueError("A07 reload evidence mismatch")
+        if case != "A07" and (directory / "reload.json").exists():
+            raise ValueError(f"{case} unexpected planned reload")
+        markers = [
+            (directory / name).exists()
+            for name in (
+                "blocked.json",
+                "assisted-reload.json",
+                "restored-browser.json",
+            )
+        ]
+        if any(markers) and not all(markers):
+            raise ValueError(f"{case} incomplete recovery evidence")
+        if all(markers):
+            restored = load(directory / "restored-browser.json")
+            recovery = load(directory / "assisted-reload.json")
+            if (
+                not arc
+                or recovery["previous"] != arc[-1]
+                or ids(restored) != arc
+                or restored.get("priorEffects") != {"complete": True, "events": []}
+                or load(directory / "blocked.json").get("blockedBeforeActivation")
+                is not True
+            ):
+                raise ValueError(f"{case} recovery mismatch")
+            assisted = True
+        if (
+            browser["assisted"] is not assisted
+            or capture.get("assisted") is not assisted
+        ):
+            raise ValueError(f"{case} assistance mismatch")
+        if assisted:
+            interventions.append(case)
+        arc.append(key)
+        if (
+            history["active_conversation_id"] != capture["conversation_id"]
+            or [t["turn_id"] for t in history["turns"]] != arc
+            or history["turns"][-1]["user_text"] != message
+            or ids(browser).count(key) != 1
+        ):
+            raise ValueError(f"{case} browser history mismatch")
+        if (
+            not {"visibleTurn", "visible_ms", "reopened", "reopenedForReply"}
+            <= browser.keys()
+        ):
+            raise ValueError(f"{case} needs current browser evidence")
+        for flag in ("reopened", "reopenedForReply"):
+            if type(browser[flag]) is not bool:
+                raise ValueError(f"{case} invalid navigation evidence")
+        reopened += browser["reopened"]
+        reply_opens += browser["reopenedForReply"]
+        latency = measurements(browser)["visible_ms"]
+        if latency != measurements(capture)["visible_ms"] or browser["visibleTurn"] != (
+            key if latency is not None else None
+        ):
+            raise ValueError(f"{case} visible timing mismatch")
+        if latency is None:
+            missing.append(case)
+    return dict(
+        missing_visible=missing,
+        assisted_cases=interventions,
+        composer_reopens=reopened,
+        reply_reopens=reply_opens,
+        unassisted_visible=not missing and not interventions,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", type=Path)
@@ -196,12 +296,19 @@ def main():
         type=Path,
         help="Audit positive ledger credits against the private worker run",
     )
+    parser.add_argument(
+        "--browser-run",
+        type=Path,
+        help="Audit visibility, reload and assistance against the private development run",
+    )
     args = parser.parse_args()
     captures, reviews = (
         json.loads(p.read_text(encoding="utf8"), object_pairs_hook=unique)
         for p in (args.captures, args.reviews)
     )
     result = report(captures, reviews)
+    if args.browser_run:
+        result["browser_audit"] = audit_browser(args.browser_run, captures)
     if args.saved_pages:
         result["saved_page_audit"] = audit_saved_pages(args.saved_pages, captures)
     print(json.dumps(result, sort_keys=True, allow_nan=False, indent=2))
