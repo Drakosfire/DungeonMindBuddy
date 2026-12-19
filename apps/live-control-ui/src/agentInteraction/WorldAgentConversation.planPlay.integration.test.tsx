@@ -1,6 +1,6 @@
 import {asksWorldOnly, prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries, pendingTurnSlotLock} from './pendingTurnSlot';
-import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
+import {warmIdleConversation, changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
 import * as guestSession from '../guestWorld/guestBuildSession';
@@ -23,7 +23,7 @@ vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typ
 vi.mock('../api/conversationLibraryApi',async original=>({
  isConversationGraphWriteReceipt:(await original<typeof import('../api/conversationLibraryApi')>()).isConversationGraphWriteReceipt,
  ownerResultKeys:(await original<typeof import('../api/conversationLibraryApi')>()).ownerResultKeys,
- changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
+ warmIdleConversation:vi.fn(), changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
    return {schema:'dmb_active_conversation_messages_v5',world_id:page.world_id,conversation_state:page.conversation_state,conversation_id:page.conversation_id,active_conversation_id:page.active_conversation_id,pointer_revision:page.pointer_revision,next_before_sequence:page.next_before_sequence,
@@ -1202,6 +1202,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
     // One read with recovery context and one refresh after settlement.
     expect(readActiveConversationMessages).toHaveBeenCalledTimes(2);
     expect(digest.mock.calls.filter(([algorithm]) => algorithm === "SHA-1")).toHaveLength(1);
+  });
+
+  it.each(["plan", "play", "build", "running"] as const)("idle composer selection on %s", async mode => {
+    const row = turn("plan", 1, "Original Plan answer");
+    const page = history(mode === "running"
+      ? [row, {...turn("plan", 2, ""), lifecycle_status: "running", assistant_text: null}]
+      : [row]);
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(page);
+    render(<Harness initial={mode === "running" ? "plan" : mode} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    await screen.findByText("Original Plan answer");
+    vi.mocked(warmIdleConversation).mockClear();
+    fireEvent.focus(screen.getByRole("textbox", {name:"Message DungeonBuddy"}));
+    if (mode === "plan" || mode === "play") {
+      expect(warmIdleConversation).toHaveBeenCalledWith(expect.objectContaining({
+        world_id: WORLD, active_conversation_id: page.conversation_id, pointer_revision: page.pointer_revision,
+      }), expect.anything());
+    } else {
+      expect(warmIdleConversation).not.toHaveBeenCalled();
+    }
   });
 
   it("hands keyboard focus between the Play launcher and its mounted dock", async () => {
