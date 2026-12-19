@@ -1,3 +1,4 @@
+import { ConversationReplyDetails } from './ConversationReplyDetails'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BuddyTurnInspection, useBuddyTurnInspection } from './BuddyTurnInspection'
@@ -229,3 +230,34 @@ it('retains recorded activity during delayed phase reads and reads the terminal 
   await act(async () => vi.advanceTimersByTimeAsync(10000));
   expect(load).toHaveBeenCalledTimes(3);
 });
+
+it('retires offscreen trace data immediately but defers replacement until visible', async () => {
+  let intersect!: (visible: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: (entries: {isIntersecting: boolean}[]) => void) {
+      intersect = visible => callback([{isIntersecting: visible}])
+    }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    const load = vi.fn().mockResolvedValueOnce(response('old')).mockResolvedValue(response('fresh'))
+    render(<BuddyTurnInspection {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open onOpenChange={() => {}} loaded load={async () => {}}>
+        <Probe name="Debug" enabled />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>)
+    act(() => intersect(true))
+    await screen.findByText('Debug: old')
+    act(() => intersect(false))
+    await act(async () => { startReadWave() })
+    await act(async () => { startReadWave() })
+    expect(screen.getByText('Debug: loading')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    act(() => intersect(true))
+    await screen.findByText('Debug: fresh')
+    expect(load).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

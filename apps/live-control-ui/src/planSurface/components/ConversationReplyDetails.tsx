@@ -1,3 +1,4 @@
+import { TraceVisible } from './BuddyTurnInspection';
 import './BuddyEvidence.css';
 import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
@@ -146,6 +147,16 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
   load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  useLayoutEffect(() => {
+    if (!open || !details.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.length) setVisible(entries[entries.length - 1].isIntersecting);
+    });
+    observer.observe(details.current);
+    return () => observer.disconnect();
+  }, [open]);
   const strip = useRef<HTMLDivElement>(null);
   const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number; height: number} | null>(null);
   useLayoutEffect(() => {
@@ -198,7 +209,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
     {!open && busy && <p role="status">Loading reply sources…</p>}
     {!open && error && <p role="alert">{error}</p>}
-    <details id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
+    <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
       onOpenChange(next);
       if (next && !loaded && !busy && !error) inspect();
@@ -221,7 +232,9 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
         }}>{label}</button>)}
     </div>
     <TraceTabContext.Provider value={tab}>
-      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{children}</div>
+      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
+        <TraceVisible.Provider value={visible}>{children}</TraceVisible.Provider>
+      </div>
     </TraceTabContext.Provider>
     {open && busy && <p role="status">Loading reply details…</p>}
     {open && error && <div>

@@ -4,6 +4,8 @@ import type { WorldAgentTurnContextTraceResponse, BuddyPromptEvidence, BuddyTrac
 import type { AgentConversationTurnLifecycleV1 } from '../../api/types'
 import { getReadWaveVersion, subscribeReadWave } from '../../api/inFlightReads'
 
+export const TraceVisible = createContext(true)
+
 const CLOSED_SNAPSHOT_MAX_BYTES = 256 * 1024
 interface Binding { worldId: string; conversationId: string; turnId: string }
 interface Snapshot { key: string; data: WorldAgentTurnContextTraceResponse; fitsCache: () => boolean }
@@ -148,12 +150,16 @@ export function useBuddyTurnInspection(binding: Binding, enabled: boolean): Insp
   const inspection = useContext(Context)
   if (!inspection) throw new Error('Trace inspection requires its turn owner.')
   const id = useId()
+  const visible = useContext(TraceVisible)
+  // Keep an already loaded snapshot mounted without fetching it again
+  // after a mutation invalidates it above the reader's viewport.
+  const requested = enabled && (visible || inspection.running || !!inspection.data)
   const matches = binding.worldId === inspection.worldId && binding.conversationId === inspection.conversationId
     && binding.turnId === inspection.turnId
   useLayoutEffect(() => {
-    inspection.demand(id, enabled && matches)
+    inspection.demand(id, requested && matches)
     return () => inspection.demand(id, false)
-  }, [inspection.demand, id, enabled, matches])
+  }, [inspection.demand, id, requested, matches])
   return matches ? inspection : { ...inspection, data: null, error: 'Trace does not match this conversation turn.' }
 }
 
