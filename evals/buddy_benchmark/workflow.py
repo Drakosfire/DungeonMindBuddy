@@ -1261,7 +1261,7 @@ def _writer_replay_request(case, source, source_base, summary, *, case_base):
         "world_id": history["world_id"], "writer_attempt_id": identity, "frame_sha256": writer["frame_sha256"]}
 
 
-async def _writer_replay_call(packet, directory=None, *, transport=None, expected_wire=None):
+async def _writer_replay_call(packet, directory=None, *, transport=None, expected_wire=None, streaming=False):
     """Same provider/SDK as production; a missing directory is a denied offline preflight."""
     import httpx
     import jsonschema
@@ -1270,6 +1270,10 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
     from apps.live_control_server.services.plan_jev_writer import PlanWriterProvider
     from application_state.agent_conversation.source_writer_output import strict_json
 
+    if packet.get("stream") is not streaming or type(streaming) is not bool:
+        raise ValueError("Replay stream mode differs from its frozen packet")
+    if streaming and directory is not None and expected_wire is None:
+        raise ValueError("Streaming replay requires an offline wire pin")
     prepared_wire, outcomes = [], []
     async def authorize(prepared):
         if ((prepared.provider, prepared.api_mode, prepared.model, prepared.method, prepared.url)
@@ -1300,11 +1304,17 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
     client = GenerationClient(text_providers={"openai": provider})
     started = time.perf_counter()
     try:
-        result = await client.generate_structured(TextRequest(provider="openai", model=packet["model"],
+        request = TextRequest(provider="openai", model=packet["model"],
             user_prompt=json.dumps(packet["input"], ensure_ascii=False), system_prompt=packet["instructions"],
             reasoning_effort=packet["reasoning"]["effort"], temperature=None,
             max_output_tokens=packet.get("max_output_tokens"), json_schema=packet["text"]["format"]["schema"],
-            schema_name=packet["text"]["format"]["name"], max_conformance_retries=0, max_transport_retries=0))
+            schema_name=packet["text"]["format"]["name"], max_conformance_retries=0, max_transport_retries=0)
+        if streaming:
+            from apps.live_control_server.services.build_reply_writer import generate_build_reply
+
+            result = await generate_build_reply(client, request)
+        else:
+            result = await client.generate_structured(request)
         raw = provider.consume_completed_text(provider.actual_response, packet["model"])
         jsonschema.validate(strict_json(raw), packet["text"]["format"]["schema"])
         observation = result.observation.model_dump(mode="json")

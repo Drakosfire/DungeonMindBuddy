@@ -2183,3 +2183,43 @@ def test_context_capture_plan_prose_uses_authorized_prefix(monkeypatch):
     auth.frame_sha256 = "0" * 64
     with pytest.raises(ValueError, match="authorization"):
         oracle._writer_evidence(packet)
+
+
+def test_writer_stream_replay_matches_frozen_sdk_request(writer_replay, tmp_path):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+
+    packet = dict(writer_replay.packet, stream=True)
+    replay = w._writer_replay_call
+    with pytest.raises(ValueError, match="stream mode"):
+        asyncio.run(replay(packet))
+    with pytest.raises(ValueError, match="offline wire pin"):
+        asyncio.run(replay(packet, tmp_path, streaming=True))
+    pin = asyncio.run(replay(packet, streaming=True))
+    sent = []
+
+    def send(request):
+        sent.append(request)
+        assert json.loads(request.content) == packet
+        response = _writer_response(request).json()
+        event = dict(type="response.completed", sequence_number=1, response=response)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text=f"event: response.completed\ndata: {json.dumps(event)}\n\n")
+
+    def capture(name, body):
+        target = tmp_path / name
+        target.mkdir()
+        asyncio.run(replay(body, target, streaming=True, expected_wire=pin,
+                           transport=httpx.MockTransport(send)))
+
+    with pytest.raises(GenerationEngineError):
+        capture("changed", dict(packet, instructions="Changed"))
+    assert not sent
+    assert (tmp_path / "changed/failure.json").exists()
+    capture("same", packet)
+    assert len(sent) == 1
+    assert sha256(sent[0].content).hexdigest() == pin["sha256"]
+    result = json.loads((tmp_path / "same/result.json").read_text())
+    assert json.loads(result["raw_text"]) == {"answer": "Supported."}
+    assert result["ordinary_delivery"] == "not_exercised"
