@@ -1,4 +1,5 @@
-import {beforeEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, expect, it, vi} from "vitest";
+import {createRecoveringConversation} from "./recoveringConversation";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {decodeDiscussion, discussionTransport, readDiscussion} from "./conversationDelivery";
@@ -151,4 +152,111 @@ it("rechecks the account at dispatch after credentials resolve", async () => {
   expect(active).toBe(false);
   expect(sent).not.toHaveBeenCalled();
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
+const sessions = new Set<ReturnType<typeof createRecoveringConversation>>();
+function session(scope = current) {
+  const owner = createRecoveringConversation("a","w",scope,100);
+  sessions.add(owner);
+  return owner;
+}
+afterEach(() => {
+  sessions.forEach(owner => owner.dispose());
+  sessions.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+function lostSend() {
+  vi.mocked(apiFetch).mockImplementation(() => new Promise<never>(() => {}));
+  vi.useFakeTimers();
+}
+
+function found(key:string) {
+  return {status:"found",saved_turn:fixture({...delivery,message:{...message,key}}).saved_turn};
+}
+
+it.each(["build","plan","play"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
+  lostSend();
+  vi.stubGlobal("localStorage",undefined);
+  const owner = session();
+  owner.bind(baseline);
+  const first = owner.accept(message.text,{...message.origin,surface})!;
+  await vi.advanceTimersByTimeAsync(101);
+  expect(owner.snapshot()[0]).toMatchObject({key:first,memoryOnly:true,observation:"uncertain"});
+  owner.accept("Another idea?",message.origin);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  expect(owner.snapshot()).toHaveLength(2);
+});
+
+it("checks a lost first send in two reloaded tabs without storing prose or replaying it",async () => {
+  lostSend();
+  const owner = session();
+  owner.bind({...baseline,expected_active_conversation_id:null,expected_pointer_revision:3});
+  const key = owner.accept(message.text,message.origin)!;
+  await vi.advanceTimersByTimeAsync(101);
+  expect(localStorage.length).toBe(1);
+  const storageKey = localStorage.key(0)!;
+  expect(localStorage.getItem(storageKey)).not.toContain(message.text);
+  owner.dispose();
+  const corrupt = storageKey.replace(key,turn);
+  localStorage.setItem(corrupt,"{");
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
+  const tabs = [session(),session()];
+  tabs.forEach(tab => tab.bind(baseline));
+  await vi.advanceTimersByTimeAsync(751);
+  for (const tab of tabs) {
+    expect(tab.snapshot()).toHaveLength(1);
+    expect(tab.snapshot()[0]).toMatchObject({key,observation:"settled",text:message.text});
+  }
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(2);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem(storageKey)).toBeNull();
+  expect(localStorage.getItem(corrupt)).toBe("{");
+});
+
+it("bounds stalled reads, separates unseen and inaccessible, and retires only matching bytes",async () => {
+  lostSend();
+  const owner = session();
+  owner.bind(baseline);
+  const key = owner.accept(message.text,message.origin)!;
+  vi.mocked(getWorldTurnOutcome).mockImplementationOnce(() => new Promise<never>(() => {}))
+    .mockResolvedValueOnce({status:"unseen"}).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(found(key));
+  await vi.advanceTimersByTimeAsync(951);
+  expect(owner.snapshot()[0]?.recovery).toBe("timeout");
+  await owner.check(key);
+  expect(owner.snapshot()[0]?.recovery).toBe("unseen");
+  await owner.check(key);
+  expect(owner.snapshot()[0]?.recovery).toBe("inaccessible");
+  const slot = localStorage.key(0)!;
+  localStorage.setItem(slot,"replacement");
+  await owner.check(key);
+  expect(owner.snapshot()[0]?.observation).toBe("settled");
+  expect(localStorage.getItem(slot)).toBe("replacement");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(4);
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+});
+
+it("isolates a different conversation and discards a read after account retirement",async () => {
+  lostSend();
+  let active = true;
+  const owner = session(() => active);
+  owner.bind(baseline);
+  const key = owner.accept(message.text,message.origin)!;
+  await vi.advanceTimersByTimeAsync(101);
+  const other = session();
+  other.bind({...baseline,expected_active_conversation_id:turn});
+  vi.mocked(getWorldTurnOutcome).mockImplementationOnce(async () => {
+    active = false;
+    return found(key);
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(owner.snapshot()[0]?.observation).toBe("uncertain");
+  expect(other.snapshot()).toEqual([]);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(localStorage.length).toBe(1);
 });

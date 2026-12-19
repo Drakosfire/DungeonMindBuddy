@@ -25,7 +25,11 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
 
 // The server verifies the scoped idempotency digest against the retained client
 // identity. Match that original identity, never transcript position or wording.
-export function decodeDiscussion(delivery: Delivery, saved: unknown): SavedReply {
+export type DiscussionLookup = Pick<Delivery, "account" | "world" | "baseline"> & {
+  message: Pick<Delivery["message"], "key" | "origin"> & {text?: string};
+};
+
+export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): SavedReply {
   const {message, world, baseline} = delivery;
   const expected = baseline.expected_active_conversation_id;
   if (!record(saved) || saved.schema !== "dmb_saved_turn_v1" || saved.world_id !== world
@@ -33,7 +37,8 @@ export function decodeDiscussion(delivery: Delivery, saved: unknown): SavedReply
       || !uuid(saved.turn_id) || !uuid(saved.idempotency_key) || !uuid(saved.conversation_id)
       || (expected !== null && saved.conversation_id !== expected)
       || !positive(saved.sequence) || !positive(saved.revision)
-      || !isConversationLifecycle(saved.status) || saved.user_text !== message.text
+      || !isConversationLifecycle(saved.status) || typeof saved.user_text !== "string" || !saved.user_text.trim()
+      || (message.text !== undefined && saved.user_text !== message.text)
       || !record(saved.trace_ref) || saved.trace_ref.turn_id !== saved.turn_id
       || !Array.isArray(saved.attachments) || !saved.attachments.every(record)
       || !record(saved.provenance) || saved.provenance.world_id !== world
@@ -49,7 +54,7 @@ export function decodeDiscussion(delivery: Delivery, saved: unknown): SavedReply
   return {
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
     sequence:saved.sequence, revision:saved.revision, status:saved.status,
-    origin:message.origin, text:message.text, answer:saved.status === "completed" ? saved.assistant_text : null,
+    origin:message.origin, text:saved.user_text, answer:saved.status === "completed" ? saved.assistant_text : null,
     // Opaque for display specialists. No attachment grants execution authority.
     attachments:saved.attachments,
   };
@@ -57,13 +62,13 @@ export function decodeDiscussion(delivery: Delivery, saved: unknown): SavedReply
 
 export type ScopeCheck = (account: string, world: string) => boolean;
 
-function check(delivery: Delivery, current: ScopeCheck, signal: AbortSignal) {
+function check(delivery: DiscussionLookup, current: ScopeCheck, signal: AbortSignal) {
   signal.throwIfAborted();
   if (guestBuildActive() || !current(delivery.account, delivery.world)) throw new Error("Conversation scope retired.");
 }
 
 /** The only recovery operation here is an exact GET. An unseen result cannot authorize a POST. */
-export async function readDiscussion(delivery: Delivery, current: ScopeCheck, signal: AbortSignal) {
+export async function readDiscussion(delivery: DiscussionLookup, current: ScopeCheck, signal: AbortSignal) {
   check(delivery, current, signal);
   const result = await getWorldTurnOutcome(delivery.world, delivery.message.key,
     delivery.baseline.expected_active_conversation_id, {signal});
