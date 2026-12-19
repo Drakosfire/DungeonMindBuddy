@@ -18,11 +18,13 @@ _DIRECT = ["plan_action.action"] + ["agent." + name for name in """
 # is retained until all corresponding files have been removed.
 _CHILDREN = {
     "turn_id": ("agent.turn", """
-        capability_claim lore_page_confirmation lore_page_save_review objective_transition
+        lore_page_confirmation lore_page_save_review
         plan_execution_checkpoint plan_execution_event turn_client_identity turn_context_trace
         turn_graph_write turn_reference turn_reviewed_action turn_rules_execution
         conversation_variant_review conversation_variant_save
     """.split()),
+    "claim": ("agent.turn", ["capability_claim"]),
+    "transition": ("agent.turn", ["objective_transition"]),
     "draft_id": ("agent.composer_draft", ["draft_reference"]),
     "review_id": ("agent.conversation_variant_review JOIN agent.turn USING (turn_id)",
                   ["conversation_variant_portrait"]),
@@ -36,6 +38,11 @@ def upgrade():
             FOR EACH ROW EXECUTE FUNCTION content.fence_world_write('direct')""")
     for key, (parent, children) in _CHILDREN.items():
         # Recovery episodes are private even to the runtime role.
+        owner, keys = {
+            "claim": ("turn_id", ("turn_id", "origin_turn", "answer_to")),
+            "transition": ("turn_id", ("turn_id", "previous_question")),
+        }.get(key, (key, (key,)))
+        refs = ", ".join(f"{row}.{column}" for column in keys for row in ("OLD", "NEW"))
         security = "SECURITY DEFINER" if key == "episode_id" else ""
         op.execute(f"""
             CREATE FUNCTION agent.fence_{key}() RETURNS trigger
@@ -43,7 +50,7 @@ def upgrade():
             DECLARE target text;
             BEGIN
                 FOR target IN SELECT DISTINCT world_id FROM {parent}
-                              WHERE {key} IN (OLD.{key}, NEW.{key})
+                              WHERE {owner} IN ({refs})
                 LOOP
                     PERFORM workspace.check_world_write(target, TG_OP='DELETE');
                 END LOOP;

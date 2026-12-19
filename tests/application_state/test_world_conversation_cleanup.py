@@ -46,3 +46,53 @@ def test_private_recovery_attempt_respects_world_claim(application_state_dsn):
         _insert(conn, "world-one", target_kind="world")
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             conn.execute("INSERT INTO agent.recovery_attempt VALUES (%s,%s,1,now())", (uuid4(), episode))
+
+
+@pytest.mark.parametrize("edge", ["claim", "transition"])
+def test_foreign_turn_cannot_attach_to_claimed_world(application_state_dsn, edge):
+    from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn
+
+    for world in ("parent", "child"):
+        _accepted_execution_turn(AgentConversationService(), world)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("""INSERT INTO agent.objective_transition
+            (turn_id, actor_key, outcome, capability, previous_question)
+            SELECT turn_id,'test','cancelled','test',NULL FROM agent.turn WHERE world_id='parent'""")
+        _insert(conn, "parent", target_kind="world")
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            if edge == "claim":
+                conn.execute("""INSERT INTO agent.capability_claim
+                    (turn_id, capability, origin_turn, grant_basis, opening)
+                    SELECT c.turn_id, 'test', p.turn_id, 'historical', '{"attempt":1,"receipt":{},"execution":{}}'
+                    FROM agent.turn c CROSS JOIN agent.turn p
+                    WHERE c.world_id='child' AND p.world_id='parent'""")
+            else:
+                conn.execute("""INSERT INTO agent.objective_transition
+                    (turn_id, actor_key, outcome, capability, previous_question)
+                    SELECT c.turn_id,'test','cancelled','test',p.turn_id FROM agent.turn c CROSS JOIN agent.turn p
+                    WHERE c.world_id='child' AND p.world_id='parent'""")
+
+
+def test_claim_between_registration_and_file_write(application_state_dsn, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from apps.live_control_server.services import conversation_erasure
+
+    cid = new(AgentConversationService())
+    evidence = uuid4()
+    with psycopg.connect(application_state_dsn) as writer, psycopg.connect(application_state_dsn, autocommit=True) as peer:
+        @contextmanager
+        def transaction():
+            with writer.transaction():
+                yield
+            _insert(peer, "world-one", target_kind="world")
+
+        @contextmanager
+        def connection():
+            yield SimpleNamespace(transaction=transaction, execute=writer.execute)
+
+        monkeypatch.setattr(conversation_erasure, "evidence_connection", connection)
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            with register_private_evidence(("world-one", cid), kind="prompt", evidence_id=evidence):
+                pytest.fail("file created after claim")
+        assert peer.execute("SELECT evidence_id FROM agent.conversation_evidence_file").fetchall() == [(evidence,)]
