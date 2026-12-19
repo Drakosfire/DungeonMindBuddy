@@ -187,7 +187,7 @@ def _opening_source_version(action, editor_focus):
             and not action.authoring_capture.saved_reply):
         return 'v6'
     if getattr(action.intent.playable_target, 'kind', None) == 'scene':
-        return 'v7'
+        return 'v8'
     return 'v5'
 
 

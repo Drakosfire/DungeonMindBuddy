@@ -435,7 +435,18 @@ def test_scene_source_scope_binds_to_focus_without_exposing_target_identity():
     assert "factual details" in scope.option_descriptions["conversation_only"]
     assert "published adventure" in scope.option_descriptions["source_needed"]
     assert "private-scene-key" not in str(current)
+    conditional = plan_intent_input(action, (), source_use_version="v8")
+    restored = NativePlanIntentInputV1.model_validate_json(conditional.model_dump_json(by_alias=True))
+    updated = restored.prepare()
+    assert updated.state == current.state
+    assert updated.questions[1:] == current.questions[1:]
+    assert updated.questions[0].options == current.questions[0].options
+    assert "check with them" in updated.questions[0].question
+    assert "advice alone" in updated.questions[0].question
+    assert "check with them" not in current.questions[0].question
     for kind in ("beat", "choice", "option", None):
         focus.kind = kind
         with pytest.raises(ValueError, match="submitted scene"):
             plan_intent_input(action, (), source_use_version="v7")
+        with pytest.raises(ValueError, match="submitted scene"):
+            plan_intent_input(action, (), source_use_version="v8")

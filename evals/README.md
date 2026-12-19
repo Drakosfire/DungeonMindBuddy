@@ -13,7 +13,7 @@ Start with the suite that owns the question you are testing.
 
 - [Think with me](think_with_me/README.md) defines a creative Adventure conversation and five contrasts. Proposed protocol, awaiting registration and baseline.
 
-- [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests.
+- [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests, conditional edits and advice.
 
 - [Graph binding comparison](graph_binding/README.md) isolates command admission, Jev choices and structured extraction. It does not count toward browser coverage.
 
