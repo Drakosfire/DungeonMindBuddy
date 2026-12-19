@@ -37,7 +37,7 @@ class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecision
     source_requirement_guidance_version: Literal["v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     finish_source_free_edit: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    work_choice_guidance_version: Literal['v1'] | None = Field(
+    work_choice_guidance_version: Literal['v1', 'v2'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -970,7 +970,7 @@ def prepare_opening_decision(request):
     from generationengine.types import DecisionRequest
     # model_copy can bypass model validation; reject before constructing a wire.
     if request.work_choice_guidance_version is not None and (
-            type(request) is not NativePlanOpeningInputV1 or request.work_choice_guidance_version != 'v1'):
+            type(request) is not NativePlanOpeningInputV1 or request.work_choice_guidance_version not in ('v1', 'v2')):
         raise ValueError('Unsupported work-choice guidance version')
     work = _composed_work_request(request) if type(request) is NativePlanOpeningInputV3 else _prepare_requested_work_only(request)
     navigation = prepare_decision(request)
@@ -1010,6 +1010,19 @@ def prepare_opening_decision(request):
             'review_connected_page': 'The requested work is to create a new connected location page for review, including when resolved from dialogue.',
         }
         work_question = work_questions[0]
+        if request.work_choice_guidance_version == 'v2':
+            if not request.finish_source_free_edit:
+                raise ValueError('Conditional edit guidance requires a source-free edit')
+            descriptions['clarify'] = (
+                'Ask for missing content, wording or placement before writing. Choose this when the '
+                'author asks to be consulted if unclear and the current request leaves a decision open. '
+                'Do not reuse wording from an earlier suggestion unless the author refers to it.'
+            )
+            work_question = work_question.model_copy(update={'question': work_question.question + (
+                ' Before selecting a location to write, check whether the author asks to be consulted. '
+                'If a required detail is missing, select clarify even when the location is known. '
+                'Proceed when the details are supplied or the author leaves them to you.'
+            )})
         if work_question.name != 'requested_work':
             raise ValueError('Work-choice guidance requires the requested-work question')
         offered = {}

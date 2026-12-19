@@ -217,10 +217,12 @@ class PlanJevHarness(GovernedConversationRuntime):
                         author_scope=author_scope, **driver.decision_arguments())
                     from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1, can_finish_source_free_edit
                     if type(semantic.parent) is NativePlanOpeningInputV1:
-                        semantic.parent = semantic.parent.model_copy(
-                            update={'work_choice_guidance_version': 'v1',
-                                    'finish_source_free_edit': can_finish_source_free_edit(semantic.parent,
-                                        adapter.fence.turn.graph_context_execution.events) or None})
+                        source_free = can_finish_source_free_edit(
+                            semantic.parent, adapter.fence.turn.graph_context_execution.events)
+                        semantic.parent = semantic.parent.model_copy(update={
+                            'work_choice_guidance_version': 'v2' if source_free else 'v1',
+                            'finish_source_free_edit': source_free or None,
+                        })
             selected, _ = self._run_decision(semantic)
             _require_guest_discussion_selection(adapter, selected)
             if selected == 'different_destination':

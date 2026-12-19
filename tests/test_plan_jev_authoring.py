@@ -1881,6 +1881,10 @@ def _shared_plan_authoring_case(
                 return httpx2.Response(200, request=request, json=dict(model=body['model'], answers=answers,
                     usage=dict(input_tokens=31, output_tokens=7)))
             if "requested_work" in body["questions"]:
+                if source_free_append or (routing == "clarify" and first_intent == "write_current_page"):
+                    work = body["questions"]["requested_work"]
+                    assert "missing content" in work["criteria"]["clarify"]
+                    assert "even when the location is known" in work["instructions"]
                 if source_free:
                     assert not body["state"].get("candidates")
                     if "operation" in body["questions"]:
@@ -2402,6 +2406,14 @@ def test_source_free_append_requires_empty_offer_and_retained_intent():
 def test_source_free_append_rolls_back_failed_intent_trace(plan_adapter, tmp_path, monkeypatch):
     _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
                                 failure="intent_trace", source_free_append=True)
+
+
+def test_conditional_scene_edit_can_ask_before_reserving(plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+    plan_adapter.request = plan_adapter.request.model_copy(update={
+        "message": "Add a warning after the paragraph. Ask first if the wording is unclear.",
+    })
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
+                                dsn=application_state_dsn, routing="clarify", first_intent="write_current_page")
 
 
 def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
