@@ -16,7 +16,7 @@ from application_state.agent_conversation.surface_source_answer import SOURCE_AT
 from .semantic_block_writing import SEMANTIC_BLOCK_WRITING
 from .hermes_product_prompt import BUDDY_SYSTEM_PROMPT, IMAGE_DIRECTION_INSTRUCTIONS
 from .native_rules_capture import NativeProviderReply
-from .agent_turn_trace import WriterTimingMilestone
+from .agent_turn_trace import WriterTimingMilestone, send_with_wire_timing
 from .build_jev_writer import WriterCapacityError, WriterAccountingError
 
 from application_state.agent_conversation.surface_evidence_answer import INSTRUCTIONS as EVIDENCE_INSTRUCTIONS
@@ -156,24 +156,9 @@ class _ObservedWriterTransport(httpx.AsyncBaseTransport):
         self.transport = transport
         self.observe = observe
 
-    async def _wire_event(self, name, info):
-        # httpcore info may include headers, sockets or the full request.
-        if name == "connection.connect_tcp.complete":
-            self.observe("tcp_connected")
-        elif name == "connection.start_tls.complete":
-            self.observe("tls_ready")
-        elif name in ("http11.send_request_body.complete", "http2.send_request_body.complete"):
-            self.observe("body_sent")
-
     async def handle_async_request(self, request):
         self.observe("dispatch")
-        hook = self._wire_event
-        request.extensions.setdefault("trace", hook)
-        try:
-            response = await self.transport.handle_async_request(request)
-        finally:
-            if request.extensions.get("trace") is hook:
-                del request.extensions["trace"]
+        response = await send_with_wire_timing(self.transport, request, self.observe)
         self.observe("response_headers")
         return response
 
