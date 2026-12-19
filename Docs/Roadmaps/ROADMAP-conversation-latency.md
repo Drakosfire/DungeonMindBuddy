@@ -1877,3 +1877,21 @@ Check one zero-body hint during typing, unchanged text, no extra reads
 on continued typing, independent Send and fresh history. A rapid paste
 and Send may still run cold. Do not infer fresh worker savings from a
 worker primed by a normal page load.
+
+### Preserve conditional scene edits during direct routing
+
+On #7757 the focused Adventure and Build tabs each issued one 204
+zero-body hint after 120 seconds idle. Continued typing preserved the
+draft without additional requests. Adventure was already warm. Build
+primed its own history. Two scene replies cleared at 716/584 ms, ready
+1245/878, usable 3153/1834, saved 3456/2169. Build cleared at 550,
+ready 1088, usable 2303, saved 3438. Each cited its own two facts.
+Jev 1.14.0 and gpt-6-luna matched. Combined 20405 input and 769 output
+tokens. Cache split and price unavailable.
+
+The earlier conditional scene edit bypassed placement because the first
+vote selected discussion with no lookup. Keep the direct discussion path
+for actual questions. Distinguish edit instructions with a request to ask
+if unclear from requests for advice. Preserve previous prompt replay,
+explicit modes, source choices, placement and review checks. Verify both
+paths and the retained first-edit hint across worker replacement.

@@ -540,10 +540,10 @@ def test_controller_times_existing_usage_and_only_closes_owned_client(monkeypatc
 @pytest.mark.parametrize("target, focus, saved_reply, expected", [
     (None, None, False, "v5"),
     ("encounter", None, False, "v5"),
-    ("scene", "caret", False, "v7"),
-    ("scene", None, False, "v7"),
+    ("scene", "caret", False, "v8"),
+    ("scene", None, False, "v8"),
     ("scene", "text_selection", False, "v6"),
-    ("scene", "text_selection", True, "v7"),
+    ("scene", "text_selection", True, "v8"),
 ])
 def test_opening_source_version(target, focus, saved_reply, expected):
     from application_state.agent_conversation.native_execution import NativePlanActionV3
@@ -556,7 +556,7 @@ def test_opening_source_version(target, focus, saved_reply, expected):
     assert _opening_source_version(action, focus) == expected
 
 
-@pytest.mark.parametrize("pending, expected", [(True, "v7"), (False, None)])
+@pytest.mark.parametrize("pending, expected", [(True, "v8"), (False, None)])
 def test_scene_source_version_in_serialized_author_scope(monkeypatch, pending, expected):
     from application_state.agent_conversation.native_context import (
         NativePlanRequestAdmissionV1, NativePlanSourcePendingV1, NativePlanGraphQueryPendingV1,
