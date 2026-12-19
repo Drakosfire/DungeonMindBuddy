@@ -20,7 +20,7 @@ If delivery itself fails, preserve the message and give a truthful, accessible u
 
 Adopt the [unified World conversation design](../Design/DESIGN-unified-world-conversation.md) and its [cutover inventory](../Design/DESIGN-world-conversation-cutover-inventory.md). This roadmap sequences the shared module. [Adventure parity](ROADMAP-adventure-conversation.md) owns surface behavior, [Think with me](ROADMAP-think-with-me.md) owns creative assessment and [latency](ROADMAP-conversation-latency.md) owns timing. Keep the [Jev-first contract](../Design/DESIGN-jev-first-pi.md) authoritative for interpretation. Use the existing World host and services.
 
-### Proposed working agreement with Think with me
+### Working agreement with Think with me
 
 One runtime owner and one independent qualification owner share a release decision.
 
@@ -33,7 +33,12 @@ Conversation First runs C3 integration checks and C5 delivery and recovery check
 
 For a shared failure, record one implementation owner on the existing PR before changing production files. Think with me can supply a failing test or an isolated prototype. Conversation First integrates the fix or names the domain owner. Keep the reviewed promotion decision separate from either thread's local verdict.
 
-**Pending handoff.** Think with me retains [mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) and [repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) until Conversation First checks both against the shared reader and response decoder. Reuse each regression on the candidate and record whether the fix is needed or superseded. Preserve the [readback evidence](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source). C3 owns the next production change for title-only discovery and unsolicited edits. Think with me owns the corresponding live decision tests.
+**Accepted handoff, 2026-12-19.** Conversation First owns integration and verification of both drafts during C3.
+
+- [Mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) preserves mixed creative replies through shared rich history and checks that the GM can send the next message.
+- [Repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) retains the declared generic limitation for a single validated Plan excerpt without collaboration. Keep the decoder guard upstream of the shared client.
+
+Think with me retains both drafts as regression evidence until integrated verification. Avoid independent runtime changes or separate promotion on those drafts. Link the replacement before closing superseded work. C3 also owns the runtime response to [title-only discovery](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source), missing evidence and unsolicited edits. Think with me owns live decision testing on the agreed candidate. An opt-in decision slice alone does not start qualification.
 
 Three gaps anchor the work at `f0d3c743458`.
 
