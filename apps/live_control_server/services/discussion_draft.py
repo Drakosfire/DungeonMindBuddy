@@ -5,6 +5,8 @@ from threading import Lock
 from typing import Literal
 from uuid import UUID, uuid4
 
+from pydantic import Field
+
 from application_state.agent_conversation.types import StrictModel, WorkingText
 
 
@@ -12,7 +14,7 @@ class DraftReply(StrictModel):
     request_id: UUID
     client_turn_id: str
     turn_id: UUID
-    attempt: int
+    attempt: int = Field(strict=True, ge=1)
     surface_id: Literal["build", "plan", "play"]
     instance_id: str
     draft: WorkingText | None

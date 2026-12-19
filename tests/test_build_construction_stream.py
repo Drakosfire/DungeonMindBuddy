@@ -881,6 +881,8 @@ def test_bound_draft_reply(monkeypatch, outcome):
                 await events.aclose()
                 assert reply.cancelled()
             else:
+                for malformed in (True, "1", 1.0, 0):
+                    assert (await client.post(path, json=frame | {"attempt": malformed})).status_code == 422
                 for key, wrong in dict(client_turn_id="later", turn_id=str(uuid4()), attempt=2,
                                        surface_id="play", instance_id="other", request_id=str(uuid4())).items():
                     assert (await client.post(path, json=frame | {key: wrong})).status_code == 404
