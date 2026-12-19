@@ -316,7 +316,7 @@ def _materialize_through_cache(
     candidate: GeneratedStatblockCandidateV1,
 ) -> ReviseOperationV1:
     bind_candidate_to_revise_operation(candidate, operation)
-    store_candidate_payload(root, candidate)
+    store_candidate_payload(root, candidate, draft_id=operation.draft_id)
     return mark_cache_stored_ref_pending(
         root,
         draft_id=operation.draft_id,
