@@ -2283,12 +2283,20 @@ def test_pending_startup_does_not_open_core_to_find_head():
                             binding_version=1, provisioning_id=None)
     principal = SimpleNamespace(role='gm', managed_world_id='managed')
     repository = SimpleNamespace(get_head=lambda *args: pytest.fail('Opening intent read Core head'))
+    lookups = []
+
+    def resolve(world):
+        lookups.append(world)
+        return bound
+
     deferred = observe_build_source_pointer(managed_world_id='managed', principal=principal,
-        repository=repository, resolve_identity=lambda _: bound, defer_head=True)
+        repository=repository, resolve_identity=resolve, defer_head=True)
     assert deferred.deferred_head and deferred.requested_or_observed_revision is None
+    assert lookups == ['managed']
     pinned = observe_build_source_pointer(managed_world_id='managed', principal=principal,
-        repository=repository, resolve_identity=lambda _: bound, defer_head=True, revision_id='pinned')
+        repository=repository, resolve_identity=resolve, defer_head=True, revision_id='pinned')
     assert not pinned.deferred_head and pinned.requested_or_observed_revision == 'pinned'
+    assert lookups == ['managed', 'managed']
     assert 'deferred_head' not in pinned.model_dump(mode='json')
 
 

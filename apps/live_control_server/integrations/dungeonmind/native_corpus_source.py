@@ -158,8 +158,8 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
             if head.space_id != binding.native_world_id:
                 raise ValueError("Observed head belongs to another native World")
             head_revision = head.head_revision_id
-    if resolve_identity(managed_world_id) != bound:
-        raise ValueError("Build source ownership changed during observation")
+        if resolve_identity(managed_world_id) != bound:
+            raise ValueError("Build source ownership changed during observation")
     return BuildSourceObservationV1(managed_world_id=managed_world_id,
         binding=binding, requested_revision_id=revision_id,
         observed_head_revision_id=head_revision, deferred_head=defer_head and revision_id is None)
