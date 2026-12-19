@@ -4,7 +4,8 @@ import type {createConversation, DraftReader, Origin, Row} from "./conversationC
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, restoreFocus, observedReply = null}: {
+  restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
   origin:Origin;
   draftReader?:DraftReader;
@@ -24,7 +25,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
       setText("");
       element.focus({preventScroll:true});
     }}>
-    <textarea aria-label="Message DungeonBuddy" rows={1} ref={input} value={text}
+    <textarea aria-label="Message DungeonBuddy" autoFocus={restoreFocus} rows={1} ref={input} value={text}
       placeholder="Ask Buddy, or tell it what to change…"
       onChange={event => setText(event.currentTarget.value)}
       onKeyDown={event => {

@@ -1,5 +1,6 @@
 import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
+import {useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
@@ -65,6 +66,20 @@ export function WorldConversationSession(props:Props) {
     };
   },[account,world]);
 
+  const handoff=useWorldHandoff();
+  useLayoutEffect(()=>{
+    if (!active || !handoff || handoff.world!==world) return;
+    for (const message of handoff.pending.messages) active.owner.accept(message.text,message.origin);
+    drafts.setComposerDrafts(previous=>{
+      const next={...previous};
+      for (const [key,text] of Object.entries(handoff.pending.drafts)) {
+        if (text) next[composerSlots(next,key).available]=text;
+      }
+      return next;
+    });
+    handoff.clear();
+  },[active,handoff,world,drafts.setComposerDrafts]);
+
   function select(next?:Selection, staged:string[] = []) {
     if (!active) return;
     const previous = active.owner;
@@ -100,6 +115,7 @@ export function WorldConversationSession(props:Props) {
 type SelectedProps = Props & {selection?:Selection;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Selection,staged?:string[])=>void};
 
 function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
+  const handoff=useWorldHandoff();
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   const [page,setPage] = useState<ActiveConversationMessages>();
   const [selectionOnly,setSelectionOnly] = useState<ActiveSelection>();
@@ -303,6 +319,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
+      restoreFocus={handoff?.pending.focused}
       observedReply={observedReply} text={staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? ""}
       setText={value => (switching ? stage : drafts.setComposerDrafts)(previous => ({...previous,[draftKey]:value}))}/>
   </section>;

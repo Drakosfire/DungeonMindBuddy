@@ -6,7 +6,8 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
-import { useConversationWorldId, useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
+import { ConversationWorldAccess } from "./agentInteraction/ConversationWorldAccess";
+import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { RegisteredWorldConversation, useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
@@ -37,13 +38,15 @@ function placement(route:AppRouteKey,pageAdmitted:boolean,workspace?:WorkspaceBi
 
 // Mounted above page selection. Changing pages only changes the optional binding.
 export function WorldConversationHost({route,pageAdmitted,children,workspace}:WorkspaceProps) {
-  const worldId=useConversationWorldId();
   const auth=useHostedAuthStatus();
-  const scope=JSON.stringify([auth.status,auth.subject,worldId]);
-  return <WorldAgentConversationProvider key={scope} worldId={worldId}>
-    {children}
-    <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
-  </WorldAgentConversationProvider>;
+  const scope=JSON.stringify([auth.status,auth.subject]);
+  const signedIn=auth.status==="authenticated" && !!auth.subject && !guestBuildActive();
+  return <ConversationWorldAccess key={scope} route={route} signedIn={signedIn}>
+    {worldId=><WorldAgentConversationProvider worldId={worldId}>
+      {children}
+      <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+    </WorldAgentConversationProvider>}
+  </ConversationWorldAccess>;
 }
 
 function PageRegistration({worldId,children}:{worldId:string|null;children:ReactNode}) {
