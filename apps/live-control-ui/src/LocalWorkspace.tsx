@@ -6,6 +6,7 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
+import { WorldConversationDock } from "./agentInteraction/WorldConversationDock";
 import { ConversationWorldAccess } from "./agentInteraction/ConversationWorldAccess";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
@@ -42,9 +43,11 @@ export function WorldConversationHost({route,pageAdmitted,children,workspace}:Wo
   const scope=JSON.stringify([auth.status,auth.subject]);
   const signedIn=auth.status==="authenticated" && !!auth.subject && !guestBuildActive();
   return <ConversationWorldAccess key={scope} route={route} signedIn={signedIn}>
-    {worldId=><WorldAgentConversationProvider worldId={worldId}>
-      {children}
-      <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+    {(worldId,access,discovering)=><WorldAgentConversationProvider worldId={worldId}>
+      <WorldConversationDock reader={children} available={discovering || (!!worldId && (signedIn || auth.status==="local_operator"))}>
+        {access}
+        <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+      </WorldConversationDock>
     </WorldAgentConversationProvider>}
   </ConversationWorldAccess>;
 }
@@ -90,7 +93,7 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>
                     <LegacyProjectionHostAdapter />
-                    {buddyAvailable && <AgentInteractionChrome />}
+                    {buddyAvailable && !hosted && <AgentInteractionChrome />}
                   </> : null}
                   {buddyAvailable && !hosted && <Conversation {...placement(route,pageAdmitted,workspace)}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}

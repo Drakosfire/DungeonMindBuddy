@@ -19,7 +19,7 @@ export const useWorldHandoff=()=>useContext(Handoff);
 type Props={
   route:string;
   signedIn:boolean;
-  children:(worldId:string|null)=>ReactNode;
+  children:(worldId:string|null,access:ReactNode,discovering:boolean)=>ReactNode;
 };
 
 // Account lifetime. An unscoped page can continue a verified session but
@@ -91,8 +91,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
   const handoff=implicit && destination && pending!==empty
     ? {world:destination,pending,clear:()=>setPending(empty)} : null;
   const recovered=destination ? unsent.get(destination) : undefined;
-  return <Handoff.Provider value={handoff}>
-    <RetainUnsent.Provider value={retain}>{children(destination)}</RetainUnsent.Provider>
+  const access=<>
     {recovered && <details><summary>Unsent messages in this World ({recovered.length})</summary>
       <p>Kept in this tab until reload.</p>
       {recovered.map((text,i)=><p key={i}>{text}</p>)}</details>}
@@ -122,5 +121,8 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
           return message.key;
         }}}/>
     </section>}
+  </>;
+  return <Handoff.Provider value={handoff}>
+    <RetainUnsent.Provider value={retain}>{children(destination,access,discovering)}</RetainUnsent.Provider>
   </Handoff.Provider>;
 }

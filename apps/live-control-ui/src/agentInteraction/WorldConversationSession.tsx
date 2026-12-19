@@ -1,4 +1,5 @@
-import {lazy,Suspense,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
+import {WorldDockControls} from "./WorldDockControls";
+import {lazy,Suspense,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
@@ -126,6 +127,12 @@ type SelectedProps = Props & {selection?:Selection;drafts:ReturnType<typeof useC
 function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
   const handoff=useWorldHandoff();
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
+  // A closed dock needs no history until the first open or a pending delivery.
+  // Once started, keep the same read and owner through collapse and navigation.
+  const dock=useContext(WorldDockControls);
+  const expanded=dock?.expanded ?? true;
+  const [started,setStarted]=useState(false);
+  const demand=started || expanded || !!selection || rows.length>0 || !!handoff?.pending.messages.length;
   const [page,setPage] = useState<ActiveConversationMessages>();
   const [selectionOnly,setSelectionOnly] = useState<ActiveSelection>();
   const resolved = !!page || !!selectionOnly;
@@ -148,6 +155,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   },[resolved,staged,drafts.setComposerDrafts,admissionDraftKey,destination,available]);
 
   useLayoutEffect(() => {
+    if (!demand) return;
+    setStarted(true);
     let live = true;
     let bound = page;
     let head = selectionOnly;
@@ -224,9 +233,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     }
     void read();
     return () => { live = false; stop?.(); pending?.abort(); };
-  },[world,owner,attempt,selection]);
+  },[world,owner,attempt,selection,demand]);
 
-  const earlier = useEarlierMessages(world,rows,page);
+  const earlier = useEarlierMessages(world,rows,page,expanded);
   const transcript = useMemo(() => {
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
@@ -273,7 +282,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     if (!pointer) return;
     select(selectThread(world,pointer,command));
   }
-  return <section aria-label="World conversation">
+  return <section className="world-conversation-session" aria-label="World conversation">
     <nav aria-label="Conversation controls">
       <button type="button" disabled={!pointer} onClick={() => choose()}>New conversation</button>
       <button type="button" onClick={() => setLibrary(true)}>Saved conversations</button>
@@ -288,12 +297,12 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}
     {switching && unconfirmed && <button type="button" onClick={() => select(undefined,Object.values(staged))}>Show active conversation</button>}
-    <div ref={earlier.viewport} onScroll={earlier.onScroll} tabIndex={0} role="region" aria-label="Message history" style={{maxHeight:"60dvh",overflowY:"auto",overflowAnchor:"none"}}>
+    <div ref={earlier.viewport} onScroll={earlier.onScroll} tabIndex={0} role="region" aria-label="Message history" className="world-conversation-history" style={{overflowY:"auto",overflowAnchor:"none"}}>
     {earlier.error && <p role="status">Buddy couldn’t load earlier messages. Your current conversation is still here.</p>}
     {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
       {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
     </button>}
-    <ol aria-label="Conversation messages" aria-live="polite">
+    <ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
         <p>{item.text}</p>
         {item.status === "completed" && item.answer && item.result.citation_preview?.status === "ready"

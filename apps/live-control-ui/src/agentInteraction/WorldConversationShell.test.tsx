@@ -1,3 +1,5 @@
+import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
+import {useAgentInteraction} from "./useAgentInteraction";
 import {composerDraftStorageKey} from "./conversationComposerDrafts";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
@@ -1045,7 +1047,13 @@ it("does not move pending Build typing to an unrelated Prep admission",()=>{
 });
 
 vi.mock("../buildSurface/BuildSurfacePage",()=>({
-  BuildSurfacePage:()=> <><div>App Build page</div><SavedBuild revision={3} documentId="bridge"/></>,
+  BuildSurfacePage:()=> {
+    const {setPaneOpen}=useAgentInteraction();
+    return <DocumentConversationDock contextLabel="Build" surface="build" reader={<>
+      <div>App Build page</div>
+      <button onClick={()=>setPaneOpen(true)}>Ask about this page</button>
+    </>}>{()=> <SavedBuild revision={3} documentId="bridge"/>}</DocumentConversationDock>;
+  },
 }));
 
 const managedWorld={schema_version:"dmb_world_container_record_v1",world_id:"world",name:"Test World",
@@ -1058,11 +1066,48 @@ function app(locationSnapshot:string) {
   </SelectedWorldProvider></StrictMode>;
 }
 
+function openDock() {
+  fireEvent.click(screen.getByRole("button",{name:"Open conversation"}));
+}
+
+it("keeps one dock, the same form and keyboard focus through page controls, placement and collapse",async()=>{
+  worldAccess(false);
+  const view=render(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(view.container.querySelectorAll(".conversation-dock")).toHaveLength(1);
+  const launch=screen.getByRole("button",{name:"Open conversation"});
+  expect(history).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Ask about this page"}));
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(input).toHaveFocus();
+  expect(input.closest(".conversation-dock__composer")).toBeTruthy();
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  const reads=history.mock.calls.length;
+  fireEvent.change(input,{target:{value:"Keep this thought"}});
+  fireEvent.click(screen.getByLabelText("Conversation options",{selector:"summary"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Float"}));
+  expect(input.closest(".conversation-dock")).toHaveAttribute("data-placement","float");
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  expect(launch).toHaveFocus();
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  view.rerender(app("/"));
+  openDock();
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("");
+  view.rerender(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(input).toHaveValue("Keep this thought");
+  expect(history).toHaveBeenCalledTimes(reads);
+  expect(input.closest(".conversation-dock")).toHaveAttribute("data-placement","float");
+  expect(requests).toHaveLength(0);
+});
+
 const sibling={...managedWorld,world_id:"elsewhere",name:"Elsewhere"};
 
 it("keeps the active World on bare Home and back without consulting a remembered link",async()=>{
   worldAccess(false);
   const view=render(app("/build?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   await screen.findByText("App Build page");
   const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   let release!:()=>void;
@@ -1086,6 +1131,7 @@ it("accepts messages and typing during bare Home discovery and delivers once to 
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   render(app("/"));
+  openDock();
   send("Who did we face last session?");
   send("Was the lookout there?",true);
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
@@ -1099,11 +1145,27 @@ it("accepts messages and typing during bare Home discovery and delivers once to 
   expect(screen.getAllByText("Who did we face last session?")).toHaveLength(1);
 });
 
+it("delivers a queued question even when the dock closes before World verification",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  render(app("/"));
+  openDock();
+  send("Which threats appeared?");
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  await act(async()=>finish());
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  openDock();
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+});
+
 it("asks in conversation when two Worlds could match and rechecks the chosen World",async()=>{
   worldAccess(false);
   localStorage.setItem("buddy:home-continuation:gm",JSON.stringify({worldName:sibling.name,href:"/build?world=elsewhere",worldId:"elsewhere"}));
   vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[sibling,managedWorld]});
   render(app("/"));
+  openDock();
   send("Which threats did I actually run last session?");
   const choose=await screen.findByRole("button",{name:"Test World"});
   expect(history).not.toHaveBeenCalled();
@@ -1125,11 +1187,13 @@ it("retires unverified typing, questions and late lookup results on an account c
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   const view=render(app("/"));
+  openDock();
   send("Private question.");
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Private draft."}});
   scope.subject="new-gm";
   vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[]});
   view.rerender(app("/"));
+  openDock();
   await act(async()=>finish());
   expect(screen.queryByText("Private question.")).toBeNull();
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
@@ -1142,6 +1206,7 @@ it("keeps pending requests through a failed list, an empty list and a mismatched
   worldAccess(false);
   vi.mocked(listWorldContainers).mockRejectedValue(new Error("Offline"));
   render(app("/"));
+  openDock();
   send("Which threats remain?");
   const retry=()=>screen.findByRole("button",{name:"Check Worlds again"});
   const first=await retry();
@@ -1165,6 +1230,7 @@ it("requires a new choice if verification failed and only a different World rema
   vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[managedWorld,sibling]});
   vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
   render(app("/"));
+  openDock();
   send("A private question for Elsewhere.");
   fireEvent.click(await screen.findByRole("button",{name:"Elsewhere"}));
   vi.mocked(listWorldContainers).mockResolvedValue(catalog);
@@ -1190,6 +1256,7 @@ it.each(["list","verification"])("offers recovery after a stalled %s and ignores
       late=()=>resolve(managedWorld);
     }));
     render(app("/"));
+    openDock();
     send("First question");
     await act(async()=>vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByRole("button",{name:"Check Worlds again"})).toBeEnabled();
@@ -1209,6 +1276,7 @@ it("retains undispatched Home messages only in their verified World during a thr
   worldAccess(false);
   history.mockImplementation(()=>new Promise(()=>{}));
   const view=render(app("/"));
+  openDock();
   send("Private question for the first World.");
   await waitFor(()=>expect(history).toHaveBeenCalled());
   send("And a follow-up.",true);
@@ -1233,6 +1301,7 @@ it("never transfers a pending question to a later explicit World",async()=>{
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve({...catalog,records:[sibling]});}));
   const view=render(app("/"));
+  openDock();
   send("An unscoped question");
   view.rerender(app("/?world=world"));
   await act(async()=>finish());
@@ -1247,6 +1316,7 @@ it("does not read conversation history for an unverified requested World on Home
   vi.mocked(getHostedWorldContainer).mockResolvedValue({...managedWorld,world_id:"different"});
   render(app("/?world=world"));
   await act(async()=>{});
+  expect(screen.queryByRole("button",{name:"Open conversation"})).toBeNull();
   expect(getHostedWorldContainer).toHaveBeenCalled();
   expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
   expect(history).not.toHaveBeenCalled();
@@ -1264,6 +1334,7 @@ it.each([[false,"document"],[false,"world"],[true,"document"],[true,"world"]] as
   "keeps the authorized conversation when Build fails (local %s, %s settles first)",async(operator,first)=>{
   worldAccess(operator);
   const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
   let release!:()=>void;
   barrier=new Promise(resolve=>{release=resolve;});
@@ -1297,6 +1368,7 @@ it.each([[false,"document"],[false,"world"],[true,"document"],[true,"world"]] as
 it.each(["mismatch","denied","account change"] as const)("retires the previous World during a stalled document on %s",async reason=>{
   const lookup=vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
   const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
   send("A private question.");
   await screen.findByText("Reply saved.");
@@ -1318,6 +1390,7 @@ it.each([false,true])("admits only conversation while a Build document is stalle
   worldAccess(operator);
   vi.mocked(getWorkspaceDocumentAny).mockImplementation(()=>new Promise(()=>{}));
   render(app("/build?world=world&documentId=slow"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
   send("What is the next clue?");
   await screen.findByText("Reply saved.");
@@ -1328,6 +1401,7 @@ it.each([false,true])("admits only conversation while a Build document is stalle
 it("keeps one live conversation through BuddyApp Home, Build and Home again",async()=>{
   vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
   const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   let release!:()=>void;
   barrier=new Promise(resolve=>{release=resolve;});
   const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
