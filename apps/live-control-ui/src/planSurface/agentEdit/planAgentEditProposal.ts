@@ -168,6 +168,7 @@ export interface ExpectedWorldPlanEditAgentBinding {
 export interface PlanAuthoringIdentity {idempotencyKey:string;conversationId:string;pointerRevision:number}
 export interface CapturedPlanAuthoringTarget {capture:PlanAuthoringCapture;target:CapturedWorldPlanEditTarget}
 export interface WorldPlanEditBridge {
+  canCaptureAuthoring?: () => boolean;
   freezeComposedAuthoring?: () => Promise<((identity: PlanAuthoringIdentity) => PlanComposedSnapshot) | null>;
   inspectComposedAuthoring?: (capture: PlanSlotBoundaryCapture, applicationId?: string) => CapturedPlanAuthoringTarget;
   captureAuthoring?: (identity:PlanAuthoringIdentity,applicationId?:string)=>Promise<CapturedPlanAuthoringTarget>;

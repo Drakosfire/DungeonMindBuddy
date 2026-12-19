@@ -3500,6 +3500,11 @@ export function WorldPlanAgentConversation({
   const [uncertainStart, setUncertainStart] = useState<string | null>(null);
   const [newConversationError, setNewConversationError] = useState<string | null>(null);
   const [referenceTriggerHost, setReferenceTriggerHost] = useState<HTMLSpanElement | null>(null);
+  const [savedOnlyTurn, setSavedOnlyTurn] = useState<{scope:string; pointer:number; turn:string} | null>(null);
+  useEffect(() => {
+    setSavedOnlyTurn(current => current && (current.scope !== scopeKey || current.pointer !== history?.pointer_revision
+      || (submittedMessage && submittedMessage.id !== current.turn)) ? null : current);
+  }, [scopeKey, history?.pointer_revision, submittedMessage?.id]);
   const [conversationNotice, setConversationNotice] = useState<string | null>(null);
   const confirmedAskNoticeRef = useRef<{
     stored: StoredPendingAsk;
@@ -4785,6 +4790,8 @@ export function WorldPlanAgentConversation({
     const submittedPresentationFenceKey = askPresentationFenceKey;
     setError(null);
     setConversationNotice(null);
+    setSavedOnlyTurn(envelope.request.client_work_state === "saved_dirty" && !envelope.request.plan_authoring_capture
+      ? {scope:scopeKey, pointer:envelope.request.conversation_baseline.expected_pointer_revision, turn:envelope.request.turn_id} : null);
     // A changed selection only changes how this successful turn is presented; it must not abandon a server-accepted turn.
     const isCurrent = () => latestRef.current.mounted
       && latestRef.current.scopeMatches
@@ -5034,13 +5041,18 @@ export function WorldPlanAgentConversation({
     };
 
     try {
+      setSavedOnlyTurn(null);
       const guestDiscussion = guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1";
-      const workingContextReady = useWorldGraphForAsk && !guestDiscussion
-        && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
+      // A readable saved revision has no dependency on a writable editor.
+      // Explicit edits and continuations must still validate their original targets.
+      const needsTarget = planOperation === "write_current_page" || !!replyId;
+      const captureAuthoring = useWorldGraphForAsk && !guestDiscussion && (needsTarget
+        || ((savedDirty || editorSelectionActive || planOperation !== "discuss") && editBridge?.canCaptureAuthoring?.() !== false));
+      const workingContextReady = captureAuthoring && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
         ? timing?.startSendWork("working-context") : undefined;
-      const frozenComposed = useWorldGraphForAsk && !guestDiscussion ? await editBridge?.freezeComposedAuthoring?.() : null;
+      const frozenComposed = captureAuthoring ? await editBridge?.freezeComposedAuthoring?.() : null;
       let frozenTarget: CapturedWorldPlanEditTarget | null = null;
-      if (useWorldGraphForAsk && !guestDiscussion && editBridge?.sealAuthoring && !frozenComposed) {
+      if (captureAuthoring && editBridge?.sealAuthoring && !frozenComposed) {
         try {
           frozenTarget = await editBridge.capture();
         } catch (error) {
@@ -5076,7 +5088,7 @@ export function WorldPlanAgentConversation({
         documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
       );
       const submission = conversationSubmission(pointerSnapshot, displayHistory);
-      if(useWorldGraphForAsk && editBridge?.sealAuthoring && !pointerSnapshot.conversation_id){
+      if((frozenTarget || frozenComposed) && !pointerSnapshot.conversation_id){
         const conversationReady = timing?.startSendWork("conversation-start");
         pointerSnapshot = await reserveConversation(pointerSnapshot, submittedTurnId);
         if(!latestRef.current.mounted || latestRef.current.documentId!==documentId || latestRef.current.fenceKey!==startingFenceKey
@@ -8839,6 +8851,8 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
+        {savedOnlyTurn?.scope === scopeKey && savedOnlyTurn.pointer === history?.pointer_revision && savedDirty && !isReadOnly &&
+          <p role="status">Buddy can read the saved Adventure only. Unsaved changes are unavailable for this message.</p>}
         {conversationNotice && conversationNotice !== "The server confirmed this Ask. World history refreshed."
           ? <p role="status">{conversationNotice}</p> : null}
         {(presentationHosts || isReadOnly) && newReplyAvailable ? (
