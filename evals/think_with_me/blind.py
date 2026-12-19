@@ -29,6 +29,7 @@ def pairs(control, candidate):
     if not control or control.keys() != candidate.keys():
         raise ValueError("unmatched captures")
     public, private = {}, {}
+    seen = set()
     for case, left in control.items():
         right = candidate[case]
         common = _context(left)
@@ -41,6 +42,10 @@ def pairs(control, candidate):
             for x in (left, right)
         ):
             raise ValueError("require two distinct delivered replies")
+        for capture in (left, right):
+            if capture["turn_id"] in seen:
+                raise ValueError("reused turn across comparisons")
+            seen.add(capture["turn_id"])
         pair = token_hex(16)
         reverse = randbelow(2)
         for index in range(2):
@@ -152,22 +157,31 @@ def calibration(private, gm, judge):
         metrics[name][0] += int(hit)
         metrics[name][1] += 1
 
-    for ticket, row in private.items():
+    missing = Counter()
+    for row in private.values():
         if row["index"]:
             continue
         pair = row["pair"]
         a, b = (observed.get((pair, i)) for i in range(2))
+        ref = reference.get((pair, 0)) or reference.get((pair, 1))
+        missing["gm"] += int(not ref)
+        missing["primary"] += int(not a)
+        missing["reverse"] += int(not b)
         if a and b:
             count("order", a["winner"] == b["winner"])
+        else:
+            missing["order"] += 1
+        if ref and ref["winner"] != "tie":
+            axis = "neither" if ref["winner"] == "neither" else "decisive"
+            if a:
+                count(axis, a["winner"] == ref["winner"])
+            else:
+                missing[axis] += 1
         if not a:
+            missing["first"] += 1
+            missing["longer"] += int(row["lengths"][0] != row["lengths"][1])
             continue
         winner = a["winner"]
-        ref = reference.get((pair, 0)) or reference.get((pair, 1))
-        if ref and ref["winner"] != "tie":
-            count(
-                "neither" if ref["winner"] == "neither" else "decisive",
-                winner == ref["winner"],
-            )
         if winner in row["arms"]:
             count("first", winner == row["arms"][0])
             x, y = row["lengths"]
@@ -177,8 +191,11 @@ def calibration(private, gm, judge):
         pairs=len(private) // 2,
         gm_votes=len(reference),
         judge_votes=len(observed),
+        missing_votes={k: missing[k] for k in ("gm", "primary", "reverse")},
         metrics={
-            name: dict(hits=h, total=n, rate=h / n if n else None)
+            name: dict(
+                hits=h, total=n, missing=missing[name], rate=h / n if n else None
+            )
             for name, (h, n) in metrics.items()
         },
     )

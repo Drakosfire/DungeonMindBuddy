@@ -88,7 +88,7 @@ def test_calibration_normalizes_reversal_and_missing_evidence():
     judge = [vote(private, x, "judge", "second longer") for x in (a, b)]
     metrics = calibration(private, [gm], judge)["metrics"]
     for k in ("decisive", "order", "longer"):
-        assert metrics[k] == dict(hits=1, total=1, rate=1)
+        assert metrics[k] == dict(hits=1, total=1, missing=0, rate=1)
     assert metrics["neither"]["rate"] is None
     judge[1] = vote(private, b, "judge", "first")
     assert calibration(private, [gm], judge)["metrics"]["order"]["rate"] == 0
@@ -101,3 +101,22 @@ def test_calibration_normalizes_reversal_and_missing_evidence():
     bad[1]["winner"] = "made-up"
     with pytest.raises(ValueError, match="invalid"):
         calibration(private, [gm], bad)
+
+
+def test_turn_cannot_inflate_multiple_pairs():
+    left, right = setup_pair()
+    with pytest.raises(ValueError, match="reused turn"):
+        pairs({"a": left, "b": right}, {"a": right, "b": dict(left, turn_id="new")})
+
+
+def test_missing_primary_does_not_hide_eligible_preference():
+    private, (a, b) = issue()
+    reverse = vote(private, b, "judge", "tie")
+    for choice, axis in [("first", "decisive"), ("neither", "neither")]:
+        report = calibration(private, [vote(private, a, "GM", choice)], [reverse])
+        assert report["missing_votes"] == dict(gm=0, primary=1, reverse=0)
+        assert report["metrics"][axis]["missing"] == 1
+        assert report["metrics"]["order"]["missing"] == 1
+    report = calibration(private, [vote(private, a, "GM", "tie")], [])
+    assert report["metrics"]["decisive"]["missing"] == 0
+    assert report["missing_votes"]["reverse"] == 1
