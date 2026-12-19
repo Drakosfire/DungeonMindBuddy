@@ -74,6 +74,32 @@ def _paths() -> dict[str, str]:
     return paths
 
 
+# These cascades do not include world_id in the foreign key. Check both
+# directions and treat a campaign-only parent as outside the selected World.
+_CASCADE_CONFLICT = """
+    SELECT 1 FROM ingest.document_revision_work d
+    JOIN content.work_object w ON w.work_object_id = d.source_id
+    WHERE (d.world_id = %(world)s OR w.world_id = %(world)s)
+      AND d.world_id IS DISTINCT FROM w.world_id
+    UNION ALL
+    SELECT 1 FROM ingest.document_revision_work d
+    JOIN content.work_revision r ON r.work_revision_id = d.revision_id
+    WHERE (d.world_id = %(world)s OR r.world_id = %(world)s)
+      AND d.world_id IS DISTINCT FROM r.world_id
+    UNION ALL
+    SELECT 1 FROM agent.capability_claim c
+    JOIN agent.turn t ON t.turn_id = c.turn_id
+    JOIN agent.turn origin ON origin.turn_id = c.origin_turn
+    WHERE (t.world_id = %(world)s OR origin.world_id = %(world)s)
+      AND t.world_id IS DISTINCT FROM origin.world_id
+    UNION ALL
+    SELECT 1 FROM agent.objective_transition o
+    JOIN agent.turn t ON t.turn_id = o.turn_id
+    JOIN agent.turn parent ON parent.turn_id = o.previous_question
+    WHERE (t.world_id = %(world)s OR parent.world_id = %(world)s)
+      AND t.world_id IS DISTINCT FROM parent.world_id
+"""
+
 # Hash the binary representation inside PostgreSQL. Ordering fixed-width hashes
 # makes scan order irrelevant and preserves duplicates. No row bodies leave PG.
 # A rebuild with different type OIDs can require a fresh preview.
@@ -91,12 +117,15 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding) -> str:
     media, ingestion payloads, native graph state or external files.
     """
     rows = conn.execute(
-        _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
+        "SELECT 'crossing', 1, NULL::bytea WHERE EXISTS (" + _CASCADE_CONFLICT + ") UNION ALL "
+        + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {"actor": binding.owner_subject, "world": binding.managed_world_id, "space": binding.space_id},
     ).fetchall()
     digest = sha256(b"buddy-world-content-v1\0")
     for table, size, fingerprint in sorted(rows):
+        if table == "crossing":
+            raise ApplicationStateConflictError("A cascading reference crosses World boundaries.")
         if size and fingerprint is None:
             raise ApplicationStateConflictError("World unavailable during review.")
         digest.update(table.encode("ascii") + b"\0" + size.to_bytes(8, "big"))

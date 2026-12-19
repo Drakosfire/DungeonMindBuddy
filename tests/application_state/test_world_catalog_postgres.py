@@ -1025,3 +1025,58 @@ def test_world_content_stamp_includes_historical_explorer_binding(stamp_dsn):
         conn.execute("""UPDATE application_state.native_graph_explorer_operations
                         SET updated_at='2026-12-02' WHERE managed_world_id='reviewed'""")
     assert stamp() != before
+
+
+@pytest.mark.parametrize("edge", ["source", "revision", "origin", "previous"])
+def test_world_content_stamp_blocks_cross_world_cascades(stamp_dsn, edge):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+
+    template = _catalog().records[0].native_graph_binding
+    for world in ("parent", "child", "separate"):
+        row = _world(world, binding=template.model_copy(update={"native_world_id": f"native:{world}"}))
+        service.save_world(row.model_copy(update={"access_grants": []}), expected_revision=0)
+
+    def stamp(world):
+        with locked_purge_binding(actor_subject="subject:owner", world_id=world) as (conn, binding):
+            return world_content_stamp(conn, binding)
+
+    separate = stamp("separate")
+    if edge in ("source", "revision"):
+        from tests.application_state.test_play_runtime_world_runs_postgres import _create_world_runbook
+
+        for world in ("parent", "child"):
+            _create_world_runbook(world)
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("""INSERT INTO ingest.document_revision_work
+                (world_id, source_id, revision_id, content_sha256, context_sha256, reader_version)
+                SELECT 'child', w.work_object_id, r.work_revision_id, r.content_sha256, repeat('a',64), 'test'
+                FROM content.work_object w CROSS JOIN content.work_revision r
+                WHERE w.world_id=%s AND r.world_id=%s""",
+                         ("parent", "child") if edge == "source" else ("child", "parent"))
+    else:
+        from application_state.agent_conversation import AgentConversationService
+        from tests.application_state.test_agent_conversation_postgres import _accepted_execution_turn
+
+        for world in ("parent", "child"):
+            _accepted_execution_turn(AgentConversationService(), world)
+        with psycopg.connect(stamp_dsn) as conn:
+            if edge == "origin":
+                conn.execute("""INSERT INTO agent.capability_claim
+                    (turn_id, capability, origin_turn, grant_basis, opening)
+                    SELECT c.turn_id, 'test', p.turn_id, 'historical', '{"attempt":1,"receipt":{},"execution":{}}'
+                    FROM agent.turn c CROSS JOIN agent.turn p
+                    WHERE c.world_id='child' AND p.world_id='parent' """)
+            else:
+                conn.execute("""INSERT INTO agent.objective_transition
+                    (turn_id, actor_key, outcome, capability, previous_question)
+                    SELECT turn_id,'test','cancelled','test',NULL FROM agent.turn WHERE world_id='parent'""")
+                conn.execute("""INSERT INTO agent.objective_transition
+                    (turn_id, actor_key, outcome, capability, previous_question)
+                    SELECT c.turn_id,'test','cancelled','test',p.turn_id FROM agent.turn c CROSS JOIN agent.turn p
+                    WHERE c.world_id='child' AND p.world_id='parent'""")
+
+    for world in ("parent", "child"):
+        with pytest.raises(ApplicationStateConflictError, match="crosses World boundaries"):
+            stamp(world)
+    assert stamp("separate") == separate
