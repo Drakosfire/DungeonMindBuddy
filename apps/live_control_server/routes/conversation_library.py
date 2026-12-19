@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from application_state.agent_conversation import library
+from application_state.agent_conversation.offer_lineage import BUILD_HISTORY_LIMIT, WORLD_HISTORY_LIMIT
 from application_state.errors import ApplicationStateError
 from application_state.agent_conversation.retry import AuthoringRetryRequiredError
 from apps.live_control_server.services import conversation_warmup
@@ -184,10 +185,14 @@ def active_messages(
     if timing is not None:
         timing.rows = len(page["messages"])
 
-    if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
-        rows = page["messages"][-6:]
+    if before_sequence is None and limit >= BUILD_HISTORY_LIMIT and page.get("active_conversation_id"):
+        rows = page["messages"][-BUILD_HISTORY_LIMIT:]
+        # A Build reply can be newest when reopening a shared Adventure chat.
+        # Prime its longer opening once per pointer, even after six Build turns.
         if (rows and rows[-1]["status"] == "completed"
-                and rows[-1]["provenance"]["surface_id"] == "plan"):
+                and rows[-1]["provenance"]["surface_id"] in {"plan", "build"}
+                and any(row["status"] == "completed" and row["provenance"]["surface_id"] == "plan"
+                        for row in page["messages"][-WORLD_HISTORY_LIMIT:])):
             background_tasks.add_task(
                 _warm_dialogue_snapshot, _conversation_service(request), world,
                 UUID(page["active_conversation_id"]), page["pointer_revision"], None,
@@ -207,7 +212,7 @@ def active_messages(
             )
             if timing is not None:
                 timing.warmup = "scheduled"
-    if before_sequence is None and limit >= 6:
+    if before_sequence is None and limit >= BUILD_HISTORY_LIMIT:
         conversation_warmup.schedule(background_tasks)
 
     if timing is not None:

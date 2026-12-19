@@ -474,3 +474,24 @@ The fallback persisted to about 9033/5616 ms. The second pending read began
 Keep retry and recovery demand-driven. Compare live history reads with
 context and reply times. Four versus one Jev calls and 2118/1167 ms of
 execution append work warrant separate investigation. Do not sum nested spans.
+
+### Opening mixed Build and Adventure conversations
+
+On #7667 the Build activity read started at 1205/883/863 ms. Context
+arrived at 3200/1950/1884 ms and usable prose at 6622/4694/4317 ms.
+The two sends started from an idle composer showed activity by about
+1724/1319 ms. The middle click waited for the previous Send to settle.
+All three correctly distinguished the Build schedule from the Adventure
+scene. Saved rendering was observed at 6405/5959 ms on the last two.
+
+Switching to Adventure with 42 prior turns cost 737 ms in opening validation
+and 2535 ms to context. After the first Adventure answer, a 43-turn reload
+took 104 ms in validation and 1256 ms to context. The process had only
+warmed Build before the switch. These samples do not isolate causality.
+
+On the newest authorized message page, inspect the returned World window
+for prior Adventure use even when Build is newest. Reuse the existing
+once-per-pointer warmup and exact bounded decoder for Build projection
+misses. Keep current database reads, verification and independent mutable
+copies. Skip speculative inference and extra reads for Build-only chats.
+Check first switch after release, repeated sends and stale data rejection.
