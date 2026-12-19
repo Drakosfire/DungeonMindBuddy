@@ -422,3 +422,16 @@ secondary actions open one panel beneath them. New opens the naming form and
 Load World opens the World list. Both start closed on Home. Escape returns focus
 to the trigger. At narrow widths keep the actions together below the focal
 point of the artwork and keep long lists scrollable.
+
+### Managing lists of objects
+
+Place search above the list and the selection actions next to it or directly
+below it. Start with nothing checked. A leading checkbox selects an object
+independently of opening it or expanding its children. Use native controls
+and keep their focus indicators. Allow the actions to wrap below search in
+a narrow panel. Keep Clear selection reachable while a filter hides rows.
+
+Use Select shown for loaded pages and Select all matching only for a complete
+result set. Show the selected total and the number outside the current view.
+Review every target before a permanent World deletion. Preserve existing
+conversation lifecycle rules. See the [shared selection contract](../Design/ARCHITECTURE-surface-interaction-layer.md#library-selection).
