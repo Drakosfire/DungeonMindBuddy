@@ -1290,3 +1290,20 @@ Each opened two connections. Use the worker append transaction for each
 with separate commits and live schema checks. Test lost acknowledgment
 and reopening the exact Rules scope. Compare both spans, connection counts,
 visible preparation and full reply delivery.
+
+### Share the worker session for startup binding and dialogue
+
+On #7728 all three signed-in repeats cited the correct revision. Measured
+connections fell to five per send. Opening intent took 32/19/17 ms and
+Rules open 17/13/15 with no connections opened at either step.
+Preparation cleared at 2107/1468/1222 ms, context arrived at 2842/2070/1782,
+usable at 4454/3203/3270 and saved at 5774/4221/4540. Jev 1.14.0 used
+5846 input and 708 output tokens ($0.000246 estimate), gpt-6-luna
+5983 and 646 (price unavailable).
+
+Source binding took 117/188/111 ms and opening dialogue 195/106/112.
+Connection setup accounted for 94 and 63 ms respectively on the first
+send. Use the existing World statement transaction for the binding when
+no explicit source reader is active. Check schema on the dialogue read
+connection. Preserve both fresh reads and the existing history validation.
+Compare connection counts and both spans against end-to-end delivery.

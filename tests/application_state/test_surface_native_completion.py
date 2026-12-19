@@ -538,7 +538,12 @@ def test_opening_validation_reuses_only_exact_native_inputs(application_state_ds
         first, = read(*scope, opening=True)
         assert first == completed and cache.cache_info().misses == 1
         hits = cache.cache_info().hits
-        dialogue = service.list_build_dialogue(*scope)
+        from application_state.agent_conversation.service import reuse_turn_connection
+        from application_state.storage_observation import observe_storage
+        with reuse_turn_connection(), observe_storage() as metrics:
+            dialogue = service.list_build_dialogue(*scope)
+        assert metrics["connection"].count == 1
+        assert metrics["commit"].count == 1
         assert dialogue[0]["assistant"] == completed.assistant_text
         assert cache.cache_info().hits == hits + 1
         first.completion.answer_segments.clear()
