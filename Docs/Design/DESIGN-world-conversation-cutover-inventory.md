@@ -263,6 +263,8 @@ The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConv
 
 The [Build source tests](../../tests/test_surface_native_build_ordinary.py) separate the two startup paths that the failing by-name test at 5b32ec84535 conflated. The current path records Graph authority after opening. The earlier path prepares a deferred query. In both, Jev can request evidence without the GM naming a source type. Only a selected entry supplies mechanics. A fresh catalog handle binds the request receipt, World, draft and exact mechanics revision. A verified follow-up retains its association, but a changed source epoch requires a fresh read.
 
+Optional name discovery takes the draft index and each acceptance journal lock without waiting. If either is busy, discard the scan and keep only independently verified references. A later lookup can try again. Explicit saves and revision reads retain their locking behavior. [Contention checks](../../tests/test_statblock_saved_revisions.py) hold each lock across a lookup and repeat it after release.
+
 These checks use simulated decisions and disposable PostgreSQL. Discovery of a new sheet through the shared World opening and signed-in verification remain open.
 
 ### C3 · Saved draft and variant review

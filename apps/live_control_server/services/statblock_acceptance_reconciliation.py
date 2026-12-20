@@ -110,7 +110,7 @@ def _record_path(root: Path, *, draft_id: str, operation_id: str) -> Path:
 
 
 @contextmanager
-def _draft_acceptance_lock(root: Path, draft_id: str) -> Iterator[None]:
+def _draft_acceptance_lock(root: Path, draft_id: str, *, optional_lookup: bool = False) -> Iterator[None]:
     """Draft-scoped exclusive lock for acceptance journal mutations.
 
     Lock order when both stores are needed: acquire this lock before the
@@ -124,7 +124,7 @@ def _draft_acceptance_lock(root: Path, draft_id: str) -> Iterator[None]:
         lock_path = directory / LOCK_NAME
         with lock_path.open("a+", encoding="utf-8") as lock_file:
             try:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | (fcntl.LOCK_NB if optional_lookup else 0))
             except OSError:
                 raise _storage_unavailable() from None
             try:
@@ -357,9 +357,9 @@ def get_acceptance_operation(
 
 
 def list_acceptance_operations_for_draft(
-    root: Path, *, draft_id: str
+    root: Path, *, draft_id: str, optional_lookup: bool = False
 ) -> list[AcceptanceOperationV1]:
-    with _draft_acceptance_lock(root, draft_id):
+    with _draft_acceptance_lock(root, draft_id, optional_lookup=optional_lookup):
         return _list_operations_unlocked(root, draft_id=draft_id)
 
 

@@ -69,7 +69,7 @@ def _storage_unavailable() -> ThreatDraftStoreError:
 
 
 @contextmanager
-def _store_lock(root: Path) -> Iterator[None]:
+def _store_lock(root: Path, *, optional_lookup: bool = False) -> Iterator[None]:
     """Exclusive lock covering index and draft mutation for one store root.
 
     Lock orders involving this lock:
@@ -90,7 +90,7 @@ def _store_lock(root: Path) -> Iterator[None]:
 
     try:
         try:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | (fcntl.LOCK_NB if optional_lookup else 0))
         except OSError:
             raise _storage_unavailable() from None
         try:
@@ -430,9 +430,9 @@ def find_threat_draft_for_candidate(
     return None
 
 
-def saved_mechanics_refs(root: Path, *, world_id: str) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
+def saved_mechanics_refs(root: Path, *, world_id: str, optional_lookup: bool = False) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
     """Detach only saved identities before taking any acceptance journal lock."""
-    with _store_lock(root):
+    with _store_lock(root, optional_lookup=optional_lookup):
         store_root = _resolved_store(root)
         drafts = (_read_draft_file(store_root, key) for key in _load_index(root).draft_ids)
         return tuple(
