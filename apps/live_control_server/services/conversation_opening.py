@@ -1,6 +1,7 @@
 """Offer a new objective only after resolving the admitted World question."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
@@ -96,13 +97,22 @@ def bindings():
     return (CONNECT_BINDING, PREPARE_BINDING)
 
 
+def _eligible(binding, adapter, *, continuation=False):
+    """A failed optional check withdraws only its own operation."""
+    try:
+        return (binding.allows(adapter.request, getattr(adapter, "native_principal", None))
+                and (continuation or binding.can_start is None or binding.can_start(adapter)))
+    except Exception as exc:
+        # Eligibility may inspect private state. Never include the exception message.
+        logging.getLogger(__name__).warning("World action check failed for %s (%s)",
+                                            binding.capability.key, type(exc).__name__)
+        return False
+
+
 def available(adapter):
     if getattr(adapter.request, "_admission", None) is None:
         return ()
-    principal = getattr(adapter, "native_principal", None)
-    return tuple(binding.capability.key for binding in bindings()
-                 if binding.allows(adapter.request, principal)
-                 and (binding.can_start is None or binding.can_start(adapter)))
+    return tuple(binding.capability.key for binding in bindings() if _eligible(binding, adapter))
 
 
 def pending_offer(adapter, candidates, examined_candidates):
@@ -127,8 +137,7 @@ def selected(event):
 def dispatch(adapter, event, dialogue, calls, transport):
     binding = selected(event)
     if (binding is None or getattr(adapter.request, "_admission", None) is None
-            or not binding.allows(adapter.request, adapter.native_principal)
-            or (type(event) is not binding.capability.reply_type and binding.capability.key not in available(adapter))):
+            or not _eligible(binding, adapter, continuation=type(event) is binding.capability.reply_type)):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("This operation is unavailable.",
                                     code="conversation_action_denied", status_code=403)
