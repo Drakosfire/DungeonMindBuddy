@@ -1819,12 +1819,14 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
     && path === "/api/live/world-containers" && (init?.method ?? "GET").toUpperCase() === "GET";
   const method = (init?.method ?? "GET").toUpperCase();
   const inspectionRead = method === "POST" && nativeGraphQueries.has(path);
+  // Library discovery is passive. Keep peer Home and drawer reads in one wave.
+  const pendingRead = method === "POST" && path === deletionPath && init?.body === JSON.stringify({action:"pending"});
   const shareInspection = inspectionRead && typeof init?.body === "string" && !onDispatch
     && (target.hostedGraphRequest ? hostedGraphSubject !== null : target.localGraphRequest)
     && guestBuildRequestEpoch(path, method) === null;
   if (!localCatalogRead && !hostedCatalogRead && !shareInspection && !isShareableRead(path, init)) {
     // Even an unshared inspection is passive. Keep other readers in the same wave.
-    if (["GET", "HEAD"].includes(method) || inspectionRead) {
+    if (["GET", "HEAD"].includes(method) || inspectionRead || pendingRead) {
       return authenticatedApiFetchOnce(path, init, onDispatch);
     }
     startReadWave();

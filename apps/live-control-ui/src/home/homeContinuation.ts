@@ -27,18 +27,18 @@ export function homeDestination(location: string, worldId: string): string | nul
   return `${path}?${query}`;
 }
 
-function storageKey(subject: string) {
+export function homeContinuationKey(subject: string) {
   return `buddy:home-continuation:${encodeURIComponent(subject)}`;
 }
 
 export function rememberHomeContinuation(subject: string, worldName: string, href: string) {
-  try { window.localStorage.setItem(storageKey(subject), JSON.stringify({ worldName, href })); }
+  try { window.localStorage.setItem(homeContinuationKey(subject), JSON.stringify({ worldName, href })); }
   catch { /* This browser may disable local storage. */ }
 }
 
 export function readHomeContinuation(subject: string): HomeContinuation | null {
   try {
-    const item = JSON.parse(window.localStorage.getItem(storageKey(subject)) ?? "null");
+    const item = JSON.parse(window.localStorage.getItem(homeContinuationKey(subject)) ?? "null");
     if (typeof item?.worldName !== "string" || !item.worldName.trim() || typeof item?.href !== "string") return null;
     const worldId = new URL(item.href, "https://buddy.invalid").searchParams.get("world");
     const href = worldId && homeDestination(item.href, worldId);
@@ -49,7 +49,7 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
 export function forgetHomeWorld(subject: string, removed: ReadonlySet<string>) {
   const saved = readHomeContinuation(subject);
   if (!saved || !removed.has(saved.worldId)) return;
-  try { window.localStorage.removeItem(storageKey(subject)); }
+  try { window.localStorage.removeItem(homeContinuationKey(subject)); }
   catch { /* The server has already removed the World. */ }
 }
 

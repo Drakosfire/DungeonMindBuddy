@@ -382,3 +382,18 @@ it("starts a fresh catalog read on peer removal before earlier reads settle", as
     vi.unstubAllGlobals();
   }
 });
+
+it("shares peer catalog reads across pending World deletion discovery", async () => {
+  const gate = deferred<Response>();
+  const fetch = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(gate.promise)
+    .mockResolvedValueOnce(Response.json({operations:[]}));
+  const first = api.listWorldContainers();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  await api.authenticatedApiFetch("/api/live/world-containers/deletion", {
+    method:"POST", body:JSON.stringify({action:"pending"}),
+  });
+  const second = api.listWorldContainers();
+  gate.resolve(Response.json({schema_version:"dmb_world_container_registry_v1",records:[]}));
+  await Promise.all([first,second]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
