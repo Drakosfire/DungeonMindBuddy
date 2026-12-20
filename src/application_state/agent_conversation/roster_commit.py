@@ -74,17 +74,28 @@ def _commit(conn, turn, command, subject, answer):
             or pointer.revision != command.pointer_revision):
         raise ApplicationStateConflictError("Combat preparation lost its original conversation")
     row = conn.execute(
-        """SELECT origin.opening #> '{execution,policy,action,intent,origin_work}'
+        """SELECT origin.opening #> '{execution,policy,action,intent,origin_work}',
+                  c.origin_turn, c.answer_to, c.opening->'continuation', q.pending
            FROM agent.capability_claim c
            JOIN agent.capability_claim origin ON origin.turn_id=c.origin_turn AND origin.capability=c.capability
              AND origin.actor_key=c.actor_key
            JOIN agent.turn o ON o.turn_id=origin.turn_id
+           LEFT JOIN agent.objective_transition q ON q.turn_id=c.answer_to
+             AND q.actor_key=c.actor_key AND q.capability=c.capability AND q.outcome='question'
            WHERE c.turn_id=%s AND c.capability=%s AND c.actor_key=%s
              AND o.world_id=%s AND o.conversation_id=%s AND o.surface_id='plan'""",
         (turn.turn_id, KEY, actor_key(subject), turn.world_id, turn.conversation_id),
     ).fetchone()
     if not row or not row[0]:
         raise ApplicationStateConflictError("Combat preparation has no original Adventure card")
+    if row[1] != turn.turn_id:
+        from .roster_question import PendingRoster, SheetReply
+
+        pending = PendingRoster.model_validate(row[4])
+        decision = SheetReply.model_validate(row[3])
+        if (pending.origin_turn != row[1] or pending.question_turn != row[2]
+                or pending.advance(turn.turn_id, decision) != request):
+            raise ApplicationStateConflictError("Combat preparation differs from the selected sheets")
     origin = DiscussionOriginWorkV1.model_validate(row[0])
     origin.validate_origin("plan")
     work, target = origin.work, origin.playable_target

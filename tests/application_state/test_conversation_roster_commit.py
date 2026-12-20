@@ -8,8 +8,11 @@ from psycopg.types.json import Jsonb
 
 from application_state.agent_conversation import AgentConversationService, library, repository, roster_commit
 from application_state.agent_conversation import surface_action_catalog as catalog
-from application_state.agent_conversation.conversation_objective import actor_key
-from application_state.agent_conversation.types import ConversationBaseline, TurnProvenance, TurnSubmission, world_turn_key
+from application_state.agent_conversation.conversation_objective import Transition, actor_key
+from application_state.agent_conversation.roster_question import (
+    PendingRoster, RosterGap, RosterReview, SheetChoice, SheetReply,
+)
+from application_state.agent_conversation.types import ConversationBaseline, TurnProvenance, TurnResult, TurnSubmission, world_turn_key
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from application_state.unit_of_work import unit_of_work
 
@@ -27,42 +30,85 @@ SUBJECT = "test-gm"
 def chat(selected, monkeypatch):
     # Exercise real completion and reads without enabling a user-facing offer.
     capability = replace(catalog.CONNECT, key=roster_commit.KEY, atomic=roster_commit.EFFECT,
+        pending_type=PendingRoster, reply_type=SheetReply, surfaces=("plan", "workspace"),
         verified_change=lambda turn: turn.prepared_roster.change if turn.prepared_roster else None)
     monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, capability.key: capability})
     service = AgentConversationService()
     return SimpleNamespace(service=service, conversation=new(service, WORLD), card=selected)
 
 
-def claim(chat, *, request=None, grant="instruction", origin=None):
+def claim(chat, *, request=None, grant="instruction", origin=None, pending=None):
     service = chat.service
     client = str(uuid4())
-    text = "Prepare the combat."
+    text = "Brute · saved sheet" if pending else "Prepare the combat."
+    surface = "workspace" if pending else "plan"
+    prior = pending.question_turn if pending else None
     pointer = service.get_world_pointer(WORLD)
     baseline = ConversationBaseline(expected_active_conversation_id=chat.conversation,
-                                    expected_pointer_revision=pointer.revision)
+                                    expected_pointer_revision=pointer.revision, observed_reply_id=prior,
+                                    question_answer=dict(question_turn=prior, action="select",
+                                                         key=pending.keys()[0]) if pending else None)
     admission = service.admit_conversation(WORLD, actor_key(SUBJECT), client, baseline, message=text)
     accepted = service.accept_turn(TurnSubmission(
         world_id=WORLD, conversation_id=chat.conversation, client_turn_id=client,
         idempotency_key=world_turn_key(WORLD, client), conversation_baseline=baseline,
         expected_conversation_revision=admission.conversation.revision, user_text=text,
-        provenance=TurnProvenance(world_id=WORLD, surface_resolution="resolved", surface_id="plan",
+        provenance=TurnProvenance(world_id=WORLD, surface_resolution="resolved", surface_id=surface,
             surface_instance_id="adventure", primary_work={"resolution": "absent"},
             selected_object={"resolution": "absent"}),
         submitted_intent_v1=_submitted_intent(WORLD, text, client_thread_id=client,
-            surface_id="plan", surface_instance_id="adventure")))
+            surface_id=surface, surface_instance_id="adventure")))
     service.begin_turn(WORLD, chat.conversation, accepted.turn_id, expected_revision=accepted.revision)
     # Seed the retained opening at the transfer boundary. No model or selector in this test.
     intent = {"origin_work": (origin or _origin(chat.card)).model_dump(mode="json", by_alias=True)}
     opening = {"attempt": 1, "receipt": {}, "execution": {"policy": {"action": {"intent": intent}}}}
+    if pending:
+        decision = pending.selection(question_turn=prior, turn_id=accepted.turn_id, key=str(pending.keys()[0]))
+        opening = {"attempt": 1, "receipt": {}, "execution": {}, "continuation": decision.model_dump(mode="json")}
     with unit_of_work() as conn:
         conn.execute("""INSERT INTO agent.capability_claim
-            (turn_id, capability, actor_key, origin_turn, grant_basis, opening)
-            VALUES (%s,%s,%s,%s,%s,%s)""",
-            (accepted.turn_id, roster_commit.KEY, admission.actor, accepted.turn_id, grant, Jsonb(opening)))
+            (turn_id, capability, actor_key, origin_turn, grant_basis, opening, answer_to)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            (accepted.turn_id, roster_commit.KEY, admission.actor,
+             pending.origin_turn if pending else accepted.turn_id, grant, Jsonb(opening), prior))
         turn = repository.get_turn(conn, WORLD, accepted.turn_id)
     selection = (request or chat.card.selection).model_copy(update={"operation_id": turn.turn_id})
     return dict(service=service, turn=turn, admission=admission, subject=SUBJECT,
                 request=selection, authorize=lambda: None)
+
+
+def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
+    step = claim(chat)
+    first, selection = step["turn"], step["request"]
+    row, = selection.rows
+    other = row.model_copy(update={"draft_id": uuid4(), "locator": row.locator.model_copy(
+        update={"statblock_id": "sb_other"})})
+    gap = RosterGap(row.quote, row.count, "ambiguous", (SheetChoice("Brute", row), SheetChoice("Guardian", other)))
+    review = RosterReview(first.turn_id, selection.pin, selection.expected, selection.title,
+                          selection.body_sha256, (), (gap,), True)
+    pending = PendingRoster(origin_turn=first.turn_id, question_turn=first.turn_id,
+                            revision_id=selection.body_sha256, review=review)
+    chat.service.complete_objective_turn(TurnResult(
+        world_id=WORLD, conversation_id=chat.conversation, turn_id=first.turn_id,
+        expected_revision=first.revision, assistant_text="I found two possible sheets."),
+        Transition(capability=roster_commit.KEY, actor_key=actor_key(SUBJECT),
+                   previous_question=None, outcome="question", pending=pending))
+    question = library.read_active_messages(WORLD)["messages"][0]["user_question"]
+    assert question == {**pending.card(), "surfaces": ["plan", "workspace"]}
+    assert read(chat.card).json() is None
+
+    answer = claim(chat, pending=pending)
+    changed = answer["request"].model_copy(update={"title": "Substitution"})
+    with pytest.raises(ApplicationStateConflictError, match="selected sheets"):
+        roster_commit.complete(**{**answer, "request": changed})
+    assert read(chat.card).json() is None
+    completed = roster_commit.complete(**answer)
+    assert completed.provenance.surface_id == "workspace"
+    assert completed.prepared_roster.turn_id == completed.turn_id != first.turn_id
+    assert completed.prepared_roster.scene_id == "scene:gate"
+    assert len(read(chat.card).json()["encounter"]["draft"]["entities"]) == 2
+    saved = library.read_saved_outcome(WORLD, completed.idempotency_key, expected_conversation_id=chat.conversation)
+    assert saved["previous_question"] == str(first.turn_id)
 
 
 def test_readback_after_repeat_and_manual_revision(chat):

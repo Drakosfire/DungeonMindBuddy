@@ -234,6 +234,49 @@ def test_decline_unbound_roster(monkeypatch, failure):
         exercise(monkeypatch, inputs, rows)
 
 
+def test_each_sheet_pick_retains_previous_matches_and_rotates_the_answer_key(monkeypatch):
+    from application_state.agent_conversation.roster_question import PendingRoster, SheetReply
+
+    inputs = offer()
+    inputs["body"] += "One Rat scurries below."
+    for index, name in enumerate(("Wardens", "Shades", "Rat"), 2):
+        inputs["mechanics"].append((name, uuid4(), dict(inputs["mechanics"][0][2], statblock_id=f"sb_{index}")))
+
+    async def check(*args):
+        return dict(grounding="supported", group_0="ambiguous", group_1="ambiguous", group_2="unique")
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=["creature_0", "creature_2"], quote="Two Wardens", count=2),
+        dict(creatures=["creature_1", "creature_3"], quote="A Shade", count=1),
+        dict(creatures=["creature_4"], quote="One Rat", count=1)])
+    first = review.operation_id
+    pending = PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    card = pending.card()
+    assert card["preview"] == "Two Wardens"
+    assert "sb_" not in str(card) and str(review.pin.document_id) not in str(card)
+    chosen = card["choices"][1]["key"]
+    second = uuid4()
+    reply = pending.selection(question_turn=first, turn_id=second, key=chosen)
+    next_offer = pending.advance(second, reply)
+    restored = PendingRoster.model_validate_json(next_offer.model_dump_json())
+    assert restored.review == review and restored.card()["preview"] == "A Shade"
+    third = uuid4()
+    with pytest.raises(ValueError, match="Stale"):
+        restored.advance(third, reply)
+    with pytest.raises(ValueError, match="not offered"):
+        restored.selection(question_turn=second, turn_id=third, key=chosen)
+    with pytest.raises(ValueError, match="No roster selection"):
+        restored.advance(third, SheetReply(question_turn=second, turn_id=third, change="cancel"))
+    repeated = restored.advance(third, SheetReply(question_turn=second, turn_id=third, change="unresolved"))
+    assert repeated.picks == (1,) and repeated.review == review
+    last = uuid4()
+    complete = repeated.advance(last, repeated.selection(question_turn=third, turn_id=last,
+                                                        key=repeated.card()["choices"][0]["key"]))
+    assert complete.operation_id == last and complete.pin == review.pin
+    assert [row.draft_id for row in complete.rows] == [inputs["mechanics"][i][1] for i in (2, 1, 4)]
+
+
 @pytest.mark.parametrize("case", ["plural", "checker_only", "normalized", "missing", "empty", "missing_vote"])
 def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     inputs = offer()
@@ -262,6 +305,11 @@ def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     assert [m.name for m in review.matches] == (["Shade"] if shade else [])
     gap = review.gaps[0]
     assert gap.quote == "Two Wardens" and gap.count == 2
+    if case != "plural":
+        from application_state.agent_conversation.roster_question import PendingRoster
+        with pytest.raises(ValueError):
+            PendingRoster(review=review, origin_turn=review.operation_id, question_turn=review.operation_id,
+                          revision_id=review.body_sha256)
     if case == "missing_vote":
         assert gap.reason == "missing" and not gap.choices
         for index in (0, 1):
