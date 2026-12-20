@@ -848,8 +848,14 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
 
     from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        with pytest.raises(psycopg.errors.CheckViolation, match="provider cleanup"):
-            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        for actor, proof, files in [("other", receipt, manifest), ("owner", {}, manifest),
+                                    ("owner", receipt, dict(manifest, files=[]))]:
+            with pytest.raises(psycopg.errors.CheckViolation, match="exact statblock file manifest"):
+                conn.execute("SELECT workspace.ack_world_statblock_files(%s,%s,%s,%s,%s)",
+                             (operation, actor, world, Jsonb(proof), Jsonb(files)))
+            assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE files_removed").fetchone() == (0,)
+            with pytest.raises(psycopg.errors.CheckViolation, match="provider cleanup"):
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
     unlink = type(draft_path).unlink
 
     def interrupt(path, *a, **kw):
