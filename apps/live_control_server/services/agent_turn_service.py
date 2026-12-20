@@ -6585,12 +6585,10 @@ def _completed_turn_replay(
         execution_owner = projection.turn if projection.kind == "approved" else projection
     execution = getattr(execution_owner, "graph_context_execution", None)
     if request.world_question and execution is not None:
-        from application_state.agent_conversation.world_statblock_selection import WorldSheetRead
+        from application_state.agent_conversation.world_statblock_selection import references as sheet_references
         from apps.live_control_server.models.agent_turn import SavedStatblockAnswerReference
         response.answer.saved_statblocks = tuple(
-            SavedStatblockAnswerReference(name=e.sheet.name, world_id=e.sheet.world_id,
-                draft_id=e.sheet.draft_id, revision_id=e.sheet.locator.revision_id)
-            for e in execution.events if type(e) is WorldSheetRead and e.definition is not None
+            SavedStatblockAnswerReference(**entry) for entry in sheet_references(execution)
         )
     elif request.surface.surface_id == "build" and execution is not None:
         from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1

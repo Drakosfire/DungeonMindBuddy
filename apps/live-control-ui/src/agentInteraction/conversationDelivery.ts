@@ -2,7 +2,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
@@ -103,6 +103,8 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   }
   return {
     ...retryDetails,
+    ...(saved.status === "completed" && validSavedStatblocks(saved.saved_statblocks,world)
+      && {saved_statblocks:saved.saved_statblocks}),
     ...(saved.status === "completed" && saved.citation_preview != null && {
       citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
     }),

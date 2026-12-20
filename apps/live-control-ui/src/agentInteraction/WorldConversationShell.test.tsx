@@ -76,7 +76,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
@@ -130,7 +130,10 @@ beforeEach(()=>{
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
-    if (effect==="graph") {
+    if (effect==="sheet" || effect==="foreign-sheet") {
+      Object.assign(row,{saved_statblocks:[{name:"Ironhide Brute",draft_id:choiceKey,revision_id:"rev_317",
+        world_id:effect==="sheet"?scope.world:"other"}]});
+    } else if (effect==="graph") {
       Object.assign(row.provenance,{direct_graph_write:true,graph_write_root_turn_id:turn_id});
       Object.assign(row,{graph_write_receipt:{node_id:"person",assertion_id:"fact",
         change:{before:null,after:"Elira watches the tower."}}});
@@ -273,6 +276,28 @@ it("keeps the composer available when the reviewed variant is ambiguous",async()
   view.rerender(shell("play"));
   send("What might it want?");
   await screen.findByText("Reply 2");
+});
+
+it.each([false,true])("shows the selected sheet before history refresh (lost terminal %s)",async lost=>{
+  effect="sheet";
+  loseTerminal=lost;
+  const view=render(placed("fourth"));
+  send("How strong is the Ironhide Brute?");
+  await screen.findByText("Reply saved.");
+  const link=await screen.findByRole("link",{name:"Open Ironhide Brute statblock"});
+  expect(link).toHaveAttribute("href","/statblock?world=world&draft="+choiceKey+"&revision=rev_317");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+  view.rerender(shell("plan"));
+  expect(screen.getAllByRole("link",{name:"Open Ironhide Brute statblock"})).toHaveLength(1);
+});
+
+it("keeps the verified answer without a foreign sheet link",async()=>{
+  effect="foreign-sheet";
+  render(shell("play"));
+  send("What is it?");
+  await screen.findByText("Reply saved.");
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  expect(screen.queryByRole("link",{name:"Open Ironhide Brute statblock"})).toBeNull();
 });
 
 it.each(placements)("reopens only the saved statblock revision and requested passage from %s",async place=>{

@@ -278,6 +278,9 @@ The [World inventory](../../apps/live_control_server/services/world_conversation
 | Adventure before showing the read result to Jev | 5 | 6,470 | 831 | 1,570 / 0 | 3,154 ms | 1 |
 | Adventure with the read result | 4 | 5,330 | 792 | 1,401 / 0 | 2,884 ms | 0 |
 | Home with World selected, no document | 4 | 5,073 | 750 | 3 / 1,398 | 2,583 ms | 0 |
+| Home after adding the exact link to delivery and recovery | 4 | 5,073 | 725 | 3 / 1,398 | 3,545 ms | 0 |
+
+The last run checked the rendered link before reload and verified the same World, draft and revision after reload. The [host controls](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise normal delivery and an interrupted stream with saved-turn lookup. A foreign link is dropped while the answer remains visible.
 
 Jev cache splits and cost were unavailable. Each run also searched the corpus. This sample cannot establish a general speedup. Bare Home under local operator showed no composer before World selection. No model call or write occurred there. Signed-in evidence, reviewed PDF detail for newly discovered World sheets and live qualification remain open.
 

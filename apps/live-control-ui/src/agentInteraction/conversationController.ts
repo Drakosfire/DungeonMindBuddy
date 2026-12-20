@@ -40,6 +40,7 @@ export type SavedReply = Readonly<{
   saved_passage?: import("../api/types").SavedPassageLink;
   retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
   retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
+  saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;

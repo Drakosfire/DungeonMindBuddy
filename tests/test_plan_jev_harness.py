@@ -1279,6 +1279,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if sheet:
         assert result["answer"]["saved_statblocks"] == replay["answer"]["saved_statblocks"]
         assert len(result["answer"]["saved_statblocks"]) == int(evidence == "sheet")
+        assert saved.get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
+        assert result["saved_turn"].get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
     assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)

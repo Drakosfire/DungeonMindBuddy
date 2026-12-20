@@ -82,6 +82,14 @@ def require_selection(execution, event):
             raise ValueError("Sheet content differs from the selected revision")
 
 
+def references(execution):
+    return [
+        dict(name=e.sheet.name, world_id=e.sheet.world_id,
+             draft_id=str(e.sheet.draft_id), revision_id=e.sheet.locator.revision_id)
+        for e in execution.events if type(e) is WorldSheetRead and e.definition is not None
+    ]
+
+
 def writer_records(execution):
     from .build_saved_statblock import MECHANICS_FIELDS
 
