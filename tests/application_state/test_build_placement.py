@@ -81,6 +81,63 @@ def test_selection_cannot_broaden_to_page_extent(captured_page):
             placement.resolve(dict(target=key))
 
 
+@pytest.mark.parametrize("target", ["page_body", "page_end", "paragraph", "caret"])
+def test_world_reservation_retains_only_chosen_location(captured_page, target):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.build_reservation import BuildReservation, argument_digest
+    from application_state.agent_conversation.native_execution import NativeWorldActionV1
+
+    client = uuid4()
+    editor = capture(captured_page)
+    basis = editor.basis
+    editor.idempotency_key = t.world_turn_key(basis.world_id, str(client))
+    intent = t.WorldQuestionIntentV1(world_id=basis.world_id, surface_id="build", surface_instance_id="open-page",
+        client_work_state="none", message="Propose this change.", client_thread_id="conversation",
+        origin_work=dict(work=dict(kind="build", object_id=basis.document_id, expected_revision=basis.registry_revision,
+                                   expected_content_sha256=basis.content_sha256)),
+        graph_request=dict(mode="world", world_id=basis.world_id, focus=dict(kind="none")))
+    opening = event(BUILD_EDIT_WITH_SOURCE)
+    execution = SimpleNamespace(policy=SimpleNamespace(action=NativeWorldActionV1(intent=intent)), events=(opening,))
+    location = BuildPlacement(opening, editor, question=intent.message, title="Shores", dialogue=())
+    votes = {q.name:"exclude" for q in location.request.questions}
+    votes.update(target=target, relation="unresolved", scope="unscoped")
+    if target == "paragraph":
+        votes.update(relation="before", scope="named", scope1="include", text0="include")
+    proof = BuildReservation(turn_id=uuid4(), client_turn_id=client, attempt=1, title="Shores", dialogue=(),
+        opening_id=opening.event_id, editor=editor, answers=votes, arguments_sha256=argument_digest(location, editor, votes),
+        baseline=dict(expected_active_conversation_id=editor.conversation_id, expected_pointer_revision=1))
+    saved = BuildReservation.model_validate_json(proof.model_dump_json())
+    identity = dict(turn_id=proof.turn_id, attempt=1, idempotency_key=editor.idempotency_key,
+                    conversation_id=editor.conversation_id)
+    work = saved.writer_work(execution, dialogue=(), **identity)
+    reservation = saved.reservation(execution)
+    assert reservation.origin.arguments_sha256 == proof.arguments_sha256
+    assert reservation.page_body_offer == (editor.page_body_offer if target == "page_body" else None)
+    assert reservation.page_end_offer == (editor.page_end_offer if target == "page_end" else None)
+    if target == "paragraph":
+        assert reservation.prose_target == location.catalog.target("passage2", "insert_before")
+        assert work == dict(target="insert_before", passage="The moon is 🌘.", headings=["East"])
+    else:
+        assert work["target"] == target
+        assert not hasattr(reservation, "prose_target")
+    with pytest.raises(ValueError, match="dialogue"):
+        saved.writer_work(execution, dialogue=[dict(role="user", content="new"),
+            dict(role="assistant", content="unrelated")], **identity)
+    if target == "caret":
+        assert work["preceding_text"] == "" and work["following_text"].startswith("West")
+        # At the second occurrence, immediately after the moon glyph (two UTF-16 units).
+        new_basis = basis.model_copy(update=dict(caret=location.catalog.passages[1].after - 2))
+        moved = editor.model_copy(update=dict(basis=new_basis))
+        other = saved.model_copy(update=dict(editor=moved, arguments_sha256=argument_digest(location, moved, votes)))
+        nearby = other.writer_work(execution, dialogue=(), **identity)
+        assert nearby["preceding_text"].endswith("East\n\nThe moon is 🌘") and nearby["following_text"] == "."
+        assert "page" not in nearby
+    changed = dict(votes, target="page_end" if target != "page_end" else "caret")
+    with pytest.raises(ValueError, match="exact original target"):
+        saved.model_copy(update=dict(answers=changed)).reservation(execution)
+
+
 def test_only_offered_targets_and_original_choice(captured_page):
     editor = capture(captured_page, catalog=False)
     placement = offer(editor)

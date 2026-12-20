@@ -101,26 +101,13 @@ class AdventureReservation(Frozen):
 
 
 def _insertion_context(target):
-    """Project nearby prose, counting UTF-16 text units and ProseMirror node edges."""
     from .plan_authoring import strict_json
-    from .plan_slot_layout import prose_editor_node_size
-
-    def text(node):
-        if node["type"] == "text":
-            return node["text"]
-        if node["type"] in {"hardBreak", "horizontalRule", "mediaImage"}:
-            return "\n"
-        return "\n" + "".join(text(child) for child in node.get("content", [])) + "\n"
+    from .plan_slot_layout import insertion_context, prose_editor_node_size
 
     nodes = strict_json(target.editor_json).get("content", [])
     position = (sum(prose_editor_node_size(node) for node in nodes[:target.root_boundary])
                 if target.target_kind == "insert_at_boundary" else target.from_)
-    prose = "".join(text(node) for node in nodes).encode("utf-16-le")
-    split = 2 * position
-    if split > len(prose):
-        raise ValueError("Insertion lies outside the captured Adventure")
-    return dict(preceding_text=prose[:split].decode("utf-16-le").strip()[-360:],
-                following_text=prose[split:].decode("utf-16-le").strip()[:360])
+    return insertion_context(nodes, position)
 
 
 def _fragment_work(editor, target):

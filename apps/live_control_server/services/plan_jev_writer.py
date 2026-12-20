@@ -280,6 +280,10 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
+            if placement := proof.get("build_suggestion"):
+                from application_state.agent_conversation.build_reservation import BuildWriterBinding
+                work_commitment["build_suggestion"] = BuildWriterBinding(
+                    placement=placement, payload_utf8_bytes=prepared.body_size)
         if composed_build_work is not None or (
                 type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view)):
             turn=adapter.fence.turn
@@ -318,6 +322,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **anchored_access,
+        **({"build_suggestion_access": adapter.authorize_saved_context} if event.build_suggestion else {}),
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
             if rules.authoring is not None else {}))
     adapter.turn = _require_fresh_execution_append((turn, fresh))
@@ -991,6 +996,8 @@ class PlanJevWriter:
         authority = ({'authorize_current_access': adapter.pending_build_access, 'resume_unstarted': True} if pending
                      else {'anchored_reference_access': adapter.build_intent_access}
                      if anchored_reference_terminal(execution) is not None else {})
+        if getattr(event, "build_suggestion", None) is not None:
+            authority["build_suggestion_access"] = adapter.authorize_saved_context
         if getattr(event, "adventure", None) is not None:
             action, target = self.rules.authoring
             authority["authoring_reservation"] = {"action_id": action.action_id, "capture": target}

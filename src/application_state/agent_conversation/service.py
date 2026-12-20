@@ -2754,6 +2754,7 @@ class AgentConversationService:
         prepared_decision_json=None,
         graph_reference_decision=None,
         native_writer_proof=None,
+        build_suggestion_access=None,
         anchored_reference_access=None,
         opening_authorization=None,
         _connection=None,
@@ -2926,6 +2927,8 @@ class AgentConversationService:
                         not callable(anchored_reference_access)
                         or anchored_reference_access(conn, turn, None) is not True):
                     raise ApplicationStateConflictError('Current World access does not authorize this anchored reply')
+                if event.build_suggestion is not None:
+                    event.build_suggestion.placement.require_turn(conn, turn, build_suggestion_access)
                 if (not isinstance(native_writer_proof,dict) or set(native_writer_proof) !=
                         {'prepared_request_json','work_proof','expected_rules_revision'}):
                     raise ApplicationStateValidationError("Native writer requires its exact producing-input proof")
@@ -3563,7 +3566,7 @@ class AgentConversationService:
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
             prepared_request_json, work_proof, authoring_reservation=None,
-            anchored_reference_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
+            anchored_reference_access=None, build_suggestion_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
         """Return the shared writer and its Rules input after atomic admission commits."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
@@ -3571,6 +3574,7 @@ class AgentConversationService:
         arguments = dict(expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=authorization, duplicate_key='provider_attempt_id',
             plan_authoring_reservation=authoring_reservation, anchored_reference_access=anchored_reference_access,
+            build_suggestion_access=build_suggestion_access,
             native_writer_proof=dict(prepared_request_json=prepared_request_json,work_proof=work_proof,
                 expected_rules_revision=expected_rules_revision))
         from .native_execution import NativeBuildWriterAuthorizedV2

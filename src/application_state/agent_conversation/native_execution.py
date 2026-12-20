@@ -32,6 +32,7 @@ from .native_statement_input import Strict
 from .native_corpus import prior_conversation_work
 from .plan_authoring import PlanAuthoringComposedSnapshotV1, PlanAuthoringOpeningCapture
 from .adventure_reservation import AdventureReservation
+from .build_reservation import BuildWriterBinding
 from .plan_composed_targeting import ComposedColumn, ComposedPlanNominationV1, ComposedPlanPlacementCatalogV1
 from .plan_placement import PlanPlacementCatalog
 
@@ -381,6 +382,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    build_suggestion: BuildWriterBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     adventure: AdventureReservation | None = Field(default=None, exclude_if=lambda value: value is None)
     discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -400,6 +402,9 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
 
     @model_validator(mode="after")
     def exact_read_ids(self):
+        if self.build_suggestion and (type(self) is not NativeWriterAuthorizedV1 or self.adventure is not None
+                or self.discussion_saved is not None or self.discussion_draft is not None):
+            raise ValueError("A Build suggestion has one World writer and placement")
         if isinstance(self.discussion_draft, t.WorkingText) and self.discussion_draft.requested_change:
             raise ValueError("A discussion read cannot request an edit")
         if self.native_read_event_ids != tuple(sorted(set(self.native_read_event_ids), key=str)):
@@ -915,7 +920,8 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 t.RelatedPagesSelection, t.RelatedPageRead) and any(
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
-        if type(event) in NATIVE_WRITER_TYPES and (event.discussion_draft is not None or event.discussion_saved is not None):
+        if type(event) in NATIVE_WRITER_TYPES and (
+                event.discussion_draft is not None or event.discussion_saved is not None or event.build_suggestion):
             raise ValueError("Build writer cannot carry a World discussion draft")
         if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
             from .revision_output import producing_writer
@@ -1256,6 +1262,8 @@ class SurfaceNativeExecutionV1(Strict):
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
                     prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    if event.build_suggestion is not None:
+                        event.build_suggestion.placement.resolve(prefix)
                     if event.adventure is not None:
                         from application_state.errors import ApplicationStateValidationError
                         try:
@@ -1625,6 +1633,9 @@ def _join_request_identity(receipt, execution, envelope):
         raise ValueError('Reviewed native action belongs to a different conversation')
     if type(action) is NativeWorldActionV1:
         for event in execution.events:
+            if type(event) is NativeWriterAuthorizedV1 and event.build_suggestion:
+                event.build_suggestion.placement.require_identity(turn_id=envelope.turn_id, attempt=envelope.attempt,
+                    conversation_id=envelope.conversation_id, idempotency_key=envelope.idempotency_key)
             if type(event) is NativeWriterAuthorizedV1 and event.adventure:
                 proof = event.adventure
                 editor = proof.editor.capture

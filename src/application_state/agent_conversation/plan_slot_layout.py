@@ -139,6 +139,23 @@ def prose_editor_node_size(node: dict) -> int:
     return 2 + sum(prose_editor_node_size(child) for child in node.get("content", []))
 
 
+def insertion_context(nodes, position):
+    """Project nearby prose at an admitted ProseMirror position using UTF-16 text units."""
+    def text(node):
+        if node["type"] == "text":
+            return node["text"]
+        if node["type"] in {"hardBreak", "horizontalRule", "mediaImage"}:
+            return "\n"
+        return "\n" + "".join(text(child) for child in node.get("content", [])) + "\n"
+
+    prose = "".join(text(node) for node in nodes).encode("utf-16-le")
+    split = 2 * position
+    if split > len(prose):
+        raise ValueError("Insertion lies outside the captured editor")
+    return dict(preceding_text=prose[:split].decode("utf-16-le").strip()[-360:],
+                following_text=prose[split:].decode("utf-16-le").strip()[:360])
+
+
 def slot_paragraph_boundary(editor: dict, position: int) -> tuple[tuple[int, ...], Literal["before", "after"]] | None:
     """Find the block boundary at an exact ProseMirror caret position."""
     parent = editor
