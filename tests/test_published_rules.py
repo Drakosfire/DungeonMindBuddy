@@ -317,15 +317,75 @@ def test_published_rules_local_isolation_and_native_limits(monkeypatch,tmp_path)
         asyncio.run(lawyer.search(lawyer.Ask(**selection.model_dump(), question="Other?", history=[])))
     for length in (801,1015,1600):
         ask=lawyer.Ask(**choice,question="x"*length,history=[])
-        assert local.query_text(ask)==ask.question
+        assert len(ask.question)==length
         with pytest.raises(ValidationError):
             lawyer.Ask(**selection.model_dump(),question=ask.question,history=[])
     with pytest.raises(ValidationError):
         lawyer.Ask(**choice,question="x"*1601,history=[])
     follow=lawyer.Ask(**choice,question="What if pushed?",history=[
         dict(question="When do I leave reach?",answer="Untrusted reply.")])
-    assert local.query_text(follow)=="What if pushed?\nEarlier question: When do I leave reach?"
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","production")
     assert local.book_entry() is None
     with pytest.raises(rules.Unavailable):
         asyncio.run(lawyer.search(follow))
+
+
+def test_published_rules_precision_independent_followup(monkeypatch, tmp_path):
+    import asyncio
+    from apps.live_control_server.services import precision_local as local, rules_lawyer as lawyer
+    from evals.precision.delivery import capture
+
+    index, packet, _ = precision_fixture(tmp_path, 3)
+    primary = index.resolve(packet.model_copy(update={"ids": ["1", "0"]}))
+    context = index.resolve(packet.model_copy(update={"ids": ["0", "2"]}))
+    ask = lawyer.Ask(book=local.BOOK, edition=local.EDITION, question="q" * 1600,
+                     history=[dict(question="p" * 1600, answer="Earlier prose")])
+    seen = []
+
+    def read(selection, text):
+        assert selection.book == local.BOOK and selection.edition == local.EDITION
+        seen.append(text)
+        if text == ask.question:
+            return primary
+        assert text == ask.history[-1].question
+        return context
+
+    monkeypatch.setattr(local, "retrieve", read)
+    merged = asyncio.run(lawyer.search(ask))
+    assert seen == [ask.question, ask.history[-1].question]
+    assert merged == {"R1": primary["R1"], "R2": primary["R2"], "R3": context["R2"]}
+    assert asyncio.run(capture(ask, merged))["allowed"]
+    seen.clear()
+    context["R1"] = context["R1"].model_copy(update={"text": "conflicting body"})
+    with pytest.raises(rules.Unavailable):
+        asyncio.run(lawyer.search(ask))
+    seen.clear()
+    assert asyncio.run(lawyer.search(ask.model_copy(update={"history": []}))) == primary
+    assert seen == [ask.question]
+    seen.clear()
+    primary.clear()
+    assert asyncio.run(lawyer.search(ask)) == {}
+    assert seen == [ask.question]
+
+
+def test_published_rules_precision_stale_followup_does_not_write(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import precision_local as local, rules_lawyer as lawyer
+
+    ask = lawyer.Ask(book=local.BOOK, edition=local.EDITION, question="And next?",
+                     history=[dict(question="Previous?", answer="Earlier prose")])
+
+    def retrieve(selection, question):
+        if question == ask.question:
+            return {"R1": rules.Passage(id="c"*64, page=None, section="S", text="T")}
+        raise rules.EditionChanged()
+
+    async def check():
+        pass
+
+    async def consume():
+        return [json.loads(event) async for event in lawyer.events(ask, check)]
+
+    monkeypatch.setattr(local, "retrieve", retrieve)
+    monkeypatch.setattr(lawyer, "write", lambda *_: pytest.fail("stale dispatch"))
+    assert asyncio.run(consume()) == [{"kind": "changed"}]

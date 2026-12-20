@@ -89,13 +89,15 @@ def book_entry():
     )
 
 
-def query_text(ask):
-    # A single retrieval. Preserve all of the new question. Previous questions
-    # are context only and cannot introduce evidence from a different book.
-    if not ask.history:
-        return ask.question
-    marker = "\nEarlier question: "
-    room = MAX_QUESTION - len(ask.question) - len(marker)
-    if room < 1:
-        return ask.question
-    return ask.question + marker + ask.history[-1].question[:room]
+def search(ask):
+    # Both lookups revalidate the same immutable edition. Never let prior
+    # answers change current retrieval or stand in for an empty result.
+    primary = retrieve(ask, ask.question)
+    if not primary or not ask.history or ask.history[-1].question == ask.question:
+        return primary
+    earlier = retrieve(ask, ask.history[-1].question)
+    unique = {p.id: p for p in primary.values()}
+    for passage in earlier.values():
+        if unique.setdefault(passage.id, passage) != passage:
+            raise Unavailable()
+    return {f"R{i}": p for i, p in enumerate(unique.values(), 1)}
