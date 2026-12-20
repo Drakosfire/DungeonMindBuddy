@@ -366,12 +366,19 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
         raise ValueError("Intent state requires its active surface")
+    question = ("Identify the user’s intent now. Use dialogue to resolve omitted references. "
+                "Choose one action family. Target binding and execution are downstream.")
+    if surface == "world" and "completed_exchanges" in state:
+        question = (
+            "Choose the work requested by user_utterance. Earlier exchanges supply context and resolve references. "
+            "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
+            "Use records for actual events. Choose editing or editable drafts only when requested now."
+        )
     return DecisionRequest(
         provider=PROVIDER, model=MODEL, state=state,
         questions=(ChoiceDecisionQuestion(
             name="requested_work", options=tuple(menu), option_descriptions=menu,
-            question=("Identify the user’s intent now. Use dialogue to resolve omitted references. "
-                      "Choose one action family. Target binding and execution are downstream."),
+            question=question,
         ),), max_transport_retries=0,
     )
 

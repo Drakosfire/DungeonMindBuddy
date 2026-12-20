@@ -807,6 +807,50 @@ def test_world_source_demand_preserves_the_original_wire_and_offers(surface):
             c.validate_wire_body(other, wire)
 
 
+@pytest.mark.parametrize("origin", [None, "build", "plan", "play"])
+@pytest.mark.parametrize("version", ["v2", "v3"])
+def test_world_followup_separates_current_work_from_prior_requests(origin, version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    history = [{"role": role, "content": f"{i} {role} " + "x"*1210}
+               for i in range(4) for role in ("user", "assistant")]
+    history[-2]["content"] = "Propose adding that line at the end of this page for review."
+    history[-1]["content"] = "The copper lamp burns at the end of the pier."
+    dialogue = [*history, {"role":"user", "content":"Unanswered request"}]
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What would a player notice next?", dialogue=dialogue, candidates=(),
+        source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version=version,
+        saved_origin=origin, draft_origin=origin, suggestion_origin=origin if
+        origin == "plan" or (origin == "build" and version == "v3") else None)
+    prior = c.NativeRetrievalDecisionInputV2(**args)
+    current = c.NativeRetrievalDecisionInputV2(**args, history_format="completed_pairs")
+    assert "history_format" not in prior.model_dump() and current.digest != prior.digest
+    for patch in (dict(dialogue=()), dict(world_opening_version=None), dict(history_format="unknown")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | dict(history_format="completed_pairs") | patch))
+    old, new = map(prepare_decision, (prior, current))
+    assert old.state["prior_dialogue"] == [dict(row, content=row["content"][:1200]) for row in history[-6:]]
+    assert new.state == {"surface":"world", "user_utterance":current.question, "completed_exchanges":[
+        {"earlier_request":history[i]["content"][:1200], "earlier_reply":history[i+1]["content"][:1200]}
+        for i in (2, 4, 6)]}
+    first, = old.questions
+    second, = new.questions
+    assert first.name == second.name == "requested_work" and first.options == second.options
+    assert first.option_descriptions == second.option_descriptions
+    assert first.question != second.question and "user_utterance" in second.question
+    for parent, request, other in ((prior, old, current), (current, new, prior)):
+        assert c.parse_native_retrieval_input(parent.model_dump(mode="json", by_alias=True),
+                                              surface_id="world") == parent
+        choice, = request.questions
+        wire = json.dumps({"model": c.MODEL, "state": request.state, "questions": {
+            choice.name: {"type": "choice", "instructions": choice.question,
+                          "criteria": dict(choice.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
+
+
 @pytest.mark.parametrize("action", [False, True])
 def test_world_opening_independent_of_optional_capabilities(action):
     from application_state.agent_conversation import jev_retrieval_contract as c
