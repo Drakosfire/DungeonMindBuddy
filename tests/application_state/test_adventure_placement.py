@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 from application_state.agent_conversation.adventure_placement import AdventureCapture, Placement
+from application_state.agent_conversation.adventure_reservation import _fragment_work
 from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
 from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2, PlanPlacementOptionV2
 from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, ADVENTURE_EDIT_WITH_SOURCE
@@ -52,6 +53,10 @@ def test_plain_placement_preserves_all_occurrences(duplicate):
         assert (resolution, target) == ("ambiguous", None)
     else:
         assert resolution == "unique" and target.root_boundary == 1
+        work = _fragment_work(placement.editor, target)
+        assert work["current_page_draft"] == {"markdown": capture.draft_markdown}
+        assert work["focused_edit_target"]["kind"] == "insert_at_boundary"
+        assert work["focused_edit_target"]["location"] == dict(preceding_text="Alpha.", following_text="Beta.")
         assert target.sha256 == catalog.resolve(capture, "place1").sha256
     assert placement.resolve(answers | {"passage_0":"exclude"}) == ("missing", None)
     for change in ({"requested_work":"write_current_page"}, {"passage_0":"unknown"},
@@ -84,6 +89,34 @@ def test_placement_never_interprets_gm_wording_on_the_host(monkeypatch):
         assert placement.resolve(answers | {"paragraph_scope":"unscoped"})[0] == "unique"
 
 
+def test_writer_distinguishes_carets_on_the_same_page_without_editor_coordinates():
+    from application_state.agent_conversation.plan_authoring import text_digest
+    import json
+
+    capture, _ = captured_catalog()
+    def work_at(position):
+        selection = json.dumps(dict(type="text", anchor=position, head=position), separators=(",", ":"))
+        editor = capture.editor_json.replace("Alpha.", "🌿here")
+        target = capture.model_copy(update=dict(from_=position, to=position, editor_json=editor,
+            editor_sha256=text_digest(editor), selection_json=selection, selection_sha256=text_digest(selection),
+            draft_markdown="🌿here\n\nBeta.", draft_sha256=text_digest("🌿here\n\nBeta.")))
+        target = type(target).model_validate_json(target.model_dump_json(by_alias=True))
+        placement = offer(target, complete_paragraph_only_catalog(target), "Continue from here.")
+        answers = {q.name:"exclude" for q in placement.request.questions}
+        answers.update(placement_relation="captured", paragraph_scope="not_applicable",
+                       scope_qualifier="none", anchor_0="include")
+        _, resolved = placement.resolve(answers)
+        return _fragment_work(placement.editor, resolved)
+
+    first, second = work_at(3), work_at(11)
+    assert first["current_page_draft"] == second["current_page_draft"]
+    assert first["focused_edit_target"]["location"] == dict(preceding_text="🌿", following_text="here\n\nBeta.")
+    assert second["focused_edit_target"]["location"] == dict(preceding_text="🌿here\n\nBe", following_text="ta.")
+    for work in (first, second):
+        assert set(work["focused_edit_target"]) == {"kind", "instruction", "location"}
+        assert "selection_json" not in str(work) and "editor_json" not in str(work)
+
+
 def test_open_placement_can_use_the_caret_only_when_nominated():
     capture, _ = captured_catalog()
     placement = offer(capture, complete_paragraph_only_catalog(capture), "Add that here.")
@@ -108,6 +141,10 @@ def test_replacement_cannot_broaden_a_focus(kind):
     assert placement.request.state["focus"]["text"] == ("Alpha." if kind == "selection" else "The lantern breaks.")
     assert capture.draft_markdown not in placement.request.model_dump_json()
     assert placement.resolve({"target":"focused"}) == ("unique", capture)
+    work = _fragment_work(placement.editor, capture)
+    assert "current_page_draft" not in work
+    assert work["focused_edit_target"]["playable_body" if kind == "card" else "selected_text"] == (
+        placement.request.state["focus"]["text"])
     assert placement.resolve({"target":"unresolved"}) == ("unresolved", None)
     with pytest.raises(ValueError):
         placement.resolve({"target":"end_page"})
@@ -125,6 +162,9 @@ def test_composed_placement_requires_a_unique_paragraph_or_selected_slot():
     resolution, target = placement.resolve(answers | {"scope":"qualified", "location1":"include"})
     assert resolution == "unique" and target.slot_address.slot_id == "right"
     assert target.slot_address.relation == "before"
+    work = _fragment_work(placement.editor, target)
+    assert "right-block" not in str(work) and "editor_json" not in str(work)
+    assert work["focused_edit_target"]["existing_paragraph_text"] == placement.catalog.paragraph_for(target.slot_address).text
     assert placement.resolve(answers | {"scope":"selected_paragraph"}) == ("unique", target)
     with pytest.raises(ValueError):
         placement.resolve(answers | {"confirmed_work":"write_current_page"})

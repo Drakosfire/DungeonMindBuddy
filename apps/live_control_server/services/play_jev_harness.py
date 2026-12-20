@@ -37,6 +37,23 @@ class _Discussion(GovernedConversationRuntime):
             if driver is None:
                 from .plan_source_turn import native_writer_work_proof
                 proof = native_writer_work_proof(adapter, dialogue)
+                last = adapter.fence.turn.graph_context_execution.events[-1]
+                if getattr(last, "adventure", None) is not None:
+                    from application_state.errors import ApplicationStateConflictError
+                    turn = adapter.fence.turn
+                    _, target = last.adventure.resolve(turn.graph_context_execution)
+
+                    def access(conn, current):
+                        check = getattr(adapter, "authorize_saved_context", None)
+                        return callable(check) and check(current.world_id) is None
+
+                    action, fresh = adapter.service.reserve_plan_authoring_action(
+                        capture=target, turn_id=turn.turn_id, expected_revision=turn.revision,
+                        adventure=last.adventure, authorize_current_access=access)
+                    if fresh:
+                        raise ApplicationStateConflictError("An unstarted writer requires its original reservation")
+                    rules.authoring = (action, target)
+                    proof["adventure"] = last.adventure
             writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 

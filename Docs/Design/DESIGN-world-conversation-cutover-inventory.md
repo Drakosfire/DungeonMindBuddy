@@ -225,7 +225,13 @@ A suggestion uses the conversation writer and later placement checks. It grants 
 
 The [reservation proof](../../src/application_state/agent_conversation/adventure_reservation.py) joins the first World decision, exact returned editor and placement judgments to the submission. Check the stored conversation baseline even when the first Send created the thread. Lock the same action, pointer, conversation, turn and content revision used for reviewed Plan suggestions. Recheck access in the transaction. No second user message or Plan primary work is created. A matching repeat reuses the pending action. A reserved action and its producer must finish together.
 
-The [World turn check](../../tests/test_plan_jev_harness.py) supplies a controlled opening, exercises reservation in disposable PostgreSQL and rolls back the positive control before completing the ordinary reply. The menu, writer and review handoff are still inactive. This check proves neither a delivered proposal nor a Save.
+The [World turn check](../../tests/test_plan_jev_harness.py) supplies a controlled opening and placement. The actual shared writer, working against controlled provider responses and disposable PostgreSQL, now produces one reviewable suggestion. The normal menu and visible review handoff are still inactive.
+
+### C3 · Deliver one Adventure fragment and its review record
+
+The [writer](../../apps/live_control_server/services/plan_jev_writer.py) accepts the same verified target as the [action owner](../../src/application_state/agent_conversation/plan_authoring.py). Send just the selected words or card body for replacement. For insertion, include the working prose with up to 360 nearby characters on each side, or the nominated layout paragraph with its column and relation. Editor JSON, action coordinates and submission identifiers stay with the host. Keep a host limitation in conversation and out of the proposed copy. Indicate readiness and withhold proposed text until validation. Commit the response and the review record together. Only explicit Save can change the page.
+
+A writer interrupted after authorization and before dispatch rechecks permission, the original action, content revision and exact packet. It reuses the committed placement without reading another editor. Replay after completion returns the same reply. These checks cover direct replacement, a grounded replacement with citations and unstarted writer recovery. They do not establish signed-in delivery, live timing or production availability.
 
 ### C3 · Resolve Adventure locations
 

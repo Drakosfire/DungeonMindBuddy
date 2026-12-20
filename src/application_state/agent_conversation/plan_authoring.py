@@ -798,8 +798,24 @@ def _is_authoring_writer(execution, event):
     from . import types as t
     from .native_execution import SurfaceNativeExecutionV1, NativePlanActionV1, NATIVE_PLAN_ACTION_TYPES, NativeWriterAuthorizedV1
     if type(execution) is SurfaceNativeExecutionV1:
-        return type(execution.policy.action) in NATIVE_PLAN_ACTION_TYPES and type(event) is NativeWriterAuthorizedV1
+        return type(event) is NativeWriterAuthorizedV1 and (
+            type(execution.policy.action) in NATIVE_PLAN_ACTION_TYPES or event.adventure is not None)
     return isinstance(event, t.PlanJevWriterAuthorizedV1)
+
+
+def _request_fingerprint(turn, capture, adventure):
+    return digest(
+        {
+            "schema": "dmb_plan_authoring_request_v1",
+            **({"adventure_placement": adventure.fingerprint()} if adventure is not None else {}),
+            "capture_sha256": capture.sha256,
+            "turn_id": str(turn.turn_id),
+            "attempt": turn.attempt,
+            "question": turn.user_text,
+            "context_receipt_sha256": turn.graph_context_receipt.context_receipt_sha256,
+            "execution_policy_sha256": turn.graph_context_execution.execution_policy_sha256,
+        }
+    )
 
 
 def reserve_authoring_locked(
@@ -849,18 +865,7 @@ def reserve_authoring_locked(
         adventure.require_turn(conn, preliminary, capture)
         receipt, execution, work_basis = preliminary.graph_context_receipt, preliminary.graph_context_execution, adventure.basis
     basis = PlanAuthoringBasisV1.model_validate(work_basis.model_dump())
-    fingerprint = digest(
-        {
-            "schema": "dmb_plan_authoring_request_v1",
-            **({"adventure_placement": adventure.fingerprint()} if adventure is not None else {}),
-            "capture_sha256": capture.sha256,
-            "turn_id": str(turn_id),
-            "attempt": preliminary.attempt,
-            "question": preliminary.user_text,
-            "context_receipt_sha256": receipt.context_receipt_sha256,
-            "execution_policy_sha256": execution.execution_policy_sha256,
-        }
-    )
+    fingerprint = _request_fingerprint(preliminary, capture, adventure)
     target = capture.playable_target
     composed = isinstance(capture, PlanAuthoringSlotBoundaryCaptureV1)
     request = PlanActionReservation(
@@ -1076,6 +1081,8 @@ def authored_markdown(result, *, execution=None) -> str:
     action = getattr(getattr(execution, "policy", None), "action", None)
     paragraph_placement = (isinstance(action, NATIVE_PLAN_ACTION_TYPES)
         and type(action.placement_catalog) in (PlanPlacementCatalogV2, ComposedPlanPlacementCatalogV1))
+    if execution and any(getattr(row, "adventure", None) for row in execution.events):
+        paragraph_placement = True
     def keep(completion, index):
         # Disclosure stays in the admitted conversation. Only this unreleased
         # catalog's authored projection excludes typed host status; older
@@ -1143,7 +1150,9 @@ def require_authoring_completion_owner(turn, proposal) -> None:
         if execution
         else []
     )
-    requested = bool(choices and choices[-1].requested_work == "write_current_page")
+    from .native_execution import NativeWriterAuthorizedV1
+    requested = bool(choices and choices[-1].requested_work == "write_current_page") or bool(
+        execution and any(type(row) is NativeWriterAuthorizedV1 and row.adventure for row in execution.events))
     if requested != (proposal is not None):
         raise ApplicationStateValidationError(
             "Plan writing requires atomic Agent/action finalization through its Plan owner"
@@ -1233,6 +1242,15 @@ def validate_proposal_producer(proposal, turn, result, proof):
         if execution
         else []
     )
+    adventure = getattr(writers[0], "adventure", None) if len(writers) == 1 else None
+    if adventure:
+        opening, target = adventure.resolve(execution)
+        choices = [opening]
+        target_matches = (target == proposal.capture and adventure.basis == origin.basis
+                          and (adventure.turn_id, adventure.attempt) == (origin.turn_id, origin.product_attempt))
+    else:
+        target_matches = (len(choices) == 1 and choices[0].requested_work == "write_current_page"
+                          and choices[0].target_capture_sha256 == proposal.capture.sha256)
     expected_revision = (
         result.expected_turn_revision
         if isinstance(result, NativeRulesMixedTurnResultV1)
@@ -1242,8 +1260,7 @@ def validate_proposal_producer(proposal, turn, result, proof):
         not isinstance(proof, NativeRulesOutputProofV1)
         or len(choices) != 1
         or len(writers) != 1
-        or choices[0].requested_work != "write_current_page"
-        or choices[0].target_capture_sha256 != proposal.capture.sha256
+        or not target_matches
         or choices[0].event_id != origin.selection_event_id
         or choices[0].controller_attempt_id != origin.controller_attempt_id
         or execution.context_receipt_sha256 != origin.context_receipt_sha256
@@ -1490,7 +1507,17 @@ def validate_authoring_writer(conn, action, turn, event):
         if execution
         else []
     )
-    writing = bool(choices and choices[-1].requested_work == "write_current_page")
+    adventure = getattr(event, "adventure", None)
+    if adventure:
+        if action is None:
+            raise ApplicationStateValidationError("Missing original Adventure reservation")
+        _, target = adventure.resolve(execution)
+        choices = [adventure.require_turn(conn, turn, target)]
+        origin = action.authoring_origin
+        if (adventure.basis != origin.basis or target.sha256 != origin.capture_sha256
+                or _request_fingerprint(turn, target, adventure) != origin.action_request_fingerprint):
+            raise ApplicationStateValidationError("Adventure writer does not own this placement")
+    writing = bool(adventure or choices and choices[-1].requested_work == "write_current_page")
     if writing != (action is not None):
         raise ApplicationStateValidationError(
             "Plan writing requires its reserved target at writer authorization"
@@ -1509,7 +1536,8 @@ def validate_authoring_writer(conn, action, turn, event):
             )
         from .native_execution import NativePlanOpeningSelectedV3
 
-        presentation_sha256 = None
+        presentation_sha256 = (target.base_page_presentation_sha256
+            if adventure and isinstance(target, PlanAuthoringSlotBoundaryCaptureV1) else None)
         if type(choices[0]) is NativePlanOpeningSelectedV3:
             capture = parse_opening_capture(choices[0].original_capture)
             presentation_sha256 = capture.base_page_presentation_sha256

@@ -59,6 +59,16 @@ class AdventureReservation(Frozen):
             raise ApplicationStateValidationError("Adventure placement requires one exact target")
         return opening, target
 
+    def writer_work(self, execution, *, turn_id, attempt, conversation_id, idempotency_key, dialogue):
+        """Only the selected prose and operation reach the writer. No editor JSON or pins."""
+        _, target = self.resolve(execution)
+        if ((turn_id, attempt, conversation_id, idempotency_key)
+                != (self.turn_id, self.attempt, target.conversation_id, target.idempotency_key)
+                or _recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue))
+                != [row.model_dump() for row in self.dialogue]):
+            raise ValueError("Adventure writer differs from its original request")
+        return _fragment_work(self.editor, target)
+
     def require_turn(self, conn, turn, capture):
         from .native_context import SurfaceNativeContextReceiptV1
         from .native_execution import SurfaceNativeExecutionV1
@@ -78,6 +88,54 @@ class AdventureReservation(Frozen):
         if target != capture:
             raise ApplicationStateValidationError("Adventure placement cannot transfer to a different editor")
         return opening
+
+
+def _insertion_context(target):
+    """Project nearby prose, counting UTF-16 text units and ProseMirror node edges."""
+    from .plan_authoring import strict_json
+    from .plan_slot_layout import prose_editor_node_size
+
+    def text(node):
+        if node["type"] == "text":
+            return node["text"]
+        if node["type"] in {"hardBreak", "horizontalRule", "mediaImage"}:
+            return "\n"
+        return "\n" + "".join(text(child) for child in node.get("content", [])) + "\n"
+
+    nodes = strict_json(target.editor_json).get("content", [])
+    position = (sum(prose_editor_node_size(node) for node in nodes[:target.root_boundary])
+                if target.target_kind == "insert_at_boundary" else target.from_)
+    prose = "".join(text(node) for node in nodes).encode("utf-16-le")
+    split = 2 * position
+    if split > len(prose):
+        raise ValueError("Insertion lies outside the captured Adventure")
+    return dict(preceding_text=prose[:split].decode("utf-16-le").strip()[-360:],
+                following_text=prose[split:].decode("utf-16-le").strip()[:360])
+
+
+def _fragment_work(editor, target):
+    focus = {"kind": target.target_kind}
+    if target.playable_target:
+        focus.update(playable_body=target.playable_target.body_markdown,
+                     instruction="Return the complete edited card body once. Preserve unchanged blocks in order.")
+    elif target.target_kind == "replace_selection":
+        focus.update(selected_text=target.selected_text,
+                     instruction="Return only the replacement text. Preserve everything outside the selection.")
+    else:
+        focus["instruction"] = "Insert only new material. Leave the surrounding passages intact."
+        if target.target_kind == "insert_at_slot_boundary":
+            from .plan_composed_targeting import ComposedPlanPlacementCatalogV1
+            catalog = ComposedPlanPlacementCatalogV1.freeze(editor.capture)
+            paragraph = catalog.paragraph_for(target.slot_address)
+            focus.update(existing_paragraph_text=paragraph.text,
+                         location=f"Immediately {target.slot_address.relation} the paragraph in its {paragraph.column}",
+                         instruction="Insert only new prose paragraphs. Leave the existing paragraph and layout intact.")
+        else:
+            focus["location"] = _insertion_context(target)
+    work = {"requested_work": "write_current_page", "focused_edit_target": focus}
+    if target.target_kind.startswith("insert_"):
+        work["current_page_draft"] = {"markdown": target.draft_markdown}
+    return work
 
 
 def _focus(target):
