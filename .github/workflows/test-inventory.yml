@@ -8,6 +8,9 @@ on:
       - ci/test-classification.json
       - ci/contracts.json
       - apps/live-control-ui/src/agentInteraction/**
+      - apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx
+      - apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx
+      - apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx
       - apps/live-control-ui/src/App.tsx
       - apps/live-control-ui/src/BuddyApp.tsx
       - apps/live-control-ui/src/LocalWorkspace.tsx

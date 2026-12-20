@@ -34,6 +34,11 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
     assert {"ci/contracts.json", "apps/live-control-ui/src/agentInteraction/**",
             "apps/live-control-ui/src/LocalWorkspace.tsx", "apps/live-control-ui/src/BuddyApp.tsx",
             "apps/live-control-ui/src/App.tsx", "apps/live-control-ui/tests/ConversationHostEntry.tsx"} <= set(paths)
+    assert {
+        "apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx",
+        "apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx",
+        "apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx",
+    } <= set(paths)
     checks = workflow["jobs"]["frontend-discovery"]["steps"]
     assert any(step.get("run") == "python scripts/ci_contract.py run world-conversation-ui" for step in checks)
     catalog = ci.contracts()
@@ -60,6 +65,27 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
         "src/agentInteraction/conversationDelivery.test.ts",
     } <= set(argv[3:])
     assert all(arg.startswith("src/") for arg in argv[3:])
+
+
+def test_missing_conversation_file_fails_even_when_all_remaining_files_run(monkeypatch, capsys):
+    from scripts import check_frontend_discovery as check
+
+    ui = ci.ROOT / "apps/live-control-ui"
+    kept = "src/agentInteraction/conversationController.test.tsx"
+
+    def listing(command, cwd):
+        assert cwd == ui
+        if command[0] == "npm":
+            return json.dumps({"config": {"projects": [{"testDir": str(ui)}]}, "suites": []})
+        assert command[-1] == "--json"
+        return json.dumps([{"file": str(ui / kept)}])
+
+    monkeypatch.setattr(check, "discover", lambda _: ["apps/live-control-ui/" + kept])
+    monkeypatch.setattr(check.subprocess, "check_output", listing)
+    assert check.main() == 1
+    output = capsys.readouterr().out
+    assert "World conversation: missing=" in output and "WorldConversationShell.test.tsx" in output
+    assert "Vitest: verified 1 selected files" in output
 
 
 def test_guest_release_contract_covers_release_tests_and_hosted_entry():

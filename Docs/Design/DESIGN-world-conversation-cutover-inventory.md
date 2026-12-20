@@ -575,7 +575,7 @@ Local Chromium reproduced the failure with two tabs. The stale New request recei
 
 The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
 
-On `1cc5778326e` with the CI changes, the five UI files passed 520 checks. The three selected backend files and dispatcher bypass controls passed 65 checks with disposable PostgreSQL. The workflow and manifest checks passed 25 tests.
+On `1cc5778326e` with the CI changes, the five UI files passed 520 checks. The three selected backend files and dispatcher bypass controls passed 65 checks with disposable PostgreSQL. The workflow and manifest checks passed 26 tests including the missing-file control. The short job also checks exact Vitest file selection to catch stale paths.
 
 In a disposable source archive at the same revision, the [independent discussion cases](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) passed all ten combinations of placement and submit gesture. Each change below failed all ten in isolation, with mocked transport.
 
