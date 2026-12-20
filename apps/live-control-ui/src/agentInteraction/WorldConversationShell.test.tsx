@@ -14,6 +14,8 @@ import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
 import {composerDraftStorageKey,ConversationComposerDraftProvider,useBindComposerDraft} from "./conversationComposerDrafts";
+import {PlanConnectedPageContinuation} from "../shared/PlanConnectedPageContinuation";
+import type {ConnectedPageOperation} from "../api/connectedPageApi";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
@@ -29,7 +31,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {getWorldAgentConversationHistory,inspectNativeGraph,getNativeGraphObjects,getNativeSourceCatalog,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {listWorkspaceDocuments,getWorldAgentConversationHistory,inspectNativeGraph,getNativeGraphObjects,getNativeSourceCatalog,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -46,7 +48,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  listWorkspaceDocuments:vi.fn(),getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -2717,6 +2719,90 @@ it.each(["saved","staged","cleared destination"])("moves a draft during a pendin
   await screen.findByRole("button",{name:"Remove reference Gate"});
   expect(input()).toHaveValue("Keep for later");
   expect(requests).toHaveLength(1);
+});
+
+it.each(["occupied","damaged storage","closed dock","cleared while switching"])("offers Continue in Build once for review (%s)",async mode=>{
+  worldAccess(false);
+  scope.routing=true;
+  const before=window.location.href;
+  const adventure="/adventure?world=world&documentId=crossing";
+  const build="/build?world=world&documentId=bridge";
+  const storage=composerDraftStorageKey(JSON.stringify(["user:gm","world"]));
+  if (mode==="damaged storage") sessionStorage.setItem(storage,"{damaged");
+  const operation={phase:"complete",operation_id:"op",intent:{world_id:"world",title:"Pier",
+    origin:{kind:"saved_page_excerpt",document_id:"bridge"}},page:{world_id:"world",document_id:"pier"}} as ConnectedPageOperation;
+  const original="Create Pier and update the bridge.";
+  vi.mocked(listWorkspaceDocuments).mockResolvedValue({records:[
+    {world_id:"world",kind:"worldbuilding_source",status:"active",title:"Bridge",document_id:"bridge"},
+  ]} as Awaited<ReturnType<typeof listWorkspaceDocuments>>);
+  const host=(route:"build"|"plan")=><SelectedWorldProvider locationSnapshot={route==="plan"?adventure:build}>
+    <WorldConversationHost route={route} pageAdmitted>
+      <ConversationComposerDraftProvider>
+        {route==="build" ? <SavedBuild revision={2}/> : <>
+          <Document surface="plan" editable={false}/>
+          <PlanConnectedPageContinuation operation={operation} worldId="world" ownerDocumentId="crossing" originalRequest={original}/>
+        </>}
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  try {
+    window.history.replaceState({},"",build);
+    const view=render(host("build"));
+    const open=await screen.findByRole("button",{name:"Open conversation"});
+    if (mode!=="closed dock") {
+      fireEvent.click(open);
+      await chooseGate();
+      fireEvent.change(input(),{target:{value:"An earlier thought"}});
+    }
+    let resume:(()=>void)|undefined;
+    if (mode==="cleared while switching") {
+      const create=vi.mocked(postWorldAgentNewConversation);
+      const confirm=create.getMockImplementation()!;
+      const pause=new Promise<void>(resolve=>{resume=resolve;});
+      create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+      const start=screen.getByRole("button",{name:"New conversation"});
+      await waitFor(()=>expect(start).toBeEnabled());
+      fireEvent.click(start);
+      fireEvent.change(input(),{target:{value:""}});
+      fireEvent.click(screen.getByRole("button",{name:"Remove reference Gate"}));
+    }
+    for (let i=0;i<2;i++) {
+      window.history.replaceState({},"",adventure);
+      view.rerender(host("plan"));
+      await screen.findByRole("option",{name:"Bridge"});
+      fireEvent.change(screen.getByLabelText("Continue work on"),{target:{value:"bridge"}});
+      fireEvent.click(screen.getByRole("button",{name:"Continue in Build"}));
+      expect(window.location.pathname).toBe("/build");
+      expect(new URLSearchParams(window.location.search).get("documentId")).toBe("bridge");
+      view.rerender(host("build"));
+      expect((await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Message DungeonBuddy"})).value).toContain(original);
+      expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+      expect(requests).toHaveLength(0);
+    }
+    if (resume) await act(async()=>resume?.());
+    expect(sessionStorage.getItem(composerDraftStorageKey("world"))).toBeNull();
+    if (mode==="damaged storage") {
+      expect(sessionStorage.getItem(storage)).toBe("{damaged");
+      expect(screen.getByText(/Saved unsent text couldn’t be read/)).toBeVisible();
+    } else {
+      view.unmount();
+      render(host("build"));
+      fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+      expect((await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Message DungeonBuddy"})).value).toContain(original);
+    }
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await screen.findByText("Reply 1");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].message).toContain(original);
+    expect(requests[0].origin_work).toMatchObject({work:{kind:"build",object_id:"bridge",expected_revision:2}});
+    expect(requests[0]).not.toHaveProperty("authored_references");
+    const retained=mode==="occupied" || mode==="damaged storage";
+    expect(input()).toHaveValue(retained?"An earlier thought":"");
+    if (retained) await screen.findByRole("button",{name:"Remove reference Gate"});
+  } finally {
+    window.history.replaceState({},"",before);
+  }
 });
 
 function openDock() {

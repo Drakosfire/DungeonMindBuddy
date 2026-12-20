@@ -577,6 +577,12 @@ The [World host](../../apps/live-control-ui/src/LocalWorkspace.tsx) connects the
 
 [Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) simulate confirmed first saves through the page hook inside the nested page provider. They exercise reload, a prior draft, a retired owner, an account change and a delayed thread assignment. These tests use controlled page and conversation responses.
 
+### C3 · Continue a completed page review in Build
+
+After confirmed creation in Adventure, [Continue in Build](../../apps/live-control-ui/src/shared/PlanConnectedPageContinuation.tsx) passes the chosen page and editable request to the World conversation. The composer opens with the request for review. Only the GM can send it. A repeated handoff preserves an identical active request. Earlier text and references stay together in their original slot. If tab recovery is unreadable the composer still accepts the request in memory and explains the reload risk.
+
+[Mounted tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) use controlled page lists, registration and replies. Check a closed dock, repeated navigation, an occupied destination, damaged recovery, reload and the exact Build target on Send. This is separate from queued Build actions that require dispatch and acknowledgement.
+
 ### Shared conversation regression checks
 
 The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
