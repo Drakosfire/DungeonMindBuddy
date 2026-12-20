@@ -465,7 +465,7 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
                 amount="", dc=12, ends_on_success=True)
     effect = dict(id="a", source_id="crew-a", target_ids=["crew-a"], summon_ids=[],
                   concentration=True, name="Focus", owner_id=None, notes="", rounds_left=2,
-                  instructions=[step])
+                  instructions=[step], end_queued_for="crew-a", round_queued=True)
     check = dict(id="hit", effect_id="a", actor_id="crew-a", instruction_index=None,
                  damage=5, dc=None, amount="", instruction="Concentration")
     repeat = dict(check, id="repeat", instruction_index=0, damage=None)
@@ -484,6 +484,8 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
     assert mapping["crew-a"] != "crew-a"
     assert fresh.effects.active[0].source_id == mapping["crew-a"]
     assert fresh.effects.active[0].target_ids == [mapping["crew-a"]]
+    assert fresh.effects.active[0].end_queued_for is None
+    assert fresh.effects.active[0].round_queued is False
     assert fresh.effects.pending == fresh.effects.recent == []
     assert fresh.effects.cursor == fresh.effects.processed == 0
     reopened.effects.active[0].rounds_left = 0

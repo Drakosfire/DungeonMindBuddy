@@ -18,6 +18,8 @@ function due(active: OngoingEffect[], timing: EffectInstruction['timing'], turn:
   const expired = expiredIds(active);
   for (const effect of active) {
     if (expired.has(effect.id)) continue;
+    if (timing === 'end' && effect.end_queued_for === turn) continue;
+    if (timing === 'round' && effect.round_queued) continue;
     effect.instructions.forEach((step, index) => {
       if (step.timing !== timing || (step.whose === 'source' && effect.source_id !== turn)) return;
       for (const target of effect.target_ids) {
@@ -30,6 +32,29 @@ function due(active: OngoingEffect[], timing: EffectInstruction['timing'], turn:
     });
   }
   return prompts;
+}
+
+/** Queue outgoing decisions without moving, ticking durations or starting the next actor.
+ * Only mark the effects actually queued, so new effects can still fire before leaving.
+ */
+export function prepareTurn<D extends AnyCombatDraft>(before:D, after:D): D | null {
+  const state=before.effects;
+  if (!state) return null;
+  if (state.pending.length) return before;
+  const from=actor(before);
+  if (!from || before===after || state.cursor<state.processed) return null;
+  const wraps=(roundNumber(after)??0)>(roundNumber(before)??0);
+  const ending=due(state.active,'end',from);
+  const rounding=wraps?due(state.active,'round',null):[];
+  if (!ending.length && !rounding.length) return null;
+  const endIds=new Set(ending.map(row=>row.effect_id));
+  const roundIds=new Set(rounding.map(row=>row.effect_id));
+  const active=state.active.map(item=>({
+    ...item,
+    ...(endIds.has(item.id)?{end_queued_for:from}:{}),
+    ...(roundIds.has(item.id)?{round_queued:true}:{}),
+  }));
+  return withEffects(before,{...state,active,pending:[...ending,...rounding]});
 }
 
 /** Call only on explicit progression, never on render, Save, sorting or selection repair.
@@ -65,6 +90,13 @@ export function effectBoundary<D extends AnyCombatDraft>(
     active = active.map(effect => effect.rounds_left
       ? {...effect, rounds_left:effect.rounds_left - 1} : effect);
   }
+  // Clear only on a real forward boundary. Back and replay must retain the hold.
+  active = active.map(item => {
+    const next = {...item};
+    if (movement !== 'round') delete next.end_queued_for;
+    if (closeRound) delete next.round_queued;
+    return next;
+  });
   if (movement !== 'round') pending.push(...due(active, 'start', to));
   return settleExpired(withEffects(after, {...state, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
 }
