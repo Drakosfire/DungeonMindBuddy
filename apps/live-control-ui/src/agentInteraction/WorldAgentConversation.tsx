@@ -213,15 +213,20 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
     const settled=plan.pageReady && !plan.savedDirty && !plan.saveInFlight;
     // The visible saved card can survive a save that retired the old explicit selection.
     const displayed=settled && plan.displayedSavedScene;
-    const target=displayed ? {kind:"scene" as const,id:displayed} : plan.playableTarget;
+    let target=displayed ? {kind:"scene" as const,id:displayed} : plan.playableTarget;
+    const selected=!!target && plan.editorSelectionActive;
     const basis=plan.playableTargetBasis;
     if (target && (!marker(target.id,target.kind) || (!displayed && (plan.playableTargetStale
-        || basis?.revision!==pin.objectRevision || basis.contentSha256!==pin.contentSha256)))) return;
+        || basis?.revision!==pin.objectRevision || basis.contentSha256!==pin.contentSha256)))) {
+      if (!selected) return;
+      // Autosave can retire the old card while a new text selection is valid.
+      target=null;
+    }
     return {work:{kind:"plan",object_id:pin.documentId,expected_revision:pin.objectRevision,
         expected_revision_n:pin.revisionN,expected_content_sha256:pin.contentSha256},
       ...(target?.kind==="scene" && settled
         && {scene_saved:true as const}),
-      ...(target && plan.editorSelectionActive && {text_selection:true as const}),
+      ...(selected && {text_selection:true as const}),
       ...(target && {playable_target:{schema:"dmb_plan_playable_target_v1",kind:target.kind,id:target.id}})};
   }
   const edition=play?.contentBasis;

@@ -521,7 +521,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
@@ -531,7 +531,7 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
     origin = dict(work=dict(kind="plan", object_id=key, expected_revision=obj.object_revision,
                             expected_revision_n=rev.revision_n, expected_content_sha256=rev.content_sha256))
-    if mode == "selection":
+    if mode in {"selection", "retired"}:
         origin.update(text_selection=True)
     if mode in {"selection", "wrong_scene"}:
         origin.update(playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"))
@@ -1401,7 +1401,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    proposed = placement in {"propose", "selection"}
+    proposed = placement in {"propose", "selection", "retired"}
     if evidence == "reservation" or proposed:
         assert kinds.index("reply_context_ready") < kinds.index("result")
         assert "reply_text" not in kinds  # Proposed copy must be validated before display.

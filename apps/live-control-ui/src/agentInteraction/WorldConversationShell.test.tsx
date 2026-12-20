@@ -1533,7 +1533,7 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-it.each(["text","composed","visible scene","wrong scene","selected words","lost selection","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
+it.each(["text","composed","visible scene","wrong scene","selected words","retired scene","lost selection","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
   "different revision","different thread","different pointer","different key","unavailable"])(
   "requests Adventure placement only for this original editor and turn (%s)",async mode=>{
     vi.stubGlobal("crypto",webcrypto);
@@ -1550,7 +1550,8 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
         pointer_revision:mode==="different pointer"?4:3},
         ...(mode==="different key" && {idempotency_key:crypto.randomUUID()})};
     }
-    const selected=mode==="selected words" || mode==="lost selection";
+    const retired=mode==="retired scene";
+    const selected=retired || mode==="selected words" || mode==="lost selection";
     const card=selected || mode==="visible scene" || mode==="wrong scene";
     const sourceMarkdown=card ? "<!-- dmb-playable-element:v1 kind=scene id=scene:arrival -->\n## Arrival\n\nOriginal.\n"
       : "Original.\n\nSecond.\n";
@@ -1561,7 +1562,7 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
         {type:"pageSlot",attrs:{id:"right",width:6},content:doc.content?.slice(1)}]}]},sourceMarkdown,doc).presentation! : null;
     const editor=new Editor({extensions:layout?[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS]
       :DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:layout?hydratePresentation(sourceMarkdown,layout):doc});
-    if(mode==="selected words") {
+    if(selected && mode!=="lost selection") {
       editor.state.doc.descendants((node,pos)=>{
         if (node.isText && node.text==="Original.") editor.commands.setTextSelection({from:pos,to:pos+8});
       });
@@ -1592,7 +1593,9 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
           snapshotPin={{worldId:world,documentId,objectRevision:7,workRevisionId:choiceKey,revisionN:4,contentSha256:digest}}
           currentGeneration={()=>generation} editBridge={bridge} selectionGeneration={changed && mode==="moved"?4:3}
           draftGeneration={2} pageReady savedDirty={!card} editorSelectionActive={selected} saveInFlight={changed && mode==="saving"}
-          displayedSavedScene={card ? mode==="wrong scene"?"scene:next":"scene:arrival" : undefined}/>
+          {...(retired && {playableTarget:{kind:"scene" as const,id:"scene:old"},playableTargetStale:true,
+            playableTargetBasis:{revision:6,contentSha256:"c".repeat(64)}})}
+          displayedSavedScene={card && !retired ? mode==="wrong scene"?"scene:next":"scene:arrival" : undefined}/>
       </WorldWorkspaceLayout></StrictMode>;
     try {
       const view=render(page());
@@ -1600,7 +1603,11 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
       await waitFor(()=>expect(requests).toHaveLength(1));
       expect(JSON.stringify(requests)).not.toContain("Original.");
       expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
-      if (selected) expect(requests[0].origin_work).toMatchObject({text_selection:true,scene_saved:true,
+      if (retired) {
+        expect(requests[0].origin_work).toMatchObject({text_selection:true,work:{expected_revision:7}});
+        expect(requests[0].origin_work).not.toHaveProperty("playable_target");
+        expect(requests[0].origin_work).not.toHaveProperty("scene_saved");
+      } else if (selected) expect(requests[0].origin_work).toMatchObject({text_selection:true,scene_saved:true,
         playable_target:{id:"scene:arrival"}});
       if(mode!=="ordinary") {
         if (mode==="edited") generation++;
@@ -1609,7 +1616,7 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
         await act(async()=>ask());
         await waitFor(()=>expect(receipts).toHaveLength(1));
         expect(receipts[0]).toMatchObject({purpose:"plan_authoring",draft:null,
-          authoring:mode==="text"||mode==="composed"||mode==="visible scene"||mode==="selected words"?{
+          authoring:mode==="text"||mode==="composed"||mode==="visible scene"||mode==="selected words"||retired?{
             capture:{world_id:world,document_id:documentId,conversation_id:thread,expected_pointer_revision:3,
               draft_generation:2,selection_generation:3,draft_markdown:sourceMarkdown,
               ...(selected ? {target_kind:"replace_selection",selected_text:"Original"} :
@@ -1623,9 +1630,9 @@ it.each(["text","composed","visible scene","wrong scene","selected words","lost 
       send("One more idea?");
       await screen.findByText("Reply 2");
       expect(bridge.captureAuthoring).toHaveBeenCalledTimes(
-        ["text","visible scene","wrong scene","selected words","lost selection","unavailable","changed during capture"].includes(mode)?1:0);
+        ["text","visible scene","wrong scene","selected words","retired scene","lost selection","unavailable","changed during capture"].includes(mode)?1:0);
       expect(bridge.freezeComposedAuthoring).toHaveBeenCalledTimes(
-        ["text","visible scene","wrong scene","selected words","lost selection","composed","unavailable","changed during capture"].includes(mode)?1:0);
+        ["text","visible scene","wrong scene","selected words","retired scene","lost selection","composed","unavailable","changed during capture"].includes(mode)?1:0);
       expect(bridge.apply).not.toHaveBeenCalled();
       expect(JSON.stringify([requests,sessionStorage,localStorage])).not.toContain("Original.");
     } finally {editor.destroy();}

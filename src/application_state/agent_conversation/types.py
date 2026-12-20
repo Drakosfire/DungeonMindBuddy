@@ -947,8 +947,8 @@ class DiscussionOriginWorkV1(StrictModel):
         if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
                 or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
-        if self.text_selection and self.playable_target is None:
-            raise ValueError("A selection overriding card placement requires its Adventure focus")
+        if self.text_selection and self.work.kind != "plan":
+            raise ValueError("A selection overriding card placement requires an Adventure")
         if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
             raise ValueError("Saved scene requires a specific Adventure card")
         if self.playable_target is not None and self.work.kind != "plan":
