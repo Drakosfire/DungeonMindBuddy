@@ -205,8 +205,13 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
         return moves.size ? saved : previous;
       });
       if (moves.size && Object.keys(staged).length) stage(previous=>{
-        let next=previous;
-        for (const [slot,target] of moves) next=bindPendingDraft(next,slot,target);
+        const next={...previous};
+        for (const [slot,target] of moves) {
+          // A pending clear belonged to the previous occupant of this slot.
+          if (Object.hasOwn(previous,slot)) next[target]=previous[slot];
+          else delete next[target];
+          delete next[slot];
+        }
         return next;
       });
     };

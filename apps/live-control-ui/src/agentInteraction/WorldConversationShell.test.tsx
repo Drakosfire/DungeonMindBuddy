@@ -2659,7 +2659,9 @@ it.each(["plan","build"] as const)("keeps the selected question and the destinat
   expect(await screen.findByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
 });
 
-it.each([false,true])("moves a pending selection on first save without reviving submitted text, staged only %s",async stagedOnly=>{
+it.each(["saved","staged","cleared destination"])("moves a draft during a pending selection on first save (%s)",async scenario=>{
+  const stagedOnly=scenario==="staged";
+  const delayed=scenario==="cleared destination";
   let retained!:(a:string,b:string)=>void;
   worldAccess(false);
   scope.routing=true;
@@ -2680,12 +2682,19 @@ it.each([false,true])("moves a pending selection on first save without reviving 
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   const button=await screen.findByRole("button",{name:"New conversation"});
   await waitFor(()=>expect(button).toBeEnabled());
+  if (delayed) {
+    await chooseGate();
+    fireEvent.change(input(),{target:{value:"Keep for later"}});
+    view.rerender(host(true));
+  }
   if (!stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
   fireEvent.click(button);
   if (stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
   fireEvent.keyDown(input(),{key:"Enter"});
-  await chooseGate();
-  fireEvent.change(input(),{target:{value:"Keep for later"}});
+  if (!delayed) {
+    await chooseGate();
+    fireEvent.change(input(),{target:{value:"Keep for later"}});
+  }
   if (stagedOnly) {
     fireEvent.click(screen.getByText("Store the handoff"));
     act(()=>{
@@ -2700,7 +2709,8 @@ it.each([false,true])("moves a pending selection on first save without reviving 
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.message)).toEqual(["Ask once"]);
   expect(requests[0]).not.toHaveProperty("authored_references");
-  expect(requests[0]).not.toHaveProperty("origin_work");
+  if (delayed) expect(requests[0].origin_work).toMatchObject({work:{object_id:"bridge"}});
+  else expect(requests[0]).not.toHaveProperty("origin_work");
   view.unmount();
   render(host(true));
   fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
