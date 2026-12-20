@@ -1,0 +1,65 @@
+"""Read-only preparation of an ordered, owner-scoped World deletion selection."""
+
+from dataclasses import dataclass
+import logging
+from typing import Protocol
+from uuid import UUID, uuid4
+
+from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+from apps.live_control_server.services.world_batch_confirmation import ReviewedWorld, batch_summary, provider_impact
+from apps.live_control_server.services.world_local_review import LocalWorldReview, local_inventory, review_local_selection
+from apps.live_control_server.services.world_purge_consent import validate_world_preview
+
+
+class NativePreview(Protocol):
+    def __call__(self, *, actor_subject: str, operation_id: UUID,
+                 local: LocalWorldReview) -> tuple[dict, dict] | None:
+        """Return validated native and WorldKeeper JSON, or None when blocked."""
+        ...
+
+
+@dataclass(frozen=True)
+class WorldBatchPreview:
+    """Keep eligible evidence server-side. Expose only display() to the owner."""
+
+    owner: str
+    eligible: tuple[ReviewedWorld, ...]
+    unavailable: tuple[str, ...]
+
+    def display(self, actor_subject: str) -> dict:
+        if actor_subject != self.owner:
+            raise ApplicationStateConflictError("World selection belongs to another owner.")
+        summary = batch_summary(actor_subject, self.eligible) if self.eligible else None
+        return {"eligible": summary, "unavailable": list(self.unavailable)}
+
+
+def preview_world_batch(*, actor_subject: str, world_ids: list[str], allowed: frozenset[str],
+                        preview: NativePreview) -> WorldBatchPreview:
+    """Host passes current access candidates. Never hold APP locks during provider calls."""
+    if (not world_ids or any(not isinstance(key, str) or not key or key.strip() != key or "\x00" in key
+                             for key in world_ids) or len(set(world_ids)) != len(world_ids)):
+        raise ApplicationStateValidationError("Expected distinct exact World IDs.")
+    requested = tuple(world_ids)
+    local = review_local_selection(actor_subject=actor_subject,
+                                   authorized=tuple(key for key in requested if key in allowed))
+    eligible, unavailable = [], []
+    for key in requested:
+        item = local.get(key)
+        if item is not None:
+            operation = uuid4()
+            try:
+                result = preview(actor_subject=actor_subject, operation_id=operation, local=item)
+                if result is not None:
+                    native, provider = result
+                    provider_impact(provider)
+                    validate_world_preview(
+                        actor_subject=actor_subject, operation_id=operation, expected=item,
+                        native_preview=native, provider_preview=provider, confirmation=provider.get("confirmation"),
+                        local=local_inventory(item),
+                    )
+                    eligible.append(ReviewedWorld(operation, item, native, provider))
+                    continue
+            except Exception as exc:
+                logging.getLogger(__name__).warning("World preview unavailable: %s", type(exc).__name__)
+        unavailable.append(key)
+    return WorldBatchPreview(actor_subject, tuple(eligible), tuple(unavailable))

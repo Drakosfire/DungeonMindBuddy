@@ -19,15 +19,10 @@ def worldkeeper_preview(owner_preview: dict, inventory_sha256: str) -> dict:
     return provider
 
 
-def claim_world_purge(*, actor_subject: str, world_id: str, operation_id: UUID,
-                      expected: LocalWorldReview, native_preview: dict, provider_preview: dict,
-                      confirmation: str) -> None:
-    """Host only. Both wire previews must come from the trusted provider adapter.
-
-    The caller authenticates the actor and validates the provider models. Only
-    the confirmation string comes from the owner's response. Recheck local
-    inventory and commit its reservations before the native operation starts.
-    """
+def validate_world_preview(*, actor_subject: str, operation_id: UUID, expected: LocalWorldReview,
+                           native_preview: dict, provider_preview: dict, confirmation: str,
+                           local: dict) -> tuple[dict, str]:
+    """Match provider evidence to the same owner, operation and local snapshot."""
     native = native_preview.copy()
     version = native.pop("preview_sha256", None)
     request = native.get("request")
@@ -41,12 +36,29 @@ def claim_world_purge(*, actor_subject: str, world_id: str, operation_id: UUID,
     head = request.get("expected_revision_id")
     if not isinstance(head, str) or not head.strip():
         raise ApplicationStateConflictError("Expected a reviewed native World revision.")
+    intent = dict(asdict(expected.binding), operation_id=str(operation_id), target_kind="world",
+                  target_id=expected.binding.space_id, expected_revision_id=head,
+                  inventory_sha256=canonical_sha256(local))
+    if canonical_sha256(intent) != canonical_sha256(request):
+        raise ApplicationStateConflictError("Native request no longer matches the reviewed World.")
+    return intent, version
+
+
+def claim_world_purge(*, actor_subject: str, world_id: str, operation_id: UUID,
+                      expected: LocalWorldReview, native_preview: dict, provider_preview: dict,
+                      confirmation: str) -> None:
+    """Host only. Both wire previews must come from the trusted provider adapter.
+
+    The caller authenticates the actor and validates the provider models. Only
+    the confirmation string comes from the owner's response. Recheck local
+    inventory and commit its reservations before the native operation starts.
+    """
     with confirm_local_world(actor_subject=actor_subject, world_id=world_id, expected=expected) as (conn, local):
-        intent = dict(asdict(expected.binding), operation_id=str(operation_id), target_kind="world",
-                      target_id=expected.binding.space_id, expected_revision_id=head,
-                      inventory_sha256=canonical_sha256(local))
-        if canonical_sha256(intent) != canonical_sha256(request):
-            raise ApplicationStateConflictError("Native request no longer matches the reviewed World.")
+        intent, version = validate_world_preview(
+            actor_subject=actor_subject, operation_id=operation_id, expected=expected,
+            native_preview=native_preview, provider_preview=provider_preview,
+            confirmation=confirmation, local=local,
+        )
         inserted = conn.execute("""
             INSERT INTO workspace.purge_operation
                 (operation_id,owner_subject,world_id,space_id,request,native_preview,owner_preview,
