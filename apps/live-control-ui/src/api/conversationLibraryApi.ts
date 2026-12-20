@@ -122,6 +122,12 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
+ // An access refusal is final at headers. A delayed error body must never
+ // turn it into a timeout that permits an optimistic command.
+ if (response.status===401 || response.status===403) {
+  void response.body?.cancel().catch(()=>{});
+  throw new LiveApiError('Conversation library is unavailable.',response.status);
+ }
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }

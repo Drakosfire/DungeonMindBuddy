@@ -528,6 +528,27 @@ it.each([{world_id:"foreign"},{pointer_revision:2},{active_conversation_id:nextI
     expect(post).not.toHaveBeenCalled();
   });
 
+it.each([401,403])("honors %i headers before a stalled error body during New conversation",async code=>{
+  render(host("plan"));
+  const button=await ready();
+  const denied=Response.json({},{status:code});
+  const body=vi.spyOn(denied,"json").mockImplementation(()=>new Promise(()=>{}));
+  history.mockImplementation(async()=>({...payload(null),response:denied}));
+  create.mockResolvedValue(created);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    send("Only for my World.");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1600);});
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(body).not.toHaveBeenCalled();
+    expect(screen.getByText("Only for my World.")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("bounds a stalled lookup and ignores its late result after one creation",async()=>{
   render(host("plan"));
   const button=await ready();
