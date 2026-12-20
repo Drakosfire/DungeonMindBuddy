@@ -65,8 +65,10 @@ def control_display(path, restored):
             " " if part.type.endswith("break") else part.content
             for part in token.children
         )
-        for token in MarkdownIt().parse(text)
         if token.children
+        else token.content
+        for token in MarkdownIt().parse(text)
+        if token.children or token.type in {"code_block", "fence"}
     )
     if not set(display).intersection(
         {

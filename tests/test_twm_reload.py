@@ -235,3 +235,23 @@ def test_delivery_veto_cannot_be_averaged_away(tmp_path, monkeypatch):
     assert result["original"]["arc_pass"] and result["original"]["pairs_passed"] == 5
     assert result["delivery_hard"] == {"B01": ["reload_mismatch"]}
     assert not result["development_pass"]
+
+
+@pytest.mark.parametrize("block", ["~~~text\nMove\n~~~", "    Move"])
+def test_code_block_cannot_disappear(tmp_path, monkeypatch, block):
+    fixture(tmp_path, "control", monkeypatch)
+    case = tmp_path / "B01"
+    text = "Prose\n\n" + block
+    for name, update in [
+        ("history-after", lambda x: x["turns"][0].update(assistant_text=text)),
+        ("answer-http", lambda x: x["body"]["answer"].update(text=text)),
+    ]:
+        row = delivery.load(case, name)
+        update(row)
+        (case / (name + ".json")).write_text(json.dumps(row))
+    shown = delivery.load(case, "browser")
+    shown["turns"][0]["reply"] = "Prose Move"
+    assert delivery.control_display(case, shown)
+    shown["turns"][0]["reply"] = "Prose"
+    with pytest.raises(ValueError, match="Neither"):
+        delivery.control_display(case, shown)
