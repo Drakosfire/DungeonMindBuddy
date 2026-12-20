@@ -155,3 +155,18 @@ it('shows the ruling and fictional example before optional cited details',()=>{
   fireEvent.click(screen.getAllByRole('button',{name:'Source 1 · page III'})[2]);
   expect(screen.getByText('Exact text')).toBeVisible();
 });
+
+it('anchors a long answer on its ruling when browser storage fails',async()=>{
+  vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('Unavailable')});
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+    const top=this.matches('.lawyer-entry,.lawyer-question + *')?80:this.matches('[role=alert]')?980:0;
+    return {top} as DOMRect;
+  });
+  vi.mocked(askBook).mockResolvedValue({...answer,segments:[{role:'ruling',text:'Long answer '.repeat(100),sources:[id]}]});
+  const view=open();
+  fireEvent.click(await screen.findByText('Ask A'));
+  fireEvent.click(screen.getByLabelText('Send'));
+  await screen.findByText('The ruling');
+  expect(screen.getByText(/remember this conversation/)).toBeVisible();
+  expect(view.container.querySelector('.lawyer-log')!.scrollTop).toBeLessThan(980);
+});

@@ -101,7 +101,8 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   },[storageKey,turns,draft]);
   useLayoutEffect(()=>{
     const node=transcript.current;
-    const latest=node?.lastElementChild;
+    const entries=node?.querySelectorAll(":scope > .lawyer-entry");
+    const latest=error ? node?.querySelector(".lawyer-failure") : entries?.[entries.length-1];
     if(node&&latest&&following.current){
       const top=latest.getBoundingClientRect().top;
       const reply=latest.querySelector('.lawyer-question + *');
@@ -109,7 +110,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
       node.scrollTop+=Math.max(top,start-node.clientHeight/4)-node.getBoundingClientRect().top;
       anchor.current=node.scrollTop;
     }
-  },[turns,pending,prose,writing]);
+  },[turns,pending,prose,writing,error]);
 
   async function send(){
     const question=draft.trim();
@@ -153,14 +154,14 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     }}>
       {turns.map((turn,i)=>{
         const kept=saved.has(turn);
-        return <div key={turn.question+':'+i}>
+        return <div className="lawyer-entry" key={turn.question+':'+i}>
         <Ruling turn={turn} book={book}/>
         {!!turn.answer.segments.length&&<button className="lawyer-save" type="button"
           disabled={kept} onClick={()=>saved.save(turn)}>
           {kept?'★ Saved':'☆ Save rule'}
         </button>}
       </div>})}
-      {pending && <div>
+      {pending && <div className="lawyer-entry">
         <p className="lawyer-question">{pending}</p>
         <div role="status" className="lawyer-progress">
           <picture><source media="(prefers-reduced-motion: reduce)" srcSet="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="/>
@@ -175,7 +176,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
         setThread({turns,draft:q});input.current?.focus();
       }}>{q}</button>)}
     </div>}
-    {error&&<p role="alert">{error==='changed'?<>This edition changed. <button onClick={()=>reload(draft)}>Reload books</button></>:
+    {error&&<p className="lawyer-failure" role="alert">{error==='changed'?<>This edition changed. <button onClick={()=>reload(draft)}>Reload books</button></>:
       'The answer couldn’t be verified. Your question is here to try again.'}</p>}
     {saved.error&&<p role="alert">{saved.error}</p>}
     {storageError&&<p role="alert">This browser couldn’t remember this conversation.</p>}

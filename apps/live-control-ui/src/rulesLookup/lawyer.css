@@ -81,7 +81,7 @@
   z-index:2;
 }
 .lawyer-library[open] ~ :is(.lawyer-log,form) { visibility:hidden; }
-.lawyer-log, .lawyer form, .lawyer-footer, .lawyer > [role], .lawyer > button { grid-column:1/-1; }
+.lawyer-log, .lawyer form, .lawyer > [role], .lawyer > button { grid-column:1/-1; }
 .lawyer-log {
   grid-row:2;
   align-self:stretch;
