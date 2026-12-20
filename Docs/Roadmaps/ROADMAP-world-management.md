@@ -608,3 +608,18 @@ preview. Deleting the World retires its expired pairs by cascade.
 Busy, inaccessible or conflicting Worlds remain pending. This path cannot
 cancel a native claim or replace terminal native proof. Runtime needs
 SELECT and INSERT only on the new table. Verify grants before activation.
+
+D5 · On complete or finish_files the World is out of the catalog.
+Clear the owner's matching Continue destination and the removed World's
+last Build article before inventory notifications. Refresh open World
+selectors once per group. Done leaves a removed active World for Home,
+including recovery when its URL remains but its lookup now fails.
+
+Local Chromium with a production bundle and intercepted fixtures opened
+signed-in Home with a World selected. After removing the current World,
+Done replaced its URL with Home and reload showed no stale Continue link.
+With an excluded World selected, the same workflow kept its URL and
+Continue link after reload. The recovery control still resolved only the
+unfinished operation. 115 focused navigation and Library tests passed.
+This evidence covers navigation pointers in this browser. It does not
+establish cleanup of draft recovery records or other tabs.

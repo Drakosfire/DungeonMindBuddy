@@ -46,6 +46,13 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
   } catch { return null; }
 }
 
+export function forgetHomeWorld(subject: string, removed: ReadonlySet<string>) {
+  const saved = readHomeContinuation(subject);
+  if (!saved || !removed.has(saved.worldId)) return;
+  try { window.localStorage.removeItem(storageKey(subject)); }
+  catch { /* The server has already removed the World. */ }
+}
+
 type DeletedTarget =
   | { folder: "pages" | "adventures" | "statblocks"; id: string }
   | { folder: "sessions"; id: string; plan: string; activeSource: boolean };

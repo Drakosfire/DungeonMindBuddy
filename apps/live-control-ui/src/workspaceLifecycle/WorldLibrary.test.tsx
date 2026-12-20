@@ -677,3 +677,36 @@ it("requires proof before allowing fresh review after an undelivered confirmatio
   expect(request.mock.calls.map(([,init]) => JSON.parse(String(init?.body)).action))
     .toEqual(["preview","confirm","recover","recover","preview"]);
 });
+
+it("clears only removed destinations and refreshes the catalog once per group", async () => {
+  enableDeletion();
+  rememberHomeContinuation("owner", "Willow", "/build?world=w&documentId=x");
+  rememberHomeContinuation("neighbor", "Willow", "/build?world=w&documentId=y");
+  rememberBuildArticle("w","x");
+  rememberBuildArticle("a","z");
+  vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse(worldReview()))
+    .mockResolvedValueOnce(deletionResponse({w:"finish_files", a:"finish_local"}))
+    .mockResolvedValueOnce(deletionResponse({w:"complete", a:"complete"}));
+  const refresh = vi.fn();
+  window.addEventListener("dmb:world-catalog-changed", refresh);
+  try {
+    render(<SignedInHome createWorld={false} requestedWorldId={null} />);
+    expect(screen.getByRole("link",{name:"Continue Willow"})).toBeVisible();
+    render(<WorldLibrary close={vi.fn()} />);
+    await click("Select all matching");
+    await click("Review deletion");
+    await click("Delete 2 Worlds permanently");
+    expect(await screen.findByText("Local cleanup pending")).toBeVisible();
+    expect(screen.queryByRole("link",{name:"Continue Willow"})).toBeNull();
+    expect(readHomeContinuation("neighbor")?.worldId).toBe("w");
+    expect(readLastBuildArticle("w")).toBeNull();
+    expect(readLastBuildArticle("a")).toBe("z");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await click("Check pending deletions");
+    expect(readLastBuildArticle("a")).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  } finally {
+    window.removeEventListener("dmb:world-catalog-changed", refresh);
+    localStorage.removeItem("buddy:home-continuation:neighbor");
+  }
+});
