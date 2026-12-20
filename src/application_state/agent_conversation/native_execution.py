@@ -1210,6 +1210,10 @@ class SurfaceNativeExecutionV1(Strict):
                                or str(page.document_id) == str(action.intent.primary_work.object_id)
                                for page in event.pages)):
                     raise ValueError("Plan page catalog differs from the settled source-seeking work")
+            if type(event) is NativePlaySourceSettledV1 and event.world_sessions is not None:
+                if (type(self.policy.action) is not NativeWorldActionV1
+                        or event.world_sessions.world_id != self.policy.action.intent.world_id):
+                    raise ValueError("Completed sessions require the admitted World")
             if type(event) is NativePlaySourceSettledV1 and event.world_pages:
                 if (type(self.policy.action) is not NativeWorldActionV1
                         or any(page.world_id != self.policy.action.intent.world_id for page in event.world_pages)

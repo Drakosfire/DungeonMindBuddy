@@ -1373,6 +1373,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceSettledV1
     if research:
         settlement, = (e for e in execution.events if type(e) is NativePlaySourceSettledV1)
+        if settlement.world_sessions is not None:
+            for session in settlement.world_sessions.sessions:
+                for call in [*decisions.calls, *wire.calls]:
+                    assert str(session.run_id) not in call.content.decode()
+                    assert b"Private session note" not in call.content and b"Private closing thoughts" not in call.content
         assert not readonly_batch_enabled(execution, before_sequence=settlement.sequence)
         assert readonly_batch_enabled(execution, before_sequence=settlement.sequence + 1)
     else:
@@ -1907,6 +1912,119 @@ def test_world_discussion_keeps_declared_conflict(application_state_dsn, monkeyp
         writer_limitations=("unresolved_conflict",))
     discussion, conflict = turn.completion.answer_segments
     assert discussion.kind == "discussion" and conflict.code == "unresolved_conflict"
+
+
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_discovers_completed_sessions_once(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    from unittest.mock import Mock
+
+    from application_state.play import session_evidence
+    from tests.application_state import test_play_run_editions_postgres as editions
+    from tests.application_state import test_session_evidence_consumers as sessions
+    from tests.hosted_world_discussion import hosted_discussion
+
+    foreign = sessions.ended_session()
+    monkeypatch.setattr(editions, "WORLD", "managed")
+    monkeypatch.setattr(sessions, "WORLD", "managed")
+    run_id = sessions.ended_session("Private session note", "Private closing thoughts")
+    index = Mock(wraps=session_evidence.recent_session_evidence_index)
+    monkeypatch.setattr(session_evidence, "recent_session_evidence_index", index)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(
+            application_state_dsn, monkeypatch, tmp_path, surface, "unavailable", request,
+            message_override="Which threats did I actually run last session?", hosted=boundary)
+    index.assert_called_once_with(world_id="managed", optional_lookup=True)
+    execution = turn.graph_context_execution
+    data = execution.model_dump(mode="json", by_alias=True)
+    settlement, = (event for event in data["events"] if event["kind"] == "native_play_source_settled_v1")
+    catalog = settlement["world_sessions"]
+    assert catalog["world_id"] == "managed"
+    entry, = catalog["sessions"]
+    assert entry["run_id"] == run_id and entry["review_revision"] == 1
+    assert entry["source_count"] == 2 and entry["ended_at"]
+    assert set(entry) == {"run_id", "review_revision", "title", "ended_at", "source_count"}
+    text = json.dumps(data)
+    assert foreign not in text and "Private session note" not in text and "Private closing thoughts" not in text
+    catalog["world_id"] = "other"
+    with pytest.raises(ValueError, match="admitted World"):
+        type(execution).model_validate_json(json.dumps(data))
+    catalog["world_id"] = "managed"
+    catalog["sessions"].append({**entry, "review_revision": 2})
+    with pytest.raises(ValueError, match="distinct"):
+        type(execution).model_validate_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("evidence", ["direct", "unavailable"])
+def test_world_session_lookup_optional(application_state_dsn, monkeypatch, tmp_path, request, evidence):
+    from application_state.errors import ApplicationStateUnavailableError
+    from application_state.play import session_evidence
+
+    calls = []
+
+    def unavailable(*, world_id, optional_lookup):
+        assert optional_lookup
+        calls.append(world_id)
+        raise ApplicationStateUnavailableError("Private failure detail")
+
+    monkeypatch.setattr(session_evidence, "recent_session_evidence_index", unavailable)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
+    assert calls == ([] if evidence == "direct" else ["managed"])
+    assert "world_sessions" not in turn.graph_context_execution.model_dump_json()
+    assert "Private failure detail" not in turn.model_dump_json()
+
+
+def test_locked_world_session_index_preserves_page_answer(application_state_dsn, monkeypatch, tmp_path, request):
+    import psycopg
+
+    from application_state.play import session_evidence
+    from tests.page_fixtures import create_page_fixture, save_page
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, page.document_id,
+              "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    index = session_evidence.recent_session_evidence_index
+    cancellations = []
+
+    def blocked(**kwargs):
+        with psycopg.connect(application_state_dsn) as owner:
+            # Release the test lock even if a regression removes the query deadline.
+            owner.execute("SET LOCAL idle_in_transaction_session_timeout = '3s'")
+            owner.execute("LOCK TABLE play.session_review_revision IN ACCESS EXCLUSIVE MODE")
+            try:
+                return index(**kwargs)
+            except psycopg.errors.QueryCanceled:
+                cancellations.append(True)
+                raise
+
+    monkeypatch.setattr(session_evidence, "recent_session_evidence_index", blocked)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+                             "world_page", request, message_override="What did Névé hide?")
+    assert cancellations == [True]
+    assert "world_sessions" not in turn.graph_context_execution.model_dump_json()
+
+
+def test_world_catalogs_require_current_world_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from apps.live_control_server.services import world_conversation_catalog as catalog
+
+    adapter = SimpleNamespace(request=SimpleNamespace(
+        world_question=True, owner_scope=SimpleNamespace(world_id="managed")))
+    monkeypatch.setattr(catalog, "discover_world_pages", lambda _: pytest.fail("unauthorized pages"))
+    monkeypatch.setattr(catalog, "_completed_sessions", lambda _: pytest.fail("unauthorized sessions"))
+    assert catalog.discover_world_catalogs(adapter) == ((), None)
+
+    def revoked(world_id):
+        assert world_id == "managed"
+        raise HTTPException(status_code=403)
+
+    adapter.authorize_saved_context = revoked
+    with pytest.raises(HTTPException) as failure:
+        catalog.discover_world_catalogs(adapter)
+    assert failure.value.status_code == 403
 
 
 def test_world_revision_uses_shared_source_and_reply_votes():

@@ -53,16 +53,12 @@ def discover(request):
     ]
 
 
-def discover_world_pages(adapter):
+def discover_world_pages(request):
     """Inventory failure cannot stop independent reads or the reply."""
     import logging
     import psycopg
     from .workspace_document_registry import WorkspaceDocumentRegistryError
 
-    request = adapter.request
-    authorize = getattr(adapter, "authorize_saved_context", None)
-    if not callable(authorize) or authorize(request.owner_scope.world_id) is not None:
-        return ()
     try:
         return tuple(PagePointer.model_validate(row) for row in discover(request))
     except (WorkspaceDocumentRegistryError, psycopg.Error):
