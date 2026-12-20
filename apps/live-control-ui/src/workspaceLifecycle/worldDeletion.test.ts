@@ -135,3 +135,30 @@ it("unifies discovered and local pairs without settling missing requests or repe
   expect(sent()[0].operation_ids).toEqual([local.operation_id,server.operation_id,extra.operation_id]);
   expect(pendingDeletions(scope)).toEqual([]);
 });
+
+it("checks 65 pending pairs in order and retains only the lost second group", async () => {
+  const scope = "account:many-pending";
+  const pairs = Array.from({length:65}, (_,i)=>({world_id:"w"+i,operation_id:crypto.randomUUID()}));
+  const ids = mergePending(scope,pairs);
+  fetchMock.mockResolvedValueOnce(Response.json(Object.fromEntries(ids.slice(0,64).map(id=>[id,"complete"]))))
+    .mockRejectedValueOnce(new Error("lost"));
+  await runDeletion(scope,undefined,ids,new AbortController().signal,vi.fn());
+  expect(sent()).toEqual([pairs.slice(0,64),pairs.slice(64)].map(group=>({
+    action:"recover",world_ids:group.map(pair=>pair.world_id),operation_ids:group.map(pair=>pair.operation_id),
+  })));
+  expect(pendingDeletions(scope)).toEqual([pairs[64]]);
+});
+
+it("keeps a new discovered claim when an earlier operation expires in flight", async () => {
+  const scope = "account:late";
+  const original = {world_id:"same",operation_id:crypto.randomUUID()};
+  const newer = {...original,operation_id:crypto.randomUUID()};
+  let respond!: (response:Response) => void;
+  fetchMock.mockImplementationOnce(() => new Promise(resolve => {respond = resolve;}));
+  const waiting = runDeletion(scope,undefined,mergePending(scope,[original]),new AbortController().signal,vi.fn());
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  mergePending(scope,[newer]);
+  respond(Response.json({same:"not_started"}));
+  await waiting;
+  expect(pendingDeletions(scope)).toEqual([newer]);
+});
