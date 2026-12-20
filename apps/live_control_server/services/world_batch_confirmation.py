@@ -89,7 +89,8 @@ async def confirm_world_batch(*, actor_subject: str, selection: tuple[ReviewedWo
                     continue
                 await send.send(item.operation_id)
 
-    async with create_task_group() as group, receive:
+    # Cancel the producer before closing a receiver it may be waiting on.
+    async with receive, create_task_group() as group:
         group.start_soon(claim_in_order)
         async for operation in receive:
             try:
