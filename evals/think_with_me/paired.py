@@ -39,6 +39,7 @@ def run_pair(channel, spec, pins, output, run_group):
             plans["candidate"],
             pins["catalog"],
             pins["gate"],
+            *((pins["matched"],) if "matched" in pins else ()),
         )
     )
     channel.sendall((arm + " " + header).encode("ascii"))
