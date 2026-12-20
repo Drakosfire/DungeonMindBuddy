@@ -167,8 +167,8 @@ def test_receipt_failure_reverts_page_and_ingestion(edit, monkeypatch, inverse):
     before = edit.snapshot()
     load = action._load
 
-    def fail(*args):
-        for key, saved, restored in load(*args):
+    def fail(*args, **kwargs):
+        for key, saved, restored in load(*args, **kwargs):
             if (restored is not None) == inverse:
                 raise ApplicationStateConflictError("Readback failed")
             yield key, saved, restored
@@ -201,6 +201,26 @@ def test_undo_compares_the_before_image_with_page_history(edit):
     with pytest.raises(ApplicationStateConflictError, match="Page history"):
         edit.undo()
     assert edit.snapshot() == before
+
+
+def test_undo_retry_rejects_an_inverse_without_a_restoring_revision(edit):
+    from uuid import uuid5
+
+    edit.commit()
+    with unit_of_work() as conn:
+        payload, = conn.execute("SELECT payload FROM agent.passage_receipt WHERE turn_id=%s",
+                                (edit.ident,)).fetchone()
+        saved = action.Edit.model_validate(payload)
+        fake = action.Edit(turn_id=edit.ident, document_title=saved.document_title, before=saved.after,
+            after=saved.before.model_copy(update=dict(work_revision_id=uuid4(),
+                object_revision=saved.after.object_revision + 1, working_copy_revision=saved.after.working_copy_revision + 1)),
+            original=NEW, replacement=OLD)
+        conn.execute("INSERT INTO agent.passage_receipt (turn_id,inverse,operation_id,payload) VALUES (%s,true,%s,%s)",
+            (edit.ident, uuid5(edit.ident, f"undo:{action.KEY}"), Jsonb(fake.model_dump(mode="json"))))
+    before = edit.snapshot()
+    with pytest.raises(ApplicationStateConflictError, match="Page history"):
+        edit.undo()
+    assert edit.snapshot() == before and NEW in before[0]
 
 
 def test_two_undo_requests_return_one_restoring_revision(edit):

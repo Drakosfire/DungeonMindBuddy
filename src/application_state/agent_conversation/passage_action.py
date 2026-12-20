@@ -55,7 +55,7 @@ class Edit(Closed):
             change=VerifiedChange(before=self.original, after=self.replacement, undo=inverse))
 
 
-def _load(conn, world, conversation, answers):
+def _load(conn, world, conversation, answers, *, verify_history=False):
     """Read historical results in one batch without depending on the current Page."""
     with conn.cursor(row_factory=tuple_row) as cur:
         rows = cur.execute(
@@ -73,6 +73,8 @@ def _load(conn, world, conversation, answers):
         saved = Edit.model_validate(payload)
         if saved.turn_id != turn_id or answers[turn_id] != SAVED + saved.replacement:
             raise ApplicationStateIntegrityError("Saved passage differs from the originating reply")
+        if verify_history:
+            _verify_revisions(conn, world, saved)
         inverse = None
         if operation_id is not None:
             undo = Edit.model_validate(restored)
@@ -81,6 +83,8 @@ def _load(conn, world, conversation, answers):
                     or undo.before.object_revision < saved.after.object_revision
                     or undo.original != saved.replacement or undo.replacement != saved.original):
                 raise ApplicationStateIntegrityError("Reversal differs from the saved passage")
+            if verify_history:
+                _verify_revisions(conn, world, undo)
             inverse = InverseReceipt(operation_id=operation_id, receipt=str(undo.after.work_revision_id))
         yield turn_id, saved, inverse
 
@@ -195,12 +199,14 @@ def undo(conn, world, turn, root, principal, key):
     conversation, answer, actor = row
     _authorize(principal, world, actor)
     answers = {turn: answer}
-    record = next(_load(conn, world, conversation, answers), None)
+    record = next(_load(conn, world, conversation, answers, verify_history=True), None)
     if not record:
         raise ApplicationStateConflictError("No committed passage to restore")
     _, saved, inverse = record
     if inverse:
         return inverse
-    _verify_revisions(conn, world, saved)
     _write(conn, world, turn, key, saved.after, saved.original, principal, actor)
-    return read_receipts(conn, world, conversation, answers)[turn].change.undo
+    confirmed = next(_load(conn, world, conversation, answers, verify_history=True), None)
+    if not confirmed or confirmed[2] is None:
+        raise ApplicationStateConflictError("Could not verify the restored passage")
+    return confirmed[2]
