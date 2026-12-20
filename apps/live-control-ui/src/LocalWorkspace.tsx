@@ -45,9 +45,9 @@ export function WorldConversationHost({route,pageAdmitted,children,workspace}:Wo
     : auth.status==="authenticated" && auth.subject ? "hosted" : null;
   const scope=JSON.stringify([auth.status,auth.subject,mode]);
   return <ConversationWorldAccess key={scope} route={route} mode={mode}>
-    {(worldId,access,discovering)=><WorldAgentConversationProvider worldId={worldId}>
+    {(worldId,access,discovering,startDiscovery)=><WorldAgentConversationProvider worldId={worldId}>
       <WorldDraftHandoffProvider world={worldId}>
-        <WorldConversationDock reader={children} available={discovering || (!!worldId && mode!==null)}>
+        <WorldConversationDock reader={children} onOpen={startDiscovery} available={discovering || (!!worldId && mode!==null)}>
           {access}
           <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
         </WorldConversationDock>
@@ -63,12 +63,12 @@ function PageRegistration({worldId,children}:{worldId:string|null;children:React
 }
 
 export function LocalWorkspace(props:WorkspaceProps) {
-  return <WorldWorkspaceLayout {...props} Conversation={WorldAgentConversation}/>;
+  return <WorldWorkspaceLayout {...props} Conversation={guestBuildActive() ? WorldAgentConversation : undefined}/>;
 }
 
 // The World shell owns this single slot across route and page admission changes.
 export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
-  Conversation:ComponentType<{workspaceRoute?:AppRouteKey;workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
+  Conversation?:ComponentType<{workspaceRoute?:AppRouteKey;workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
   const hosted = useWorldAgentConversationState();
   const selectedWorld = useSelectedWorld();
@@ -97,9 +97,9 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>
                     <LegacyProjectionHostAdapter />
-                    {buddyAvailable && !hosted && <AgentInteractionChrome />}
+                    {Conversation && buddyAvailable && !hosted && <AgentInteractionChrome />}
                   </> : null}
-                  {buddyAvailable && !hosted && <Conversation {...placement(route,pageAdmitted,workspace)}
+                  {Conversation && buddyAvailable && !hosted && <Conversation {...placement(route,pageAdmitted,workspace)}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
                 </DocumentReferenceSurfaceHost>

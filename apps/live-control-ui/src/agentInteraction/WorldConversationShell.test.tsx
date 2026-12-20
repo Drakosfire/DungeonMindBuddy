@@ -22,7 +22,7 @@ import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
-import {BuddyApp} from "../../tests/ConversationHostEntry";
+import {BuddyApp} from "../BuddyApp";
 import {WorldConversationHost,WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
@@ -2877,14 +2877,14 @@ it.each([false,true])("accepts messages and typing during bare Home discovery an
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   render(app("/"));
+  expect(listWorldContainers).not.toHaveBeenCalled();
   openDock();
   send("Who did we face last session?");
   send("Was the lookout there?",true);
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
-  // StrictMode cancels the first discovery on mount. Only the live request can deliver.
-  expect(vi.mocked(listWorldContainers).mock.calls.filter(([signal])=>!signal?.aborted)).toHaveLength(1);
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
   vi.mocked(listWorldContainers).mockClear();
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));

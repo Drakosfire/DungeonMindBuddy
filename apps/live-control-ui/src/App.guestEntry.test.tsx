@@ -255,13 +255,14 @@ describe("canonical local guest entry", () => {
 
     expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
-    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
+    const launcher = screen.getByRole("button", { name: "Open conversation" });
+    expect(launcher).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     expectOnlyScopedIndexCalls(fetchMock);
 
     await user.click(await screen.findByText("Existing browser-only Worlds and notes"));
     expect(await screen.findByRole("button", { name: "Mara Venn, person" })).toBeInTheDocument();
-    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open conversation" })).toBe(launcher);
     expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(true);
 
@@ -665,6 +666,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Your world, ready for the table." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in with DungeonMind" })).toHaveAttribute("href", `/api/auth/login?return_to=${encodeURIComponent(location)}`);
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
     expect(screen.getByRole("link", { name: "What is Buddy?" })).toHaveAttribute("href", "#buddy-about");
     expect(screen.getByRole("link", { name: "Sign in to create a World" })).toHaveAttribute("href", "/api/auth/login?return_to=%2F%23create-world");
     fireEvent.click(screen.getByRole("button", { name: "Mara Venn" }));
@@ -691,7 +693,7 @@ describe("canonical local guest entry", () => {
     window.history.replaceState({}, "", "/?world=world-a");
     render(<App />);
     expect(await screen.findByRole("heading", {name: "Welcome back"})).toBeInTheDocument();
-    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", {name: "Open conversation"})).toBeVisible();
     expect(await screen.findByRole("link", {name: "Continue Owned World"})).toHaveAttribute("href", "/build?world=world-a");
     expect(screen.queryByRole("heading", {name: "Your world, ready for the table."})).not.toBeInTheDocument();
     expect(screen.queryByRole("img", {name: /lamplit watermill/i})).not.toBeInTheDocument();

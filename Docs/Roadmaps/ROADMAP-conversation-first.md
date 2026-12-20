@@ -77,7 +77,7 @@ Keep technical details in protected diagnostics. Preserve actionable failures, s
 
 ## Where implementation stands
 
-[BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) accepts a conversation host. The [browser harness](../../apps/live-control-ui/tests/ConversationHostEntry.tsx) supplies [WorldConversationHost](../../apps/live-control-ui/src/LocalWorkspace.tsx). The ordinary [App entry](../../apps/live-control-ui/src/App.tsx) still uses the legacy path. Merging a slice does not switch the signed-in dock.
+In the draft cutover, the [App entry](../../apps/live-control-ui/src/App.tsx) admits the account before [BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) mounts [WorldConversationHost](../../apps/live-control-ui/src/LocalWorkspace.tsx) above page selection. The browser build uses the same entry. Opening an unscoped conversation starts World discovery. Guest sessions keep their separate access boundary. Hold promotion for capability parity, legacy removal, qualification and the signed-in checks.
 
 | Stage | Evidence on the replacement path | Still to prove |
 |---|---|---|

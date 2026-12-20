@@ -1,7 +1,7 @@
 import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
 import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
@@ -42,6 +42,11 @@ const GuestReleaseDrawer = import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1"
     )
   : null;
 
+const WorldConversationHost = deferredComponent(
+  () => import("./LocalWorkspace").then(module => ({ default: module.WorldConversationHost })),
+  "World conversation",
+  { reloadAfterLoadFailure: true, loadingFallback: ({ route }) => route === "build" ? <BuildOpening /> : undefined },
+);
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
   "World workspace",
@@ -179,8 +184,7 @@ function BuddyGraphPage({
   );
 }
 
-export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart, ConversationHost }: {
-  ConversationHost?: ComponentType<{route:AppRouteKey;pageAdmitted:boolean;children:ReactNode}>;
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
   locationSnapshot: string;
   guestBuild?: boolean;
   signedOutStart?: WorkspaceStartRoute;
@@ -205,8 +209,8 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart,
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : ConversationHost && !guestBuild ? (
-        <ConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</ConversationHost>
+      ) : !guestBuild && (auth.status === "authenticated" || auth.status === "local_operator") ? (
+        <WorldConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</WorldConversationHost>
       ) : page}
     </WorkspacePrimaryNavigation>
   );
