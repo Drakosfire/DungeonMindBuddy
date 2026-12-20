@@ -521,7 +521,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -529,7 +529,9 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
+        message_override=("Imagine trouble at the dock." if mode == "chat" else
+                          "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
+                          "Rewrite the selection."),
         saved_origin=origin, saved_markdown=markdown, placement=mode, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
@@ -770,6 +772,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
+    if placement == "source":
+        from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
+        placement_choice = BUILD_EDIT_WITH_SOURCE
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -824,7 +829,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     revocations = []
     if accepting and not adventure_offer:
         evidence = "offer"
-    source = reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer"}
+    source = placement == "source" or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -903,7 +908,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
                     usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer}))
-            if placement:
+            if placement and ({"requested_work", "target"} & body["questions"].keys()):
                 self.calls.append(req)
                 if "target" in body["questions"]:
                     state = body["state"]
@@ -1137,7 +1142,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
                                read_id=page["read_id"], supporting_quotes=["Névé hid the silver bell."])
-            elif source:
+            elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
                 excerpt, = frame["native_body_evidence"]["excerpts"]
@@ -1181,7 +1186,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
                     basis_quote="Éphanna heard the guard." if quoted else "Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
             if writer_segments is not None:
-                segments = writer_segments
+                segments = segments + writer_segments if placement == "source" and not self.calls else writer_segments
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
                                         limitations=list(writer_limitations),
                                         requested_detail_gaps=[dict(question_phrase=phrase) for phrase in writer_gaps]))
@@ -1360,6 +1365,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert row.pop("schema") == "dmb_build_turn_stream_v1"
             row.pop("kind")
             draft_requests.append(row.copy())
+            if placement == "source":
+                assert len(preparations) == len(queries) == 1 and len(decisions.calls) == 3
+                assert row["target"]["document_id"] == saved_origin["work"]["object_id"]
             if build_placement:
                 row.update(draft=None, build=_build_placement_reply(row, placement))
             elif placement:
@@ -1627,7 +1635,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    proposed = placement in {"propose", "selection", "retired"}
+    proposed = placement in {"propose", "selection", "retired", "source"}
     if evidence == "reservation" or (proposed and not build_placement):
         assert kinds.index("reply_context_ready") < kinds.index("result")
         assert "reply_text" not in kinds  # Proposed copy must be validated before display.
@@ -1742,7 +1750,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
         assert len(draft_requests) == int(placement not in {"chat", "stale"})
-        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"})
+        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
+        if source:
+            assert "Éphanna heard" in saved["assistant_text"]
+            assert saved["citation_preview"]["native_body_citations"]
+            assert saved["build_suggestion_basis"] == saved_origin["work"]
+            assert len(preparations) == len(queries) == 1
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
         assert placement_choice in first["questions"]["requested_work"]["criteria"]
