@@ -39,26 +39,29 @@ def preview_native_world(database: PostgresDatabase, *, actor_subject: str, oper
             LIMIT 1
         """, (world, binding.space_id, world, operation_id)).fetchone() is not None:
             return None
-        head = PostgresNativeSourceEvidenceRepository(database).get_head(binding.space_id)
-        if head is None:
-            return None
-        identity = asdict(binding) | {"inventory_sha256": canonical_sha256(local_inventory(local))}
-        intent = DeletionRequest(**identity, operation_id=str(operation_id), target_kind="world",
-                                 target_id=binding.space_id, expected_revision_id=head.head_revision_id)
+        # Sequential transactions on one read-only connection. Core rechecks
+        # the selected head in its own repeatable-read inventory snapshot.
+        with database.read_scope() as reads:
+            head = PostgresNativeSourceEvidenceRepository(reads).get_head(binding.space_id)
+            if head is None:
+                return None
+            identity = asdict(binding) | {"inventory_sha256": canonical_sha256(local_inventory(local))}
+            intent = DeletionRequest(**identity, operation_id=str(operation_id), target_kind="world",
+                                     target_id=binding.space_id, expected_revision_id=head.head_revision_id)
 
-        @contextmanager
-        def guard(candidate, action):
-            if candidate != intent or action != "preview":
-                raise ApplicationStateIntegrityError("World preview scope changed.")
-            yield DeletionScope(**identity, actor_subject=actor_subject, exclusive=True, mode="active")
+            @contextmanager
+            def guard(candidate, action):
+                if candidate != intent or action != "preview":
+                    raise ApplicationStateIntegrityError("World preview scope changed.")
+                yield DeletionScope(**identity, actor_subject=actor_subject, exclusive=True, mode="active")
 
-        adapter = DungeonMindPurgeAuthority(
-            authority=PostgresDeletionAuthority(database, guard=guard),
-            actor_subject=actor_subject, request=intent.wire(),
-        )
-        preview = OwnerScopedPurgeCoordinator(adapter).preview_purge(
-            PurgePreviewRequest(actor_subject, WorldPurgeTarget(binding.space_id)))
-        native = adapter.native_preview
-        if not preview.eligible or native is None:
-            return None
-        return native, _provider_wire().dump_python(preview, mode="json")
+            adapter = DungeonMindPurgeAuthority(
+                authority=PostgresDeletionAuthority(reads, guard=guard),
+                actor_subject=actor_subject, request=intent.wire(),
+            )
+            preview = OwnerScopedPurgeCoordinator(adapter).preview_purge(
+                PurgePreviewRequest(actor_subject, WorldPurgeTarget(binding.space_id)))
+            native = adapter.native_preview
+            if not preview.eligible or native is None:
+                return None
+            return native, _provider_wire().dump_python(preview, mode="json")
