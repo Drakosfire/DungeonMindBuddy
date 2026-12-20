@@ -39,7 +39,7 @@ import {isNativeStatementContext,nativeStatementDigestsBound,nativeAnswerText} f
 import {NativeStatementAnswer} from "./NativeStatementAnswer";
 import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour';
 import {PlanPageProposal} from '../agentEdit/PlanPageProposal';
-import {isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
+import {planThreadNamespace,isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
 import {SurfaceGraphReferenceInput} from '../../surface/SurfaceGraphReferenceInput';
 import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences,readComposerReferenceRecoveries,type ComposerReferenceDraft} from '../../agentInteraction/authoredGraphReferences';
 import type {AuthoredReference} from '../../api/types';
@@ -1199,10 +1199,6 @@ function isDurableReceiptReplayTrace(value: unknown, turnId: string): boolean {
     && value.warnings.includes("durable_turn_replay_no_provider_dispatch");
 }
 
-function planThreadNamespace(worldId: string, documentId: string): string {
-  return `world-plan-agent:world:${encodeURIComponent(worldId)}:document:${encodeURIComponent(documentId)}`;
-}
-
 function isWorldPlanContextPolicy(value: unknown): value is NonNullable<WorldPlanAgentTurnRequestV1['plan_context_policy']> {
   return (hasExactKeys(value,["schema","policy"]) && value.schema==='dmb_plan_context_policy_v1' && value.policy==='auto_plan_world')
     || (hasExactKeys(value,["schema","policy","graph_source"]) && value.schema==='dmb_plan_context_policy_v2'
@@ -2100,7 +2096,7 @@ function messagePresentation(page: ActiveConversationMessages): WorldAgentConver
     schema: 'dmb_agent_conversation_history_v3', world_id: page.world_id, conversation_state: page.conversation_state,
     conversation_id: page.conversation_id, active_conversation_id: page.active_conversation_id, pointer_revision: page.pointer_revision,
     next_before_sequence: page.next_before_sequence, turns: page.messages.map(message => {
-      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
+      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, plan_suggestion_id: _planSuggestion, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
       // Keep question choices and statblock links on the saved message for display.
       return { ...row, ...(authored_references ? {authored_references} : {}), lifecycle_status: status as import('../../api/types').AgentConversationTurnLifecycleV1 };
     })

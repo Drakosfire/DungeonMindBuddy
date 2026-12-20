@@ -337,7 +337,10 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
       || ("playable_target" in saved && saved.playable_target && saved.playable_target.id!==pendingScene.scene_id))) saved=undefined;
   const placement=saved?.work.kind==="build" && build?.composeBridge
     ? {documentId:saved.work.object_id,bridge:build.composeBridge} : undefined;
-  return {account,world,placement,origin:{...origin,...(pendingScene && {pendingScene}),...(saved && {saved})},draftReader,
+  const adventure=plan?.worldId===world && plan.pageReady && plan.documentId && plan.surfaceInstanceId
+    && plan.revision!=null && positiveRevision(plan.revision) && plan.editBridge
+    ? {documentId:plan.documentId,bridge:plan.editBridge} : undefined;
+  return {account,world,placement,adventure,origin:{...origin,...(pendingScene && {pendingScene}),...(saved && {saved})},draftReader,
     draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
 }
 

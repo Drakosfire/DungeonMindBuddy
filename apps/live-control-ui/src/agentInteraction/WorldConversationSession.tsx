@@ -2,6 +2,7 @@ import {isConversationLifecycle} from "../api/types";
 import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
 import {savedStatblockHref} from "../statblocks/savedStatblockLocation";
 import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
+import {AdventureSuggestion,type AdventureReviewTarget} from "./AdventureSuggestion";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
@@ -52,6 +53,7 @@ export type WorkspaceBinding = Readonly<{
   admissionDraftKey?: string;
   draftReader?: DraftReader;
   placement?: import("./ConversationDraftEditor").VariantPagePlacement;
+  adventure?:AdventureReviewTarget;
 }>;
 
 /** A workspace with no domain bindings needs only an opaque instance. */
@@ -282,12 +284,14 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
       review?:import("./WorldDraftReview").DraftReview;
+      suggestion?:ActiveConversationMessages["messages"][number];
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         source:discussionOrigin(turn.provenance),revision:turn.revision,
+        suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
         review:turn.conversation_draft_available || turn.variant_approval_requested ? {
           conversation_draft_available:turn.conversation_draft_available,
           variant_approval_requested:turn.variant_approval_requested,
@@ -333,6 +337,28 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const candidates=transcript.filter(([,item])=>thread && thread===item.conversation && item.source
     && (item.status==="failed" || item.status==="interrupted") && !item.result.retry_lineage?.successor_id);
   const eligible=useDiscussionRetries(world,thread,candidates.filter(([,item])=>!item.row).map(([id])=>id));
+  type Outcome="applied"|"discarded";
+  const [outcomes,setOutcomes]=useState(new Map<string,Outcome>());
+  const recordOutcome=useCallback((key:string,state:Outcome)=>{
+    setOutcomes(previous=>previous.get(key)===state ? previous : new Map(previous).set(key,state));
+  },[]);
+  function renderReply(id:string,item:typeof transcript[number][1]) {
+    const preview=item.result.citation_preview;
+    const outcome=item.suggestion?.plan_review_state ?? outcomes.get(id+":"+item.suggestion?.plan_suggestion_id);
+    const reply=outcome ? undefined : "";
+    const answer=item.status==="completed" && item.answer && preview?.status==="ready"
+      && preview.answer_segments.some(s=>[
+        "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_record_claim","session_summary",
+      ].includes(s.kind))
+      ? <div data-conversation-reply={reply}><CitedAnswer preview={preview} answer={item.answer} worldId={world} turnId={id}/></div>
+      : <p data-conversation-reply={reply}>{item.answer ?? item.row?.preview}</p>;
+    if (!outcome) return answer;
+    return <>
+      <p data-conversation-reply="">{outcome==="applied"
+        ? "Suggestion saved in the Adventure." : "Suggestion discarded."}</p>
+      {item.answer && <details><summary>Original suggestion</summary>{answer}</details>}
+    </>;
+  }
   function retryButton(id:string,item:typeof transcript[number][1]) {
     const {source}=item;
     const context=item.row?.saved?.retry_context ?? eligible?.get(id);
@@ -420,14 +446,15 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>
-        {item.status === "completed" && item.answer && item.result.citation_preview?.status === "ready"
-          && item.result.citation_preview.answer_segments.some(s => [
-            "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_record_claim","session_summary",
-          ].includes(s.kind))
-          ? <div data-conversation-reply="">
-              <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
-            </div>
-          : <p data-conversation-reply="">{item.answer ?? item.row?.preview}</p>}
+        {renderReply(id,item)}
+        {item.suggestion?.plan_suggestion_id && item.conversation && pointer?.expected_active_conversation_id===item.conversation
+          && origin.surface==="plan" && workspace.adventure
+          && workspace.adventure.documentId===item.suggestion.provenance.primary_work.object_id &&
+          <AdventureSuggestion key={JSON.stringify([id,origin.instance,pointer.expected_pointer_revision,item.suggestion.plan_suggestion_id])}
+            world={world} conversation={item.conversation} pointer={pointer.expected_pointer_revision}
+            message={item.suggestion} target={workspace.adventure} onDraft={onDraft}
+            outcome={outcomes.get(id+":"+item.suggestion.plan_suggestion_id)}
+            onTerminal={state=>recordOutcome(id+":"+item.suggestion?.plan_suggestion_id,state)}/>}
         {item.status==="completed" && item.review && item.conversation &&
           <DraftReview key={`review-${id}`} scope={{worldId:world,conversationId:item.conversation,turnId:id}}
             review={item.review} placement={workspace.placement} onDraft={onDraft}/>}

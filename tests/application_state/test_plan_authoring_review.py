@@ -98,10 +98,24 @@ def review_message(proposal):
 
 def test_discard_status_in_lightweight_history(completed_proposal):
     proposal = completed_proposal
-    review = opened(proposal)
     before = review_message(proposal)
+    from application_state.agent_conversation.library import read_active_messages
+
+    assert before["plan_suggestion_id"] == str(proposal.origin.action_id)
+    assert before["revision"] == proposal.origin.expected_turn_revision + 1
+    work = before["provenance"]["primary_work"]
+    assert (work["resolution"], work["kind"], work["object_id"], work["object_revision"]) == (
+        "resolved", "plan", proposal.capture.document_id, proposal.capture.base_revision,
+    )
+    earlier = read_active_messages(proposal.capture.world_id)
+    assert "plan_suggestion_id" not in earlier["messages"][-1]
     assert "plan_review_state" not in before
+    assert "capture" not in before and "replacement_markdown" not in before
+    assert owner.read_review(proposal.capture.world_id, proposal.origin.action_id).review is None
+    review = opened(proposal)
+    assert review_message(proposal) == before
     execute(proposal, command(proposal, review, "discard"))
+    before.pop("plan_suggestion_id")
     assert review_message(proposal) == {**before, "plan_review_state": "discarded"}
 
 
