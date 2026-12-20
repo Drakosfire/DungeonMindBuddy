@@ -742,6 +742,13 @@ def test_runtime_can_read_and_append_but_not_rewrite_receipts(selected):
             conn.execute("SELECT actors FROM combat.scene_roster_receipt")
         conn.execute(grant)
         conn.execute(grant)
+        # A clean App restore does not provision cluster logins. pg_dump
+        # includes policy role names even when ACLs are omitted.
+        assert conn.execute("""
+            SELECT count(*) FROM pg_policy
+            WHERE polrelid='combat.scene_roster_receipt'::regclass
+              AND polroles <> ARRAY[0::oid]
+        """).fetchone() == (0,)
         conn.execute("SET LOCAL ROLE dmb_app_runtime")
         append = """
             INSERT INTO combat.scene_roster_receipt

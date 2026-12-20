@@ -12,6 +12,8 @@ BEGIN
     RAISE EXCEPTION 'Expected read and append access outside verified World cleanup';
   END IF;
 
+  -- Keep policies independent of cluster roles so --no-privileges restores
+  -- work before logins exist. Table grants still control each operation.
   -- Preserve ordinary read and append grants. The restrictive policy also
   -- applies if a future permissive policy admits additional DELETE rows.
   ALTER TABLE combat.scene_roster_receipt ENABLE ROW LEVEL SECURITY;
@@ -21,9 +23,9 @@ BEGIN
   DROP POLICY IF EXISTS roster_cleanup_only ON combat.scene_roster_receipt;
   CREATE POLICY roster_read ON combat.scene_roster_receipt FOR SELECT USING (true);
   CREATE POLICY roster_append ON combat.scene_roster_receipt FOR INSERT WITH CHECK (true);
-  CREATE POLICY roster_remove ON combat.scene_roster_receipt FOR DELETE TO dmb_app_runtime USING (true);
+  CREATE POLICY roster_remove ON combat.scene_roster_receipt FOR DELETE USING (true);
   CREATE POLICY roster_cleanup_only ON combat.scene_roster_receipt AS RESTRICTIVE
-    FOR DELETE TO dmb_app_runtime USING (EXISTS (
+    FOR DELETE USING (EXISTS (
       SELECT FROM combat.scene_template t
       JOIN workspace.purge_operation p ON p.world_id=t.world_id
       WHERE t.encounter_id=scene_roster_receipt.encounter_id
