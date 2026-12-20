@@ -121,7 +121,8 @@ overrides.
   Keep PUBLIC execution revoked. Ordinary connections retain their existing
   authority. Never substitute an administrator or grant journal deletion.
 
-In isolated fixtures only, precreate these LOGIN roles with random secrets
+In isolated fixtures only, require the ordinary dmb_app_runtime role on
+the disposable APP cluster. Precreate the two LOGIN roles with random secrets
 on their respective clusters. Grant the first membership in dmb_fixture_purge.
 Supply the two matching passwords and DMB_TEST_WORLD_LOGINS=1 when running
 the registration test. It grants permissions in temporary test databases.
