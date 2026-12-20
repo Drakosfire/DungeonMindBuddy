@@ -150,6 +150,44 @@ completed preflight receipt separately. Only elapsed and scorer times may differ
 python -m evals.precision.verify_l "$BENCHMARK" "$L_PACKETS" "$OUT"
 ```
 
+## Same-edition comparison with the server evidence endpoint
+
+[OverMind #155](https://github.com/Drakosfire/DungeonOverMind/pull/155)
+pins the loader, hybrid search, encoder and evidence projection at
+[server #58](https://github.com/Drakosfire/DungeonMindServer/pull/58).
+Use the reviewed L bundle's 7,040 ordered chunks and MPNet vectors.
+Project the same bodies, section, physical pages and table type to
+the server loader. Do not supply reviewed relations or fabricate related
+links. Invoke the local endpoint function directly without conversation
+hints, network requests, generation or any production book changes.
+
+Receipt 9047a18e917b8d1cc03b4ba9 verified active dense and lexical scoring,
+1,074 table aliases and a 12-passage probe. The first attempt stopped on
+an ambiguous identity. The corrected run withheld two ambiguous passages
+on two questions from scoring. Missing identities still abort the run.
+Three questions exceeded the server's 800-character limit.
+
+| Admitted by both | Groups | Complete | Median credited passages |
+| --- | ---: | ---: | ---: |
+| Reviewed L | 412/420 | 103/110 | 210 |
+| Server hybrid | 220/420 | 30/110 | 12 |
+
+All 220 groups credited to hybrid were also recovered by L. Counting
+rejected inputs as empty, L recovered 429/440 and completed 104/113.
+Hybrid recovered 220/440 and completed 30/113. The difference includes
+passage budget and reviewed knowledge. It cannot establish the effect
+of a specific graph operation, speed to ruling, answer quality or automatic
+readiness. The server does not thereby publish this edition.
+
+For a justified repeat only, copy server.json with repeat_reason. Use a
+fresh process in the offline server Python environment, a private output
+path, a server Git checkout containing the pinned commit, the ingestion
+archive and the verified L bundle. Keep scores and traces local.
+
+```sh
+python -m evals.precision.server_compare "$PLAN" "$ARCHIVE" "$BUNDLE" "$SERVER" "$OUT"
+```
+
 ## Saved H binding audit
 
 [OverMind #151](https://github.com/Drakosfire/DungeonOverMind/pull/151)
