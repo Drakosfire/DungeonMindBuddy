@@ -173,6 +173,7 @@ def purge_database(owned, native_core_dsn):
             GRANT USAGE ON SCHEMA dungeonmind TO dmb_fixture_purge;
             GRANT SELECT ON worlds, world_identity_claim, knowledge_operator_source_preparations,
                 knowledge_operator_source_artifacts TO dmb_fixture_purge;
+            GRANT SELECT, INSERT(operation_id,purge_id,cancellation,fingerprint) ON deletion_decision TO dmb_fixture_purge;
             GRANT SELECT, INSERT ON knowledge_deletion_receipts TO dmb_fixture_purge;
             GRANT SELECT, UPDATE(epoch) ON knowledge_native_source_authority TO dmb_fixture_purge;
             GRANT SELECT, DELETE ON selective_read_records, selective_read_buckets,
@@ -367,6 +368,32 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert reads == [str(op), str(op)]
     assert retries == [op, op]
 
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+    from apps.live_control_server.services.world_batch_recovery import recover_world_batch
+
+    def no_cancel(*args, **kwargs):
+        pytest.fail("a pinned success must never be cancelled")
+
+    def recover():
+        provider = WorldDeletionProvider.native(database, allow_cancel=True)
+        return asyncio.run(recover_world_batch(
+            actor_subject=actor, allowed=frozenset({world}), operations={world: op}, readback=provider.settle))
+
+    def pin():
+        with psycopg.connect(stamp_dsn) as conn:
+            return conn.execute("SELECT acknowledgement_sha256 FROM workspace.purge_operation "
+                                "WHERE operation_id=%s", (op,)).fetchone()[0]
+
+    original = pin()
+    monkeypatch.setattr(PostgresDeletionAuthority, "cancel", no_cancel)
+    with monkeypatch.context() as patch:
+        patch.setattr(PostgresDeletionAuthority, "decision", lambda *args, **kwargs: None)
+        assert recover() == {world: "recover_native"}
+        assert pin() == original
+    assert recover() == {world: "complete"}
+    assert pin() == original
+    assert dispatches == [op]
+
 
 def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
     from application_state.world_catalog.service import get_world
@@ -486,7 +513,8 @@ def test_reserved_world_review_requires_native_absence_and_exact_owner(owned, st
     assert repo.get_head(space) == head
 
 
-def test_mixed_batch_retires_reserved_and_active_worlds(owned, stamp_dsn, purge_database, monkeypatch):
+@pytest.mark.parametrize("offline", [False, True])
+def test_mixed_batch_retires_reserved_and_active_worlds(owned, stamp_dsn, purge_database, monkeypatch, offline):
     import asyncio
     from hashlib import sha256
 
@@ -545,15 +573,43 @@ def test_mixed_batch_retires_reserved_and_active_worlds(owned, stamp_dsn, purge_
 
     monkeypatch.setattr(PostgresDeletionAuthority, "confirm", drop_ack)
 
-    def unexpected(**kwargs):
-        pytest.fail("The provider should recover the receipt on first dispatch")
+    def readback(**kwargs):
+        if not offline:
+            pytest.fail("The provider should recover the receipt on first dispatch")
 
     def submit():
         return asyncio.run(confirm_world_batch(
             actor_subject=actor, selection=review.eligible, confirmation=summary["confirmation"],
-            dispatch=partial(dispatch_native_world, purge_database), readback=unexpected))
+            dispatch=partial(dispatch_native_world, purge_database), readback=readback))
 
-    assert submit() == dict.fromkeys(keys, "complete")
+    if offline:
+        from apps.live_control_server.integrations.dungeonmind.world_purge_execution import recover_native_world
+        from apps.live_control_server.services.world_batch_recovery import recover_world_batch
+
+        receipt = PostgresDeletionAuthority.receipt
+
+        def outage(self, **kwargs):
+            if kwargs["request"]["managed_world_id"] == reserved.world_id:
+                raise ConnectionError("unavailable")
+            return receipt(self, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(PostgresDeletionAuthority, "receipt", outage)
+            assert submit() == {reserved.world_id: "recover_native", active.world_id: "complete"}
+        calls = []
+
+        def settle(**kwargs):
+            calls.append(kwargs["operation_id"])
+            recover_native_world(purge_database, allow_cancel=True, **kwargs)
+
+        for _ in range(2):
+            result = asyncio.run(recover_world_batch(
+                actor_subject=actor, allowed=frozenset(keys), readback=settle,
+                operations={w.local.binding.managed_world_id: w.operation_id for w in review.eligible}))
+            assert result == dict.fromkeys(keys, "complete")
+        assert calls == [item.operation_id]
+    else:
+        assert submit() == dict.fromkeys(keys, "complete")
     assert submit() == dict.fromkeys(keys, "complete")
     assert dispatched == keys
     with psycopg.connect(stamp_dsn) as conn:
@@ -563,3 +619,73 @@ def test_mixed_batch_retires_reserved_and_active_worlds(owned, stamp_dsn, purge_
         assert not conn.execute("SELECT FROM dungeonmind.knowledge_spaces WHERE space_id=%s", (space,)).fetchone()
         assert len(conn.execute("""SELECT FROM dungeonmind.world_identity_claim
             WHERE space_key=%s AND retired""", (sha256(space.encode()).hexdigest(),)).fetchall()) == 2
+
+
+@pytest.mark.parametrize("reservation", [False, True])
+def test_recover_uncommitted_claim_only_after_verified_cancellation(
+        owned, stamp_dsn, purge_database, monkeypatch, reservation):
+    import asyncio
+    from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.integrations.dungeonmind.world_purge_execution import (
+        dispatch_native_world, recover_native_world,
+    )
+    from apps.live_control_server.services.world_batch_recovery import recover_world_batch
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+
+    active, admin, repo = owned
+    record = active
+    if reservation:
+        record = _catalog().records[3].model_copy(update={"access_grants": []})
+        save_world(record, expected_revision=0)
+    else:
+        initialize(repo, record.native_graph_binding.native_world_id)
+    actor, world = record.owner_subject, record.world_id
+    space = record.native_graph_binding.native_world_id
+    op = uuid4()
+    local = review_local_world(actor_subject=actor, world_id=world)
+    native, provider = preview_native_world(purge_database, actor_subject=actor, local=local, operation_id=op)
+    claim_world_purge(actor_subject=actor, world_id=world, operation_id=op, expected=local,
+                      native_preview=native, provider_preview=provider, confirmation=provider["confirmation"])
+    if not reservation:
+        retain_pdf(repo, space)
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.release_world_claim FROM PUBLIC")
+
+    with pytest.raises(ApplicationStateConflictError):
+        recover_native_world(purge_database, actor_subject="neighbor", operation_id=op, allow_cancel=True)
+
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+
+    def recover(allowed):
+        provider = WorldDeletionProvider.native(purge_database, allow_cancel=allowed)
+        return asyncio.run(recover_world_batch(
+            actor_subject=actor, operations={world: op}, allowed=frozenset({world}),
+            readback=provider.settle))
+
+    assert recover(False) == {world: "recover_native"}
+    with admin.transaction() as conn:
+        assert not conn.execute("SELECT FROM dungeonmind.deletion_decision").fetchall()
+    cancel = PostgresDeletionAuthority.cancel
+    calls = []
+
+    def interrupt(self, **kwargs):
+        calls.append(kwargs["request"]["operation_id"])
+        cancel(self, **kwargs)
+        raise TimeoutError
+
+    monkeypatch.setattr(PostgresDeletionAuthority, "cancel", interrupt)
+    assert recover(True) == {world: "recover_native"}
+    assert recover(False) == {world: "recover_native"}
+    assert recover(True) == {world: "not_started"}
+    assert recover(True) == {world: "not_started"}
+    assert calls == [str(op)]
+    with pytest.raises(ApplicationStateConflictError):
+        dispatch_native_world(purge_database, actor_subject=actor, operation_id=op)
+    with admin.transaction() as conn:
+        proof = conn.execute("SELECT cancellation FROM dungeonmind.deletion_decision").fetchone()["cancellation"]
+        if not reservation:
+            assert conn.execute("SELECT FROM dungeonmind.knowledge_native_pdf_sources").fetchone() is not None
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT proof FROM workspace.world_cancellation").fetchall() == [(proof,)]
+    assert review_local_world(actor_subject=actor, world_id=world) == local

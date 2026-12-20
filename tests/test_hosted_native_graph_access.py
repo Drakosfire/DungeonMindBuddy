@@ -9176,7 +9176,8 @@ def test_owner_deletion_default_disabled_and_transport(hosted):
         assert post("POST", path, json=payload).status_code == 422
 
 
-def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_dsn, monkeypatch, tmp_path):
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_owner_deletion_review_confirm_and_recovery(interrupt, hosted, application_state_dsn, monkeypatch, tmp_path):
     import psycopg
     from psycopg.types.json import Jsonb
     from dungeonmind.domain.canonical import canonical_sha256
@@ -9208,6 +9209,17 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
 
     def dispatch(*, actor_subject, operation_id):
         calls.append(("dispatch", actor_subject, str(operation_id)))
+        if not interrupt:
+            finish(operation_id)
+
+    def readback(*, actor_subject, operation_id):
+        calls.append(("readback", actor_subject, str(operation_id)))
+
+    def settle(*, actor_subject, operation_id):
+        calls.append(("settle", actor_subject, str(operation_id)))
+        finish(operation_id)
+
+    def finish(operation_id):
         with psycopg.connect(application_state_dsn, autocommit=True) as conn:
             key, digest, version = conn.execute("""SELECT purge_id,request_sha256,preview_sha256
                 FROM workspace.purge_operation WHERE operation_id=%s""", (operation_id,)).fetchone()
@@ -9217,10 +9229,7 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
             conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
                          (Jsonb(receipt), operation_id))
 
-    def unexpected(**kwargs):
-        pytest.fail("unexpected readback")
-
-    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
+    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, readback, settle)
     assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
     path = COLLECTION + "/deletion"
     post = hosted.client.request
@@ -9255,7 +9264,15 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     assert previous != op
     recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
     confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
-    assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    expected = [("preview", OWNER, op)] * 2 + [("dispatch", OWNER, op)]
+    if interrupt:
+        assert post("POST", path, json=confirm).json() == {"managed": "recover_native"}
+        expected.append(("readback", OWNER, op))
+        assert calls == expected
+        assert post("POST", path, json=recovery).json() == {"managed": "complete"}
+        expected.append(("settle", OWNER, op))
+    else:
+        assert post("POST", path, json=confirm).json() == {"managed": "complete"}
     # The same response as stale consent can follow a successful first dispatch.
     replay = post("POST", path, json=confirm)
     assert replay.status_code == 409
@@ -9264,4 +9281,4 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
         assert not conn.execute("SELECT FROM workspace.expired_world_review WHERE world_id='managed'").fetchall()
     assert post("POST", path, json=recovery).json() == {"managed": "complete"}
     assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
-    assert calls == [("preview", OWNER, op)] * 2 + [("dispatch", OWNER, op)]
+    assert calls == expected

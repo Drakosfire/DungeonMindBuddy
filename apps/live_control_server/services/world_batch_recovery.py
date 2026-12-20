@@ -17,7 +17,7 @@ _LOG = logging.getLogger(__name__)
 
 class NativeReadback(Protocol):
     def __call__(self, *, actor_subject: str, operation_id: UUID) -> object:
-        """Verify and journal the original native receipt, without dispatch."""
+        """Verify the outcome of the original claim without issuing another delete."""
         ...
 
 
@@ -70,7 +70,7 @@ async def recover_world_batch(*, actor_subject: str, operations: dict[str, UUID]
                 except Exception as exc:
                     # A lost response can follow a committed receipt. Never
                     # expose provider messages or retry the destructive call.
-                    _LOG.warning("World receipt readback interrupted: %s", type(exc).__name__)
+                    _LOG.warning("World decision recovery interrupted: %s", type(exc).__name__)
 
         async with create_task_group() as group:
             for _ in range(min(3, len(pending))):
