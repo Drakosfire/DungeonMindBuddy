@@ -6,6 +6,17 @@
 
 **Next in Combat polish** — qualify Buddy’s Precision reader on SRD 5.2.1 before [concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684). Keep the current reader available during qualification. Combat state, automatic awareness and rules execution stay outside this work.
 
+## Local qualification checkpoint
+
+[Local browser results](../Guides/GUIDE-precision-local-qualification.md)
+cover 22 live Writer rulings and follow-ups at desktop and narrow widths.
+The [same-edition comparison](../../evals/precision/README.md#same-edition-comparison-with-the-server-evidence-endpoint)
+found 103 complete questions for reviewed L versus 30 for the server on
+110 common questions, at median passage counts of 210 versus 12.
+[Direct grid lookup](../../evals/precision/GRIDS.md) recovered one more
+group over automatic support completion and no additional complete cases.
+Neither automatic table ranking qualified. Keep hosted promotion on hold.
+
 ## Precision delivery sequence
 
 Follow [OverMind’s architecture decision](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md) and [shared roadmap](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md). Buddy owns retrieval. RulesIngestion constructs source-backed knowledge. Production adoption and automatic promotion remain on hold pending qualification.
