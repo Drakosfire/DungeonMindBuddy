@@ -595,3 +595,15 @@ kept hidden rows in review. The red permanent action and outlined Cancel
 remained distinct and readable. The simulated partial result survived
 reload. Recovery sent only the unfinished original pair. The excluded
 World remained available. Production, active exit and cache checks remain.
+
+D5 · If confirmation never reaches Buddy, a missing journal row is
+ambiguous. Save the reviewed catalog revision as a decimal string with
+each operation pair. On explicit recovery, lock the admitted owner's
+World as for first confirmation. Recheck for a conflicting claim, then
+expire the reviewed version by advancing the catalog revision if still
+current. Both aggregate confirmation and the final claim compare that
+revision. Return not_started only after the reviewed version is obsolete.
+This also expires other outstanding previews at that version. Busy,
+inaccessible or conflicting Worlds remain pending. A committed operation
+continues through receipt recovery regardless of its original response.
+This path cannot cancel a native claim or replace terminal native proof.

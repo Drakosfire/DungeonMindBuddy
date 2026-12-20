@@ -125,5 +125,6 @@ def batch_summary(actor_subject: str, selection: tuple[ReviewedWorld, ...]) -> d
         # A protected dependency can be shared by multiple Worlds. Never
         # add those counts together as though they were distinct objects.
         worlds.append(dict(world_id=local.binding.managed_world_id, name=local.name,
-                           operation_id=str(item.operation_id), affected=counts, protected=protected))
+                           operation_id=str(item.operation_id), catalog_revision=str(local.binding.catalog_revision),
+                           affected=counts, protected=protected))
     return dict(confirmation=confirmation, worlds=worlds, totals=totals)

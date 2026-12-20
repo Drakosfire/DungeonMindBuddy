@@ -11,6 +11,7 @@ from application_state.world_catalog.types import _validate_subject
 
 
 class WorldPurgeStatus(StrEnum):
+    NOT_STARTED = "not_started"
     UNAVAILABLE = "unavailable"
     RECOVER_NATIVE = "recover_native"
     FINISH_LOCAL = "finish_local"

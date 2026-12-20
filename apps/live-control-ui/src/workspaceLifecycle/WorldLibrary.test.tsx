@@ -568,7 +568,7 @@ const worldReview = () => {
   const protectedCounts = Object.fromEntries(Object.keys(retainedLabels).map(key => [key, 0]));
   const affected = {...Object.fromEntries(Object.keys(impactLabels).map(key => [key, 0])),pages:2};
   return {eligible:{confirmation:"b".repeat(64), totals:{...affected,pages:4},
-    worlds:["a","w"].map((world_id,i)=>({world_id, name:i ? "Willow" : "Alpine", operation_id:crypto.randomUUID(),
+    worlds:["a","w"].map((world_id,i)=>({world_id, catalog_revision:"3", name:i ? "Willow" : "Alpine", operation_id:crypto.randomUUID(),
       affected, protected:{...protectedCounts,objects:1}}))},unavailable:[]};
 };
 
@@ -609,7 +609,7 @@ it("reviews hidden Worlds and recovers only the unfinished original operation af
   expect(screen.queryByText(/Check pending/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(3);
   expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({
-    action:"recover",world_ids:["w"],operation_ids:[review.eligible.worlds[1].operation_id]});
+    action:"recover",catalog_revisions:["3"],world_ids:["w"],operation_ids:[review.eligible.worlds[1].operation_id]});
 });
 
 it("cancels without submitting and refuses to send if recovery storage fails", async () => {
@@ -651,4 +651,29 @@ it("announces each removal once when confirmation crosses the group limit", asyn
     await screen.findByText("Deletion results");
     expect(reported.sort()).toEqual(records.map(w=>w.world_id).sort());
   } finally { window.removeEventListener("dmb:workspace-inventory-changed", observe); }
+});
+
+it("requires proof before allowing fresh review after an undelivered confirmation", async () => {
+  enableDeletion();
+  const request = vi.mocked(api.authenticatedApiFetch)
+    .mockResolvedValueOnce(deletionResponse(worldReview()))
+    .mockRejectedValueOnce(new Error("lost before dispatch"))
+    .mockResolvedValueOnce(deletionResponse({a:"unavailable",w:"not_started"}))
+    .mockResolvedValueOnce(deletionResponse({a:"not_started"}))
+    .mockResolvedValueOnce(deletionResponse(worldReview()));
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  await click("Review deletion");
+  await click("Delete 2 Worlds permanently");
+  await click("Check pending deletions");
+  expect(await screen.findByText(/Deletion did not start/)).toBeVisible();
+  await click("Done");
+  expect(screen.queryByText("Review deletion")).toBeNull();
+  await click("Check pending deletions (1)");
+  await click("Check pending deletions");
+  await click("Done");
+  await click("Review deletion");
+  expect(await screen.findByRole("button",{name:"Delete 2 Worlds permanently"})).toBeVisible();
+  expect(request.mock.calls.map(([,init]) => JSON.parse(String(init?.body)).action))
+    .toEqual(["preview","confirm","recover","recover","preview"]);
 });
