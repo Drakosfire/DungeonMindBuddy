@@ -190,7 +190,10 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     }
   }, [open, loaded, id]);
 
-  const [tab, setTab] = useState<TraceTab>(initialTab);
+  // A running World turn can finish before the first disclosure. Keep the
+  // current default until the reader opens it, then preserve their place.
+  const [selection, setTab] = useState<TraceTab | null>(load ? initialTab : null);
+  const tab = selection ?? initialTab;
   function selectTab(next: TraceTab) {
     if (sending) setInspectDuringSend(true);
     setTab(next);
@@ -228,6 +231,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {!open && error && <p role="alert">{error}</p>}
     <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
+      if (next && selection === null) setTab(tab);
       onOpenChange(next, tab);
       if (next && !loaded && !busy && !error) inspect();
     }}>

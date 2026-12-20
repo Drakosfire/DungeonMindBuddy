@@ -3,6 +3,7 @@ import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
 import {composerDraftStorageKey} from "./conversationComposerDrafts";
+import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
@@ -242,6 +243,22 @@ it.each(placements)("opens the shared trace only for the saved turn after naviga
   fireEvent.click(trigger);
   await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
   expect(requests).toHaveLength(1);
+});
+
+it.each([false,true])("resolves the shared trace default on first open and retains the reader's choice (opened while running %s)",async early=>{
+  const binding={worldId:"world",conversationId:thread,turnId:crypto.randomUUID()};
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  read.mockResolvedValue({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:binding.turnId,attempts:[]});
+  const view=render(<WorldReplyTrace {...binding} lifecycle="running"/>);
+  const trigger=screen.getByText("Trace");
+  if(early){
+    fireEvent.click(trigger);
+    await screen.findByRole("tab",{name:"Execution timeline",selected:true});
+    fireEvent.click(screen.getByRole("tab",{name:"Diagnostics"}));
+  }
+  view.rerender(<WorldReplyTrace {...binding} lifecycle="completed"/>);
+  if(!early) fireEvent.click(trigger);
+  expect(await screen.findByRole("tab",{name:early?"Diagnostics":"Evidence",selected:true})).toBeVisible();
 });
 
 it("cancels the shared trace read when the GM closes it",async()=>{
