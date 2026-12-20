@@ -86,7 +86,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let loseTerminal = false;
@@ -176,11 +176,13 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
+    const chatDrafts=effect==="drafts";
+    if (chatDrafts) Object.assign(row,{conversation_draft_count:2});
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
       conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
         conversation_id:thread,trace_ref:{turn_id},attachments:offer?[{turn_id,kind:"action",family:"plan_authoring",
-          action_id:offer.origin.action_id}]:[]}};
+          action_id:offer.origin.action_id}]:chatDrafts?[{turn_id,kind:"action",family:"chat_drafts",draft_count:2}]:[]}};
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
       const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
         schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
@@ -439,6 +441,63 @@ it.each(placements)("keeps the saved conversation draft bound to its turn throug
   await waitFor(()=>expect(history.mock.calls.some(([path])=>String(path).includes("/active/messages"))).toBe(true));
   expect(reads[1].method).toBe("PUT");
   expect(JSON.parse(String(reads[1].body))).toEqual({expected_revision:2,markdown:"It wants freedom."});
+  expect(requests).toHaveLength(2);
+});
+
+it.each([false,true])("keeps alternatives independent across navigation, stale saves and reload (lost terminal %s)",async lost=>{
+  const view=render(shell("plan"));
+  effect="drafts";
+  loseTerminal=lost;
+  send("Give me two versions to edit in chat.",true);
+  const open=(number:number)=>screen.findByRole("button",{name:"Open draft "+number});
+  const editor=(number:number)=>screen.findByRole("textbox",{name:"Draft "+number+" Markdown"});
+  const save=(number:number)=>screen.getByRole("button",{name:"Save draft "+number});
+  const first=await open(1);
+  expect(first.closest("[data-conversation-reply]")).toBeNull();
+  const url="/api/live/agent/worlds/world/conversations/"+thread+"/drafts/"+saved[0].turn_id+"?draft_number=";
+  expect(history.mock.calls.some(([path])=>String(path).includes("/drafts/"))).toBe(false);
+  const normal=history.getMockImplementation()!;
+  const bodies=["","The singing gate.","The rusted latch."];
+  const writes:unknown[]=[];
+  history.mockImplementation(async (path,init,...rest)=>{
+    if (!String(path).includes("/drafts/")) return normal(path,init,...rest);
+    const n=path===url+"1"?1:path===url+"2"?2:0;
+    if(!n) return respond({},404);
+    if(init?.method==="PUT") {
+      const data=JSON.parse(String(init.body));
+      writes.push([n,data]);
+      if(n===1) return respond({detail:"internal stale marker"},409);
+      bodies[n]=data.markdown;
+    }
+    return respond({revision:n===2 && writes.length?3:n,markdown:bodies[n],variant_review_ids:[choiceKey]});
+  });
+  fireEvent.click(first);
+  fireEvent.click(await open(2));
+  expect(await editor(1)).toHaveValue(bodies[1]);
+  expect(await editor(2)).toHaveValue(bodies[2]);
+  expect(screen.queryByText("Review statblock variant")).toBeNull();
+  fireEvent.change(await editor(1),{target:{value:"A private bell."}});
+  fireEvent.change(await editor(2),{target:{value:"A listening arch."}});
+  view.rerender(shell("build"));
+  fireEvent.click(save(2));
+  await screen.findByText("Draft 2 saved in chat.");
+  fireEvent.click(save(1));
+  await screen.findByText("Draft 1 changed elsewhere. Your edits are still here.");
+  expect(screen.queryByText("internal stale marker")).toBeNull();
+  expect(writes).toEqual([[2,{expected_revision:2,markdown:"A listening arch."}],[1,{expected_revision:1,markdown:"A private bell."}]]);
+  effect=undefined;
+  send("How would they get inside?");
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("A private bell.");
+  expect(await editor(1)).toHaveValue("A private bell.");
+  expect(save(2)).toBeDisabled();
+  view.unmount();
+  render(shell("play"));
+  fireEvent.click(await open(2));
+  expect(await editor(2)).toHaveValue("A listening arch.");
+  fireEvent.click(await open(1));
+  expect(await editor(1)).toHaveValue("The singing gate.");
+  expect(screen.getAllByText("Reply 1")).toHaveLength(1);
   expect(requests).toHaveLength(2);
 });
 

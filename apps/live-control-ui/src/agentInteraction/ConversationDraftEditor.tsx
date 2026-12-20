@@ -1,3 +1,4 @@
+import { LiveApiError } from "../api/liveApi";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   openConversationDraft,
@@ -132,6 +133,9 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
   const id = useId();
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState(initialReview?.target);
+  const number = scope.draftNumber;
+  const suffix = number === undefined ? "" : ` ${number}`;
+  const [confirmed, setConfirmed] = useState(false);
   const [draft, setDraft] = useState<ConversationDraft | null>(initialReview?.draft ?? null);
   const [markdown, setMarkdown] = useState(initialReview?.draft.markdown ?? "");
   const [busy, setBusy] = useState(false);
@@ -236,6 +240,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
   }
 
   async function open(reopenProducer = false) {
+    setConfirmed(false);
     setReview(null);
     setSavedVariant(false);
     setBusy(true);
@@ -254,7 +259,8 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
         setMarkdown(latest.markdown);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not open the draft.");
+      setError(number ? `Couldn’t open draft ${number}. Try again.`
+        : failure instanceof Error ? failure.message : "Could not open the draft.");
     } finally {
       setBusy(false);
     }
@@ -270,22 +276,33 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
       const saved = await saveConversationDraft(scope, draft.revision, markdown);
       setDraft(saved);
       setMarkdown(saved.markdown);
+      setConfirmed(true);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not save the draft.");
+      if (number) {
+        setError(failure instanceof LiveApiError && failure.status === 409
+          ? `Draft ${number} changed elsewhere. Your edits are still here.`
+          : `Couldn’t confirm the save for draft ${number}. Your edits are still here.`);
+      } else {
+        setError(failure instanceof Error ? failure.message : "Could not save the draft.");
+      }
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section aria-label="Conversation draft">
+    <section aria-label={`Conversation draft${suffix}`}>
       {draft ? (
         <>
-          <label htmlFor={id}>Draft Markdown</label>
-          <textarea id={id} value={markdown} disabled={busy} onChange={event => setMarkdown(event.target.value)} />
+          <label htmlFor={id}>Draft{suffix} Markdown</label>
+          <textarea id={id} value={markdown} disabled={busy} onChange={event => {
+            setConfirmed(false);
+            setMarkdown(event.target.value);
+          }} />
           <button type="button" disabled={busy || markdown === draft.markdown} onClick={() => void save()}>
-            Save draft
+            Save draft{suffix}
           </button>
+          {number && confirmed && <span role="status">Draft {number} saved in chat.</span>}
           {!approvalTarget && markdown === draft.markdown && draft.variant_review_ids?.map(reviewId => (
             <button key={reviewId} type="button" disabled={busy} onClick={() => void inspectVariant(reviewId)}>
               Review statblock variant
@@ -324,7 +341,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
         </>
       ) : (
         <button type="button" disabled={busy} onClick={() => void open()}>
-          Open draft
+          Open draft{suffix}
         </button>
       )}
       {error && <p role="alert">{error}</p>}

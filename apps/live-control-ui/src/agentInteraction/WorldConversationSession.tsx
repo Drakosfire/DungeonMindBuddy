@@ -292,7 +292,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         source:discussionOrigin(turn.provenance),revision:turn.revision,
         suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
-        review:turn.conversation_draft_available || turn.variant_approval_requested ? {
+        review:turn.conversation_draft_count || turn.conversation_draft_available || turn.variant_approval_requested ? {
+          conversation_draft_count:turn.conversation_draft_count,
           conversation_draft_available:turn.conversation_draft_available,
           variant_approval_requested:turn.variant_approval_requested,
           documentId:turn.provenance.primary_work?.kind==="build"
@@ -306,6 +307,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       if (prior && (terminal(prior.status) || prior.sequence !== row.saved.sequence || prior.text !== row.text)) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
+        review:row.saved.conversation_draft_count ? {conversation_draft_count:row.saved.conversation_draft_count} : undefined,
         suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
