@@ -1,4 +1,5 @@
-import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from "../api/types";
+import {isWorldSelection} from "./authoredGraphReferences";
+import type {AgentConversationTurnLifecycleV1, AuthoredReference, WorldConversationSubmission} from "../api/types";
 
 type Retry = Readonly<NonNullable<Baseline["retry_discussion"]>>;
 export class RetryUnavailable extends Error {}
@@ -14,7 +15,13 @@ export type Origin = Readonly<{
   saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
   pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;
+type Submission =
+  | {reader?:DraftReader; references?:readonly AuthoredReference[]; answer?:never; retry?:never}
+  | {answer:Answer; reader?:never; references?:never; retry?:never}
+  | {retry:Retry; reader?:never; references?:never; answer?:never};
+
 export type Message = Readonly<{
+  references?: readonly AuthoredReference[];
   key: string;
   text: string;
   origin: Origin;
@@ -202,7 +209,7 @@ export function createConversation(
     if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain" && !unassigned.has(row.key))) return;
     const row = rows.find(item => item.observation === "queued" || item.observation === "held");
     if (!row) return;
-    const {key, origin, text, observedReply} = row;
+    const {key, origin, text, observedReply, references} = row;
     const draftReader = readers.get(key);
     readers.delete(key);
     clearDeadline(key);
@@ -213,7 +220,7 @@ export function createConversation(
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
     try {
-      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply}, baseline},
+      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply, ...(references && {references})}, baseline},
         abort.signal, preview => {
           if (disposed || active?.key !== key) return;
           const current = rows.find(item => item.key === key)!;
@@ -250,14 +257,19 @@ export function createConversation(
       queueMicrotask(pump);
       return true;
     },
-    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader, answer?: Answer, retry?:Retry) {
+    accept(text: string, origin: Origin, observedReply: string | null = null, submission:Submission = {}) {
+      const {reader,answer,retry,references} = submission;
       if (disposed || !text.trim()) return null;
-      if (retry && (reader || answer || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
+      if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
         || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
       if (answer && (!observedReply || !thread?.expected_active_conversation_id
         || questionState(rows,answer.question_turn) !== "available")) return null;
       const key = clientKey();
-      const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+      // Each selection is a flat, closed record. Copy it before notifying
+      // subscribers or waiting for the thread, without opening any source.
+      const selected = references?.length && isWorldSelection(references, world)
+        ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
+      const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
         ...(retry && {retryDiscussion:Object.freeze({...retry})}),
         ...(answer && {questionAnswer:Object.freeze({...answer})})};
       if (reader && !answer) readers.set(key,reader);

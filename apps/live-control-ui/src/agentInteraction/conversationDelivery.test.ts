@@ -86,6 +86,28 @@ it.each(["build","plan","play","workspace"] as const)("streams %s and settles fr
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
 });
 
+it.each(["build","plan","play","workspace"] as const)("posts selections once from %s and recovers by key",async surface=>{
+  const references:import("../api/types").AuthoredReference[]=[
+    {schema:"dmb_authored_source_reference_v1",managed_world_id:"w",native_world_id:"native",binding_version:1,
+      knowledge_revision:"r1",source_artifact_id:"a",source_revision_id:"v",evidence_ref_id:"b",content_sha256:"a".repeat(64),
+      selection_kind:"section",section_id:"b".repeat(64),label:"Pier"},
+    {schema:"dmb_authored_graph_reference_v1",managed_world_id:"w",native_world_id:"native",
+      binding_version:1,graph_revision:"revision",node_id:"gate",label:"Gate"}];
+  const d={...delivery,message:{...message,origin:{surface,instance:"original"},references}};
+  const value={schema:"dmb_authored_references_v2",references};
+  const saved_turn={...fixture(d).saved_turn,attachments:[{kind:"authored_references",value}]};
+  vi.mocked(apiFetch).mockRejectedValue(new Error("lost"));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn});
+  const signal=new AbortController().signal;
+  const reply=await discussionTransport(current)(d,signal,vi.fn());
+  expect(apiFetch).toHaveBeenCalledOnce();
+  const body=JSON.parse(String(vi.mocked(apiFetch).mock.calls[0]![1]!.body));
+  expect(body).toMatchObject({surface:{surface_id:surface,instance_id:"original"},authored_references:value});
+  expect(body).not.toHaveProperty("build_authored_references");
+  expect(getWorldTurnOutcome).toHaveBeenCalledWith("w",key,conversation,{signal});
+  expect(reply.authored_references).toEqual(value);
+});
+
 it("settles JSON without a second read", async () => {
   vi.mocked(apiFetch).mockResolvedValue(fixture());
   const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
@@ -136,6 +158,7 @@ it("checks the exact retry parent after a lost stream without another submission
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:child});
   const reply=await discussionTransport(current)(d,new AbortController().signal,vi.fn());
   expect(reply.retry_lineage).toEqual(edge);
+  expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[0]![1]!.body))).not.toHaveProperty("authored_references");
   expect(getWorldTurnOutcome).toHaveBeenCalledOnce();
   expect(apiFetch).toHaveBeenCalledOnce();
   for (const bad of [{retry_context:null},{retry_context:{...context,revision:9}},

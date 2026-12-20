@@ -5,12 +5,14 @@ import type {createConversation, DraftReader, Origin, Row} from "./conversationC
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, restoreFocus, inputRef, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, references, onAccepted, restoreFocus, inputRef, observedReply = null}: {
   inputRef?:RefObject<HTMLTextAreaElement|null>;
   restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
   origin:Origin;
   draftReader?:DraftReader;
+  references?:readonly import("../api/types").AuthoredReference[];
+  onAccepted?:()=>void;
   text:string;
   setText:(value:string) => void;
   observedReply?:string|null;
@@ -22,10 +24,11 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
       event.preventDefault();
       const element = input.current;
       if (!element || !element.value.trim()) return;
-      if (!owner.accept(element.value,origin,observedReply,draftReader)) return;
+      if (!owner.accept(element.value,origin,observedReply,{reader:draftReader,references})) return;
       // Consume this activation before another native submit can run.
       element.value = "";
-      setText("");
+      if (onAccepted) onAccepted();
+      else setText("");
       element.focus({preventScroll:true});
     }}>
     <textarea aria-label="Message DungeonBuddy" autoFocus={restoreFocus} rows={1} ref={input} value={text}

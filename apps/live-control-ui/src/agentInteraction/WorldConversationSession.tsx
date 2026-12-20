@@ -388,7 +388,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       || rows.some(row=>row.retryDiscussion?.turn_id===id && row.observation!=="cancelled")) return null;
     const {surface,instance}=source;
     return <button type="button" onClick={()=>{
-      if (owner.accept(item.text,{surface,instance},observedReply,undefined,undefined,{turn_id:id,revision:item.revision}))
+      if (owner.accept(item.text,{surface,instance},observedReply,{retry:{turn_id:id,revision:item.revision}}))
         input.current?.focus({preventScroll:true});
     }}>Retry answer</button>;
   }
@@ -510,7 +510,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
             askUser={{world,onDraft,question:item.result.user_question,
-              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)!==null}}/>}
+              send:(text,answer)=>owner.accept(text,origin,observedReply,{answer})!==null}}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."
@@ -527,6 +527,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
         {!row.retryDiscussion && <p data-conversation-request="">{row.text}</p>}
+        {!!row.references?.length &&
+          <MessageReferences worldId={world} label="Message references" readOnly
+            value={[...row.references]} onChange={()=>{}}/>}
         <p data-conversation-reply="">{row.preview}</p>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
