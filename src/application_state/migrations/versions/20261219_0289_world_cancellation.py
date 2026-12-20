@@ -43,6 +43,9 @@ def upgrade():
         RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
         DECLARE claim workspace.purge_operation%ROWTYPE;
         BEGIN
+            IF has_function_privilege('public','workspace.release_world_claim(uuid,text,text,jsonb)','EXECUTE') THEN
+                RAISE insufficient_privilege USING MESSAGE='World cancellation permissions require restoration';
+            END IF;
             IF current_setting('transaction_isolation') <> 'read committed'
                OR NOT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || target,0)) THEN
                 RAISE lock_not_available USING MESSAGE='World claim is busy';

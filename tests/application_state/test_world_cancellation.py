@@ -12,6 +12,12 @@ from tests.application_state.test_world_mechanics_associations_postgres import _
 from tests.application_state.test_world_statblock_erasure import _reserve
 
 
+@pytest.fixture(autouse=True)
+def restore_permissions(application_state_dsn):
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.release_world_claim FROM PUBLIC")
+
+
 def _proof(conn, operation):
     purge, request, preview = conn.execute("""
         SELECT purge_id,request_sha256,preview_sha256 FROM workspace.purge_operation
@@ -69,25 +75,63 @@ def test_started_or_acknowledged_operation_cannot_be_released(application_state_
         assert conn.execute("SELECT operation_id FROM workspace.purge_operation").fetchone() == (operation,)
 
 
-def test_cancellation_retires_both_ids_across_targets(application_state_dsn):
+@pytest.mark.parametrize("reuse", ["operation", "purge"])
+def test_waiting_insert_cannot_reuse_cancelled_key(application_state_dsn, reuse):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic, sleep
+
     _managed_world()
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+    with (ThreadPoolExecutor(max_workers=1) as pool,
+          psycopg.connect(application_state_dsn, autocommit=True) as conn,
+          psycopg.connect(application_state_dsn, autocommit=True) as other):
         operation = _reserve(conn, [])
         proof = _proof(conn, operation)
-        _release(conn, operation, proof)
-        for op, purge in ((operation, "purge:" + "d"*64), (uuid4(), proof["purge_id"])):
-            request = dict(operation_id=str(op), owner_subject="owner", managed_world_id="other",
-                           space_id="native:other", target_kind="pdf_revision")
-            with pytest.raises(psycopg.errors.CheckViolation, match="fresh purge"):
-                conn.execute("""
-                    INSERT INTO workspace.purge_operation
-                        (operation_id,owner_subject,world_id,space_id,request,native_preview,
-                         owner_preview,confirmation,request_sha256,preview_sha256,purge_id)
-                    VALUES (%s,'owner','other','native:other',%s,'{"v":1}','{"v":1}',
-                            '{"ok":true}',repeat('a',64),repeat('b',64),%s)
-                    ON CONFLICT DO NOTHING
-                """, (op, Jsonb(request), purge))
+        op = operation if reuse == "operation" else uuid4()
+        purge = proof["purge_id"] if reuse == "purge" else "purge:" + "d"*64
+        request = dict(operation_id=str(op), owner_subject="owner", managed_world_id="other",
+                       space_id="native:other", target_kind="pdf_revision")
+        with conn.transaction():
+            _release(conn, operation, proof)
+            attempt = pool.submit(other.execute, """
+                INSERT INTO workspace.purge_operation
+                    (operation_id,owner_subject,world_id,space_id,request,native_preview,
+                     owner_preview,confirmation,request_sha256,preview_sha256,purge_id)
+                VALUES (%s,'owner','other','native:other',%s,'{"v":1}','{"v":1}',
+                        '{"ok":true}',repeat('a',64),repeat('b',64),%s)
+                ON CONFLICT DO NOTHING
+            """, (op, Jsonb(request), purge))
+            deadline = monotonic() + 5
+            while not conn.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))",
+                                   (other.info.backend_pid,)).fetchone()[0]:
+                assert not attempt.done() and monotonic() < deadline
+                sleep(0.01)
+        with pytest.raises(psycopg.errors.CheckViolation, match="fresh purge"):
+            attempt.result(timeout=5)
         assert not conn.execute("SELECT FROM workspace.purge_operation").fetchall()
+
+
+@pytest.mark.parametrize("reference", ["image", "conversation"])
+def test_cleanup_reference_preserves_claim_and_statblocks(application_state_dsn, reference):
+    from application_state import media
+    from tests.integration.test_media_catalog_postgres import png
+
+    _managed_world()
+    image = media.stage_image(png(), "fixture", {})
+    target = PurgeTarget("sb_one", "elderwyld", uuid4(), 2, "rev_exact")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        operation = _reserve(conn, [target])
+        if reference == "image":
+            conn.execute("INSERT INTO workspace.image_erasure_ack VALUES (%s,%s,%s)",
+                         (operation, image["asset_id"], b"proof"))
+        else:
+            conn.execute("""INSERT INTO agent.conversation_erasure_file
+                (conversation_id,evidence_id,kind,world_operation_id)
+                VALUES (gen_random_uuid(),gen_random_uuid(),'prompt',%s)""", (operation,))
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            _release(conn, operation, _proof(conn, operation))
+        assert not conn.execute("SELECT FROM workspace.world_cancellation").fetchall()
+        assert conn.execute("SELECT operation_id FROM workspace.purge_operation").fetchone() == (operation,)
+        assert conn.execute("SELECT world_operation_id FROM mechanics_revision.purge").fetchone() == (operation,)
 
 
 def test_reserved_world_cancellation_keeps_provisioning_binding(application_state_dsn):
@@ -131,6 +175,10 @@ def test_cancellation_requires_separate_authority_and_committed_claim(applicatio
             operation = _reserve(conn, [])
             proof = _proof(conn, operation)
             with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+                _release(conn, operation, proof)
+        with conn.transaction(force_rollback=True):
+            conn.execute("GRANT EXECUTE ON FUNCTION workspace.release_world_claim TO PUBLIC")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege, match="restoration"), conn.transaction():
                 _release(conn, operation, proof)
         with conn.transaction(force_rollback=True):
             conn.execute("CREATE ROLE test_cancel_claim NOLOGIN")

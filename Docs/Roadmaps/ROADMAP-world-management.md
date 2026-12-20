@@ -960,5 +960,6 @@ cancellation from missing evidence. Use a new review and IDs after a
 verified cancellation. The provider pins, Buddy settlement worker,
 restricted grants, restore qualification and live release remain pending.
 
-37 disposable PostgreSQL checks passed including rollback, both replay
-keys, role isolation, unused reservations and statblock release.
+40 focused PostgreSQL cases covered rollback, concurrent reuse of both replay
+keys, role isolation, missing restore privileges, cleanup references,
+unused reservations and statblock release.
