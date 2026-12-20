@@ -1,5 +1,7 @@
 import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from "../api/types";
 
+type Retry = Readonly<NonNullable<Baseline["retry_discussion"]>>;
+export class RetryUnavailable extends Error {}
 type Answer = Readonly<NonNullable<Baseline["question_answer"]>>;
 export class QuestionUnavailable extends Error {
   constructor(readonly reason:"stale"|"denied") { super(reason); }
@@ -18,6 +20,7 @@ export type Message = Readonly<{
   origin: Origin;
   observedReply: string | null;
   questionAnswer?: Answer;
+  retryDiscussion?: Retry;
 }>;
 export type SavedReply = Readonly<{
   world: string;
@@ -35,12 +38,15 @@ export type SavedReply = Readonly<{
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   saved_passage?: import("../api/types").SavedPassageLink;
+  retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
+  retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
   refused?: boolean;
+  retryFailure?: true;
   questionFailure?: QuestionUnavailable["reason"];
   saved?: SavedReply;
   preview?: string;
@@ -194,7 +200,7 @@ export function createConversation(
     clearDeadline(key);
     const abort = new AbortController();
     active = {key, abort, timer:setTimeout(() => uncertain(key), timeoutMs)};
-    const baseline = {...thread, ...(row.questionAnswer && {question_answer:row.questionAnswer}),
+    const baseline = {...thread, ...(row.retryDiscussion && {retry_discussion:row.retryDiscussion}), ...(row.questionAnswer && {question_answer:row.questionAnswer}),
       observed_reply_id:thread.expected_active_conversation_id ? observedReply : null};
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
@@ -207,7 +213,11 @@ export function createConversation(
         });
       if (reply.key !== key || !reconcile(reply)) uncertain(key);
     } catch (error) {
-      if (error instanceof QuestionUnavailable && row.questionAnswer && active?.key === key && !disposed) {
+      if (error instanceof RetryUnavailable && row.retryDiscussion && active?.key === key && !disposed) {
+        release(key);
+        replace({...row, observation:"settled", retryFailure:true});
+        queueMicrotask(pump);
+      } else if (error instanceof QuestionUnavailable && row.questionAnswer && active?.key === key && !disposed) {
         release(key);
         replace({...row, observation:"settled", questionFailure:error.reason});
         queueMicrotask(pump);
@@ -232,12 +242,15 @@ export function createConversation(
       queueMicrotask(pump);
       return true;
     },
-    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader, answer?: Answer) {
+    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader, answer?: Answer, retry?:Retry) {
       if (disposed || !text.trim()) return null;
+      if (retry && (reader || answer || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
+        || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
       if (answer && (!observedReply || !thread?.expected_active_conversation_id
         || questionState(rows,answer.question_turn) !== "available")) return null;
       const key = clientKey();
       const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+        ...(retry && {retryDiscussion:Object.freeze({...retry})}),
         ...(answer && {questionAnswer:Object.freeze({...answer})})};
       if (reader && !answer) readers.set(key,reader);
       deadlines.set(key, setTimeout(() => {
@@ -280,9 +293,9 @@ export function createConversation(
       return true;
     },
     // A retained key may reserve a first send, never supply transcript text.
-    observe(key:string, origin:Origin) {
+    observe(key:string, origin:Origin, retryDiscussion?:Retry) {
       if (disposed || !thread || rows.some(row => row.key === key)) return false;
-      publish([...rows,{key, origin, text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
+      publish([...rows,{key, origin, ...(retryDiscussion && {retryDiscussion}), text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
       return true;
     },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {
