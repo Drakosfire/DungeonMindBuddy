@@ -16,11 +16,12 @@ EXISTS (
     JOIN agent.conversation_variant_review r
         ON r.turn_id = d.turn_id AND r.revision = d.revision
     WHERE d.turn_id = t.turn_id AND d.world_id = t.world_id
-      AND d.conversation_id = t.conversation_id
+      AND d.conversation_id = t.conversation_id AND d.draft_number = 1
       AND (d.revision > 1 OR d.markdown IS DISTINCT FROM t.assistant_text)
       AND NOT EXISTS (
           SELECT 1 FROM agent.conversation_draft_revision later
-          WHERE later.turn_id = d.turn_id AND later.revision > d.revision
+          WHERE later.turn_id = d.turn_id AND later.draft_number = d.draft_number
+            AND later.revision > d.revision
       )
 )
 """

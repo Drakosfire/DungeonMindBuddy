@@ -6703,11 +6703,19 @@ def test_variant_markdown_preserves_cross_references_and_armor_profiles():
     assert f"**Rule reference** `{rule['key']}`" in markdown
 
 
-def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("sibling", [False, True])
+def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, monkeypatch, sibling):
     from copy import deepcopy
     from datetime import datetime, timezone
     from application_state.agent_conversation.conversation_variant_save import approval_handoff
+    from application_state.agent_conversation import conversation_drafts
     from application_state.unit_of_work import unit_of_work
+
+    if sibling:
+        def with_alternative(conn, *, markdown, **scope):
+            return conversation_drafts.create_drafts(conn, **scope, passages=[markdown, "Alternative"])[0]
+
+        monkeypatch.setattr(conversation_drafts, "create_draft", with_alternative)
 
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, False, False, False,
@@ -6727,16 +6735,28 @@ def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, 
         "replace_exact": target["rules_text"], "with_text": revised,
     }]}
     original_approval_time = datetime.now(timezone.utc)
+    if sibling:
+        response = case.client.put(draft_path + "?draft_number=2", json={
+            "expected_revision": 2, "markdown": "Alternative changed"})
+        assert response.json()["revision"] == 3
+        messages = case.client.get(f"/api/live/agent/worlds/{case.world}/conversations/active/messages")
+        assert messages.json()["messages"][-1]["variant_draft_reviewed"] is True
+        primary = case.turn.provenance.primary_work
+        with unit_of_work() as conn:
+            approval = approval_handoff(conn, world_id=case.world, conversation_id=case.turn.conversation_id,
+                prior_to=case.turn.sequence+1, page_id=primary.object_id, page_kind=primary.kind,
+                accepted_at=original_approval_time)
+        assert approval["status"] == "ready" and str(approval["review_id"]) == review_id
     result = case.client.put(prior_path, json=correction)
     assert result.status_code == 200, result.text
     successor = result.json()
-    assert successor["revision"] == 2
+    assert successor["revision"] == (4 if sibling else 2)
     assert successor["review_id"] != review_id
     assert case.client.get(prior_path).json() == prior
     successor_path = f"{draft_path}/variant-reviews/{successor['review_id']}"
     review = case.client.get(successor_path).json()
     expected = deepcopy(prior)
-    expected["revision"] = 2
+    expected["revision"] = successor["revision"]
     expected["definition"]["rule_elements"][-1]["rules_text"] = revised
     assert review == expected
     assert case.client.get(successor_path + "/saved").status_code == 404
@@ -6756,7 +6776,7 @@ def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, 
     assert fresh["status"] == "ready"
     assert str(fresh["review_id"]) == successor["review_id"]
     edited = case.client.put(draft_path, json={
-        "expected_revision": 2, "markdown": new_draft["markdown"] + "\nUnreviewed edit.",
+        "expected_revision": successor["revision"], "markdown": new_draft["markdown"] + "\nUnreviewed edit.",
     })
     assert edited.status_code == 200, edited.text
     with unit_of_work() as conn:
