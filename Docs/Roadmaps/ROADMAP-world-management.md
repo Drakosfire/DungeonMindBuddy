@@ -574,3 +574,24 @@ Validate the ordered partition, operation IDs, counts and totals before
 offering consent. Submit each reviewed batch once. A changed review needs
 fresh consent. Treat ambiguous results as unknown and recover with the
 original pairs. The client alone enables no deletion controls.
+
+D5 · The hosted owner listing advertises deletion_available only when
+the application has installed the World deletion provider. The Library
+uses that response to show Review deletion. No provider is installed by
+this change. An owner can confirm a reviewed set once. Requests run in
+groups of up to 64, each with a fresh server comparison against its own
+frozen preview. Changed groups require review again. No cross-group
+transaction is implied. Only reviewed groups whose operation pairs were
+written to owner-scoped tab storage can start. If the tab reloads, check
+the remaining pairs. Never automatically submit an unstarted group.
+The tab record is a lookup aid. Durable truth remains in the server
+journal. Closing the tab loses this aid and server-side discovery still
+needs qualification before activation.
+
+Local Chromium, production bundle, synthetic intercepted endpoints. At
+1360 and 375 CSS pixels, the dark drawer showed two eligible Worlds,
+individual retained counts and one excluded World. A narrower search
+kept hidden rows in review. The red permanent action and outlined Cancel
+remained distinct and readable. The simulated partial result survived
+reload. Recovery sent only the unfinished original pair. The excluded
+World remained available. Production, active exit and cache checks remain.

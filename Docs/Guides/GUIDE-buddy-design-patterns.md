@@ -436,6 +436,16 @@ result set. Show the selected total and the number outside the current view.
 Review every target before a permanent World deletion. Preserve existing
 conversation lifecycle rules. See the [shared selection contract](../Design/ARCHITECTURE-surface-interaction-layer.md#library-selection).
 
+Keep Review deletion with the selection actions in the shared Library
+drawer. Hide it until the signed-in owner has a selection and the service
+advertises deletion. Replace the list with a focused review in the drawer.
+Name all included and excluded Worlds, disambiguate identical names with
+IDs, and keep shared counts per World. Show one permanent action with the
+eligible count. Keep Cancel beside it, wrapping when space runs out. Escape
+returns to search outside submission. Closing the Library restores the
+launcher. Show pending receipt checks above search even if the original
+World no longer appears.
+
 ### Rules Lawyer
 
 Use the navbar Toolbox on every signed-in surface. Show the current rulebook and editable starters in the same panel. Enter sends, Shift+Enter adds a line. The original gavel accompanies real work only, with a text alternative for reduced motion. Treat streaming text as provisional. Numbered citations open complete retrieved passages inline. Escape closes the focused passage before dismissing the Toolbox.

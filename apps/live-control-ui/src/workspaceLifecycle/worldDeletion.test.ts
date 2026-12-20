@@ -1,3 +1,4 @@
+import { reviewSelection, runDeletion, pendingDeletions } from "./worldDeletionWorkflow";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { deletionPath } from "../api/worldDeletionContract";
@@ -79,4 +80,26 @@ it("rejects malformed requests before dispatch", async () => {
     await expect(authenticatedApiFetch(deletionPath, {method:"POST", body:JSON.stringify(body)})).rejects.toThrow();
   }
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+
+it("uses one review for 65 Worlds and reconciles only the lost group", async () => {
+  const selected = new Map(Array.from({length:65}, (_, i) => ["w"+i,"World "+i] as const));
+  const signal = new AbortController().signal;
+  const scope = "account:many";
+  for (const group of [[...selected.keys()].slice(0,64),["w64"]]) {
+    fetchMock.mockResolvedValueOnce(Response.json({eligible:{confirmation,totals:counts(impactLabels, group.length),
+      worlds:group.map(world_id => ({world_id, name:"World", operation_id:crypto.randomUUID(),
+        affected:counts(impactLabels,1), protected:counts(retainedLabels,0)}))},unavailable:[]}));
+  }
+  const review = await reviewSelection(selected,signal);
+  expect(review.totals.images).toBe(65);
+  fetchMock.mockResolvedValueOnce(Response.json(Object.fromEntries([...selected.keys()].slice(0,64).map(id=>[id,"complete"]))))
+    .mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce(Response.json({w64:"complete"}));
+  await runDeletion(scope,review,[],signal,vi.fn());
+  expect(pendingDeletions(scope)[0].pairs).toEqual([{world_id:"w64",operation_id:review.worlds[64].operation_id}]);
+  await runDeletion(scope,undefined,["w64"],signal,vi.fn());
+  expect(pendingDeletions(scope)).toEqual([]);
+  expect(sent().map(b=>[b.action,b.world_ids.length])).toEqual([
+    ["preview",64],["preview",1],["confirm",64],["confirm",1],["recover",1]]);
 });

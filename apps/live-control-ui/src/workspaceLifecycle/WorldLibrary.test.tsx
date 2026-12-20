@@ -1,3 +1,4 @@
+import { impactLabels, retainedLabels } from "./worldDeletion";
 import { SignedInHome } from "../home/SignedInHome";
 import { readHomeContinuation, rememberHomeContinuation } from "../home/homeContinuation";
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
@@ -555,4 +556,75 @@ it("cancels a pending review and ignores a late response after reopening", async
   await act(async()=>resolve({response:Response.json({a:{pages:7,adventures:0,runbooks:0,saved_versions:0,sessions:0,encounters:0,conversations:0,turns:0}})} as Reply));
   expect(screen.getByText("Counts unavailable")).toBeVisible();
   expect(screen.queryByText("Pages 7")).toBeNull();
+});
+
+
+function enableDeletion() {
+  vi.mocked(api.listWorldContainers).mockResolvedValue({schema_version:"dmb_world_container_registry_v1",
+    records:[{...world, name:"Alpine", world_id:"a"}, world], deletion_available:true});
+}
+const deletionResponse = (body: object) => ({response:Response.json(body), csrf:null, requestEpoch:0});
+const worldReview = () => {
+  const protectedCounts = Object.fromEntries(Object.keys(retainedLabels).map(key => [key, 0]));
+  const affected = {...Object.fromEntries(Object.keys(impactLabels).map(key => [key, 0])),pages:2};
+  return {eligible:{confirmation:"b".repeat(64), totals:{...affected,pages:4},
+    worlds:["a","w"].map((world_id,i)=>({world_id, name:i ? "Willow" : "Alpine", operation_id:crypto.randomUUID(),
+      affected, protected:{...protectedCounts,objects:1}}))},unavailable:[]};
+};
+
+it("keeps deletion hidden without the hosted provider", async () => {
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  expect(screen.getByText("2 selected")).toBeVisible();
+  expect(screen.queryByText("Review deletion")).toBeNull();
+});
+
+it("reviews hidden Worlds and recovers only the unfinished original operation after reopening", async () => {
+  enableDeletion();
+  const review = worldReview();
+  const request = vi.mocked(api.authenticatedApiFetch)
+    .mockResolvedValueOnce(deletionResponse(review))
+    .mockResolvedValueOnce(deletionResponse({a:"complete",w:"finish_local"}))
+    .mockResolvedValueOnce(deletionResponse({w:"complete"}));
+  const drawer = render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"Alpine"}});
+  await click("Review deletion");
+  expect(await screen.findByText(/Pages 4/)).toBeVisible();
+  expect(screen.getAllByText(/Keep shared · Graph objects 1/)).toHaveLength(2);
+  await click("Delete 2 Worlds permanently");
+  expect(await screen.findByText("Local cleanup pending")).toBeVisible();
+  drawer.unmount();
+  account.subject = "other";
+  const other = render(<WorldLibrary close={vi.fn()} />);
+  await screen.findByText("Alpine");
+  expect(screen.queryByText(/Check pending/)).toBeNull();
+  other.unmount();
+  account.subject = "owner";
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Check pending deletions (1)");
+  await click("Check pending deletions");
+  expect(await screen.findByText("Deleted")).toBeVisible();
+  await click("Done");
+  expect(screen.queryByText(/Check pending/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({
+    action:"recover",world_ids:["w"],operation_ids:[review.eligible.worlds[1].operation_id]});
+});
+
+it("cancels without submitting and refuses to send if recovery storage fails", async () => {
+  enableDeletion();
+  const request = vi.mocked(api.authenticatedApiFetch).mockImplementation(async () => deletionResponse(worldReview()));
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  await click("Review deletion");
+  await click("Cancel");
+  expect(request).toHaveBeenCalledTimes(1);
+  await click("Review deletion");
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("quota"); });
+  try {
+    await click("Delete 2 Worlds permanently");
+    expect(await screen.findAllByText(/Skipped. Enable session/)).toHaveLength(2);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { write.mockRestore(); }
 });
