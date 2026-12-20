@@ -1,3 +1,4 @@
+import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { impactLabels, retainedLabels } from "./worldDeletion";
 import { SignedInHome } from "../home/SignedInHome";
 import { readHomeContinuation, rememberHomeContinuation } from "../home/homeContinuation";
@@ -695,7 +696,24 @@ it("clears only removed destinations and refreshes the catalog once per group", 
     render(<WorldLibrary close={vi.fn()} />);
     await click("Select all matching");
     await click("Review deletion");
+    const stale = {schema_version:"dmb_world_container_registry_v1" as const,
+      records:[world,{...world, name:"Alpine", world_id:"a"}]};
+    let settle!: (value:typeof stale) => void;
+    vi.mocked(api.listWorldContainers)
+      .mockResolvedValueOnce(stale)
+      .mockReturnValueOnce(new Promise(resolve => { settle = resolve; }))
+      .mockResolvedValueOnce({...stale,records:[stale.records[1]]})
+      .mockResolvedValueOnce({...stale,records:[]});
+    render(<WorldSelector />);
+    await click("World: Choose");
+    expect(await screen.findByRole("button",{name:"Willow"})).toBeVisible();
+    act(() => { window.dispatchEvent(new Event("dmb:world-catalog-changed")); });
+    refresh.mockClear();
     await click("Delete 2 Worlds permanently");
+    expect(await screen.findByRole("button",{name:"Alpine"})).toBeVisible();
+    await act(async () => settle(stale));
+    expect(screen.queryByRole("button",{name:"Willow"})).toBeNull();
+    expect(screen.getByRole("button",{name:"Alpine"})).toBeVisible();
     expect(await screen.findByText("Local cleanup pending")).toBeVisible();
     expect(screen.queryByRole("link",{name:"Continue Willow"})).toBeNull();
     expect(readHomeContinuation("neighbor")?.worldId).toBe("w");
