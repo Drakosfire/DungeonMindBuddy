@@ -6874,7 +6874,10 @@ class AgentConversationService:
             selected_draft = False
             if isinstance(result.completion, SurfaceNativeCompletionV1):
                 from .conversation_drafts import create_drafts, verified_passages
+                from application_state.build_proposal.world_suggestion import store as store_build_suggestion
 
+                if result.completion.surface_id == "build":
+                    store_build_suggestion(conn, updated)
                 if passages := verified_passages(execution, result.completion):
                     create_drafts(conn, world_id=world_id, conversation_id=turn.conversation_id,
                                   turn_id=turn.turn_id, passages=passages)
