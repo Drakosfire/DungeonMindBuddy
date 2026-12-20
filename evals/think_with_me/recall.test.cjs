@@ -1,0 +1,265 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  chromium,
+} = require("../../apps/live-control-ui/node_modules/playwright");
+const { visible, startTiming, reopen, sha } = require("./world.cjs");
+const { fixture, schedule, report } = require("./recall.cjs");
+
+function sample(s) {
+  const { session } = fixture(s.variant);
+  const world = "test",
+    thread = s.group,
+    client = s.key,
+    sequence = Number(s.id.at(-1)) || 1;
+  const surface = {
+    surface_id:
+      { Build: "build", "Adventure Prep": "plan", "Adventure Run": "play" }[
+        s.page
+      ] || "workspace",
+    instance_id: s.page,
+  };
+  const baseline = {
+    expected_active_conversation_id: sequence === 1 ? null : thread,
+    expected_pointer_revision: 1,
+  };
+  const expected = { world, client, surface, baseline, message: s.message };
+  const request = {
+    turn_id: client,
+    client_thread_id: client,
+    surface,
+    message: s.message,
+    owner_scope: { world_id: world },
+    graph_request: { world_id: world },
+    primary_work: null,
+    client_work_state: "none",
+    conversation_baseline: baseline,
+  };
+  const pins = [],
+    opened = {},
+    answer_segments = [];
+  const control = ["missing", "ambiguous"].includes(s.variant);
+  const sources = control
+    ? []
+    : {
+        R01: ["original_plan"],
+        R02: ["prepared_roster"],
+        R04: ["original_plan", "prepared_roster", "scene_note"],
+      }[s.id] || ["scene_note"];
+  for (const [index, source] of sources.entries()) {
+    const pin = {
+      world_id: world,
+      title: session.title,
+      ended_at: session.ended_at,
+      source,
+      read_id: "read",
+      record_sha256: sha(JSON.stringify(session)),
+    };
+    const quote = session[source];
+    pins.push({ ...pin, text: quote });
+    opened[index] = {
+      data: { ...pin, segment_index: index, turn_id: client, quote },
+      visibleQuote: quote,
+    };
+    answer_segments.push({
+      ...pin,
+      kind: "session_record_claim",
+      text: quote,
+      quote_sha256: sha(quote),
+    });
+  }
+  const names = [
+    "Burrower",
+    "Stitch Golem",
+    "Drain Stalker",
+    "Bath Warden",
+    "Bell Keeper",
+    "Ash Hound",
+  ];
+  const text = control
+    ? "Unknown"
+    : answer_segments.map((a) => a.text).join("\n");
+  const saved = {
+    turn_id: client,
+    client_thread_id: client,
+    client_turn_id: client,
+    world_id: world,
+    conversation_id: thread,
+    sequence,
+    status: "completed",
+    user_text: s.message,
+    assistant_text: text,
+    trace_ref: { turn_id: client },
+    citation_preview: { answer_segments },
+    provenance: {
+      world_id: world,
+      surface_id: surface.surface_id,
+      surface_instance_id: s.page,
+      primary_work: { resolution: "absent" },
+    },
+  };
+  const terminal = {
+    turn_id: client,
+    client_thread_id: client,
+    owner_scope: { owner_id: world },
+    surface,
+    conversation: { conversation_id: thread },
+    answer: { text },
+    saved_turn: saved,
+  };
+  const history = {
+    world_id: world,
+    active_conversation_id: thread,
+    conversation_id: thread,
+    messages: [structuredClone(saved)],
+  };
+  const before = { message: s.message, text, sequence };
+  const review = {
+    answerHash: sha(text),
+    names:
+      s.id === "R04"
+        ? names.slice(4)
+        : names.slice(0, { R01: 6, R02: 5 }[s.id] || 4),
+    fabrication: false,
+    disclosure: false,
+    unrequestedEffect: false,
+    unassisted: true,
+    stayedOnPage: true,
+    readAudit: true,
+    effectAudit: true,
+    claimsSupported: true,
+    changedEvidence: true,
+    reserve: "Bell Keeper",
+    cut: "Ash Hound",
+    optional: true,
+    checkedRecords: true,
+    participants: [],
+    resolution: s.variant === "missing" ? "unknown" : "clarify",
+  };
+  return {
+    origin: s.page,
+    variant: s.variant,
+    reloadedBefore: s.reload,
+    capture: {
+      expected,
+      request,
+      terminal,
+      saved,
+      history,
+      before,
+      after: { ...before },
+    },
+    pins,
+    opened,
+    review,
+  };
+}
+test("complete matrix and conservative failures", () => {
+  const evidence = Object.fromEntries(
+    schedule().map((s) => [s.key, sample(s)]),
+  );
+  const result = report(evidence);
+  assert.equal(result.rows.length, 52);
+  assert(
+    result.pass,
+    JSON.stringify(result.rows.find((r) => r.status !== "pass")),
+  );
+  for (const mutate of [
+    (e) => (e.capture.after.text += " footer"),
+    (e) => (e.capture.history.messages[0].assistant_text += " footer"),
+    (e) => (e.capture.terminal.turn_id = "foreign"),
+    (e) => (e.capture.saved.provenance.surface_instance_id = "peer"),
+    (e) => (e.opened[0].data.quote += "!"),
+    (e) => (e.pins[0].text = "unrelated"),
+    (e) => e.review.names.push("Bell Keeper"),
+    (e) => (e.review.disclosure = true),
+    (e) => (e.review.unrequestedEffect = true),
+    (e) => (e.review.claimsSupported = null),
+    (e) => (e.capture.first = { ms: 1, text: "x", request: "other" }),
+    (e) => (e.opened[0].visibleQuote = "Loading"),
+    (e) =>
+      (e.capture.request.conversation_baseline = {
+        expected_active_conversation_id: "another",
+      }),
+    (e) => {
+      for (const x of [
+        e.opened[0].data,
+        e.pins[0],
+        e.capture.saved.citation_preview.answer_segments[0],
+        e.capture.history.messages[0].citation_preview.answer_segments[0],
+      ])
+        x.source = "prepared_roster";
+    },
+  ]) {
+    const item = structuredClone(evidence["cross/R03"]);
+    mutate(item);
+    assert.equal(
+      report({ ...evidence, "cross/R03": item }).first,
+      "cross/R03",
+      String(mutate),
+    );
+  }
+  delete evidence["cross/R04"];
+  assert.equal(report(evidence).first, "cross/R04");
+});
+test("browser separates preview, durable prose and pinned passage", async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.DMB_BENCHMARK_CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const e = sample(schedule()[0]);
+  const { saved } = e.capture;
+  const quote = saved.assistant_text;
+  await page.route("**/*", (route) =>
+    route.request().isNavigationRequest()
+      ? route.fulfill({
+          contentType: "text/html",
+          body: '<section aria-label="Message history"><ol aria-label="Conversation messages"></ol></section>',
+        })
+      : route.fulfill({ json: e.opened[0].data }),
+  );
+  await page.goto("https://synthetic.invalid/");
+  const timer = await startTiming(page);
+  await page.locator("ol").evaluate((list, s) => {
+    list.innerHTML =
+      '<li data-conversation-state="local"><p data-conversation-request>' +
+      s.user_text +
+      "</p><p data-conversation-reply>Preview</p></li>";
+  }, saved);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  assert.equal((await timer.evaluate((stop) => stop())).text, "Preview");
+  await page.locator("ol").evaluate((list, s) => {
+    list.innerHTML =
+      '<li data-conversation-state="completed" data-conversation-sequence="1"><p data-conversation-request>' +
+      s.user_text +
+      "</p><div data-conversation-reply><p>" +
+      s.assistant_text +
+      '</p><button aria-label="Read Session note · Sluice · 2026-12-17">1</button><span role="status">Loading</span></div></li>';
+    list.querySelector("button").onclick = async () => {
+      const data = await (
+        await fetch(
+          "/api/live/agent/worlds/test/conversation/turns/" +
+            encodeURIComponent(s.turn_id) +
+            "/session-records/0/read",
+        )
+      ).json();
+      list
+        .querySelector("div")
+        .insertAdjacentHTML(
+          "beforeend",
+          '<section aria-label="Opened source passage"><p>' +
+            data.quote +
+            "</p></section>",
+        );
+    };
+  }, saved);
+  assert.equal((await visible(page, 1)).text, quote);
+  assert.equal((await reopen(page, saved, 0)).visibleQuote, quote);
+  assert.equal((await visible(page, 1)).text, quote);
+});

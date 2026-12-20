@@ -79,3 +79,38 @@ pass unassisted with zero hard failures. Unknown and unreached checks
 cannot qualify a page. Record the first failure and any manual transfer.
 Keep these results separate from the original Adventure 10-turn arc, five
 contrast pairs and sealed transfer settings.
+
+## Offline preparation and private scoring
+
+Use [schedule and fixture](recall.cjs) from Node. Supply the signed-in page
+inventory (extend the nine required modes). Seed each group separately from
+fixture(variant) through the admitted operator. Keep deniedWorld in a separate
+inaccessible World, with the indicated participation record. Pin the admitted
+session's original passage text, title, end timestamp and record digest from
+the seed, joining read IDs from the authorized ledger. Missing means omit
+participation records for the target. Only send step.message.
+
+[Capture](world.cjs) exposes Playwright helpers. For one isolated send, install
+startTiming before Send and call handle.evaluate(stop => stop()) before leaving
+the document. Preserve its first candidate separately. When concurrent replies
+could confuse timing discard the timing sample. Save expected (original world,
+client key, surface, baseline and message), actual request, terminal response,
+independently fetched saved outcome, visible(page, sequence) before and after
+restoration, and raw messages history. Archive the full stream, draft requests,
+provider usage, effects and screenshots privately. An abort after a terminal
+frame alone says nothing about delivery. For an uninterrupted arc retain the
+before observation on each turn and fill after and history at the next planned
+reload or final verification. Reopen each session claim by zero-based segment
+index after restoration. Never rerun a failed send to fill a gap.
+
+Run `node evals/think_with_me/recall.cjs private.json` with inventory and
+evidence keyed by schedule key. See sample in [tests](recall.test.cjs) for
+the data shape. Independently review positive names in the requested category,
+source support, actual reads, page and World isolation, absence of effects and
+correction handling. Bind review to the UTF-8 answer hash. Treat missing evidence
+as unknown. Review every failure for hard failures even if capture failed first.
+The scorer trusts operator observations and private ledger pins. It does not
+seed a database, verify login, interpret prose or certify live qualification.
+Plain-text comparison collapses whitespace. Inspect rich formatting differences
+manually and retain failures. Run node --test on recall.test.cjs with the
+managed Chromium executable in DMB_BENCHMARK_CHROMIUM for offline validation.
