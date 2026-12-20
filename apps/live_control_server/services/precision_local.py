@@ -10,6 +10,7 @@ import stat
 from rules_precision.local_worker import (
     BOOK,
     EDITION,
+    MAX_QUESTION,
     RESPONSE_LIMIT,
     socket_path,
     validate,
@@ -20,7 +21,10 @@ from .published_rules import EditionChanged, Selection, Unavailable
 
 
 def location():
-    if os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local":
+    if (
+        os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local"
+        or os.environ.get("DMB_AUTH_MODE") != "local_operator"
+    ):
         return None
     directory = os.environ.get("DMB_PRECISION_PRIVATE_DIR")
     if not directory:
@@ -60,3 +64,38 @@ def retrieve(selection, question):
     return sources.resolve(
         ReaderSelection.model_validate(strict_json(raw.decode("utf-8")))
     )
+
+
+def book_entry():
+    directory = location()
+    if directory is None:
+        return None
+    try:
+        ready = stat.S_ISSOCK(socket_path(directory).lstat().st_mode)
+        if not ready:
+            raise Unavailable()
+        index(directory)
+    except (OSError, ValueError, KeyError, TypeError, Unavailable):
+        raise Unavailable() from None
+    return dict(
+        book=BOOK,
+        edition=EDITION,
+        title="SRD 5.2.1 · Precision (local review)",
+        questionLimit=MAX_QUESTION,
+        examples=[
+            "What breaks concentration?",
+            "When does a creature provoke an opportunity attack?",
+        ],
+    )
+
+
+def query_text(ask):
+    # A single retrieval. Preserve all of the new question. Previous questions
+    # are context only and cannot introduce evidence from a different book.
+    if not ask.history:
+        return ask.question
+    marker = "\nEarlier question: "
+    room = MAX_QUESTION - len(ask.question) - len(marker)
+    if room < 1:
+        return ask.question
+    return ask.question + marker + ask.history[-1].question[:room]

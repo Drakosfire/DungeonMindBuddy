@@ -18,6 +18,7 @@ from apps.live_control_server.services.precision_evidence import (
     Selection,
 )
 from evals.srd_research import policy
+from rules_precision.local_worker import BOOK
 
 
 def verify_wire(raw, ask, sources):
@@ -95,7 +96,7 @@ def run(plan, archive, artifact, output):
         artifact=digest, queries=hashlib.sha256(questions).hexdigest(), writer="off"
     )
     actual = dict(selection="reviewed-l", transport="full-text")
-    choice = Selection(book="srd-521", edition=digest)
+    choice = Selection(book=BOOK, edition=digest)
     cases = []
 
     def construct():
@@ -136,7 +137,7 @@ def run(plan, archive, artifact, output):
         "precision-delivery", plan, evidence, actual, frozen, construct=construct
     ) as receipt:
         history = [
-            lawyer.Exchange(question="Q" * 800, answer="A" * 8000) for _ in range(3)
+            lawyer.Exchange(question="Q" * 1600, answer="A" * 8000) for _ in range(3)
         ]
         results = {}
         for label, prior in (("empty", []), ("full_ascii", history)):

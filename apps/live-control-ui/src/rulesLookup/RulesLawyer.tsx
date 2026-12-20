@@ -7,7 +7,7 @@ import {useSavedRules} from './savedRules';
 
 const gavel='https://imagedelivery.net/SahcvrNe_-ej4lTB6vsAZA/caa1004e-9a74-4e4b-ac83-c821abca0900/blogpost';
 
-export function RulesLawyer({world,owner}:{world:string;owner:string}) {
+export function RulesLawyer({world,owner,localReview=false}:{world:string;owner:string;localReview?:boolean}) {
   const preference=JSON.stringify(['lawyer-book',owner,world]);
   const [books,setBooks]=useState<Book[]>();
   const [edition,setEdition]=useState('');
@@ -26,6 +26,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
     setError(false);
     booksFor(world,request.signal).then(rows=>{
       if(request.signal.aborted)return;
+      if(localReview) rows=rows.filter(row=>row.book==="precision_srd_521");
       let last=null;
       try {last=localStorage.getItem(preference)} catch { /* optional */ }
       const replacement=rows.find(b=>b.book===refresh.current?.book);
@@ -40,7 +41,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
       setBooks(rows);
     }).catch(()=>{if(!request.signal.aborted)setError(true)});
     return ()=>request.abort();
-  },[preference,world,retry]);
+  },[preference,world,retry,localReview]);
   const selected=books?.find(b=>b.edition===edition);
   if(expired)return <p role="alert">Access changed. Reopen Rules Lawyer.</p>;
   return <section className="rules-reader lawyer" aria-label="Rules Lawyer">
@@ -167,7 +168,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
       'The answer couldn’t be verified. Your question is here to try again.'}</p>}
     {storageError&&<p role="alert">This browser couldn’t remember this conversation.</p>}
     <form onSubmit={e=>{e.preventDefault();void send()}}>
-      <textarea ref={input} autoFocus aria-label="Rules question" rows={2} maxLength={800} readOnly={!!pending}
+      <textarea ref={input} autoFocus aria-label="Rules question" rows={2} maxLength={book.questionLimit??800} readOnly={!!pending}
         value={pending?'':draft} placeholder={turns.length?'Ask a follow-up…':'Ask a rules question…'}
         onChange={e=>setThread({turns,draft:e.target.value})}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>

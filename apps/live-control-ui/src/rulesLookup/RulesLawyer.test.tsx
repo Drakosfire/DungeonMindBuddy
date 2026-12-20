@@ -110,3 +110,15 @@ it('keeps saved evidence after clearing chat, filters by edition and owner, and 
   fireEvent.click(screen.getByText('Remove saved rule'));
   expect(screen.getByText('Saved Rules (0)')).toBeVisible();
 });
+
+it('opens a longer native question only in a local review Toolbox with the edition limit',async()=>{
+  vi.stubEnv('VITE_PRECISION_REVIEW','true');
+  try {
+    vi.spyOn(worlds,'useSelectedWorld').mockReturnValue({kind:'managed',worldId:'demo',name:'Demo',documentId:null});
+    vi.spyOn(auth,'useHostedAuthStatus').mockReturnValue({status:'local_operator',subject:null,displayName:null});
+    vi.mocked(booksFor).mockResolvedValue([{...books[0],book:'precision_srd_521',questionLimit:1600},books[1]]);
+    render(<RulesLookupTool memory={{current:null}}/>);
+    expect(await screen.findByRole('textbox')).toHaveAttribute('maxlength','1600');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+  } finally {vi.unstubAllEnvs()}
+});
