@@ -95,7 +95,12 @@ def test_calls():
         attempt=1,
         capture_status="complete",
         terminal_status="completed",
-        observations=[dict(event, outcome="authorized"), event],
+        observations=[
+            dict(event, kind="prompt_reference", sequence=0),
+            dict(event, outcome="authorized", sequence=1, input_tokens=None),
+            dict(event, sequence=2, input_tokens=None),
+            dict(event, sequence=3, output_tokens=5, duration_ms=12),
+        ],
     )
     obj = dict(world_id="w", turn_id="t", attempts=[attempt])
 
@@ -254,3 +259,77 @@ def test_no_previous_draft_on_pre_send_failure(tmp_path):
     ):
         raise RuntimeError("reload failed")
     assert json.loads((tmp_path / "failure-drafts.json").read_bytes()) == []
+
+
+def test_separate_usage_receipt():
+    def series(key, offset):
+        identity = dict(
+            provider="typesafe", model="jev-1.14.0", provider_attempt_id=key
+        )
+        auth = dict(
+            identity, kind="provider_call", sequence=offset + 1, outcome="authorized"
+        )
+        receipt = dict(auth, sequence=offset + 2, outcome="response_received")
+        return [
+            dict(identity, kind="prompt_reference", sequence=offset),
+            auth,
+            receipt,
+            dict(kind="context_snapshot", sequence=offset + 3),
+            dict(
+                receipt,
+                sequence=offset + 4,
+                duration_ms=17.4,
+                input_tokens=10,
+                output_tokens=4,
+            ),
+        ]
+
+    def read(events):
+        row = dict(
+            world_id="w",
+            conversation_id="c",
+            turn_id="t",
+            attempt=1,
+            capture_status="complete",
+            terminal_status="completed",
+            observations=events,
+        )
+        return capture.calls(
+            dict(world_id="w", turn_id="t", attempts=[row]), "w", "c", "t"
+        )
+
+    first = series("a", 0)
+    calls = read(first + series("b", 5))
+    assert set(calls) == {"a", "b"}
+    assert sum(c["input_tokens"] + c["output_tokens"] for c in calls.values()) == 28
+    for idx, change in [
+        (0, dict(provider_attempt_id="wrong")),
+        (0, dict(model="wrong")),
+        (1, dict(provider_attempt_id=None)),
+        (2, dict(output_tokens=4)),
+        (4, dict(sequence=2)),
+        (4, dict(model="other")),
+        (4, dict(provider="other")),
+        (4, dict(duration_ms=None)),
+        (4, dict(input_tokens=None)),
+        (4, dict(output_tokens=-1)),
+        (4, dict(outcome="failed")),
+        (4, dict(provider_attempt_id="other")),
+    ]:
+        bad = deepcopy(first)
+        bad[idx].update(change)
+        with pytest.raises(ValueError):
+            read(bad)
+    for bad in [
+        first[1:],
+        first + [first[-1]],
+        [first[0]] + first,
+        first[2:],
+        first[:-1],
+        first[:2] + first[3:],
+        first + series("b", 5)[:-1],
+        [first[-1]],
+        [first[1], first[2]],
+    ]:
+        with pytest.raises(ValueError):
+            read(bad)
