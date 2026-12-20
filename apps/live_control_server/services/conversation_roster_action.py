@@ -112,9 +112,15 @@ async def _resolve(adapter, calls, transport, pending, instruction):
 def _review(result, saved_scene):
     matches = ", ".join(f"{match.row.count} × {match.name}" for match in result.matches)
     prefix = f"I matched {matches}. " if matches else ""
-    if not result.composition_supported:
-        return "I couldn’t verify the starting opponents and counts. I left combat unchanged.", None
     missing = [gap.quote for gap in result.gaps if gap.reason == "missing"]
+    if not result.composition_supported:
+        # Exact card passages are known. The proposed counts and roles are not.
+        offer = ""
+        if missing:
+            passages = ", ".join(f"“{quote}”" for quote in missing)
+            offer = f"I couldn’t match {passages} to a saved sheet. I can help design the missing creatures. "
+        return (offer + "I left combat unchanged because I couldn’t verify the starting lineup. "
+                "Who joins the fight at the start, and how many of each?"), None
     if missing:
         return (prefix + "I couldn’t find a saved sheet for " + ", ".join(missing)
                 + ". I can help design what’s missing. I left combat unchanged."), None

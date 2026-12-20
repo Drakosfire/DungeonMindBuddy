@@ -167,7 +167,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
 
 @pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked",
                                   "lost_sheet", "intervening", "saving", "saving_choice", "no_save", "edited",
-                                  "other_card", "other_save"])
+                                  "other_card", "other_save", "uncertain_missing", "uncertain_match"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
     import json
@@ -190,6 +190,10 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
 
         monkeypatch.setattr(access, "require_conversation_access", until_grounded)
 
+    if case == "uncertain_missing":
+        from apps.live_control_server.services import conversation_roster
+        monkeypatch.setattr(conversation_roster, "iter_saved_mechanics", lambda *args, **kwargs: ())
+
     if case == "lost_sheet":
         from apps.live_control_server.services import combat_mechanics
         from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
@@ -208,9 +212,10 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             if "answer" in fields:
                 assert body["state"]["sheets"] == {"sheet_0": "Brute", "sheet_1": "Brutes"}
                 assert "sb_" not in str(body["state"])
-            options = {"requested_work": "prepare_combat", "grounding": "supported",
+            options = {"requested_work": "prepare_combat",
+                       "grounding": "unresolved" if case in ("uncertain_missing", "uncertain_match") else "supported",
                        "answer": "cancel" if case == "cancel" else "sheet_0",
-                       "group_0": "ambiguous" if ambiguous else "missing" if case == "missing" else "unique"}
+                       "group_0": "ambiguous" if ambiguous else "missing" if case in ("missing", "uncertain_missing") else "unique"}
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 132, "output_tokens": 14},
                 "answers": {name: {"type": "choice", "choice": options[name], "confidence": 1,
@@ -351,11 +356,15 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert read(selected).json() is None
     elif case == "cancel":
         assert "Cancelled" in saved["assistant_text"] and read(selected).json() is None
-    elif case in ("failed", "missing", "lost_sheet"):
+    elif case in ("failed", "missing", "lost_sheet", "uncertain_missing", "uncertain_match"):
         assert "unchanged" in saved["assistant_text"] and "prepared_roster" not in saved
         if case == "lost_sheet":
             assert "creature sheets" in saved["assistant_text"]
-        if case == "missing":
+        if case in ("uncertain_missing", "uncertain_match"):
+            assert "how many" in saved["assistant_text"] and "user_question" not in saved
+            assert "I matched" not in saved["assistant_text"]
+            assert ("design" in saved["assistant_text"]) == (case == "uncertain_missing")
+        if case in ("missing", "uncertain_missing"):
             assert "Two stronger keepers" in saved["assistant_text"] and "design" in saved["assistant_text"]
         assert read(selected).json() is None
     else:
