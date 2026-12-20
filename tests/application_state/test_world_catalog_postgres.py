@@ -1301,9 +1301,11 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
     conversations = import_module("application_state.migrations.versions.20261219_0270_world_conversations")
     players = import_module("application_state.migrations.versions.20261219_0274_world_players")
     mechanics = import_module("application_state.migrations.versions.20261219_0275_world_mechanics")
+    reservations = import_module("application_state.migrations.versions.20261219_0284_world_statblock_claim")
     engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
     try:
         with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            reservations.downgrade()
             mechanics.downgrade()
             players.downgrade()
             conversations.downgrade()
@@ -1324,7 +1326,15 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             conversations.upgrade()
             players.upgrade()
             mechanics.upgrade()
+            db.exec_driver_sql("GRANT USAGE ON SCHEMA mechanics_revision TO dmb_app_runtime")
+            db.exec_driver_sql("GRANT INSERT ON mechanics_revision.purge TO dmb_app_runtime")
+            reservations.upgrade()
             db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+            assert db.exec_driver_sql("""SELECT NOT has_column_privilege(
+                current_user, 'mechanics_revision.purge', 'world_operation_id', 'INSERT')""").scalar_one()
+            db.exec_driver_sql("""INSERT INTO mechanics_revision.purge
+                (statblock_id,world_id,draft_id,draft_version,expected_revision_id)
+                VALUES ('sb_one','elderwyld',gen_random_uuid(),1,'rev_one')""")
             assert db.exec_driver_sql("UPDATE content.work_object SET title='saved' WHERE world_id='w'").rowcount == 1
             db.rollback()
     finally:
