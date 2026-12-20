@@ -167,8 +167,10 @@ def check_foreign_image_links(conn, world: str) -> None:
     if linked:
         raise ApplicationStateConflictError(conflict)
 
-    # Scan once regardless of the asset count. Stream candidates in bounded
-    # batches and use the writer's Markdown parser for references and entities.
+    # CommonMark images require literal ![ even with a reference definition.
+    # A UUID can be spelled indirectly via entities or escaped hyphens.
+    # Bound LIKE work for large libraries by matching the scheme instead.
+    patterns = [f"%{key}%" for key in owned] if len(owned) <= 32 else ["%dmb%"]
     with conn.cursor(name="world_image_links") as cursor:
         cursor.itersize = 32
         cursor.execute("""
@@ -180,8 +182,12 @@ def check_foreign_image_links(conn, world: str) -> None:
                 UNION ALL
                 SELECT e.markdown FROM play.run_edition_revision e
                 JOIN play.run r USING (run_id) WHERE r.world_id IS DISTINCT FROM %(world)s
-            ) docs WHERE strpos(markdown,'dmb')>0 OR strpos(markdown,'&')>0
-        """, {"world": world})
+            ) docs
+            WHERE strpos(markdown,'![')>0
+              AND (markdown LIKE ANY(%(patterns)s::text[])
+                   OR strpos(markdown,chr(92)||'-')>0
+                   OR (strpos(markdown,'&')>0 AND markdown ~ '&(#|[a-zA-Z0-9]+;)'))
+        """, {"world": world, "patterns": patterns})
         for (markdown,) in cursor:
             if not owned.isdisjoint(_references(markdown)):
                 raise ApplicationStateConflictError(conflict)
