@@ -1497,13 +1497,13 @@ describe("CombatRosterModule", () => {
     };
     const save=()=>fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'));
     configure();
+    fireEvent.click(screen.getByLabelText('Remove Mage from targets'));
     save();
     expect(screen.getByRole('alert')).toHaveTextContent('Add targets');
     expect(launcher).toHaveAttribute('aria-description','Burning, Prone');
     click('Close effects');
     configure();
-    click('+ Add targets');
-    fireEvent.click(screen.getByLabelText('Mage'));
+    expect(screen.getByLabelText('Remove Mage from targets')).toBeVisible();
     save();
     expect(launcher).toHaveAttribute('aria-description','Prone');
     expect(screen.getByText('◇ Burning')).toBeVisible();
