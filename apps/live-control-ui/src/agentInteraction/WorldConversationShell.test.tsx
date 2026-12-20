@@ -18,7 +18,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {inspectNativeGraph,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -35,7 +35,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  inspectNativeGraph:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -212,6 +212,41 @@ const placements = ["build","plan","play","empty","fourth"] as const;
 function placed(place:typeof placements[number]) {
   return place==="fourth" ? fourth() : place==="empty" ? shell("play",false) : shell(place,true,false);
 }
+
+it.each(placements)("reopens only the saved statblock revision and requested passage from %s",async place=>{
+  const view=render(shell("build"));
+  send("What can the Meat Mind do?");
+  await screen.findByText("Reply saved.");
+  view.unmount();
+  const graph={managed_world_id:"world",native_world_id:"native",scope_mode:"world" as const,
+    campaign_id:null,binding_version:1,revision_id:"rev:reviewed"};
+  const source={assertion_id:"assertion:reviewed",evidence_ref_id:"ev:"+"a".repeat(64)};
+  const reference={world_id:"world",name:"Meat Mind",draft_id:choiceKey,revision_id:"rev_2718",
+    pdf_sources:{scope:graph,support:[source]}};
+  saved[0].saved_statblocks=[reference];
+  const read=vi.mocked(inspectNativeGraph);
+  read.mockResolvedValueOnce({schema:"dmb_native_graph_source_v1",scope:graph,source:{
+    evidence_ref_id:source.evidence_ref_id,status:"available",text:"It hears through walls.",
+    source_artifact_id:"src:draft",source_revision_id:"srev:draft",body_sha256:"a".repeat(64),
+    span_sha256:"a".repeat(64),span_start_byte:0,span_end_byte:23,source_authority_epoch:1,
+  }});
+  const host=render(placed(place));
+  const link=await screen.findByRole("link",{name:"Open Meat Mind statblock"});
+  expect(link.closest("[data-conversation-reply]")).toBeNull();
+  expect(link).toHaveAttribute("href","/statblock?world=world&draft="+choiceKey+"&revision=rev_2718");
+  fireEvent.click(await screen.findByText("Reviewed statblock sources"));
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Open stored passage 1"}));
+  await screen.findByText("It hears through walls.");
+  expect(read).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledWith(graph,{kind:"source",...source});
+  host.rerender(shell("plan"));
+  send("Give me a surprise.",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(read).toHaveBeenCalledOnce();
+});
 
 it.each(placements)("opens the shared trace only for the saved turn after navigation and reload from %s",async place=>{
   const view=render(placed(place));

@@ -257,6 +257,12 @@ The [replacement host](../../apps/live-control-ui/src/LocalWorkspace.tsx) under 
 
 Local Chromium opened the exact Salt Road passage after reload in Adventure. The closed disclosure made zero trace requests. Opening Evidence and switching to Execution timeline with the keyboard made one shared read. At 390 pixels the tabs wrapped without horizontal history overflow. One send produced one completed turn on its first attempt and no draft request. Signed-in verification remains open.
 
+### C3 · Saved statblock evidence on any workspace
+
+The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) reopens the saved World, draft and revision from completed history. The [passage viewer](../../apps/live-control-ui/src/planSurface/components/SavedStatblockPdfEvidence.tsx) reads stored evidence only on request. Keep the link and source controls outside the reply prose. The [mounted host](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) checks a saved Meat Mind reference across Build, both Adventure contexts, an empty registration and a fourth workspace. The follow-up uses the same saved reply. Transports are simulated.
+
+This recovers existing references. New statblock discovery through the shared opening and signed-in proof remain open. The existing Build by-name test fails before the first simulated response at the pending native query assertion, including on main at 5b32ec84535. Preserve that failure for the selection and discovery checks.
+
 ### C3 · Saved retry history
 
 The [shared session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) collapses a failed or interrupted attempt only when the observed successor points back to it in the same conversation and chain. Keep the later attempt at its saved sequence. Preserve unrelated messages, even when their wording matches exactly. The [previous attempts viewer](../../apps/live-control-ui/src/agentInteraction/ConversationRetryAttempts.tsx) reads the chain on demand using its saved identity. Closing it retires nested trace inspection. History grants no execution authority. See the admission and dock checks below for discussion retries.
