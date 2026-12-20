@@ -1497,8 +1497,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         row, = read_active_messages(world, retry_lineage=True)["messages"]
         assert row["assistant_text"] == saved["assistant_text"] and "Or try this." in row["assistant_text"]
         assert row.get("conversation_draft_count") == (2 if expected else None)
-        assert "conversation_draft_available" not in row and "conversation_draft_count" not in (
-            read_active_messages(world)["messages"][0])
+        assert "conversation_draft_available" not in row
+        legacy, = read_active_messages(world)["messages"]
+        assert "conversation_draft_available" not in legacy and "conversation_draft_count" not in legacy
         with connect(application_state_dsn) as conn:
             assert conn.execute("SELECT count(*) FROM plan_action.action").fetchone() == (0,)
         scope = (world, conversation, wire.adapter.turn.turn_id)

@@ -442,9 +442,10 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             from .retry import author_interaction
             provenance=repo.turn_provenance(row,references[row["turn_id"]])
             if row["draft_count"]:
-                if (include_suggestions and provenance.primary_work.resolution == "absent"
-                        and not row["variant_draft_reviewed"]):
-                    message["conversation_draft_count"] = row["draft_count"]
+                if provenance.primary_work.resolution == "absent" and not row["variant_draft_reviewed"]:
+                    # A Build origin does not make a World draft a legacy page draft.
+                    if include_suggestions:
+                        message["conversation_draft_count"] = row["draft_count"]
                 elif provenance.surface_id == "build":
                     message["conversation_draft_available"] = True
             if suggestion := row["plan_suggestion"]:
