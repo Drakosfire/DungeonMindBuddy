@@ -115,3 +115,13 @@ def test_wire_mismatch(monkeypatch):
         roles.prepare(
             {"A08": [{"stream": True}]}, {"inputs": {"A08": {"wire": "original"}}}
         )
+
+
+def test_consistent_but_distinct_prefix():
+    arc = {
+        k: ("group", "world", "thread", list(range(int(k[1:])))) for k in roles.ORDER
+    }
+    roles.check_arc(arc)
+    arc["A08"][3][-1] = "other answer"
+    with pytest.raises(ValueError, match="Divergent"):
+        roles.check_arc(arc)

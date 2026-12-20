@@ -106,6 +106,19 @@ def reconstruct(variant, count):
     return original
 
 
+def check_arc(arc):
+    group, world, thread, turns = arc["A09"]
+    for case in ORDER:
+        folder, scope, active, prefix = arc[case]
+        if (
+            not thread
+            or (folder, scope, active) != (group, world, thread)
+            or len(prefix) != int(case[1:])
+            or prefix != turns[: len(prefix)]
+        ):
+            raise ValueError("Divergent original arc")
+
+
 def inspect(gate, run):
     git = admission.git
     if (
@@ -147,6 +160,7 @@ def inspect(gate, run):
         inputs={},
     )
     jobs = {}
+    arc = {}
     for case in ORDER + NEGATIVES:
         (d,) = run.glob("group-*/" + case)
         pins = {}
@@ -173,6 +187,13 @@ def inspect(gate, run):
             or read("reload-evidence")["hard"]
         ):
             raise ValueError("Unverified history")
+        if case in ORDER:
+            arc[case] = (
+                d.parent,
+                history["world_id"],
+                history["active_conversation_id"],
+                history["turns"],
+            )
         reload_evidence.check_binding(d, history, saved)
         if workflow._request_turns(
             history, read("request"), history["world_id"], browser_plan=True
@@ -204,6 +225,7 @@ def inspect(gate, run):
         variant = present(control, case, before["turns"])
         jobs[case] = (control, variant)
         frozen["inputs"][case] = pins
+    check_arc(arc)
     return frozen, jobs
 
 
