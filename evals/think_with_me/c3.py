@@ -135,6 +135,8 @@ def verify_entry(arm, spec, base):
                     node,
                     "node_modules/vite/bin/vite.js",
                     "build",
+                    "--logLevel",
+                    "error",
                     "--outDir",
                     str(bundle),
                 ],

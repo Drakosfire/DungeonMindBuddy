@@ -241,3 +241,16 @@ def test_changed_recipe(monkeypatch, tmp_path):
     )
     with pytest.raises(ValueError, match="Recipe changed"):
         worker.construct()
+
+
+def test_no_previous_draft_on_pre_send_failure(tmp_path):
+    from types import SimpleNamespace
+    import json
+
+    mount = SimpleNamespace(arm="candidate", drafts=[{"request_id": "old"}])
+    with (
+        pytest.raises(RuntimeError),
+        capture.preserve_failure((mount, None, None, None), tmp_path, "thread"),
+    ):
+        raise RuntimeError("reload failed")
+    assert json.loads((tmp_path / "failure-drafts.json").read_bytes()) == []

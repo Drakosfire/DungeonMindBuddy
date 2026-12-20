@@ -315,6 +315,9 @@ def bind_browser(browser, history):
 
 @contextmanager
 def preserve_failure(session, dest, thread):
+    # A reload or composer check can fail before Mounted receives the next POST.
+    if getattr(session[0], "arm", None):
+        session[0].drafts = []
     try:
         yield
     except Exception as error:
