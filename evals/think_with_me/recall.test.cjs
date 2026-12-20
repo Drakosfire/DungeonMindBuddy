@@ -587,3 +587,24 @@ test("C3 records a verified prose change but rejects incomplete evidence", () =>
     assert.throws(() => verify(other));
   }
 });
+
+test("C3 interrupted World row has no completion time or retry", async t => {
+  const browser = await chromium.launch({
+    executablePath: process.env.DMB_BENCHMARK_CHROMIUM, headless: true,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<section aria-label="Message history">
+    <ol aria-label="Conversation messages">
+      <li data-conversation-state="interrupted" data-conversation-sequence="3">
+        <p data-conversation-request>Question</p><p data-conversation-reply></p>
+        <button onclick="window.retried=true">Retry</button>
+      </li>
+    </ol>
+  </section>`);
+  const timer = await page.evaluateHandle(() => () => ({}));
+  const timing = await require("./c3.cjs").finish(page, 3, timer);
+  assert.equal(timing.visible_ms, null);
+  assert.equal(timing.visibleTurn, null);
+  assert.equal(await page.evaluate(() => window.retried), undefined);
+});

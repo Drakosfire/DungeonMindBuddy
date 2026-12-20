@@ -1,0 +1,261 @@
+"""No model, runtime or network. Exercise both workers with synthetic retained rows."""
+
+import json
+import socket
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid5, NAMESPACE_URL
+
+import httpx
+import pytest
+
+from evals.buddy_benchmark.artifacts import immutable_save as save
+from evals.think_with_me import (
+    admission,
+    paired,
+    turns,
+    c3_capture,
+    interrupted,
+    scorecard,
+)
+from evals.think_with_me.reload_evidence import load, delivery_report
+from tests.test_twm_reload import fixture
+from tests.test_think_with_me_score import fixture as observations, adopt
+
+
+class Lab:
+    def __init__(self, arm, thread, seed):
+        self.arm, self.seed = arm, seed
+        self.record = {"world": "world"}
+        self.history = dict(world_id="world", active_conversation_id=thread, turns=[])
+        self.journal = self
+        self.drafts = []
+        self.rows = []
+        self.counts = load(seed, "db-effects")["before"]
+
+    @contextmanager
+    def capture(self, dest):
+        before = self.counts
+        yield
+        diff = (
+            {}
+            if dest.name == "final-reload"
+            else load(self.seed, "db-effects")["changes"]
+        )
+        self.counts = {k: v + diff.get(k, 0) for k, v in before.items()}
+        save(dest, "db-effects", dict(before=before, after=self.counts, changes=diff))
+
+    def get(self, route, **kwargs):
+        result = self.history
+        if route.endswith("active/messages"):
+            result = dict(
+                self.history,
+                schema="dmb_active_conversation_messages_v5",
+                conversation_id=self.history["active_conversation_id"],
+                messages=[
+                    dict(t, status=t["lifecycle_status"]) for t in self.history["turns"]
+                ],
+            )
+        if route.endswith("context-trace"):
+            result = self.trace
+        if route.endswith("turn-outcome"):
+            result = dict(status="found", saved_turn=self.history["turns"][-1])
+        return httpx.Response(
+            200, json=result, request=httpx.Request("GET", "http://test")
+        )
+
+    def command(self, cmd):
+        clean = dict(complete=True, events=[])
+        if "drain" in cmd:
+            return dict(effects=clean)
+        if "reload" in cmd:
+            return dict(priorEffects=clean, turns=self.rows)
+        if "snapshot" in cmd:
+            return dict(displays=[{} for _ in cmd["snapshot"]])
+        if "verify" in cmd:
+            return dict(measurement=dict(reloadMismatch=False))
+        d, msg, _ = self.pending
+        self.pending = None
+        k = d.name
+        assert cmd["message"] == msg
+        n = cmd["sequence"]
+        client = "client-" + k
+        thread = self.history["active_conversation_id"]
+        fail = k in {"A06", "B06"}
+        state = "interrupted" if fail else "completed"
+        request = load(self.seed, "request")
+        request.update(
+            message=msg,
+            turn_id=client,
+            client_thread_id=client,
+            conversation_baseline={},
+        )
+        save(d, "request", request)
+        save(d, "turn-inventory", dict(client_turn_id=client, source_starts=[]))
+        answer = load(self.seed, "answer-http")["body"]
+        answer.update(turn_id=client, client_thread_id=client)
+        answer["conversation"]["conversation_id"] = thread
+        answer["answer"]["trace"]["turn_id"] = client
+        if fail:
+            answer = dict(detail=dict(code="plan_jev_delivery_failure"))
+        status = 503 if fail else 200
+        save(
+            d,
+            "plan-wire-response",
+            dict(
+                status=status,
+                complete=True,
+                content_type="application/json",
+                raw_body_hex=json.dumps(answer).encode().hex(),
+            ),
+        )
+        key = str(uuid5(NAMESPACE_URL, f"dmb-agent-turn:world:{client}"))
+        text = None if fail else "Prose"
+        self.history["turns"].append(
+            dict(
+                turn_id=k,
+                sequence=n,
+                user_text=msg,
+                assistant_text=text,
+                lifecycle_status=state,
+                idempotency_key=key,
+            )
+        )
+        self.trace = load(self.seed, "context-trace")["body"]
+        attempt = self.trace["attempts"][0]
+        for obj in (self.trace, attempt):
+            obj.update(turn_id=k, conversation_id=thread)
+        attempt["terminal_status"] = state
+        self.rows.append(
+            dict(id=k, message=msg, reply=text, sequence=str(n), state=state)
+        )
+        return dict(
+            status=status,
+            visible_ms=None if fail else 1,
+            visibleTurn=None if fail else k,
+            turns=self.rows,
+            reopened=False,
+            reopenedForReply=False,
+            **({} if fail else {"display": {"sequence": n}}),
+        )
+
+
+def simulate(tmp_path, monkeypatch):
+    fixture(tmp_path / "seed", "control", monkeypatch)
+    seed = tmp_path / "seed" / "B01"
+    monkeypatch.setenv(turns.APP_DSN, "unused")
+    monkeypatch.setattr(
+        turns, "row_inventory", lambda *a, **kw: load(seed, "app-before")
+    )
+    monkeypatch.setattr(turns, "retain_related_pages", lambda *args: None)
+    monkeypatch.setattr(turns.workflow, "retain_citation_readbacks", lambda *args: None)
+    for module in (turns, c3_capture):
+        monkeypatch.setattr(module, "exchange", Lab.command)
+
+    def rows(world, thread, client):
+        case = client.split("-")[1]
+        return [
+            dict(
+                world_id=world,
+                conversation_id=thread,
+                client_turn_id=client,
+                turn_id=case,
+                sequence=int(case[1:]) if case.startswith("A") else 1,
+                attempt=1,
+                status="interrupted" if case in {"A06", "B06"} else "completed",
+                predecessor_id=None,
+                successor_id=None,
+            )
+        ]
+
+    monkeypatch.setattr(c3_capture, "attempt_rows", rows)
+    schedule = admission.schedule()
+
+    def worker(arm, ch, digit, other):
+        root = tmp_path / arm
+        seen = []
+
+        def run(i):
+            directory = root / f"group-{i:02}"
+            group = schedule[i]
+            thread = group[0][0] if i != 10 else "arc"
+            lab = Lab(arm, thread, seed)
+            save(directory, "thread", lab.history)
+            turns.record_group((lab, lab, "/history", lab), group, directory)
+            seen.extend(k for k, _ in group)
+
+        with ch:
+            paired.run_pair(
+                ch,
+                dict(arm=arm, first="control", peer_plan=other * 64),
+                dict(plan=digit * 64, catalog="cat", gate="gate"),
+                root,
+                run,
+            )
+        assert seen == [k for group in schedule for k, _ in group]
+
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [
+            pool.submit(worker, "control", a, "1", "2"),
+            pool.submit(worker, "candidate", b, "2", "1"),
+        ]
+        for job in jobs:
+            job.result(timeout=30)
+
+
+def test_mixed_schedule(tmp_path, monkeypatch):
+    simulate(tmp_path, monkeypatch)
+    # Citation scoring is separate from the synthetic delivery exercise.
+    monkeypatch.setattr(scorecard, "audit_saved_pages", lambda *_: None)
+    for arm in paired.ARMS:
+        caps = observations()
+        for case, c in caps.items():
+            c.update(answer="Prose", visible_ms=1)
+            if case in {"A06", "B06"}:
+                c.update(delivered=False, answer=None, visible_ms=None)
+        reviews = adopt({k: v for k, v in caps.items() if v["delivered"]})
+        result = delivery_report(tmp_path / arm, caps, reviews)
+        assert not result["development_pass"]
+        assert set(result["delivery_hard"]) == {"A06", "B06"}
+        for k in ["A06", "B06"]:
+            assert result["original"]["turns"][k]["status"] == "fail"
+        assert result["original"]["turns"]["A07"]["status"] == "pass"
+        assert result["original"]["turns"]["B07"]["status"] == "pass"
+
+
+def test_reject_incomplete_and_foreign_failure_evidence(tmp_path, monkeypatch):
+    simulate(tmp_path, monkeypatch)
+    d = tmp_path / "control" / "group-05" / "B06"
+    turn = load(d, "history-after")["turns"][0]
+    for name, mutate in [
+        ("plan-wire-response", lambda x: x.update(complete=False)),
+        ("answer-http", lambda x: x["body"]["detail"].update(code="other")),
+        ("attempt-rows", lambda x: x.append(x[0])),
+        ("attempt-rows", lambda x: x[0].update(successor_id="retry")),
+        ("attempt-rows", lambda x: x[0].update(client_turn_id="foreign")),
+        ("history-after", lambda x: x["turns"][0].update(assistant_text="reply")),
+        ("history-before", lambda x: x.update(active_conversation_id="other")),
+        ("context-trace", lambda x: x.update(raw_body_sha256="wrong")),
+        ("turn-inventory", lambda x: x.update(client_turn_id="other")),
+        ("browser", lambda x: x.update(visible_ms=1)),
+    ]:
+        path = d / (name + ".json")
+        old = path.read_bytes()
+        obj = json.loads(old)
+        mutate(obj)
+        path.write_text(json.dumps(obj))
+        with pytest.raises(ValueError):
+            interrupted.verify(d, turn)
+        path.write_bytes(old)
+    trace = load(d, "context-trace")["body"]
+    trace["attempts"][0]["observations"].pop()
+    with pytest.raises(ValueError):
+        c3_capture.calls(trace, "world", "B06", "B06", interrupted=True)
+    for arm in paired.ARMS:
+        final = load(tmp_path / arm / "group-05", "final-browser")
+        final["turns"][0]["reply"] = "invented"
+        with pytest.raises(ValueError):
+            interrupted.projection(final, turn, arm)
+    with pytest.raises(ValueError):
+        interrupted.projection({"turns": []}, turn, "control")

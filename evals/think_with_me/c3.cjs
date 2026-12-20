@@ -27,6 +27,16 @@ async function snapshot(page, sequence) {
 }
 async function finish(page, sequence, handle) {
   try {
+    assert(Number.isSafeInteger(sequence) && sequence > 0);
+    const row = selectors(page).ready.locator(
+      'li[data-conversation-sequence="' + sequence + '"]:is([data-conversation-state="completed"],[data-conversation-state="interrupted"])'
+    );
+    await row.waitFor();
+    if (await row.getAttribute("data-conversation-state") === "interrupted") {
+      const timing = await handle.evaluate((stop) => stop());
+      assert(!timing.completion);
+      return { ...timing, visibleTurn: null, visible_ms: null, reopenedForReply: false };
+    }
     const display = await snapshot(page, sequence);
     await page.evaluate(
       () =>
