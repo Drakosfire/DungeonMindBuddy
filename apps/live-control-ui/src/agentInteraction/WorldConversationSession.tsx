@@ -24,6 +24,11 @@ import {usePeerSelection,type PeerSelection} from "./usePeerSelection";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
 
+const BuildSuggestion = deferredComponent(
+  async () => ({default:(await import("./BuildSuggestion")).BuildSuggestion}),
+  "Build suggestion", {reloadAfterLoadFailure:false},
+);
+
 const DraftReview = deferredComponent(
   async () => ({default:(await import("./WorldDraftReview")).WorldDraftReview}),
   "draft review", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
@@ -285,6 +290,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
+      build?:ActiveConversationMessages["messages"][number];
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
@@ -293,6 +299,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         source:discussionOrigin(turn.provenance),revision:turn.revision,
+        build:turn.build_suggestion_id ? turn : undefined,
         suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
         review:turn.conversation_draft_count || turn.conversation_draft_available || turn.variant_approval_requested ? {
           conversation_draft_count:turn.conversation_draft_count,
@@ -401,6 +408,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const switching = !!selection && !resolved;
   const input=useRef<HTMLTextAreaElement>(null);
   const peer=selection && "snapshot" in selection ? selection : undefined;
+  const [buildReview,setBuildReview]=useState<string>();
+  const placement=workspace.placement;
+  useLayoutEffect(()=>setBuildReview(undefined),[placement?.documentId,placement?.bridge,thread]);
   const [questionDrafts,setQuestionDrafts]=useState<ReadonlySet<string>>(()=>new Set());
   const onDraft=useCallback((turn:string,present:boolean)=>{
     setQuestionDrafts(previous=>{
@@ -461,6 +471,13 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             message={item.suggestion} target={workspace.adventure} onDraft={onDraft}
             outcome={outcomes.get(id+":"+item.suggestion.plan_suggestion_id)}
             onTerminal={state=>recordOutcome(id+":"+item.suggestion?.plan_suggestion_id,state)}/>}
+        {item.build && item.conversation && pointer?.expected_active_conversation_id===item.conversation
+          && origin.surface==="build" && placement && placement.documentId===item.build.provenance.primary_work.object_id
+          && (buildReview===id
+            ? <BuildSuggestion key={JSON.stringify([id,item.revision,pointer.expected_pointer_revision,item.build.build_suggestion_id])}
+                world={world} conversation={item.conversation} pointer={pointer.expected_pointer_revision}
+                target={placement} message={item.build} onDraft={onDraft} close={()=>setBuildReview(undefined)}/>
+            : <button type="button" onClick={()=>setBuildReview(id)}>Review Build suggestion</button>)}
         {item.status==="completed" && item.review && item.conversation &&
           <DraftReview key={`review-${id}`} scope={{worldId:world,conversationId:item.conversation,turnId:id}}
             edits={edits} review={item.review} placement={workspace.placement} onDraft={onDraft}/>}

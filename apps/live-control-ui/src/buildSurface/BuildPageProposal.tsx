@@ -70,12 +70,15 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
     setPlacement(null);setReview(null);setError(null);setConflict(false);setBusy(false);
     void (async()=>{
       try{
+        await Promise.resolve();
+        if(!active.current||epoch.current!==current)return;
         const saved=await proposalReview(world,record.action_id,{operation:'open',expected_revision:0});
         if(!active.current||epoch.current!==current)return;
         if(saved.reservation_sha256!==record.request_fingerprint)throw new Error('The saved suggestion has a different page basis.');
         bodyFor(saved);setReview(saved);setText(saved.markdown);
         if(saved.state==='discarded'||saved.state==='applied'){
-          clearCache();callbacks.current.onStatus(saved.state==='discarded'?'Suggestion discarded':'Added to page');return;
+          clearCache();callbacks.current.onStatus(saved.state==='discarded'?'Suggestion discarded':'Added to page');
+          callbacks.current.onComplete(saved.state);return;
         }
         callbacks.current.onStatus(saved.state==='applying'?'Check insertion':'Review suggestion on page');
         if(saved.state==='editing'){
@@ -249,7 +252,7 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
       busy={busy||conflict} error={error}
       onSave={keep} onDiscard={()=>{void transact(async(saved,start)=>{
         const result=await proposalReview(world,record.action_id,{operation:'discard',expected_revision:saved.revision});
-        if(current(start)){setReview(result);setPlacement(null);clearCache();callbacks.current.onStatus('Suggestion discarded');}
+        if(current(start)){setReview(result);setPlacement(null);clearCache();callbacks.current.onStatus('Suggestion discarded');callbacks.current.onComplete('discarded');}
       });}}/>
     <details onToggle={event=>setInspect(event.currentTarget.open)}><summary>Debug</summary>{inspect?<>
       {review?<RetiredPlacementHistory review={review}/>:null}
