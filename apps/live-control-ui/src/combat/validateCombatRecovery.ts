@@ -1,3 +1,5 @@
+import {validEffectState} from './ongoingEffects';
+import type {AnyCombatDraft, AnyCombatRecord} from './ManualCombatTypes';
 import generated from './combatRecoverySchema.json';
 import type {ManualCombatRecord, ManualCombatDraft} from './ManualCombatTypes';
 type Schema = Record<string, unknown>;
@@ -99,9 +101,12 @@ export function validManualDraft(record:ManualCombatRecord, draft:ManualCombatDr
     const anchor=draft.turn.round_start_actor_id;
     if(active!==null&&anchor===null || anchor!==null&&!ids.includes(anchor))return false;
   }
-  return draft.title===draft.title.trim();
+  return validEffectState(draft) && draft.title===draft.title.trim();
 }
 export const isCombatRecoveryRecord = (value: unknown) => valid(value, root)
+  && validEffectState((value as AnyCombatRecord).draft)
   && (!object(value)||!object(value.ruleset)||value.ruleset.schema!=='dmb_combat_profile_v2'
     || validManualDraft(value as unknown as ManualCombatRecord,(value as unknown as ManualCombatRecord).draft));
-export const isCombatRecoveryDraft = (value: unknown) => valid(value, {anyOf:[{$ref:'#/$defs/CombatEncounterDraft'},{$ref:'#/$defs/ManualEncounterDraft'}]});
+export const isCombatRecoveryDraft = (value: unknown) => valid(value, {anyOf:[{$ref:'#/$defs/CombatEncounterDraft'},{$ref:'#/$defs/ManualEncounterDraft'}]}) && validEffectState(value as AnyCombatDraft);
+
+export const isEffectShape = (value: unknown) => valid(value, {$ref:'#/$defs/EncounterEffects'});

@@ -585,3 +585,27 @@ def test_registered_corpus_sheet_is_exact_and_scoped_to_saved_participant(client
         other_base, params={"world_id": "other-world"}, json={"expected_revision": 1, "draft": draft},
     )
     assert refused.status_code == 404, refused.text
+
+
+def test_effect_check_survives_save_conflict_and_reopen(client):
+    api, _ = client
+    created = _create(api)
+    path = f"/api/live/combat/encounters/{created['encounter_id']}"
+    scope = {"world_id": "elderwyld"}
+    active = dict(id="spell", name="Summon", concentration=True, source_id="caster",
+                  owner_id=None, target_ids=[], summon_ids=["wolf"], notes="",
+                  instructions=[], rounds_left=None)
+    pending = dict(id="damage", actor_id="caster", effect_id="spell", instruction_index=None,
+                   instruction="Concentration", dc=12, amount="", damage=24)
+    effects = dict(active=[active], pending=[pending], recent=[], review_summons=[],
+                   cursor=1, processed=2)
+    actors = [dict(id="caster", name="Caster", order=1, hp=16),
+              dict(id="wolf", name="Wolf", order=2)]
+    draft = dict(created["draft"], entities=actors, effects=effects)
+    saved = api.put(path, params=scope, json=dict(expected_revision=1, draft=draft))
+    assert saved.status_code == 200, saved.text
+    stale = api.put(path, params=scope, json=dict(expected_revision=1, draft=created["draft"]))
+    assert stale.status_code == 409
+    reopened = api.get(path, params=scope).json()["draft"]
+    assert reopened["effects"] == effects
+    assert reopened["entities"][0]["hp"] == 16

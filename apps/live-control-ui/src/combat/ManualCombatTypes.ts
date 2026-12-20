@@ -1,3 +1,4 @@
+import type {EncounterEffects} from './ongoingEffects';
 import type {CombatEncounterRecord, CombatEntity, CombatMechanicsSnapshot, CombatWorldIdentity} from './combatTypes';
 
 export interface ManualResource {current:number|null; minimum:number|null; maximum:number|null}
@@ -18,6 +19,7 @@ export type ManualTurn = {kind:'ordered'; active_actor_id:string|null} |
   {kind:'ordered_rounds'; active_actor_id:string|null; round:number; round_start_actor_id:string|null} |
   {kind:'side'; active_side_id:string|null; active_actor_id:string|null; acted_actor_ids:string[]}|{kind:'spotlight'; active_actor_id:string|null};
 export interface ManualCombatDraft {
+  effects?: EncounterEffects | null;
   schema:'dmb_combat_encounter_draft_v2'; title:string; entities:ManualCombatActor[];
   groups:{id:string; label:string; member_ids:string[]; collapsed:boolean}[];
   sides:{id:string; label:string}[]; turn:ManualTurn;

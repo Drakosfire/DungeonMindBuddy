@@ -1,0 +1,24 @@
+.combat-effects {
+  width:min(32rem,95vw); max-height:88dvh; box-sizing:border-box; margin:auto;
+  padding:0 1rem 1rem; background:#141c29; color:#edf1f8; border:1px solid #465676;
+  border-radius:12px; overflow:auto; overflow-wrap:anywhere; font-size:14px;
+}
+.combat-effects::backdrop {background:#05091499}
+.combat-effects header {position:sticky;top:0;background:inherit;display:flex;align-items:center;justify-content:space-between;padding:.5rem 0;z-index:1}
+.combat-effects :is(form,article,fieldset) {display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;margin:.5rem 0;min-width:0}
+.combat-effects :is(article,form) {border-top:1px solid #344259;padding-top:.6rem}
+.combat-effects :is(article div,fieldset,details,p,textarea,small) {width:100%;box-sizing:border-box;margin-block:.2rem}
+.combat-effects fieldset {border:1px solid #394960;border-radius:7px}
+.combat-effects :is(button,input:not([type=checkbox]),textarea,select) {
+  border:1px solid #465676;background:#101621;color:inherit;padding:.4rem .55rem;
+  border-radius:6px;max-width:100%;box-sizing:border-box;font:inherit;
+}
+.combat-effects input[type=number] {width:5.5rem}
+.combat-effects :is(button,summary) {cursor:pointer;color:#91bfff}
+.combat-effects button:hover {background:#253753}
+.combat-effects button[type=submit] {background:#e6b45c;color:#171b24}
+.combat-effects [role=alert] {color:#ffab96;position:sticky;top:3rem;background:inherit}
+button.combat-effect-chip {
+  display:inline-block; width:auto; max-width:8rem; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; color:#96c8ff; font-size:.79rem; padding:.15rem .35rem; vertical-align:middle;
+}
