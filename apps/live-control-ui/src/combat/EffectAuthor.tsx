@@ -55,6 +55,38 @@ function Instruction({step,set,remove}:{step:EffectInstruction;set:(step:EffectI
   </fieldset>;
 }
 
+function CreaturePicker({draft,ids,set,summons=false}:{
+  draft:AnyCombatDraft;ids:string[];set:(ids:string[])=>void;summons?:boolean;
+}) {
+  const [open,show]=useState(false);
+  const [query,search]=useState('');
+  const noun=summons?'summons':'targets';
+  const remove=(id:string)=>set(ids.filter(key=>key!==id));
+  const matches=open?draft.entities.filter(actor=>actorLabel(draft,actor.id).toLowerCase().includes(query.trim().toLowerCase())):[];
+  return <div className="effect-picker">
+    <button type="button" aria-expanded={open} onClick={()=>{show(!open);search('');}}>
+      {open?'Done with '+noun:ids.length?'Edit '+noun:'+ Add '+noun}
+    </button>
+    {ids.map(id=><button type="button" key={id} className="effect-tag"
+      aria-label={'Remove '+actorLabel(draft,id)+' from '+noun} onClick={()=>remove(id)}>
+      {actorLabel(draft,id)} ×
+    </button>)}
+    {open&&<div className="effect-options">
+      <input type="search" autoFocus aria-label={'Search '+noun} placeholder="Find a combatant"
+        value={query} onChange={e=>search(e.target.value)}
+        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
+      <div role="group" aria-label={summons?'Linked summons':'Targets'}>
+        {matches.map(actor=><label key={actor.id}>
+          <input type="checkbox" checked={ids.includes(actor.id)}
+            onChange={e=>e.target.checked?set([...ids,actor.id]):remove(actor.id)}/>
+          {actorLabel(draft,actor.id)}
+        </label>)}
+        {!matches.length&&<small role="status">No matching combatants</small>}
+      </div>
+    </div>}
+  </div>;
+}
+
 export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
   const [item,set]=useState<OngoingEffect>(()=>({id:crypto.randomUUID(),source_id:source,name:'',notes:'',
     target_ids:[],summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
@@ -63,39 +95,37 @@ export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;so
   const prior=item.concentration&&active.find(row=>row.source_id===source&&row.concentration);
   const blocked=expiredIds(active);
   if(prior) planEffectEnd(active,prior.id).ended.forEach(row=>blocked.add(row.id));
-  const pick=(field:'target_ids'|'summon_ids')=>draft.entities.map(actor=>
-    <label key={actor.id}><input type="checkbox" checked={item[field].includes(actor.id)}
-      onChange={e=>patch({[field]:e.target.checked?[...item[field],actor.id]:item[field].filter(id=>id!==actor.id)})}/>
-      {actorLabel(draft,actor.id)}</label>);
   return <form onSubmit={e=>{
     e.preventDefault();
     if(change(()=>{
-      if(item.instructions.length&&!item.target_ids.length) throw new Error('Choose at least one affected creature.');
+      if(item.instructions.length&&!item.target_ids.length) throw new Error('Use Add targets to choose at least one affected creature.');
       if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
       return beginEffect(draft,{...item,name:item.name.trim(),instructions:item.instructions.map(step=>({
         ...step,instruction:step.instruction.trim()||step.action,
       }))},prior?prior.id:undefined);
     })) done();
   }}>
-    <input aria-label="Effect name" placeholder="Effect name" maxLength={160} required pattern=".*\S.*"
+    <input autoFocus className="effect-name" aria-label="Effect name" placeholder="Effect name" maxLength={160} required pattern=".*\S.*"
       value={item.name} onChange={e=>patch({name:e.target.value})}/>
-    <label><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
+    <label className="effect-focus"><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
     <label>Rounds <input type="number" min={1} max={9999} placeholder="∞" value={item.rounds_left??''}
       onChange={e=>patch({rounds_left:e.target.value?Number(e.target.value):null})}/></label>
-    <fieldset><legend>Affected</legend>{pick('target_ids')}</fieldset>
+    <CreaturePicker draft={draft} ids={item.target_ids} set={target_ids=>patch({target_ids})}/>
+    {item.instructions.map((step,i)=><Instruction key={i} step={step}
+      set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
+      remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
+    {item.instructions.length<8&&<button type="button" onClick={()=>patch({instructions:[...item.instructions,blank]})}>+ Recurring step</button>}
     <details><summary>Notes, owner & summons</summary>
       <textarea aria-label="Notes" maxLength={1000} value={item.notes} onChange={e=>patch({notes:e.target.value})}/>
       <select aria-label="Owner" value={item.owner_id??''} onChange={e=>patch({owner_id:e.target.value||null})}>
         <option value="">Independent</option>{active.map(row=><option key={row.id} disabled={blocked.has(row.id)}
           value={row.id}>Ends with {row.name} · {actorLabel(draft,row.source_id)}</option>)}</select>
-      <fieldset><legend>Linked summons</legend>{pick('summon_ids')}</fieldset>
+      <CreaturePicker summons draft={draft} ids={item.summon_ids} set={summon_ids=>patch({summon_ids})}/>
     </details>
-    {item.instructions.map((step,i)=><Instruction key={i} step={step}
-      set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
-      remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
-    {item.instructions.length<8&&<button type="button" onClick={()=>patch({instructions:[...item.instructions,blank]})}>+ Recurring step</button>}
     {prior&&<p>{consequence(draft,prior.id)}</p>}
+    <div className="effect-actions">
     <button type="submit">{prior?'Replace '+prior.name:'Start effect'}</button>
     <button type="button" onClick={done}>Cancel</button>
+    </div>
   </form>;
 }
