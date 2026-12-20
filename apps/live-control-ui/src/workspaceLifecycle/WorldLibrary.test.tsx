@@ -880,3 +880,15 @@ it("finishes recovery even if peer catalog labels arrive during receipt verifica
     expect(await screen.findByText("No Worlds found.")).toBeVisible();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("updates Continue when another tab removes the remembered Home destination", () => {
+  rememberHomeContinuation("owner", "Willow", "/build?world=w&documentId=x");
+  render(<SignedInHome createWorld={false} requestedWorldId={null} />);
+  const link = () => screen.queryByRole("link", {name:"Continue Willow"});
+  expect(link()).toBeVisible();
+  localStorage.removeItem("buddy:home-continuation:owner");
+  fireEvent(window, new StorageEvent("storage", {key:"buddy:home-continuation:neighbor"}));
+  expect(link()).toBeVisible();
+  fireEvent(window, new StorageEvent("storage", {key:"buddy:home-continuation:owner"}));
+  expect(link()).toBeNull();
+});

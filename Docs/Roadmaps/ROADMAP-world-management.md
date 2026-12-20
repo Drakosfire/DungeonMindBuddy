@@ -826,3 +826,18 @@ the medians against ed284894308 were as follows.
 
 The APP still opens two connections per World. Small timing differences
 can reflect local variance. No live release or production timing claim.
+
+D5 · Peer Home tabs retire stale Continue links. A remembered destination
+follows storage changes for that account. An explicit Home selection
+rechecks the authenticated catalog on peer notification and repeats
+admission only if the ID is absent. Abort superseded checks on navigation.
+Pending deletion discovery is read-only so the Library can share that
+catalog request. Confirmation and recovery still invalidate earlier reads.
+
+In the paired Chromium fixture, both Home tabs lost Continue for the
+removed World. New and Load World remained legible and separate at
+1360×900 and 375×725. The explicit URL remained in place with the selector
+showing Unavailable. A peer drawer retained the surviving selection with
+three catalog requests total across opening and two removals. Interrupted
+receipt recovery used the original ID. 142 focused tests passed. Editors
+still need separate handling to protect unsaved work.
