@@ -1,3 +1,4 @@
+import {isEffectShape} from './validateCombatRecovery';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {adjustManualResource} from './ManualCombatState';
 import {planEffectEnd, validEffectState, type EncounterEffects, type EffectPrompt,
@@ -9,9 +10,8 @@ export const emptyEffects = (): EncounterEffects => ({
 
 export function withEffects<D extends AnyCombatDraft>(draft: D, effects: EncounterEffects): D {
   const next = {...draft, effects};
-  if (!validEffectState(next)) throw new Error('Check the effect and its linked creatures.');
-  if (effects.pending.length > 500 || effects.active.length > 100
-      || new TextEncoder().encode(JSON.stringify(next)).length > 700 * 1024) {
+  if (!isEffectShape(effects) || !validEffectState(next)) throw new Error('Check the effect and its linked creatures.');
+  if (new TextEncoder().encode(JSON.stringify(next)).length > 700 * 1024) {
     throw new Error('Encounter full. Resolve outstanding effects before continuing.');
   }
   return next;
@@ -91,7 +91,7 @@ function adjust<D extends AnyCombatDraft>(draft: D, id: string, damage: boolean,
     const absorbed = damage ? Math.min(actor.temp_hp, amount) : 0;
     const maximum = String(actor.max_hp ?? '').trim() ? Number(actor.max_hp) : NaN;
     const cap = Number.isSafeInteger(maximum) ? Math.max(hp, maximum) : 999999;
-    const value = damage ? Math.max(0, hp - (amount - absorbed)) : Math.min(hp + amount, cap);
+    const value = damage ? Math.max(Math.min(0, hp), hp - (amount - absorbed)) : Math.min(hp + amount, cap);
     if (value > 999999) throw new Error('HP exceeds the supported range.');
     return {...actor, hp: value, temp_hp: actor.temp_hp - absorbed};
   })};
@@ -126,11 +126,11 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
     id, result, actor_name: actor.name, effect_name: parent.name, instruction: row.instruction,
     value: changesResource ? value ?? null : action === 'save' ? row.dc : null,
   });
-  const base = withEffects(draft, updated);
   if (changesResource) {
-    const changed = adjust(base, actor.id, action === 'damage', value ?? 0, resource);
+    const changed = withEffects(adjust(draft, actor.id, action === 'damage', value ?? 0, resource), updated);
     return action === 'damage' ? damageCheck(changed, actor.id, value!) : changed;
   }
+  const base = withEffects(draft, updated);
   const ends = row.instruction_index === null ? result === 'failure'
     : result === 'success' && parent.instructions[row.instruction_index].ends_on_success;
   return ends ? endEffect(base, parent.id) : base;

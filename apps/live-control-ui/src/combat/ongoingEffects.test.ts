@@ -134,3 +134,26 @@ it('ends a recurring effect on save success only when configured',()=>{
   expect(resolvePrompt(draft,'once',{result:'success'}).effects?.active).toHaveLength(0);
   expect(()=>resolvePrompt(draft,'once',{result:'applied'})).toThrow(/outcome/);
 });
+
+it.each([1,4])('never heals negative HP on %i damage with temporary HP',value=>{
+  const draft=encounter();
+  draft.entities[0].hp=-3;
+  const after=resolvePrompt(withEffects(draft,due(burn)),'once',{result:'applied',value});
+  expect(after.entities[0]).toMatchObject({hp:-3,temp_hp:Math.max(2-value,0)});
+});
+
+it('enforces the generated schema before accepting an effect',()=>{
+  expect(()=>beginEffect(encounter(),{...burn,rounds_left:0})).toThrow();
+  expect(()=>beginEffect(encounter(),{...burn,instructions:Array(9).fill(damage)})).toThrow();
+});
+
+it('checks final serialized size after healing increases HP width',()=>{
+  const draft=withEffects(encounter(),due({...burn,instructions:[{...damage,action:'healing'}]}));
+  draft.entities[0].hp=9;
+  draft.entities[0].notes='';
+  const sample=resolvePrompt(draft,'once',{result:'applied',value:1});
+  const size=new TextEncoder().encode(JSON.stringify(sample)).length;
+  draft.entities[0].notes='a'.repeat(700*1024-size+1);
+  expect(()=>resolvePrompt(draft,'once',{result:'applied',value:1})).toThrow(/full/);
+  expect(draft.entities[0].hp).toBe(9);
+});

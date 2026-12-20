@@ -108,3 +108,5 @@ export const isCombatRecoveryRecord = (value: unknown) => valid(value, root)
   && (!object(value)||!object(value.ruleset)||value.ruleset.schema!=='dmb_combat_profile_v2'
     || validManualDraft(value as unknown as ManualCombatRecord,(value as unknown as ManualCombatRecord).draft));
 export const isCombatRecoveryDraft = (value: unknown) => valid(value, {anyOf:[{$ref:'#/$defs/CombatEncounterDraft'},{$ref:'#/$defs/ManualEncounterDraft'}]}) && validEffectState(value as AnyCombatDraft);
+
+export const isEffectShape = (value: unknown) => valid(value, {$ref:'#/$defs/EncounterEffects'});
