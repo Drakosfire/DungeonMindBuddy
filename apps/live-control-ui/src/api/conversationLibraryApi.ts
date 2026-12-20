@@ -128,15 +128,18 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
   void response.body?.cancel().catch(()=>{});
   throw new LiveApiError('Conversation library is unavailable.',response.status);
  }
+ // Only an actual library response can establish an outage here. Session
+ // bootstrap and renewal can fail with the same HTTP status before this read.
+ const outage=response.status>=500 ? {code:"conversation_library_unavailable"} : undefined;
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }
  catch (error) {
-  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status);
+  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status,outage);
   throw error;
  }
  finally { finishJson?.(); }
- if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
+ if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status,outage);
  return value;
 }
 function summary(value:any,world:string):ConversationSummary{

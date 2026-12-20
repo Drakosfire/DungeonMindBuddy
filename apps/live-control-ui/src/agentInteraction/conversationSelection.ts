@@ -75,7 +75,7 @@ async function creationBaseline(world:string, from:Thread, scope:AbortSignal):Pr
   } catch (error) {
     // Only a completed library outage can use the last verified baseline.
     // A timeout can include a pending authorization refusal or session renewal.
-    if (error instanceof LiveApiError && !error.code && error.status>=500) return from;
+    if (error instanceof LiveApiError && error.code==="conversation_library_unavailable" && error.status>=500) return from;
     throw error;
   } finally {
     clearTimeout(timer);

@@ -14,6 +14,23 @@ it('uses session CSRF for naming and refuses remote dispatch',async()=>{
  let {library}=await modules();const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({status:'active',csrf_token:'synthetic-csrf'})).mockResolvedValueOnce(Response.json(meta));await library.renameConversation('world-one',id,'Work',0);expect(new Headers(fetch.mock.calls[1][1]?.headers).get('X-DMB-Graph-CSRF')).toBe('synthetic-csrf');
  vi.restoreAllMocks();const foreign=await modules('https://outside.invalid');foreign.live.setNativeGraphAccessToken('synthetic-library-token');const untouched=vi.spyOn(globalThis,'fetch');await expect(foreign.library.listConversations('world-one','all')).rejects.toThrow(/loopback/);expect(untouched).not.toHaveBeenCalled();
 });
+it('does not turn a local session outage into a New command on the next session',async()=>{
+  const {live}=await modules();
+  const {selectThread}=await import('../agentInteraction/conversationSelection');
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockResolvedValueOnce(new Response(null,{status:503}))
+    .mockResolvedValueOnce(Response.json({status:"active",csrf_token:"test-csrf"}))
+    .mockImplementation(async()=>Response.json({}));
+  const command=selectThread('world-one',{expected_pointer_revision:3,expected_active_conversation_id:id});
+  await expect(command.verify(new AbortController().signal)).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await live.ensureNativeGraphSession();
+  await expect(command.verify(new AbortController().signal)).rejects.toThrow();
+  expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([
+    '/api/live/agent/local-session','/api/live/agent/local-session',
+  ]);
+});
+
 it.each([401,403])('never creates a thread while local session recovery is waiting for HTTP %i details',async status=>{
   const {live}=await modules();
   const {selectThread}=await import('../agentInteraction/conversationSelection');
