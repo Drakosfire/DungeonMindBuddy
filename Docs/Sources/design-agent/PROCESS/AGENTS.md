@@ -73,7 +73,7 @@ Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run f
 
 Create a dedicated conversation for chat tests and hosted dogfood. Prefix its visible title with `[TEST]` and include the workstream or fixture name. Keep a list of the exact conversation IDs created by the run. Use a disposable World when it can exercise the required behavior.
 
-Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Prefer Buddy’s authenticated deletion API when available.
+Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Use the [hosted cleanup runner](../../../../scripts/hosted_conversation_cleanup.py) with the run’s exact World and conversation IDs when a hosted session is available to the runner. Use its default preview before applying a historical batch. Title matches from read-only inventory are leads for review.
 
 **When using the browser, you must click Delete yourself.** Select the owned conversations, open Buddy’s deletion dialog, check the selection against the run inventory, and click the final **Delete permanently** button yourself. Buddy’s confirmation dialog is an action for the agent. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
 
