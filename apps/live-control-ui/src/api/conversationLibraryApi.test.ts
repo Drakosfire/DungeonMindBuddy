@@ -287,6 +287,31 @@ it('binds a Build suggestion to a completed Build page in shared history',async(
  }
 });
 
+it('keeps answers readable when a World Build review link cannot be verified',async()=>{
+ const basis={kind:'build',object_id:'gate',expected_revision:3,expected_content_sha256:'a'.repeat(64)};
+ const row={turn_id:cid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'Ready',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'build',surface_resolution:'resolved',primary_work:{resolution:'absent'}},
+   build_suggestion_id:tid,build_suggestion_basis:basis};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].build_suggestion_basis).toEqual(basis);
+ const {build_suggestion_basis:_,...incomplete}=row;
+ response({...v,messages:[incomplete]});
+ const [answer]=(await readActiveConversationMessages('world')).messages;
+ expect(answer.assistant_text).toBe('Ready');
+ expect(answer.build_suggestion_id).toBeUndefined();
+ for(const patch of [{build_suggestion_id:cid},{build_suggestion_basis:{...basis,expected_revision:0}},
+   {build_suggestion_basis:{...basis,unexpected:true}},{provenance:{...row.provenance,surface_id:'plan'}}]){
+   response({...v,messages:[{...row,...patch}]});
+   const [delivered]=(await readActiveConversationMessages('world')).messages;
+   expect(delivered.assistant_text).toBe('Ready');
+   expect(delivered.build_suggestion_id).toBeUndefined();
+   expect(delivered.build_suggestion_basis).toBeUndefined();
+ }
+});
+
 it('accepts bounded draft counts only on completed World replies', async()=>{
  const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
    assistant_text:'One and two',citation_preview:null,reply_object:null,authored_references:null,

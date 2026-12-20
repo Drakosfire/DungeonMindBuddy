@@ -43,6 +43,7 @@ export type SavedReply = Readonly<{
   saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
   conversation_draft_count?: number;
+  build?: import("../api/conversationLibraryApi").BuildSuggestionReference;
   suggestion?: import("../api/conversationLibraryApi").SuggestionReference;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;

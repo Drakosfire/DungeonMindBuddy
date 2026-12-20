@@ -638,7 +638,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
         peer = psycopg.connect(application_state_dsn)
         request.addfinalizer(peer.close)
         peer.execute("SET LOCAL idle_in_transaction_session_timeout = '20s'")
-        peer.execute("LOCK TABLE agent.build_proposal IN SHARE MODE")
+        peer.execute("LOCK TABLE agent.build_proposal IN ACCESS EXCLUSIVE MODE")
     if mode == "constraint":
         from application_state.build_proposal import world_suggestion
         project = world_suggestion._original
@@ -662,15 +662,22 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
     from application_state.engine import connect
 
     action = completed.idempotency_key
-    records = BuildProposalService().list(completed.world_id, completed.conversation_id)
     assert "Twilight." in completed.assistant_text
+    from application_state.agent_conversation.library import read_active_messages
+    row, = read_active_messages(completed.world_id, retry_lineage=True)["messages"]
+    legacy, = read_active_messages(completed.world_id)["messages"]
+    assert "build_suggestion_id" not in legacy and "build_suggestion_basis" not in legacy
     if mode == "locked":
         assert peer.execute("SELECT 1").fetchone() == (1,)
         peer.rollback()
+    records = BuildProposalService().list(completed.world_id, completed.conversation_id)
     if failed_storage:
+        assert "build_suggestion_id" not in row and "build_suggestion_basis" not in row
         assert records == []
         return
     record, = records
+    assert row["build_suggestion_id"] == str(action) and row["build_suggestion_basis"] == origin["work"]
+    assert row["provenance"]["primary_work"]["resolution"] == "absent"
     assert record.action_id == action and record.proposal.replacement_markdown == "Twilight."
     assert record.state == "proposed" and not record.inserted_in_draft
     assert record.reservation.basis == observed[0].editor.basis
@@ -1651,6 +1658,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         binding, = [event.build_suggestion for event in completed.graph_context_execution.events
                     if getattr(event, "build_suggestion", None)]
         assert binding.payload_utf8_bytes == len(wire.calls[0].content)
+        from application_state.agent_conversation.library import read_active_messages
+        row, = read_active_messages(world, retry_lineage=True)["messages"]
+        for name in ("build_suggestion_id", "build_suggestion_basis"):
+            assert saved.get(name) == row.get(name)
+        actions = [a for a in saved["attachments"] if a["kind"] == "action"]
+        assert actions == ([dict(kind="action", family="build_authoring", turn_id=saved["turn_id"],
+                                action_id=row["build_suggestion_id"])] if "build_suggestion_id" in row else [])
         assert binding.placement.reservation(completed.graph_context_execution).origin.durable_turn_id == completed.turn_id
         return completed
     if draft_choice:

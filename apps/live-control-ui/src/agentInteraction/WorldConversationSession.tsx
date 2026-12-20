@@ -6,7 +6,7 @@ import {AdventureSuggestion,type AdventureReviewTarget} from "./AdventureSuggest
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
-import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
+import {buildSuggestionReference,openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
@@ -290,7 +290,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
-      build?:ActiveConversationMessages["messages"][number];
+      build?:import("../api/conversationLibraryApi").BuildSuggestionReference;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
@@ -299,7 +299,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         source:discussionOrigin(turn.provenance),revision:turn.revision,
-        build:turn.build_suggestion_id ? turn : undefined,
+        build:buildSuggestionReference(turn),
         suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
         review:turn.conversation_draft_count || turn.conversation_draft_available || turn.variant_approval_requested ? {
           conversation_draft_count:turn.conversation_draft_count,
@@ -317,6 +317,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
         review:row.saved.conversation_draft_count ? {conversation_draft_count:row.saved.conversation_draft_count} : undefined,
+        build:row.saved.build,
         suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
@@ -472,9 +473,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             outcome={outcomes.get(id+":"+item.suggestion.plan_suggestion_id)}
             onTerminal={state=>recordOutcome(id+":"+item.suggestion?.plan_suggestion_id,state)}/>}
         {item.build && item.conversation && pointer?.expected_active_conversation_id===item.conversation
-          && origin.surface==="build" && placement && placement.documentId===item.build.provenance.primary_work.object_id
+          && origin.surface==="build" && placement && placement.documentId===item.build.documentId
           && (buildReview===id
-            ? <BuildSuggestion key={JSON.stringify([id,item.revision,pointer.expected_pointer_revision,item.build.build_suggestion_id])}
+            ? <BuildSuggestion key={JSON.stringify([id,item.revision,pointer.expected_pointer_revision,item.build.action])}
                 world={world} conversation={item.conversation} pointer={pointer.expected_pointer_revision}
                 target={placement} message={item.build} onDraft={onDraft} close={()=>setBuildReview(undefined)}/>
             : <button type="button" onClick={()=>setBuildReview(id)}>Review Build suggestion</button>)}
