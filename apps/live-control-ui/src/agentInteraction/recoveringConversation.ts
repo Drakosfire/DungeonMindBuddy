@@ -1,5 +1,5 @@
 import {readActiveSelection} from "../api/conversationLibraryApi";
-import {createConversation, type Thread, type Submit} from "./conversationController";
+import {createConversation, type Thread, type Submit, type SavedReply} from "./conversationController";
 import {ConversationChanged, discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
 import {discussionPrefix, saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
 import {discussionSurfaces} from "../api/types";
@@ -23,7 +23,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 // Persist only lookup coordinates. Reload gets text from the authorized server.
 // No retained record is a submission or permission to change the active pointer.
 export function createRecoveringConversation(account:string, world:string, current:ScopeCheck,
-  timeoutMs:number, submit:Submit = discussionTransport(current)) {
+  timeoutMs:number, submit:Submit = discussionTransport(current), onCompleted?:(reply:SavedReply)=>void) {
   const prefix = discussionPrefix(account,world);
   const pending = new Map<string,Pending>();
   let disposed = false;
@@ -150,8 +150,14 @@ export function createRecoveringConversation(account:string, world:string, curre
     for (const row of owner.snapshot()) {
       const record = pending.get(row.key);
       if (!record) continue;
-      if (row.observation === "settled") finish(row.key,record);
-      else if (row.observation === "uncertain" || row.observation === "checking") watch(row.key,record);
+      if (row.observation === "settled") {
+        finish(row.key,record);
+        // Notify once after reconciliation, including exact lookup on a retired thread.
+        if (row.saved?.status === "completed" && live() && onCompleted) {
+          try { onCompleted(row.saved); }
+          catch { console.warn("Conversation result refresh failed."); }
+        }
+      } else if (row.observation === "uncertain" || row.observation === "checking") watch(row.key,record);
     }
   });
 

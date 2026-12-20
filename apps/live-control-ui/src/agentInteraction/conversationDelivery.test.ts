@@ -105,12 +105,30 @@ it("checks question identity, ownership, links and transitions on delivery and r
   expect(()=>decodeDiscussion(answered,{...reply,previous_question:conversation})).toThrow();
 });
 
-it.each(["effect","question","passage"])("requires an answer transition on %s delivery and exact lookup",async kind=>{
+const roster={turn_id:turn,document_id:conversation,scene_id:"scene:gate",encounter_id:key,
+  revision:1,roster_count:8,outcome:"created"};
+
+it("rejects wrong-turn, malformed and conflicting roster results",()=>{
+  const {saved_turn:s}=fixture();
+  const receipt={...s,provenance:{...s.provenance,capability_reply:true},prepared_roster:roster};
+  for (const outcome of ["created","updated","reused"]) {
+    const value={...roster,outcome};
+    expect(decodeDiscussion(delivery,{...receipt,prepared_roster:value}).prepared_roster).toEqual(value);
+  }
+  for (const patch of [{turn_id:key},{scene_id:"other"},{document_id:"other"},{encounter_id:null},
+      {roster_count:0},{roster_count:101},{roster_count:1.5},{revision:0},{outcome:"started"},{rows:[]}])
+    expect(()=>decodeDiscussion(delivery,{...receipt,prepared_roster:{...roster,...patch}})).toThrow();
+  for (const patch of [{provenance:s.provenance},{status:"failed"},{graph_write_receipt:{}},
+      {saved_passage:{turn_id:turn,document_id:key,title:"Watch"}},{user_question:{}}])
+    expect(()=>decodeDiscussion(delivery,{...receipt,...patch})).toThrow();
+});
+
+it.each(["effect","question","passage","roster"])("requires an answer transition on %s delivery and exact lookup",async kind=>{
   const {saved_turn:s}=fixture();
   const answered={...delivery,baseline:{...baseline,question_answer:{question_turn:key,action:"apply" as const}}};
   const receipt=kind==="effect" ? {...s,provenance:{...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn},
     graph_write_receipt:{node_id:"person",assertion_id:"edge"}} :
-    {...s,provenance:{...s.provenance,capability_reply:true},...(kind==="question" ?
+    {...s,provenance:{...s.provenance,capability_reply:true},...(kind==="roster" ? {prepared_roster:roster} : kind==="question" ?
       {user_question:{question_turn:turn,surfaces:["plan"],mode:"search",prompt:"Who?",preview:"Watcher",consequence:"",choices:[]}} :
       {saved_passage:{turn_id:turn,document_id:conversation,title:"Watch",change:{before:"Old",after:"New"}}})};
   expect(decodeDiscussion(answered,{...receipt,previous_question:key}).previous_question).toBe(key);
@@ -198,6 +216,29 @@ it("rechecks the account at dispatch after credentials resolve", async () => {
 });
 
 const sessions = new Set<ReturnType<typeof createRecoveringConversation>>();
+it("a failed result refresh never holds the next Send or retries a settled effect",async()=>{
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  const notify=vi.fn().mockImplementationOnce(()=>{throw new Error("Card unavailable");});
+  const submit=vi.fn(async (d:Delivery)=>{
+    const {saved_turn:s}=fixture(d);
+    return decodeDiscussion(d,d.message.text==="First" ?
+      {...s,provenance:{...s.provenance,capability_reply:true},prepared_roster:roster} :
+      {...s,sequence:2,turn_id:key,trace_ref:{turn_id:key}});
+  });
+  const owner=createRecoveringConversation("a","w",current,1000,submit,notify);
+  sessions.add(owner);
+  try {
+    owner.bind(baseline);
+    owner.accept("First",message.origin);
+    owner.accept("Next",message.origin);
+    await vi.waitFor(()=>expect(owner.snapshot().map(r=>r.observation)).toEqual(["settled","settled"]));
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith("Conversation result refresh failed.");
+    expect(owner.snapshot()[0]?.saved?.prepared_roster).toEqual(roster);
+  } finally { warn.mockRestore(); }
+});
+
 function session(scope = current) {
   const owner = createRecoveringConversation("a","w",scope,100);
   sessions.add(owner);

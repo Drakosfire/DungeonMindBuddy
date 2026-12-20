@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-**Prepare a roster from an Adventure card.** The [transaction checks](../tests/application_state/test_conversation_roster_commit.py) start with a retained claim. Require the same operation ID as the turn, exact card and encounter identity, revision, outcome and count on readback. Reopening the turn after a manual change must recover its historical count. Check the current count separately on the card. Live selection and the [card and Tracker check](adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card) remain open.
+**Prepare a roster from an Adventure card.** The [transaction checks](../tests/application_state/test_conversation_roster_commit.py) start with a retained claim. Require the same operation ID as the turn, exact card and encounter identity, revision, outcome and count on readback. Reopening the turn after a manual change must recover its historical count. The [World host cases](../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) simulate eight in chat and nine on the card after a manual edit. Check the current count separately on the card. Live selection and the [card and Tracker check](adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card) remain open.
 
 **Recall a completed session.** The [storage cases](../tests/application_state/test_play_campaign_session.py) distinguish the original plan, preparation at session creation and the GM’s record of play even when newer versions exist. For [any-page recall](think_with_me/campaign-recall.md), verify authorized discovery, the correction and each reopened citation through conversation. A captured or opened roster alone cannot establish participation.
 

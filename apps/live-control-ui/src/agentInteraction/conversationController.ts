@@ -32,6 +32,7 @@ export type SavedReply = Readonly<{
   user_question?: import("../api/conversationLibraryApi").UserQuestion;
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
+  prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   saved_passage?: import("../api/types").SavedPassageLink;
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
   attachments?: readonly Readonly<Record<string, unknown>>[];
