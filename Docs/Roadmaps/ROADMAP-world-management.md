@@ -7,10 +7,11 @@ all matches or individual rows, review the combined impact once and delete
 permanently. Keep unrelated Worlds usable. A failed item must be recoverable
 without repeating completed work. Never route World removal through Trash.
 
-## Release checkpoint · production WorldGraph on 0029
+## Release checkpoint · WorldGraph 0029 and APP 0289
 
-**Production supports search, selection and inventory review. Whole-World
-deletion is off.** The delivery record below is chronological. Earlier
+**Whole-World deletion is enabled in production.** Open World library,
+filter by name, select Worlds and choose **Review deletion**. Review
+the names and contents before confirming permanent deletion. The delivery record below is chronological. Earlier
 open items may have been resolved by later entries.
 
 * D1–D3 shipped through #7830 and #7848. D6 shared selection and conversation
@@ -21,10 +22,12 @@ open items may have been resolved by later entries.
   sign-in. [#8038](https://github.com/Drakosfire/DungeonMindBuddy/pull/8038)
   covers mixed active and unused Worlds, recovery of only the interrupted
   item, exit to Home and preservation of another tab's surviving selection.
-* D7 needs release and signed-in production proof. Use only newly created
-  disposable Worlds. Check cancellation, partial results, retry, reload,
-  cross-surface state and unrelated World survival. Record timing and
-  requests separately from the local handler samples. Clean up by exact ID.
+* D7 · [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50666981505)
+  passed readiness and authentication checks. Signed-in verification
+  covered search, Select all matching, hidden counts and Cancel. Two
+  browser previews of a two-World batch took 784 and 1,075 ms measured
+  from automation click to visible confirmation. Cancel kept both selected.
+  Permanent confirmation and cleanup are pending on disposable data only.
 
 ### Merged providers
 
@@ -50,11 +53,14 @@ Follow the [operator runbook](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.m
 and [release decision](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7661390099).
 The [production upgrade](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7892213155)
 through 0029 passed backup, isolated restore, restricted login and serving
-reader checks. Do not repeat the upgrade. Buddy APP was still on 0257.
-Obtain reader approval for #6844 and coordinate the APP release before
-granting settlement access. Verify the new reader and both dedicated
-logins. Keep deletion disabled until activation is approved. PDF recovery
-in #6845 is independent of World release.
+reader checks.
+[Buddy #8124](https://github.com/Drakosfire/DungeonMindBuddy/pull/8124#issuecomment-7892689052)
+released the paired readers after approval. The
+[APP deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50666203038/attempts/2)
+migrated 0257 through 0289. Both isolated restores passed, including
+protected record parity and forward recovery reads. Buddy verified the
+two dedicated logins against production. The operator then received
+separate activation approval. PDF recovery in #6845 remains independent.
 
 ## D1 · Audit
 
