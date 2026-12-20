@@ -2721,7 +2721,7 @@ it.each(["saved","staged","cleared destination"])("moves a draft during a pendin
   expect(requests).toHaveLength(1);
 });
 
-it.each(["occupied","damaged storage","closed dock","cleared while switching"])("offers Continue in Build once for review (%s)",async mode=>{
+it.each(["occupied","damaged storage","closed dock","cleared while switching","reload while switching"])("offers Continue in Build once for review (%s)",async mode=>{
   worldAccess(false);
   scope.routing=true;
   const before=window.location.href;
@@ -2750,13 +2750,13 @@ it.each(["occupied","damaged storage","closed dock","cleared while switching"])(
     window.history.replaceState({},"",build);
     const view=render(host("build"));
     const open=await screen.findByRole("button",{name:"Open conversation"});
-    if (mode!=="closed dock") {
-      fireEvent.click(open);
+    if (mode!=="closed dock") fireEvent.click(open);
+    if (mode==="occupied" || mode==="damaged storage" || mode==="cleared while switching") {
       await chooseGate();
       fireEvent.change(input(),{target:{value:"An earlier thought"}});
     }
     let resume:(()=>void)|undefined;
-    if (mode==="cleared while switching") {
+    if (mode==="cleared while switching" || mode==="reload while switching") {
       const create=vi.mocked(postWorldAgentNewConversation);
       const confirm=create.getMockImplementation()!;
       const pause=new Promise<void>(resolve=>{resume=resolve;});
@@ -2764,8 +2764,12 @@ it.each(["occupied","damaged storage","closed dock","cleared while switching"])(
       const start=screen.getByRole("button",{name:"New conversation"});
       await waitFor(()=>expect(start).toBeEnabled());
       fireEvent.click(start);
-      fireEvent.change(input(),{target:{value:""}});
-      fireEvent.click(screen.getByRole("button",{name:"Remove reference Gate"}));
+      if (mode==="reload while switching") {
+        fireEvent.change(input(),{target:{value:"Still choosing"}});
+      } else {
+        fireEvent.change(input(),{target:{value:""}});
+        fireEvent.click(screen.getByRole("button",{name:"Remove reference Gate"}));
+      }
     }
     for (let i=0;i<2;i++) {
       window.history.replaceState({},"",adventure);
@@ -2780,13 +2784,15 @@ it.each(["occupied","damaged storage","closed dock","cleared while switching"])(
       expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
       expect(requests).toHaveLength(0);
     }
-    if (resume) await act(async()=>resume?.());
+    if (mode==="reload while switching") expect(sessionStorage.getItem(storage)).not.toContain("Still choosing");
+    if (resume && mode!=="reload while switching") await act(async()=>resume?.());
     expect(sessionStorage.getItem(composerDraftStorageKey("world"))).toBeNull();
     if (mode==="damaged storage") {
       expect(sessionStorage.getItem(storage)).toBe("{damaged");
       expect(screen.getByText(/Saved unsent text couldn’t be read/)).toBeVisible();
     } else {
       view.unmount();
+      if (mode==="reload while switching") await act(async()=>resume?.());
       render(host("build"));
       fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
       expect((await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Message DungeonBuddy"})).value).toContain(original);

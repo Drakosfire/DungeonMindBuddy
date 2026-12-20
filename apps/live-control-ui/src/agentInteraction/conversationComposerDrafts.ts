@@ -35,16 +35,19 @@ function admittedKey(destination:string,index:number) {
   return JSON.stringify(["admitted",destination,index]);
 }
 
+// During a thread switch earlier drafts can exist only in memory. A saved
+// continuation above them must stay reachable after reload or cancellation.
+function admittedSlots(drafts:WorldDrafts,destination:string,underlying?:WorldDrafts) {
+  const prefix=JSON.stringify(["admitted",destination]).slice(0,-1)+",";
+  return Object.keys(drafts).filter(key=>key.startsWith(prefix) && (drafts[key] || underlying?.[key]))
+    .map(key=>({key,index:Number(key.slice(prefix.length,-1))}))
+    .sort((a,b)=>a.index-b.index);
+}
+
 export function composerSlots(drafts:WorldDrafts,destination:string) {
-  let current=destination;
-  if (!drafts[current]) return {current,available:current};
-  let index=0;
-  let available=admittedKey(destination,index);
-  while (drafts[available]) {
-    current=available;
-    available=admittedKey(destination,++index);
-  }
-  return {current,available};
+  const top=admittedSlots(drafts,destination).at(-1);
+  if (top) return {current:top.key,available:admittedKey(destination,top.index+1)};
+  return {current:destination,available:drafts[destination]?admittedKey(destination,0):destination};
 }
 
 export function bindPendingDraft<T extends WorldDraft>(drafts:Drafts<T>,from:string,to:string):Drafts<T> {
@@ -195,9 +198,9 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
       const moves=new Map<string,string>();
       drafts.setComposerDrafts(previous=>{
         const saved={...previous},occupied={...previous,...staged};
-        for (let index=-1; ; index++) {
-          const slot=index<0 ? from : admittedKey(from,index);
-          if (!previous[slot] && !staged[slot]) break;
+        const sources=[from,...admittedSlots(occupied,from,previous).map(slot=>slot.key)];
+        for (const slot of sources) {
+          if (!previous[slot] && !staged[slot]) continue;
           const target=composerSlots(occupied,to).available;
           moves.set(slot,target);
           occupied[target]=previous[slot] || staged[slot];
