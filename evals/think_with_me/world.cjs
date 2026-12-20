@@ -253,6 +253,10 @@ function checkPreview(saved, projected, expectedRoster) {
     });
     return;
   }
+  const segments = projected.answer_segments;
+  assert(Array.isArray(segments) && segments.length);
+  assert(segments.every((s) => typeof s.text === "string"));
+  assert.equal(segments.map((s) => s.text).join("\n"), saved.assistant_text);
   if ("citation_preview" in saved) {
     assert.deepEqual(projected, saved.citation_preview);
     assert.equal(projected.status, "ready");
@@ -277,14 +281,11 @@ function checkPreview(saved, projected, expectedRoster) {
     );
     return;
   }
-  const segments = projected.answer_segments;
-  assert(Array.isArray(segments) && segments.length);
   for (const part of segments) {
     assert(["discussion", "proposal", "limitation"].includes(part.kind));
     assert(typeof part.text === "string" && part.text.trim());
     assert.deepEqual(part, { kind: part.kind, text: part.text });
   }
-  assert.equal(segments.map((s) => s.text).join("\n"), saved.assistant_text);
   assert.deepEqual(projected, {
     schema: "dmb_saved_native_citation_preview_v1",
     status: "ready",

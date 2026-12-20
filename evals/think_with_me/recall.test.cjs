@@ -232,6 +232,14 @@ test("complete matrix and conservative failures", () => {
       String(mutate),
     );
   }
+  const mismatch = structuredClone(evidence["cross/R03"].capture);
+  for (const item of [
+    mismatch.saved,
+    mismatch.terminal.saved_turn,
+    mismatch.history.messages[0],
+  ])
+    item.citation_preview.answer_segments[0].text = "Different claim.";
+  assert.throws(() => checkTurn(mismatch));
   const mid = structuredClone(evidence);
   mid["cross/R02"].review.names = [];
   assert.deepEqual(
@@ -245,6 +253,9 @@ test("complete matrix and conservative failures", () => {
   fmt.capture.saved.assistant_text =
     fmt.capture.terminal.answer.text =
     fmt.capture.history.messages[0].assistant_text =
+      rich;
+  fmt.capture.saved.citation_preview.answer_segments[0].text =
+    fmt.capture.history.messages[0].citation_preview.answer_segments[0].text =
       rich;
   fmt.review.answerHash = sha(rich);
   assert.equal(
@@ -384,6 +395,8 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
     c.terminal.answer.text =
     c.history.messages[0].assistant_text =
       md;
+  c.saved.citation_preview.answer_segments[0].text =
+    c.history.messages[0].citation_preview.answer_segments[0].text = md;
   c.before = c.after = await visible(page, 1);
   require("./world.cjs").checkTurn(c);
 });
