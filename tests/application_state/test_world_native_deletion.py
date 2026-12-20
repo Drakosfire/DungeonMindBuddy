@@ -160,7 +160,10 @@ def purge_database(owned, native_core_dsn):
     database = PostgresDatabase(native_core_dsn + "?options=-crole%3Ddmb_fixture_purge")
     with database.transaction() as conn:
         assert conn.execute("SELECT current_user").fetchone()["current_user"] == "dmb_fixture_purge"
-        for privilege in ("UPDATE", "DELETE", "TRUNCATE"):
+        assert not conn.execute("""
+            SELECT has_any_column_privilege('dungeonmind.knowledge_deletion_receipts', 'UPDATE') AS allowed
+        """).fetchone()["allowed"]
+        for privilege in ("DELETE", "TRUNCATE"):
             assert not conn.execute("""
                 SELECT has_table_privilege('dungeonmind.knowledge_deletion_receipts', %s) AS allowed
             """, (privilege,)).fetchone()["allowed"]
