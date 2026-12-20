@@ -373,16 +373,17 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
 
 def verify_reload(session, folders, browser):
     mount, client, route, process = session
+    from .reload_evidence import control_display, load, retain
+
+    if browser["priorEffects"] != {"complete": True, "events": []}:
+        raise ValueError("Incomplete reload effect evidence")
     if mount.arm == "control":
         for path in folders:
-            prior = json.loads((path / "browser.json").read_bytes())
+            changed = control_display(path, browser)
+            prior = load(path, "browser")
             tid = prior["visibleTurn"]
-
-            def select(packet):
-                return [x["text"] for x in packet["turns"] if x["id"] == tid]
-
-            if len(select(prior)) != 1 or select(browser) != select(prior):
-                raise ValueError("Control transcript changed on reload")
+            saved, = [r for r in load(path, "history-after")["turns"] if r["turn_id"] == tid]
+            retain(path, mount.arm, prior["turns"], browser["turns"], saved, changed)
         return
     packets = [
         json.loads((path / "world-capture.json").read_bytes()) for path in folders
@@ -400,6 +401,8 @@ def verify_reload(session, folders, browser):
         immutable_save(path, "reloaded-world", packet)
         measurement = exchange(process, dict(verify=packet))["measurement"]
         immutable_save(path, "verified-display", measurement)
+        retain(path, mount.arm, packet["before"], display, packet["saved"],
+               measurement["reloadMismatch"])
 
 
 def bind_browser(browser, history):

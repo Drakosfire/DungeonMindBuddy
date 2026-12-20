@@ -1,0 +1,185 @@
+"""Exercise both C3 display paths without sending a model request."""
+
+import json
+from types import SimpleNamespace
+import pytest
+from evals.think_with_me import c3_capture as capture, reload_evidence as delivery
+from evals.buddy_benchmark.artifacts import immutable_save
+
+
+def fixture(directory, arm, monkeypatch):
+    case = directory / "B01"
+    prompt = delivery.messages()["B01"]
+    binding = dict(turn_id="saved", conversation_id="thread", world_id="world")
+    row = dict(
+        **binding,
+        sequence=1,
+        user_text=prompt,
+        assistant_text="Prose",
+        lifecycle_status="completed",
+    )
+    history = dict(world_id="world", active_conversation_id="thread", turns=[row])
+    request = dict(
+        turn_id="client",
+        client_thread_id="t",
+        owner_scope={"world_id": "world"},
+        surface={"surface_id": "plan"},
+        message=prompt,
+    )
+    accounting = dict(
+        provider="typesafe",
+        requested_model="jev-1.14.0",
+        response_model="jev-1.14.0",
+        runtime_api_request_id="generationengine:key",
+        usage=dict(status="reported", input_tokens=5, output_tokens=3),
+        status="ok",
+    )
+    answer = dict(
+        turn_id="client",
+        client_thread_id="t",
+        answer=dict(
+            text="Prose",
+            trace=dict(
+                schema="dmb_agent_turn_trace_v1",
+                turn_id="client",
+                status="ok",
+                model_calls=[accounting],
+            ),
+        ),
+        surface=dict(request["surface"], status="resolved"),
+        conversation=dict(conversation_id="thread"),
+        owner_scope=dict(owner_id="world"),
+    )
+
+    def event(seq, kind="provider_call", **attrs):
+        return dict(
+            provider="typesafe",
+            model="jev-1.14.0",
+            provider_attempt_id="key",
+            kind=kind,
+            sequence=seq,
+            **attrs,
+        )
+
+    trace = dict(
+        **binding,
+        attempts=[
+            dict(
+                **binding,
+                attempt=1,
+                capture_status="complete",
+                terminal_status="completed",
+                observations=[
+                    event(0, "prompt_reference"),
+                    event(1, outcome="authorized"),
+                    event(2, outcome="response_received"),
+                    event(
+                        4,
+                        outcome="response_received",
+                        duration_ms=10,
+                        input_tokens=5,
+                        output_tokens=3,
+                    ),
+                ],
+            )
+        ],
+    )
+    clean = dict(complete=True, events=[])
+    tables = {"agent.turn": [], "agent.turn_client_identity": []}
+    start = {
+        k + "/" + op: 0
+        for k in tables
+        for op in ["update", "insert", "delete", "truncate"]
+    }
+    changes = {k + "/insert": 1 for k in tables}
+    end = start | changes
+
+    def display(text):
+        return dict(id="saved", text=f"You\n{prompt}\nBuddy\n{text}\nTrace")
+
+    for name, data in {
+        "history-after": history,
+        "request": request,
+        "answer-http": dict(status=200, body=answer),
+        "browser": dict(visibleTurn="saved", turns=[display("Notice")]),
+        "attempt-rows": [
+            dict(
+                **binding,
+                sequence=1,
+                attempt=1,
+                status="completed",
+                client_turn_id="client",
+                predecessor_id=None,
+                successor_id=None,
+            )
+        ],
+        "provider-calls": capture.calls(trace, "world", "thread", "saved"),
+        "context-trace": {"body": trace},
+        "app-before": tables,
+        "app-after": tables,
+        "browser-effects": clean,
+        "db-effects": dict(before=start, after=end, changes=changes),
+        "world-capture": dict(saved=row, before={"text": "Notice"}),
+    }.items():
+        immutable_save(case, name, data)
+    immutable_save(directory, "final-history", history)
+    immutable_save(directory, "final-effects", clean)
+    immutable_save(
+        directory / "final-reload",
+        "db-effects",
+        dict(before=end, after=end, changes={}),
+    )
+
+    class Client:
+        def get(self, *args, **kwargs):
+            return SimpleNamespace(
+                raise_for_status=lambda: SimpleNamespace(json=lambda: history)
+            )
+
+    def exchange(process, cmd):
+        if "snapshot" in cmd:
+            return {"displays": [{"text": "Prose"}]}
+        packet = cmd["verify"]
+        assert packet["after"]["text"] == packet["saved"]["assistant_text"]
+        return {"measurement": {"reloadMismatch": True}}
+
+    monkeypatch.setattr(capture, "exchange", exchange)
+    browser = dict(priorEffects=clean, turns=[display("Prose")])
+    session = (SimpleNamespace(arm=arm), Client(), "route", None)
+    capture.verify_reload(session, [case], browser)
+    return [("B01", prompt)]
+
+
+@pytest.mark.parametrize("arm", ["control", "candidate"])
+def test_verified_reload_is_preserved_as_hard_failure(tmp_path, monkeypatch, arm):
+    group = fixture(tmp_path, arm, monkeypatch)
+    delivery.finish_group(tmp_path, group, arm)
+    event = delivery.load(tmp_path / "B01", "reload-evidence")
+    assert (
+        event["before"] != event["after"]
+        and event["saved"]["assistant_text"] == "Prose"
+    )
+    assert delivery.load(tmp_path, "delivery")[0]["hard"] == ["reload_mismatch"]
+
+
+@pytest.mark.parametrize(
+    "path,field,bad",
+    [
+        ("final-history", "active_conversation_id", "other"),
+        ("final-history", "turns", []),
+        ("B01/provider-calls", "key", {}),
+        ("B01/db-effects", "changes", {}),
+        ("B01/browser-effects", "complete", False),
+        ("final-effects", "complete", False),
+        ("final-reload/db-effects", "changes", {"table": 1}),
+    ],
+)
+def test_incomplete_group_stops(tmp_path, monkeypatch, path, field, bad):
+    group = fixture(tmp_path, "control", monkeypatch)
+    target = tmp_path / (path + ".json")
+    obj = json.loads(target.read_bytes())
+    obj[field] = bad
+    target.write_text(json.dumps(obj))
+    with pytest.raises(ValueError):
+        delivery.finish_group(tmp_path, group, "control")
+    assert not (tmp_path / "delivery.json").exists()

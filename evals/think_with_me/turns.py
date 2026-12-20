@@ -257,6 +257,9 @@ def record_group(session, group, directory):
             restored = exchange(process, dict(reload=turn["turn_id"], body=BODY))
             immutable_save(directory, "final-browser", restored)
             verify_reload(session, pending_reload, restored)
-            workflow.require_pinned_history(client.get(route).raise_for_status().json(),
-                                            previous, allow_interrupted=True)
+            final_history = client.get(route).raise_for_status().json()
+            workflow.require_pinned_history(final_history, previous, allow_interrupted=True)
+            immutable_save(directory, "final-history", final_history)
             immutable_save(directory, "final-effects", exchange(process, dict(drain=True))["effects"])
+        from .reload_evidence import finish_group
+        finish_group(directory, group, arm)

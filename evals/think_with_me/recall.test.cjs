@@ -554,3 +554,29 @@ test("original with terminal counts once, linked or repeated attempts cannot rep
     assert.throws(() => checkTurn(x), String(change));
   }
 });
+
+test("C3 records a verified prose change but rejects incomplete evidence", () => {
+  const verify = require("./c3.cjs").checkTurn;
+  const packet = structuredClone(sample(schedule().find(s => s.key === "cross/R03")).capture);
+  const {message, sequence, text} = packet.before;
+  packet.first = {request: message, sequence, ms: 1, text};
+  packet.completion = {...packet.first, state:"completed", ms: 2};
+  assert.equal(verify(packet).reloadMismatch, false);
+  packet.after.text = "An entirely different display";
+  assert.throws(() => checkTurn(packet));
+  assert.equal(verify(packet).reloadMismatch, true);
+  for (const change of [
+    x => x.after.message = "another prompt",
+    x => x.after.text = "",
+    x => x.after.sequence++,
+    x => x.saved.assistant_text = "changed",
+    x => x.history.messages[0].assistant_text = "other",
+    x => x.attemptRows[0].attempt = 2,
+    x => x.completion = null,
+    x => { x.before.text = x.completion.text = "unverified"; },
+  ]) {
+    const other = structuredClone(packet);
+    change(other);
+    assert.throws(() => verify(other));
+  }
+});
