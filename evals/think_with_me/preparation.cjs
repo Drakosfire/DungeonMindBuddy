@@ -153,6 +153,9 @@ function checkConversationPreparation(packet) {
     assert.equal(saved.sequence, sequence++);
     assert.equal(expected.message, 'Prepare the combat.');
     assert.match(expected.client, uuid);
+    assert(![create, repeat, update].some((s) => s.operation_id === expected.client));
+    assert.equal(request.conversation_baseline.question_answer, undefined);
+    assert.equal(saved.previous_question, undefined);
     assert(!clients.has(expected.client));
     clients.add(expected.client);
     const { work, playable_target } = request.origin_work;

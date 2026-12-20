@@ -179,3 +179,8 @@ no opponents were added. A cited prepared_roster source remains permitted.
 The direct case assumes unambiguous saved sheets. Assess clarification on
 its own path, retaining the original card across any subsequent navigation.
 Neither a receipt nor a matching answer proves the GM authorized an action.
+
+For the direct roster path on this contract the exact saved outcome omits
+citation_preview. The active history projects details_required with reason
+unsupported_completion. Keep the raw responses. Reject changed citation
+metadata and a question continuation presented as a direct request.

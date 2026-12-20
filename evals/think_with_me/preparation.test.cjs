@@ -255,7 +255,10 @@ function conversation() {
         ][i],
       ],
     };
-    history.messages.push(structuredClone(saved));
+    history.messages.push({
+      ...structuredClone(saved),
+      citation_preview: { status: 'details_required', reason: 'unsupported_completion' },
+    });
     step.capture = {
       expected,
       request,
@@ -274,6 +277,26 @@ test('reloaded historical counts remain bound to the original preparation turn',
   const { checkConversationPreparation } = require('./preparation.cjs');
   assert.equal(checkConversationPreparation(conversation()).updated, 9);
   for (const mutate of [
+    (p) => {
+      const c = p.repeat.capture;
+      const id = c.saved.turn_id;
+      c.expected.client = id;
+      for (const x of [c.request, c.terminal]) x.turn_id = x.client_thread_id = id;
+      for (const x of [c.saved, c.terminal.saved_turn]) x.client_turn_id = x.client_thread_id = id;
+    },
+    (p) => {
+      const c = p.repeat.capture;
+      const question_turn = randomUUID();
+      c.request.conversation_baseline.question_answer = { question_turn };
+      c.saved.previous_question = c.terminal.saved_turn.previous_question = question_turn;
+    },
+    (p) =>
+      (p.repeat.capture.saved.previous_question =
+        p.repeat.capture.terminal.saved_turn.previous_question =
+          randomUUID()),
+    (p) => (p.update.capture.history.messages[2].citation_preview.reason = 'invalid_presentation'),
+    (p) => delete p.update.capture.history.messages[2].citation_preview,
+
     (p) =>
       (p.create.capture.history = {
         ...p.create.capture.history,

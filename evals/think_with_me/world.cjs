@@ -308,14 +308,19 @@ function checkTurn(
   assert.equal(history.active_conversation_id, saved.conversation_id);
   const matches = history.messages.filter((t) => t.sequence === saved.sequence);
   assert.equal(matches.length, 1);
-  for (const key of [
-    "turn_id",
-    "user_text",
-    "assistant_text",
-    "status",
-    "citation_preview",
-  ])
+  for (const key of ["turn_id", "user_text", "assistant_text", "status"])
     assert.deepEqual(matches[0][key], saved[key]);
+  // Non-native roster completions have no delivery preview. The active
+  // history projector reports the unsupported completion explicitly.
+  const projected = matches[0].citation_preview;
+  if (expectedRoster && saved.citation_preview === undefined) {
+    assert.deepEqual(projected, {
+      status: "details_required",
+      reason: "unsupported_completion",
+    });
+  } else {
+    assert.deepEqual(projected, saved.citation_preview);
+  }
   for (const record of [saved, matches[0]]) {
     assert(!("graph_write_receipt" in record || "saved_passage" in record));
     assert.deepEqual(record.prepared_roster, expectedRoster);
