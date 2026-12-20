@@ -41,11 +41,15 @@ it.each([false,true])('inspects selected surface/composer references without edi
  expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'Inspect Ooze'})).toBeVisible();
 });
-it('keeps the pinned object failure separate from current World links', async () => {
- const error = Object.assign(new Error('Unavailable at the captured revision'), {code: 'native_inspection_entity_unavailable'});
+it.each([
+ ['native_inspection_entity_unavailable','This object is unavailable in the selected revision.'],
+ [undefined,'Buddy couldn’t open this version of the object.'],
+])('keeps pinned failures local without displaying diagnostic details (%s)', async (code, message) => {
+ const error = Object.assign(new Error('private diagnostic'), {code});
  vi.mocked(inspectNativeGraph).mockRejectedValueOnce(error);
  render(<NativeGraphObjectPreview reference={ref} onClose={vi.fn()} />);
- expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+ expect(await screen.findByRole('alert')).toHaveTextContent(message!);
+ expect(screen.queryByText(error.message)).toBeNull();
  expect(inspectCurrentWorldEntity).not.toHaveBeenCalled();
 });
 it('fails closed on a changed inspection pin and retries without changing the reference',async()=>{

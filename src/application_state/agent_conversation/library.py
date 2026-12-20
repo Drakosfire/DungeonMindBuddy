@@ -521,10 +521,19 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])
                 message["graph_write_receipt"] = receipt.model_dump(mode="json")
+            try:
+                selections = reference_preview(row["authored_reference_inputs"], world)
+            except ApplicationStateIntegrityError:
+                if not include_suggestions:
+                    raise
+                # Display only. Never log labels or exception text from captured GM input.
+                import logging
+                logging.getLogger(__name__).warning("Invalid message reference preview omitted")
+                selections = None
             message.update(
                 reply_object=_message_reply_object(row,provenance,conversation),
                 citation_preview=project(row),
-                authored_references=reference_preview(row["authored_reference_inputs"], world),
+                authored_references=selections,
                 idempotency_key=str(row["idempotency_key"]),
                 revision=row["revision"],
                 provenance=provenance.model_dump(mode="json"),

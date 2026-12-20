@@ -35,6 +35,11 @@ const DraftReview = deferredComponent(
   "draft review", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
 );
 
+const MessageReferences = deferredComponent(
+  async () => ({default:(await import("../surface/SurfaceGraphReferenceInput")).SurfaceGraphReferenceInput}),
+  "message references", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
+);
+
 const StatblockEvidence = deferredComponent(
   async () => ({default:(await import("../planSurface/components/SavedStatblockPdfEvidence")).SavedStatblockPdfEvidence}),
   "statblock sources", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
@@ -292,6 +297,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
       build?:import("../api/conversationLibraryApi").BuildSuggestionReference;
+      references?:import("../api/types").AuthoredReferenceInput|null;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
@@ -299,7 +305,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
-        source:discussionOrigin(turn.provenance),revision:turn.revision,
+        source:discussionOrigin(turn.provenance),revision:turn.revision,references:turn.authored_references,
         build:buildSuggestionReference(turn),
         suggestion:turn.plan_suggestion_id || turn.plan_review_state ? turn : undefined,
         review:turn.conversation_draft_count || turn.conversation_draft_available || turn.variant_approval_requested ? {
@@ -318,7 +324,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
         review:row.saved.conversation_draft_count ? {conversation_draft_count:row.saved.conversation_draft_count} : undefined,
-        build:row.saved.build,
+        build:row.saved.build,references:row.saved.authored_references,
         suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
@@ -463,6 +469,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>
+        {!!item.references?.references.length &&
+          <MessageReferences worldId={world} label="Message references" readOnly
+            value={item.references.references} onChange={()=>{}}/>}
         {renderReply(id,item)}
         {item.suggestion?.plan_suggestion_id && item.conversation && pointer?.expected_active_conversation_id===item.conversation
           && origin.surface==="plan" && workspace.adventure

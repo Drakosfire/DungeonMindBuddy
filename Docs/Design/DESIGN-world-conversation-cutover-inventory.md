@@ -483,6 +483,14 @@ The authenticated draft GET and PUT routes take `draft_number`, defaulting to on
 
 [PostgreSQL and route checks](../../tests/application_state/test_conversation_drafts.py) cover concurrent edits, stale and foreign requests, unchanged replies and migration rollback. Storage alone does not expose an editable answer. That also requires the shared opening, verified completion, saved history and mounted editor.
 
+### C3 · References on saved requests
+
+The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) shows original selections on the GM message, separate from Buddy’s answer and citations. It uses the existing history bundle or one World-validated saved-turn attachment. The [read-only viewer](../../apps/live-control-ui/src/surface/SurfaceGraphReferenceInput.tsx) loads on demand. Showing a selection proves neither a read nor a grant. The next message inherits no attachment. If validation rejects a selection, the shared history page omits the whole bundle. The surrounding reply still requires its own valid World and turn identity.
+
+In local Chromium on December 20, a synthetic history response in the mounted host showed a Graph object and a section under the original message. Keyboard focus was distinct. The long section label wrapped at 390 px and stayed on one line at 1420 px. Both fit with the reply and composer. No object inspection ran until activation. The first injected 409 exposed raw diagnostic text. After repair, inspection and Retry requested the same object and revision, showed the unavailable revision and hid the diagnostic. Closing the dialog left Send usable. No model calls, saved turns or World changes in this display check. The [host test](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercises reload, switching to the fourth registration and the next Send.
+
+This covers existing input display. New World reference selection, exact acquisition, loss of access, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
+
 ### C3 · Browser accent preview
 
 The v4 World opening offers Sky blue and the theme default alongside discussion and editable drafts. A clear choice can attach a **Preview accent** control below the reply on any page. Apply saves through [AppearanceControl](../../apps/live-control-ui/src/ui/AppearanceControl.tsx) in the current browser. A turn, replay or reload never applies it. The saved projection returns only the selected accent. Neither the writer nor the opening receives current settings. The old Build interception remains on the serving path until C4.

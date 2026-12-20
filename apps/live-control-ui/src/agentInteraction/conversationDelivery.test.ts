@@ -27,6 +27,21 @@ function fixture({message:m,world}: Delivery = delivery) {
     conversation:{conversation_id:conversation}, answer:{text:saved_turn.assistant_text}, saved_turn};
 }
 
+it("keeps the reply when selected input is ambiguous, invalid or from another World",()=>{
+  const saved=fixture().saved_turn;
+  const reference={schema:"dmb_authored_graph_reference_v1",managed_world_id:"w",native_world_id:"native",
+    binding_version:1,graph_revision:"revision",node_id:"gate",label:"Gate"};
+  const value={schema:"dmb_authored_references_v2",references:[reference]};
+  const attachment={kind:"authored_references",value};
+  expect(decodeDiscussion(delivery,{...saved,attachments:[attachment]}).authored_references).toEqual(value);
+  for(const attachments of [[attachment,attachment],[{...attachment,value:null}],
+      [{...attachment,value:{...value,references:[{...reference,managed_world_id:"other"}]}}]]){
+    const reply=decodeDiscussion(delivery,{...saved,attachments});
+    expect(reply.authored_references).toBeUndefined();
+    expect(reply.answer).toBe(saved.assistant_text);
+  }
+});
+
 it("only offers editors for one matching chat draft receipt and preserves ordinary prose",()=>{
   const saved=fixture().saved_turn;
   const receipt={kind:"action",family:"chat_drafts",turn_id:turn,draft_count:2};

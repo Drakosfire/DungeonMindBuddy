@@ -529,7 +529,10 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       throw new Error('Invalid Adventure review status.');
     validateReplyObject(t.reply_object,world,v.conversation_id,t);
     if(t.reply_object&&(t.reply_object.source.surface_id!==t.provenance.surface_id||t.reply_object.source.document_id!==t.provenance.primary_work?.object_id))throw new Error('Saved review differs from its actual surface.');
-    if(t.authored_references!==null&&!isAuthoredReferences(t.authored_references,world))throw new Error('Saved references have a different owner.');
+    if(t.authored_references!==null&&!isAuthoredReferences(t.authored_references,world)){
+      if(v.schema!=='dmb_active_conversation_messages_v5')throw new Error('Saved references have a different owner.');
+      t.authored_references=null;
+    }
     if (Object.hasOwn(t, 'variant_draft_reviewed') &&
       (t.variant_draft_reviewed !== true || t.conversation_draft_available !== true ||
         t.status !== 'completed' || t.provenance.surface_id !== 'build')) {
