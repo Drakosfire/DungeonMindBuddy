@@ -918,3 +918,11 @@ read only the unfinished receipt and a second retry did no native work.
 Carry absent_provisioning_id in the recovery scope when landing #6845.
 No activation until that reader, cancellation, provider pins, grants
 and the remaining release gates are qualified.
+
+The disposable Chromium Home workflow used the same adapted receipt
+reader with one active and one unused World. Search hid one selection.
+The review retained both names and required one confirmation. The active
+item completed during the outage. A reopened Library recovered only the
+pending operation, preserving the third World and its graph. In the dark
+desktop drawer, “Delete · None” for an empty World was misleading. Make
+the World itself explicit in a separate presentation change.
