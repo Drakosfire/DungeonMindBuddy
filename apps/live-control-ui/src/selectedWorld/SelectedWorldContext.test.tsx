@@ -533,3 +533,44 @@ it.each([
     auth.mockRestore();
   }
 });
+
+it("rechecks a missing hosted Home World without resetting a surviving selection", async () => {
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "test-subject", displayName: null,
+  });
+  const channel = {onmessage: (_event: {data:string}) => {}, close: vi.fn()};
+  vi.stubGlobal("BroadcastChannel", class { constructor() { return channel; } });
+  const lookup = vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(world).mockRejectedValueOnce(new Error("Gone"));
+  const listing = {schema_version:"dmb_world_container_registry_v1" as const,records:[world]};
+  const stale = deferred<typeof listing>();
+  vi.mocked(listWorldContainers).mockRejectedValueOnce(new Error("Offline"))
+    .mockReturnValueOnce(stale.promise).mockResolvedValueOnce(listing).mockResolvedValueOnce({...listing,records:[]});
+  const refresh = () => act(async () => { channel.onmessage({data:"refresh"}); });
+  const view = render(<SelectedWorldProvider locationSnapshot={`/?world=${world.world_id}`}><AdmissionProbe /></SelectedWorldProvider>);
+  try {
+    await waitFor(() => expect(screen.getByTestId("admission")).toHaveTextContent("managed"));
+    await refresh();
+    await refresh();
+    await refresh();
+    await act(async () => stale.resolve({...listing,records:[]}));
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("admission")).toHaveTextContent("managed");
+    await refresh();
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("admission")).toHaveTextContent("error");
+    const late = deferred<typeof listing>();
+    vi.mocked(listWorldContainers).mockReturnValueOnce(late.promise);
+    await refresh();
+    const signal = vi.mocked(listWorldContainers).mock.lastCall?.[0];
+    lookup.mockResolvedValueOnce(world);
+    view.rerender(<SelectedWorldProvider locationSnapshot={`/build?world=${world.world_id}`}><AdmissionProbe /></SelectedWorldProvider>);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => late.resolve({...listing,records:[]}));
+    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("admission")).toHaveTextContent("managed");
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+    auth.mockRestore();
+  }
+});

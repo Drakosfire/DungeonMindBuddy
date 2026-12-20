@@ -1,3 +1,4 @@
+import { watchWorldCatalog } from "./worldCatalogChange";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -6,10 +7,8 @@ import { createWorldContainer, listWorldContainers, LiveApiError } from "../api/
 import { getAppLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import type { WorldContainerRecord } from "../api/types";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelectedWorld } from "./SelectedWorldContext";
-import { selectWorldFromLocation, worldScopedSurfaceHref } from "./worldSelectionNavigation";
+import { selectWorldFromLocation, worldScopedSurfaceHref, WORLD_CATALOG_CHANGED } from "./worldSelectionNavigation";
 import { canChangeWorld } from "./worldChangeGuard";
-
-const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
 
 export function WorldSelector({
   switchRef,
@@ -112,9 +111,7 @@ export function WorldSelector({
 
   useEffect(() => {
     if (!open || !canList || creatingWorld) return;
-    const update = () => { void refresh(); };
-    window.addEventListener(WORLD_CATALOG_CHANGED, update);
-    return () => window.removeEventListener(WORLD_CATALOG_CHANGED, update);
+    return watchWorldCatalog(() => { void refresh(); });
   }, [canList, open, creatingWorld, refresh]);
 
   useEffect(() => {

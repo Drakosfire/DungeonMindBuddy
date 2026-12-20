@@ -48,3 +48,16 @@ it.each([
   window.history.replaceState({}, "", "/");
  }
 });
+
+it("refreshes locally even when the browser denies cross-tab notifications", async () => {
+  vi.stubGlobal("BroadcastChannel", class { constructor() { throw new Error("disabled"); } });
+  try {
+    vi.mocked(listWorldContainers).mockResolvedValueOnce({records:[{world_id:"w", name:"Willow"}]} as never)
+      .mockResolvedValueOnce({records:[]} as never);
+    render(<SurfaceWorldPicker surface="plan" />);
+    await screen.findByRole("link", {name:/Willow/});
+    fireEvent(window, new Event("dmb:world-catalog-changed"));
+    expect(await screen.findByText(/No Worlds yet/)).toBeVisible();
+    expect(screen.queryByRole("link",{name:/Willow/})).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});

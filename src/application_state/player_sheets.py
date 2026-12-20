@@ -1,13 +1,17 @@
 """Private GM snapshots. Only call after owner and graph binding verification."""
 
+from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
+from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from .cli import assert_connection_at_head
+from .engine import connect
 from .errors import (
     ApplicationStateConflictError,
     ApplicationStateIntegrityError,
@@ -174,20 +178,33 @@ def append(
         return _snapshot(row)
 
 
-def reserve(scope: Scope, operation_id: UUID, request_hash: str) -> None:
+@contextmanager
+def reserve(scope: Scope, operation_id: UUID, request_hash: str):
     """Commit before graph I/O so even an interrupted save pins its inputs."""
     key = (*scope.params(), operation_id)
-    with checked_unit_of_work() as conn:
-        conn.execute(
-            "INSERT INTO public.player_sheet_save (world_id, native_world_id, operation_id, request_hash) "
-            "VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-            (*key, request_hash),
-        )
+    with connect() as conn:
+        assert_connection_at_head(conn)
+        # ON CONFLICT replay must also stop before graph dispatch.
+        try:
+            conn.execute(
+                "INSERT INTO public.player_sheet_save (world_id, native_world_id, operation_id, request_hash) "
+                "SELECT %s,%s,%s,%s FROM workspace.check_world_write(%s, false) ON CONFLICT DO NOTHING",
+                (*key, request_hash, scope.world_id),
+            )
+        except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+            raise ApplicationStateConflictError("World is being removed.") from exc
         row = conn.execute(
-            f"SELECT request_hash FROM public.player_sheet_save WHERE {_SCOPE} AND operation_id = %s",
+            # Extend the shared transaction lock into a session lock before
+            # commit. Closing this dedicated connection releases it on all exits.
+            f"SELECT request_hash, pg_try_advisory_lock_shared(hashtextextended('buddy-world:' || world_id, 0)) "
+            f"FROM public.player_sheet_save WHERE {_SCOPE} AND operation_id = %s",
             key,
         ).fetchone()
-        if row != (request_hash,):
+        if not row or row[0] != request_hash:
             raise ApplicationStateConflictError(
                 "This save ID already belongs to another request."
             )
+        if not row[1]:
+            raise ApplicationStateConflictError("World is being removed.")
+        conn.commit()
+        yield

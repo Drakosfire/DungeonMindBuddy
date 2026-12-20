@@ -11,7 +11,10 @@ from apps.live_control_server.integrations.dungeonmind_statblocks.config import 
 from apps.live_control_server.integrations.dungeonmind_statblocks.models import (
     GeneratedStatblockCandidateV1,
 )
-from live_store import load_json, write_json
+from apps.live_control_server.services.threat_draft_store import (
+    ThreatDraftStoreError, _draft_write, locked_threat_draft,
+)
+from live_store import write_json
 
 DEFAULT_CACHE_REL = "out/statblock_candidates"
 CACHE_SCHEMA = "dmb_statblock_candidate_cache_v1"
@@ -55,7 +58,27 @@ def _payload_digest(candidate: GeneratedStatblockCandidateV1) -> str:
 def store_candidate_payload(
     root: Path,
     candidate: GeneratedStatblockCandidateV1,
+    *,
+    draft_id: str,
+    require_reference: bool = False,
 ) -> None:
+    """Recheck the draft after provider IO. A direct read needs a retained reference."""
+    try:
+        with locked_threat_draft(root, draft_id) as draft:
+            if require_reference:
+                receipt = candidate.generation_receipt
+                if receipt is None or not any(
+                    ref.candidate_id == candidate.candidate_id and ref.request_id == receipt.request_id
+                    for ref in draft.candidate_refs
+                ):
+                    raise CandidateCacheError("Candidate reference changed", status_code=409)
+            with _draft_write(root, draft):
+                _store_payload(root, candidate)
+    except ThreatDraftStoreError as exc:
+        raise CandidateCacheError(str(exc), status_code=exc.status_code) from exc
+
+
+def _store_payload(root: Path, candidate: GeneratedStatblockCandidateV1) -> None:
     path = _candidate_path(root, candidate.candidate_id)
     document = {
         "schema": CACHE_SCHEMA,
@@ -87,16 +110,23 @@ def store_candidate_payload(
 
 
 def read_candidate_payload(root: Path, candidate_id: str) -> GeneratedStatblockCandidateV1:
+    return read_candidate_snapshot(root, candidate_id)[0]
+
+
+def read_candidate_snapshot(root: Path, candidate_id: str) -> tuple[GeneratedStatblockCandidateV1, bytes]:
+    """Return exactly the bytes validated for deletion review."""
     path = _candidate_path(root, candidate_id)
     try:
         if not path.is_file():
             raise CandidateCacheError("candidate cache miss", status_code=404)
-        if path.stat().st_size > MAX_CACHE_BYTES:
+        with path.open("rb") as stream:
+            data = stream.read(MAX_CACHE_BYTES + 1)
+        if len(data) > MAX_CACHE_BYTES:
             raise CandidateCacheError(
                 "candidate cache record exceeds bound",
                 status_code=500,
             )
-        document = load_json(path)
+        document = json.loads(data.decode("utf-8"))
     except CandidateCacheError:
         raise
     except OSError:
@@ -107,7 +137,7 @@ def read_candidate_payload(root: Path, candidate_id: str) -> GeneratedStatblockC
     except Exception:
         raise CandidateCacheError("corrupt candidate cache record") from None
 
-    if document.get("schema") != CACHE_SCHEMA:
+    if not isinstance(document, dict) or document.get("schema") != CACHE_SCHEMA:
         raise CandidateCacheError("corrupt candidate cache record")
     envelope_id = document.get("candidate_id")
     payload = document.get("payload")
@@ -126,7 +156,7 @@ def read_candidate_payload(root: Path, candidate_id: str) -> GeneratedStatblockC
         raise CandidateCacheError("candidate cache identity mismatch")
     if digest != _payload_digest(candidate):
         raise CandidateCacheError("candidate cache digest mismatch")
-    return candidate
+    return candidate, data
 
 
 def read_candidate_payload_or_none(

@@ -52,6 +52,7 @@ from apps.live_control_server.services.statblock_generation_reconciliation impor
 )
 from apps.live_control_server.services.threat_draft_store import (
     ThreatDraftStoreError,
+    _draft_write,
     _load_draft_unlocked,
     _require_committed_draft_id,
     _store_lock,
@@ -159,16 +160,17 @@ def _admit_and_claim_new_generation(
 
                 body = map_draft_to_generate_request(draft, request_id=request_id)
                 request_digest = request_digest_for_body(body)
-                claim_status, claim = _claim_generation_request_unlocked(
-                    root,
-                    draft_id=draft.draft_id,
-                    draft_version=expected_draft_version,
-                    request_id=request_id,
-                    request_digest=request_digest,
-                    request_body=body,
-                    ref_candidate_ids=ref_candidate_ids,
-                    ref_entries=ref_entries,
-                )
+                with _draft_write(root, draft):
+                    claim_status, claim = _claim_generation_request_unlocked(
+                        root,
+                        draft_id=draft.draft_id,
+                        draft_version=expected_draft_version,
+                        request_id=request_id,
+                        request_digest=request_digest,
+                        request_body=body,
+                        ref_candidate_ids=ref_candidate_ids,
+                        ref_entries=ref_entries,
+                    )
                 return draft, body, request_digest, claim_status, claim
 
 
@@ -438,7 +440,7 @@ def _persist_candidate_artifacts(
 
     cache_state: Literal["stored", "failed"] = "stored"
     try:
-        store_candidate_payload(root, candidate)
+        store_candidate_payload(root, candidate, draft_id=draft_id)
     except CandidateCacheError as exc:
         cache_state = "failed"
         failures.append(
@@ -572,6 +574,8 @@ def _candidate_from_record_or_client(
     owns_client = client is None
     try:
         payload = active_client.get_candidate(record.candidate_id)
+        if payload.candidate_id != record.candidate_id:
+            raise GenerationReconciliationError("Candidate identity mismatch", status_code=409)
         _bound_request_id_from_candidate(payload, request_id=record.request_id)
         return payload
     except GenerationReconciliationError as exc:
@@ -732,6 +736,7 @@ def _recover_uncertain_with_stored_body(
     try:
         claim_status, claim = claim_generation_request(
             root,
+            require_existing=True,
             draft_id=record.draft_id,
             draft_version=record.draft_version,
             request_id=record.request_id,
@@ -938,6 +943,8 @@ def _candidate_from_tombstone(
     try:
         try:
             payload = active_client.get_candidate(tombstone.candidate_id)
+            if payload.candidate_id != tombstone.candidate_id:
+                raise GenerationReconciliationError("Candidate identity mismatch", status_code=409)
             _bound_request_id_from_candidate(payload, request_id=tombstone.request_id)
         except GenerationReconciliationError as exc:
             return (
@@ -969,7 +976,7 @@ def _candidate_from_tombstone(
 
     failures: list[PersistenceFailureV1] = []
     try:
-        store_candidate_payload(root, payload)
+        store_candidate_payload(root, payload, draft_id=tombstone.draft_id)
         return payload, "stored", failures
     except CandidateCacheError as exc:
         failures.append(
@@ -1283,6 +1290,19 @@ def read_candidate(
         if found is None:
             return response
         draft, ref = found
+        if response.candidate is None:
+            return response
+        receipt = response.candidate.generation_receipt
+        if receipt is None or receipt.request_id != ref.request_id:
+            return ReadStatblockCandidateResponseV1(
+                candidate_id=candidate_id, status="unavailable", failure_category="integrity_failure",
+                failure_message="Candidate request mismatch",
+            )
+        if cached is None:
+            try:
+                store_candidate_payload(root, response.candidate, draft_id=draft.draft_id, require_reference=True)
+            except CandidateCacheError:
+                pass
         return response.model_copy(
             update={
                 "source_draft_id": draft.draft_id,
@@ -1339,10 +1359,11 @@ def read_candidate(
         if owns_client and isinstance(active_client, DungeonMindStatblockV1Client):
             active_client.close()
 
-    try:
-        store_candidate_payload(root, payload)
-    except CandidateCacheError:
-        pass
+    if payload.candidate_id != candidate_id:
+        return ReadStatblockCandidateResponseV1(
+            candidate_id=candidate_id, status="unavailable", failure_category="integrity_failure",
+            failure_message="Candidate identity mismatch",
+        )
     if _candidate_is_expired(payload):
         return _with_source_draft(
             ReadStatblockCandidateResponseV1(

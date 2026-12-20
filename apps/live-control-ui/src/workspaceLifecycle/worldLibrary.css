@@ -66,3 +66,15 @@ dialog.world-library {
 .world-library__selection button:disabled { opacity: .6; }
 .world-library__selection details p { margin: .35rem 0; }
 .world-library__selection details ul { margin-block: .25rem; }
+.world-library__review footer {
+  position: sticky;
+  bottom: 0;
+  padding-block: .65rem;
+  background: var(--ui-background-chrome, #141b25);
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.world-library__review li { padding-block: .6rem; }
+.world-library__review li strong + div { font-size: .82rem; }
+.world-library__review li div { margin-block: .15rem; }
+.world-library__review button:disabled { opacity: .65; cursor: wait; }
+.world-library__review h3 { scroll-margin-top: 5rem; }

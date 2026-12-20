@@ -393,3 +393,37 @@ it("asks for a World before fetching hosted Home rules", async () => {
     expect(catalog).not.toHaveBeenCalled();
   } finally { auth.mockRestore(); catalog.mockRestore(); }
 });
+
+it("keeps the Home library mounted while the same URL loses World access", async () => {
+  const auth = vi.spyOn(await import("../auth/HostedAuthGate"), "useHostedAuthStatus")
+    .mockReturnValue({status:"authenticated",subject:"owner",displayName:null});
+  const list = vi.spyOn(await import("../api/liveApi"), "listWorldContainers")
+    .mockResolvedValue({schema_version:"dmb_world_container_registry_v1",records:[]});
+  const proto = HTMLDialogElement.prototype;
+  const saved = {showModal:proto.showModal, close:proto.close};
+  proto.showModal = function() { this.open = true; };
+  proto.close = function() { this.open = false; };
+  const previous = window.location.href;
+  try {
+    window.history.replaceState({}, "", "/?world=elderwyld");
+    const view = render(<CompactAppNavigation activeRoute="index" />);
+    fireEvent.click(screen.getByRole("button", {name:"World library"}));
+    const search = await screen.findByRole("searchbox", {name:"Find a World"});
+    fireEvent.change(search, {target:{value:"Harbor"}});
+    selection = {kind:"loading", requestedWorldId:"elderwyld"};
+    view.rerender(<CompactAppNavigation activeRoute="index" />);
+    selection = {kind:"error", message:"Unavailable"};
+    view.rerender(<CompactAppNavigation activeRoute="index" />);
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveValue("Harbor");
+    expect(list).toHaveBeenCalledTimes(1);
+    window.history.replaceState({}, "", "/?world=harbor");
+    view.rerender(<CompactAppNavigation activeRoute="index" />);
+    expect(search).not.toBeInTheDocument();
+  } finally {
+    window.history.replaceState({}, "", previous);
+    Object.assign(proto, saved);
+    auth.mockRestore();
+    list.mockRestore();
+  }
+});

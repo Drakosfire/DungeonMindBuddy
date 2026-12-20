@@ -231,21 +231,21 @@ def save(request, world_id, raw, binary=False):
         )
         if r"\u0000" in canonical:
             raise HTTPException(422, "Remove null characters from the sheet.")
-        store.reserve(scope, body.operation_id, sha256(canonical.encode()).hexdigest())
-        pc_id = body.pc_id or create(scope, principal, body)
-        if not any(
-            pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]
-        ):
-            raise HTTPException(409, "Select a current player character in this World.")
-        check(request, scope, version)
-        return store.append(
-            scope,
-            pc_id=pc_id,
-            expected=body.expected,
-            operation_id=body.operation_id,
-            sheet=body.sheet,
-            pdf=pdf,
-        )
+        with store.reserve(scope, body.operation_id, sha256(canonical.encode()).hexdigest()):
+            pc_id = body.pc_id or create(scope, principal, body)
+            if not any(
+                pc["id"] == pc_id for pc in catalog(scope, version, principal)["characters"]
+            ):
+                raise HTTPException(409, "Select a current player character in this World.")
+            check(request, scope, version)
+            return store.append(
+                scope,
+                pc_id=pc_id,
+                expected=body.expected,
+                operation_id=body.operation_id,
+                sheet=body.sheet,
+                pdf=pdf,
+            )
 
 
 @router.post("")

@@ -41,6 +41,18 @@ export function useLibrarySelection<T>(
     visible,
     hidden: selected.size - shown,
     toggle,
+    settle(applied: ReadonlySet<string>) {
+      if (!applied.size) return;
+      setSelected(previous => {
+        let next: Selection | undefined;
+        for (const id of applied) {
+          if (!previous.has(id)) continue;
+          next ??= new Map(previous);
+          next.delete(id);
+        }
+        return next ?? previous;
+      });
+    },
     actions: {
       allShown, empty: !visible.length, count: selected.size,
       toggleShown: () => change(visible, allShown),

@@ -33,9 +33,13 @@ def admit_visual_reading(conn, asset_id: UUID) -> None:
 def claim_visual_reading() -> VisualReadingWork | None:
     with unit_of_work() as conn:
         conn.execute(
-            """UPDATE media.visual_reading SET state = 'failed', lease_id = NULL
-               WHERE reader_version = %s AND state = 'running' AND due_at <= clock_timestamp()
-                 AND attempts >= %s""",
+            """UPDATE media.visual_reading r SET state = 'failed', lease_id = NULL
+               FROM media.asset a
+               WHERE a.asset_id=r.asset_id AND reader_version = %s AND state = 'running' AND due_at <= clock_timestamp()
+                 AND attempts >= %s
+                 AND NOT EXISTS (SELECT FROM workspace.purge_operation p
+                                 WHERE p.request->>'target_kind'='world'
+                                   AND a.owner_id='hosted_world:' || p.world_id)""",
             (READER_VERSION, _MAX_ATTEMPTS),
         )
         row = conn.execute(
@@ -46,6 +50,9 @@ def claim_visual_reading() -> VisualReadingWork | None:
                WHERE r.reader_version = %s AND r.state IN ('pending', 'running')
                  AND r.due_at <= clock_timestamp() AND r.attempts < %s
                  AND s.state IN ('staged', 'ready')
+                 AND NOT EXISTS (SELECT FROM workspace.purge_operation p
+                                 WHERE p.request->>'target_kind'='world'
+                                   AND a.owner_id='hosted_world:' || p.world_id)
                ORDER BY r.due_at, r.asset_id
                LIMIT 1 FOR UPDATE OF r SKIP LOCKED""",
             (READER_VERSION, _MAX_ATTEMPTS),

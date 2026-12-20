@@ -1036,3 +1036,55 @@ def test_original_signed_first_world_recovery_after_profile4_descendant(
     assert recovered.committed_revision_id == first.committed_revision_id
     assert request.model_dump(mode='json', by_alias=True) == original_packet
     assert _native_core_counts(native_first_world_core_dsn) == before
+
+
+def test_first_world_purge_excludes_classic_initialization(application_state_dsn, monkeypatch, tmp_path):
+    from tests.application_state.test_purge_journal import _insert
+
+    case = _case(monkeypatch, tmp_path)
+    plan = service.prepare_first_world(case.request)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, plan.world_id, plan.native_target.native_world_id, target_kind="world")
+    with pytest.raises(service.ExtractPromoteError) as blocked:
+        service.confirm_first_world(FirstWorldGraphConfirmRequest(plan=plan))
+    assert blocked.value.code == "world_removal_pending"
+    assert not case.authority.initializations
+
+
+def test_native_first_world_purge_exclusion_across_publication(
+    native_first_world_core_dsn, application_state_dsn, monkeypatch, tmp_path,
+):
+    from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
+    from tests.application_state.test_purge_journal import _insert
+
+    case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
+    request = NativeFirstWorldConfirmRequest.model_validate({
+        "schema": "dmb_native_first_world_confirm_request_v1", "plan": case.plan.model_dump(mode="json", by_alias=True)})
+    world = case.plan.world_id
+    space = case.plan.native_target.native_world_id
+    original = case.native.resolve_native_first_world_stages
+    observed = []
+
+    def attempt_deletion(*args, **kwargs):
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for managed, native in ((world, "other"), ("other", space)):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, managed, native, target_kind="world")
+            with conn.transaction(force_rollback=True):
+                _insert(conn, "unrelated", "unrelated", target_kind="world")
+        observed.append(world)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(case.native, "resolve_native_first_world_stages", attempt_deletion)
+    def confirm():
+        return case.native.confirm_native_first_world(request, principal_subject="test-operator", repository=case.repository)
+
+    assert confirm().outcome == "initialized"
+    assert observed
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, space, target_kind="world")
+    before = _native_core_counts(native_first_world_core_dsn)
+    with pytest.raises(service.ExtractPromoteError) as blocked:
+        confirm()
+    assert blocked.value.code == "world_removal_pending"
+    assert _native_core_counts(native_first_world_core_dsn) == before
