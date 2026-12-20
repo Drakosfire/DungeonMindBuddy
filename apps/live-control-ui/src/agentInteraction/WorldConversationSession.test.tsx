@@ -665,7 +665,7 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(create).toHaveBeenCalledOnce();
   });
 
-it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer"])(
+it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer","stalled restore"])(
   "binds the next send after library actions through the World session (%s)",async mode=>{
     const prototype=HTMLDialogElement.prototype;
     const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
@@ -695,6 +695,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
         const operation=path.split("/").pop();
         if (mode==="delete" && commands.length===1) throw new TypeError("receipt lost");
         if (mode==="not applied") throw new TypeError("Request interrupted");
+        if (mode==="stalled restore") await new Promise<never>(()=>{});
         if (mode.startsWith("late")) await delayed;
         if (command.conversation_id===active) active=null;
         if (mode.startsWith("stalled")) {
@@ -729,7 +730,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
     if (mode==="bulk") {
       for (const name of ["Select Pier","Select Harbour"]) fireEvent.click(screen.getByRole("checkbox",{name}));
       fireEvent.click(button("Delete selected permanently"));
-    } else if (mode==="restore") {
+    } else if (mode.endsWith("restore")) {
       fireEvent.click(button("Trash"));
       fireEvent.click(await screen.findByRole("button",{name:"Restore conversation"}));
     } else {
@@ -766,10 +767,10 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
     await screen.findByText("Answer 1");
     expect(post).toHaveBeenCalledOnce();
     expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
-      expected_pointer_revision:mode==="bulk"?5:mode==="not applied"?3:4,
-      expected_active_conversation_id:mode==="restore" || mode==="not applied"?id:null});
+      expected_pointer_revision:mode==="bulk"?5:mode==="not applied" || mode==="stalled restore"?3:4,
+      expected_active_conversation_id:mode.endsWith("restore") || mode==="not applied"?id:null});
     expect(commands[0]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id,
-      conversation_id:mode==="restore" || mode==="bulk"?nextId:id});
+      conversation_id:mode.endsWith("restore") || mode==="bulk"?nextId:id});
     if (mode==="bulk") expect(commands[1]).toMatchObject({expected_pointer_revision:4,conversation_id:id});
     if (mode==="delete") expect(commands[1]).toEqual(commands[0]);
     expect(commands).toHaveLength(["bulk","delete"].includes(mode)?2:1);

@@ -50,7 +50,9 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
         const before=command.expected_active_conversation_id;
         const after=operation!=="restore" && command.conversation_id===before ? null : before;
         const delta=head.pointer_revision-command.expected_pointer_revision;
-        if ((!stillWriting && delta===0 && head.active_conversation_id===before)
+        // An unrelated archive or restore cannot move the active thread.
+        // The server still checks the verified revision at admission.
+        if (((!stillWriting || before===after) && delta===0 && head.active_conversation_id===before)
             || (delta===1 && head.active_conversation_id===after)) {
           return {expected_pointer_revision:head.pointer_revision,
             expected_active_conversation_id:head.active_conversation_id};
