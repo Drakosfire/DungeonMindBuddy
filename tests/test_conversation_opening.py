@@ -561,7 +561,8 @@ def _check_registered_dispatch(source, *, registry=False):
     if registry:
         tree.body = [node for node in tree.body if not isinstance(node, ast.FunctionDef) or node.name != "bindings"]
     else:
-        dispatch = [name.asname or name.name for node in imports if node.module == "conversation_opening"
+        dispatch = [name.asname or name.name for node in imports
+                    if (node.module or "").split(".")[-1] == "conversation_opening"
                     for name in node.names if name.name == "dispatch"]
         assert len(dispatch) == 1, "Expected one shared dispatcher import"
         references = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == dispatch[0]]
@@ -617,6 +618,8 @@ def test_dispatcher_keeps_owners_inside_registration():
     ("if answer == 'preview_revise_passage': preview()", "Capability-specific routing key"),
     ("dispatch_capability(adapter, event, dialogue, calls, transport)", "Expected one shared dispatch call"),
     ("extra = dispatch_capability\nextra()", "Expected one shared dispatch call"),
+    ("from apps.live_control_server.services.conversation_opening import dispatch as extra\nextra()",
+     "Expected one shared dispatcher import"),
     ("from . import conversation_opening as extra\nextra.dispatch(adapter, event, dialogue, calls, transport)",
      "Additional direct dispatch"),
 ])
