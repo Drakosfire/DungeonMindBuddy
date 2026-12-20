@@ -178,6 +178,7 @@
         "tests/application_state/test_plan_author_location.py",
         "tests/application_state/test_plan_contextual_targets.py",
         "tests/application_state/test_adventure_placement.py",
+        "tests/test_plan_jev_harness.py::test_world_suggestion_reserves_only_its_original_turn",
         "tests/test_plan_jev_authoring.py::test_under_heading_selection_survives_actual_dispatch_reservation_and_retained_replay",
         "tests/test_native_reference_navigation.py",
         "tests/test_native_assertion_source_locators.py",

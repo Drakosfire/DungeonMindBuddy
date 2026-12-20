@@ -221,11 +221,17 @@ The [World opening](../../src/application_state/agent_conversation/jev_retrieval
 
 A suggestion uses the conversation writer and later placement checks. It grants no direct effect or prior approval. [Contract tests](../../tests/test_jev_retrieval_contract.py) use controlled decisions. Runtime registration waits for proposal ownership and recovery.
 
+### C3 · Reserve the Adventure target on the original World turn
+
+The [reservation proof](../../src/application_state/agent_conversation/adventure_reservation.py) joins the first World decision, exact returned editor and placement judgments to the submission. Check the stored conversation baseline even when the first Send created the thread. Lock the same action, pointer, conversation, turn and content revision used for reviewed Plan suggestions. Recheck access in the transaction. No second user message or Plan primary work is created. A matching repeat reuses the pending action. A reserved action and its producer must finish together.
+
+The [World turn check](../../tests/test_plan_jev_harness.py) supplies a controlled opening, exercises reservation in disposable PostgreSQL and rolls back the positive control before completing the ordinary reply. The menu, writer and review handoff are still inactive. This check proves neither a delivered proposal nor a Save.
+
 ### C3 · Resolve Adventure locations
 
 After a suggestion choice, the [placement resolver](../../src/application_state/agent_conversation/adventure_placement.py) asks Jev only about location. It uses the current request, bounded recent exchanges and the relevant text of the returned editor. A replacement is limited to the original selection or card body. Insertions use the complete paragraph catalog or the captured layout. The host expands all matching occurrences and resolves only a unique destination. A missing section cannot silently become an unscoped match. Unresolved placement grants no edit.
 
-[Placement controls](../../tests/application_state/test_adventure_placement.py) exercise the shared argument transport with controlled responses, duplicate text across columns, missing sections and forbidden host wording checks. Historical decisions retain their original questions. Writer reservation, signed-in review and production activation remain open.
+[Placement controls](../../tests/application_state/test_adventure_placement.py) exercise the shared argument transport with controlled responses, duplicate text across columns, missing sections and forbidden host wording checks. Historical decisions retain their original questions. Signed-in review and production activation remain open.
 
 ### C3 · Adventure placement on demand
 

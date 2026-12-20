@@ -1,0 +1,84 @@
+"""Bind one selected World suggestion to its actual Adventure editor and owner."""
+from uuid import UUID
+
+from pydantic import Field
+
+from application_state.errors import ApplicationStateValidationError
+from . import types as t
+from .adventure_placement import AdventureCapture, Placement
+from .jev_retrieval_contract import RetrievalDialogue, _recent_pairs
+from .plan_authoring import Frozen, PlanAuthoringBasisV1, digest
+from .surface_action_catalog import ADVENTURE_SUGGESTIONS
+
+
+def suggestion_opening(execution):
+    from .native_execution import NativeWorldActionV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+
+    if type(execution.policy.action) is NativeWorldActionV1:
+        opening = next((row for row in execution.events if isinstance(row, NativeRetrievalSelectedV1)), None)
+        if opening and opening.world_action in ADVENTURE_SUGGESTIONS:
+            return opening
+    return None
+
+
+class AdventureReservation(Frozen):
+    """Host proof for a reviewable change. This carries no permission to Save."""
+    opening_id: UUID
+    turn_id: UUID
+    attempt: int = Field(strict=True, ge=1)
+    baseline: t.ConversationBaseline
+    basis: PlanAuthoringBasisV1
+    editor: AdventureCapture
+    dialogue: tuple[RetrievalDialogue, ...] = Field(max_length=6)
+    answers: dict[str, str]
+    target_capture_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def fingerprint(self):
+        return digest(self.model_dump(mode="json", by_alias=True))
+
+    def resolve(self, execution):
+        opening = suggestion_opening(execution)
+        if opening is None or opening.event_id != self.opening_id:
+            raise ApplicationStateValidationError("Missing original Adventure suggestion choice")
+        intent = execution.policy.action.intent
+        origin, basis, original = intent.origin_work, self.basis, self.editor.capture
+        if (intent.surface_id != "plan" or not origin or intent.working_text or intent.pending_scene
+                or self.baseline.question_answer or self.baseline.retry_discussion
+                or (intent.world_id, origin.work.object_id, origin.work.expected_revision,
+                    origin.work.expected_revision_n, origin.work.expected_content_sha256) != (
+                    basis.world_id, basis.document_id, basis.object_revision, basis.revision_n, basis.content_sha256)
+                or (original.world_id, original.document_id, original.base_revision, original.base_content_sha256)
+                != (basis.world_id, basis.document_id, basis.object_revision, basis.content_sha256)
+                or _focus(original.playable_target) != _focus(origin.playable_target)
+                or _recent_pairs(self.dialogue) != [row.model_dump() for row in self.dialogue]):
+            raise ApplicationStateValidationError("Adventure placement differs from its submitted origin")
+        placement = Placement(opening, self.editor, question=intent.message, dialogue=self.dialogue)
+        outcome, target = placement.resolve(self.answers)
+        if outcome != "unique" or target is None or target.sha256 != self.target_capture_sha256:
+            raise ApplicationStateValidationError("Adventure placement requires one exact target")
+        return opening, target
+
+    def require_turn(self, conn, turn, capture):
+        from .native_context import SurfaceNativeContextReceiptV1
+        from .native_execution import SurfaceNativeExecutionV1
+        from .repository import get_turn_conversation_baseline_hash
+
+        receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
+        pointer = self.baseline.expected_pointer_revision
+        active = self.baseline.expected_active_conversation_id
+        if (type(receipt) is not SurfaceNativeContextReceiptV1 or type(execution) is not SurfaceNativeExecutionV1
+                or turn.status != "running" or (turn.turn_id, turn.attempt) != (self.turn_id, self.attempt)
+                or active not in (None, turn.conversation_id)
+                or (capture.conversation_id, capture.expected_pointer_revision, capture.idempotency_key)
+                != (turn.conversation_id, pointer + int(active is None), turn.idempotency_key)
+                or get_turn_conversation_baseline_hash(conn, turn.turn_id) != t.request_fingerprint(self.baseline)):
+            raise ApplicationStateValidationError("Adventure placement belongs to another submission")
+        opening, target = self.resolve(execution)
+        if target != capture:
+            raise ApplicationStateValidationError("Adventure placement cannot transfer to a different editor")
+        return opening
+
+
+def _focus(target):
+    return (target.kind, target.id) if target else None

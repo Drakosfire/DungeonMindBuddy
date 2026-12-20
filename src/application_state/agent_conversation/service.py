@@ -6240,13 +6240,15 @@ class AgentConversationService:
                 )
         return renewed
 
-    def reserve_plan_authoring_action(self, *, capture, turn_id: UUID, expected_revision: int):
+    def reserve_plan_authoring_action(self, *, capture, turn_id: UUID, expected_revision: int,
+                                      adventure=None, authorize_current_access=None):
         """Reserve an Agent-owned current-Plan proposal under both owners' locks."""
         from .plan_authoring import PlanAuthoringCaptureV1, parse_authoring_capture, reserve_authoring_locked
         if not isinstance(capture,PlanAuthoringCaptureV1):
             raise ApplicationStateValidationError('Exact live Plan authoring capture required')
         with self._transaction(_ready_dsn()) as conn:
-            return reserve_authoring_locked(conn,capture=parse_authoring_capture(
+            return reserve_authoring_locked(conn, adventure=adventure, authorize_current_access=authorize_current_access,
+                capture=parse_authoring_capture(
                 capture.model_dump(mode='json',by_alias=True)),turn_id=turn_id,expected_revision=expected_revision)
 
     def complete_turn(self, result: TurnResult) -> Turn:

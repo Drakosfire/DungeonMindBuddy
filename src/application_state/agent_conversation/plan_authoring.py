@@ -803,7 +803,8 @@ def _is_authoring_writer(execution, event):
 
 
 def reserve_authoring_locked(
-    conn, *, capture: PlanAuthoringCapture, turn_id: UUID, expected_revision: int
+    conn, *, capture: PlanAuthoringCapture, turn_id: UUID, expected_revision: int,
+    adventure=None, authorize_current_access=None,
 ):
     """Reserve against the actual semantic choice without exposing an unmarked row.
 
@@ -833,12 +834,25 @@ def reserve_authoring_locked(
         raise ApplicationStateValidationError(
             "Plan authoring lacks its actual originating turn"
         )
-    receipt, execution = _owner(preliminary)
-    work_basis, _, _, _ = _authoring_binding(receipt, execution)
+    from .native_execution import NativeWriterAuthorizedV1
+
+    if adventure is None:
+        receipt, execution = _owner(preliminary)
+        work_basis, _, _, _ = _authoring_binding(receipt, execution)
+    else:
+        from .adventure_reservation import AdventureReservation
+        if type(adventure) is not AdventureReservation or not callable(authorize_current_access):
+            raise ApplicationStateValidationError("Adventure reservation requires current access and placement")
+        adventure = AdventureReservation.model_validate(adventure.model_dump(mode="json", by_alias=True))
+        if authorize_current_access(conn, preliminary) is not True:
+            raise ApplicationStateValidationError("Adventure suggestion access unavailable")
+        adventure.require_turn(conn, preliminary, capture)
+        receipt, execution, work_basis = preliminary.graph_context_receipt, preliminary.graph_context_execution, adventure.basis
     basis = PlanAuthoringBasisV1.model_validate(work_basis.model_dump())
     fingerprint = digest(
         {
             "schema": "dmb_plan_authoring_request_v1",
+            **({"adventure_placement": adventure.fingerprint()} if adventure is not None else {}),
             "capture_sha256": capture.sha256,
             "turn_id": str(turn_id),
             "attempt": preliminary.attempt,
@@ -911,26 +925,37 @@ def reserve_authoring_locked(
         raise ApplicationStateConflictError(
             "Plan authoring turn or conversation changed before authorization"
         )
-    receipt, execution = _owner(turn)
-    work_basis, capture_sha, catalog_sha, placement = _authoring_binding(receipt, execution)
-    choices = [
-        event
-        for event in execution.events
-        if isinstance(event, t.PlanRequestedWorkSelectedV1)
-    ]
+    if adventure is None:
+        receipt, execution = _owner(turn)
+        work_basis, capture_sha, catalog_sha, placement = _authoring_binding(receipt, execution)
+        choices = [
+            event
+            for event in execution.events
+            if isinstance(event, t.PlanRequestedWorkSelectedV1)
+        ]
+        invalid_choice = (
+            len(choices) != 1
+            or choices[0].requested_work != "write_current_page"
+            or choices[0].target_capture_sha256 != capture.sha256
+            or (isinstance(choices[0], t.PlanRequestedWorkSelectedV2)
+                and (not placement
+                    or choices[0].original_capture_sha256 != capture_sha
+                    or choices[0].placement_catalog_sha256 != catalog_sha))
+            or (not isinstance(choices[0], t.PlanRequestedWorkSelectedV2)
+                and (placement or capture_sha != capture.sha256))
+        )
+    else:
+        receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
+        choices = [adventure.require_turn(conn, turn, capture)]
+        work_basis = adventure.basis
+        invalid_choice = False
     if (
-        len(choices) != 1
-        or choices[0].requested_work != "write_current_page"
-        or choices[0].target_capture_sha256 != capture.sha256
-        or (isinstance(choices[0], t.PlanRequestedWorkSelectedV2)
-            and (not placement
-                or choices[0].original_capture_sha256 != capture_sha
-                or choices[0].placement_catalog_sha256 != catalog_sha))
-        or (not isinstance(choices[0], t.PlanRequestedWorkSelectedV2)
-            and (placement or capture_sha != capture.sha256))
+        invalid_choice
         or fresh
         and any(
-            _is_authoring_writer(execution, event) for event in execution.events
+            _is_authoring_writer(execution, event)
+            or (adventure is not None and isinstance(event, NativeWriterAuthorizedV1))
+            for event in execution.events
         )
         or work_basis.model_dump() != basis.model_dump()
         or (
@@ -953,6 +978,8 @@ def reserve_authoring_locked(
 
     require_leaf(conn, turn)
     lock_plan_basis(conn, basis, presentation_sha256=capture.base_page_presentation_sha256 if composed else None)
+    if adventure is not None and authorize_current_access(conn, turn) is not True:
+        raise ApplicationStateValidationError("Adventure suggestion access changed")
     choice = choices[0]
     origin = PlanJevAuthoringReservationV1(
         action_id=action.action_id,
@@ -1301,6 +1328,16 @@ def validate_authoring_transaction(conn, action, proposal, turn, result, proof):
 
     require_authoring_completion_owner(turn, proposal)
     if proposal is None:
+        from .native_execution import SurfaceNativeExecutionV1
+        from .adventure_reservation import suggestion_opening
+        from application_state.plan_action_dialogue import repository as actions
+
+        envelope, evidence = turn_parts(turn)
+        execution = getattr(evidence, "graph_context_execution", None)
+        if (type(execution) is SurfaceNativeExecutionV1 and suggestion_opening(execution)
+                and actions.get_authoring_for_turn(conn, world_id=envelope.world_id,
+                    turn_id=envelope.turn_id, attempt=envelope.attempt) is not None):
+            raise ApplicationStateIntegrityError("Reserved Adventure suggestion requires both completion owners")
         return
     envelope, _ = turn_parts(turn)
     if (action.status == "completed") != (envelope.status == "completed"):
