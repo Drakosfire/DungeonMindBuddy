@@ -1,12 +1,12 @@
 """Persist trusted provider previews with local evidence. Never dispatch a purge here."""
 
-from dataclasses import asdict
 from uuid import UUID
 
 from dungeonmind.domain.canonical import canonical_sha256
 from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.world_catalog.purge import ProvisioningReservation, world_request_identity
 from apps.live_control_server.services.world_local_review import LocalWorldReview, confirm_local_world
 
 
@@ -23,22 +23,27 @@ def validate_world_preview(*, actor_subject: str, operation_id: UUID, expected: 
                            native_preview: dict, provider_preview: dict, confirmation: str,
                            local: dict) -> tuple[dict, str]:
     """Match provider evidence to the same owner, operation and local snapshot."""
+    binding = expected.binding
+    target = {"space_id": binding.space_id}
+    if isinstance(binding, ProvisioningReservation):
+        target["absent_provisioning_id"] = binding.provisioning_id
     native = native_preview.copy()
     version = native.pop("preview_sha256", None)
     request = native.get("request")
     if (not isinstance(request, dict) or native.get("schema_version") != "dm_deletion_preview_v1"
             or version != canonical_sha256(native) or provider_preview.get("authority_version") != version
             or provider_preview.get("owner_id") != actor_subject
-            or provider_preview.get("target") != {"space_id": expected.binding.space_id}
+            or provider_preview.get("target") != target
             or provider_preview.get("blockers") != [] or not confirmation
             or provider_preview.get("confirmation") != confirmation):
         raise ApplicationStateConflictError("Expected an eligible World preview and exact confirmation.")
-    head = request.get("expected_revision_id")
-    if not isinstance(head, str) or not head.strip():
-        raise ApplicationStateConflictError("Expected a reviewed native World revision.")
-    intent = dict(asdict(expected.binding), operation_id=str(operation_id), target_kind="world",
-                  target_id=expected.binding.space_id, expected_revision_id=head,
-                  inventory_sha256=canonical_sha256(local))
+    intent = dict(world_request_identity(binding), operation_id=str(operation_id), target_kind="world",
+                  target_id=binding.space_id, inventory_sha256=canonical_sha256(local))
+    if not isinstance(binding, ProvisioningReservation):
+        head = request.get("expected_revision_id")
+        if not isinstance(head, str) or not head.strip():
+            raise ApplicationStateConflictError("Expected a reviewed native World revision.")
+        intent["expected_revision_id"] = head
     if canonical_sha256(intent) != canonical_sha256(request):
         raise ApplicationStateConflictError("Native request no longer matches the reviewed World.")
     return intent, version

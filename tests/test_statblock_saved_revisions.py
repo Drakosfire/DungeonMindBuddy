@@ -762,8 +762,9 @@ def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
             require_available_statblocks(other, [key], wait=False)
 
 
+@pytest.mark.parametrize("reserved", [False, True], ids=["active", "reserved"])
 @pytest.mark.parametrize("loss", ["provider", "database"])
-def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_dsn, monkeypatch, loss):
+def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_dsn, monkeypatch, loss, reserved):
     application_state_dsn = stamp_dsn
     import psycopg
     from psycopg.types.json import Jsonb
@@ -776,7 +777,13 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_
     from tests.test_world_mechanics_associations import accept_test_creature
 
     p = revision_case
-    _managed_world()
+    if reserved:
+        from application_state.world_catalog.service import save_world
+        from tests.application_state.test_world_catalog_postgres import _catalog, _world
+        record = _world(binding=_catalog().records[3].native_graph_binding, owner="owner")
+        save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+    else:
+        _managed_world()
     assert p.client.post(p.url, json=p.request).json()["state"] == "committed"
     accept_test_creature(p.root, p.request["definition"], number=42)
     with psycopg.connect(application_state_dsn) as conn:

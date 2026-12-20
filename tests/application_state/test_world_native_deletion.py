@@ -171,7 +171,7 @@ def purge_database(owned, native_core_dsn):
         conn.execute("SET LOCAL search_path TO dungeonmind")
         conn.execute("""
             GRANT USAGE ON SCHEMA dungeonmind TO dmb_fixture_purge;
-            GRANT SELECT ON worlds, knowledge_operator_source_preparations,
+            GRANT SELECT ON worlds, world_identity_claim, knowledge_operator_source_preparations,
                 knowledge_operator_source_artifacts TO dmb_fixture_purge;
             GRANT SELECT, INSERT ON knowledge_deletion_receipts TO dmb_fixture_purge;
             GRANT SELECT, UPDATE(epoch) ON knowledge_native_source_authority TO dmb_fixture_purge;
@@ -473,8 +473,8 @@ def test_reserved_world_review_requires_native_absence_and_exact_owner(owned, st
         space, binding.provisioning_id)
     assert review(actor_subject=actor, local=local) == (native, provider)
     with pytest.raises(ApplicationStateConflictError):
-        with confirm_local_world(actor_subject=actor, world_id=world, expected=local):
-            pytest.fail("Reservation reached active World confirmation")
+        with confirm_local_world(actor_subject=actor, world_id=world, expected=stale):
+            pytest.fail("Stale reservation reached World confirmation")
     with psycopg.connect(stamp_dsn) as conn:
         assert not conn.execute("SELECT FROM workspace.purge_operation").fetchone()
     with database.transaction() as conn:
@@ -484,3 +484,82 @@ def test_reserved_world_review_requires_native_absence_and_exact_owner(owned, st
     with pytest.raises(DeletionRefused):
         review(actor_subject=actor, local=local)
     assert repo.get_head(space) == head
+
+
+def test_mixed_batch_retires_reserved_and_active_worlds(owned, stamp_dsn, purge_database, monkeypatch):
+    import asyncio
+    from hashlib import sha256
+
+    from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
+
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
+    from apps.live_control_server.services.world_batch_recovery import _expire_unclaimed
+    from apps.live_control_server.services.world_batch_confirmation import confirm_world_batch
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+
+    active, admin, repo = owned
+    actor = active.owner_subject
+    initialize(repo, active.native_graph_binding.native_world_id)
+    reserved, sibling = _catalog().records[3:5]
+    for record in (reserved, sibling):
+        save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+    space = reserved.native_graph_binding.native_world_id
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""INSERT INTO content.work_object
+            (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+            VALUES (gen_random_uuid(),'plan',%s,'Test','active',1,now(),now())""", (reserved.world_id,))
+    keys = [reserved.world_id, active.world_id]
+    review = preview_world_batch(actor_subject=actor, world_ids=keys, allowed=frozenset(keys),
+                                 preview=partial(preview_native_world, purge_database))
+    assert not review.unavailable
+    summary = review.display(actor)["eligible"]
+    assert [row["world_id"] for row in summary["worlds"]] == keys
+    assert summary["totals"]["adventures"] == summary["totals"]["revisions"] == 1
+    item = review.eligible[0]
+
+    expired = uuid4()
+    stale = preview_world_batch(actor_subject=actor, world_ids=[reserved.world_id], allowed=frozenset(keys),
+                                operations={reserved.world_id: expired}, preview=partial(preview_native_world, purge_database))
+    prior, = stale.eligible
+    assert _expire_unclaimed(actor, reserved.world_id, expired) == "not_started"
+    with pytest.raises(ApplicationStateConflictError, match="expired"):
+        claim_world_purge(actor_subject=actor, world_id=reserved.world_id, operation_id=expired,
+                          expected=prior.local, native_preview=prior.native, provider_preview=prior.provider,
+                          confirmation=prior.provider["confirmation"])
+    with pytest.raises(ApplicationStateConflictError):
+        claim_world_purge(actor_subject=actor, world_id=reserved.world_id, operation_id=item.operation_id,
+                          expected=item.local, native_preview=item.native,
+                          provider_preview=dict(item.provider, target={"space_id": space}),
+                          confirmation=item.provider["confirmation"])
+
+    dispatched = []
+    original = PostgresDeletionAuthority.confirm
+
+    def drop_ack(self, **kwargs):
+        dispatched.append(kwargs["request"]["managed_world_id"])
+        result = original(self, **kwargs)
+        if dispatched[-1] == reserved.world_id:
+            raise ConnectionError("Lost reservation retirement acknowledgement")
+        return result
+
+    monkeypatch.setattr(PostgresDeletionAuthority, "confirm", drop_ack)
+
+    def unexpected(**kwargs):
+        pytest.fail("The provider should recover the receipt on first dispatch")
+
+    def submit():
+        return asyncio.run(confirm_world_batch(
+            actor_subject=actor, selection=review.eligible, confirmation=summary["confirmation"],
+            dispatch=partial(dispatch_native_world, purge_database), readback=unexpected))
+
+    assert submit() == dict.fromkeys(keys, "complete")
+    assert submit() == dict.fromkeys(keys, "complete")
+    assert dispatched == keys
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [(sibling.world_id,)]
+        assert not conn.execute("SELECT FROM content.work_object").fetchone()
+    with admin.transaction() as conn:
+        assert not conn.execute("SELECT FROM dungeonmind.knowledge_spaces WHERE space_id=%s", (space,)).fetchone()
+        assert len(conn.execute("""SELECT FROM dungeonmind.world_identity_claim
+            WHERE space_key=%s AND retired""", (sha256(space.encode()).hexdigest(),)).fetchall()) == 2

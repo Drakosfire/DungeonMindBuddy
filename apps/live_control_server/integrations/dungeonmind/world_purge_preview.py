@@ -10,7 +10,7 @@ from pydantic import TypeAdapter
 
 from application_state.errors import ApplicationStateIntegrityError
 from application_state.world_catalog.purge import (
-    ProvisioningReservation, WorldBinding, locked_world_review, world_request_identity,
+    ProvisioningReservation, locked_world_review, world_request_identity,
 )
 from apps.live_control_server.services.world_local_review import LocalWorldReview, local_inventory
 
@@ -23,7 +23,7 @@ def _provider_wire():
 
 
 def preview_native_world(database: PostgresDatabase, *, actor_subject: str, operation_id: UUID,
-                         local: LocalWorldReview[WorldBinding]) -> tuple[dict, dict] | None:
+                         local: LocalWorldReview) -> tuple[dict, dict] | None:
     """Reopen the exact owner binding before looking up a head. Never initialize a space."""
     # Only the isolated provider lane has the paired readers until #6844 is released.
     from dungeonmind.contracts.vnext.deletion import DeletionRequest, DeletionScope

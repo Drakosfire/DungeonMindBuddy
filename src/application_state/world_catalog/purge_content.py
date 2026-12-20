@@ -8,7 +8,7 @@ import psycopg
 from application_state.errors import ApplicationStateConflictError
 from application_state.mechanics_revisions.purge import PurgeTarget
 from application_state.media_deletion import check_foreign_image_links
-from application_state.world_catalog.purge import ProvisioningReservation, PurgeBinding
+from application_state.world_catalog.purge import ProvisioningReservation, WorldBinding
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
 
 
@@ -152,7 +152,7 @@ _REVIEWED_MECHANICS = """
 """
 
 
-def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation,
+def world_content_stamp(conn: psycopg.Connection, binding: WorldBinding,
                         *, reviewed_statblocks: tuple[PurgeTarget, ...] = ()) -> str:
     return review_world_content(conn, binding, reviewed_statblocks=reviewed_statblocks).stamp
 
@@ -164,16 +164,16 @@ class WorldContentReview:
     counts: dict[str, int]
 
 
-def review_world_content(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation,
+def review_world_content(conn: psycopg.Connection, binding: WorldBinding,
                          *, reviewed_statblocks: tuple[PurgeTarget, ...] = ()) -> WorldContentReview:
-    """Call inside locked_world_review. Only active bindings can proceed to confirmation.
+    """Call inside locked_world_review. The native authority separately verifies the head or absence.
 
     Scoped to the current APP database. Does not prove exclusive ownership of
     media, native graph state or external files.
     """
     reserved = isinstance(binding, ProvisioningReservation)
-    if reviewed_statblocks and (reserved or any(t.world_id != binding.managed_world_id for t in reviewed_statblocks)):
-        raise ApplicationStateConflictError("Expected saved statblocks from the active World.")
+    if any(t.world_id != binding.managed_world_id for t in reviewed_statblocks):
+        raise ApplicationStateConflictError("Expected saved statblocks from the reviewed World.")
     rows = conn.execute(
         """SELECT 'identity', 1, NULL::bytea WHERE NOT EXISTS (
             SELECT FROM workspace.managed_world w JOIN workspace.world_native_binding b USING (world_id)
@@ -257,10 +257,8 @@ def review_world_content(conn: psycopg.Connection, binding: PurgeBinding | Provi
     })
 
 
-def lock_world_confirmation(conn: psycopg.Connection, binding: PurgeBinding) -> None:
+def lock_world_confirmation(conn: psycopg.Connection, binding: WorldBinding) -> None:
     """Take before the fresh content stamp and hold through the committed claim."""
-    if not isinstance(binding, PurgeBinding):
-        raise ApplicationStateConflictError("An active native World binding is required.")
     if conn.autocommit or conn.execute(
         """SELECT current_setting('transaction_isolation')='read committed'
                   AND pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))""",

@@ -72,13 +72,16 @@ Use only the opt-in, disposable native PG16 cluster with the 0027 guard
 and separate disposable APP fixture. Create an unprivileged NOLOGIN
 NOINHERIT role named dmb_fixture_purge there before running
 `python -m pytest -q -rs tests/application_state/test_world_native_deletion.py`.
-Check that both restricted-role cases ran. The tests skip without this
+Check that all restricted-role cases ran, including mixed batch retirement. The tests skip without this
 role and grant privileges only inside fresh fixture databases. Dispose
 of the cluster after qualification.
 
 The purge_database fixture records the tested permissions. Core reads
 knowledge_deletion_receipts during preview and inserts the receipt during
-commit. World removal also deletes read artifacts and span terms. Several
+commit. The paired reservation provider also needs SELECT on
+dungeonmind.world_identity_claim to verify retirement in both namespaces.
+Keep mutation of those claims inside Core. World removal also deletes
+read artifacts and span terms. Several
 tables need column UPDATE permission for SELECT FOR UPDATE. The fixture
 uses SET ROLE at connection startup with an administrator session.
 It proves effective query permissions only. It does not test service
