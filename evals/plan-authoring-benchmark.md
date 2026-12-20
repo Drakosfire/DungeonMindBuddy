@@ -262,6 +262,8 @@ When inspecting a selected Graph entity, require one complete entity lookup and 
 
 The [bounded recap geometry check](../tests/test_native_corpus_source_access.py) exercises the shared lexical producer. Verify that recap frontmatter has no match, heading-free passages reopen by exact UTF-8 extent, and a played passage following planning prose has its own handle. Score a citation against the selector on its producing catalog.
 
+The [World conversation attachment checks](../tests/application_state/test_world_reference_identity.py) use controlled decisions. The shared opening presents only the kinds of selections. When Jev requests evidence, authorize each exact selection in its original World. A stale binding must leave valid siblings available even when node IDs match. Only verified reads can support citations. A retry retains the submitted selections. Signed-in verification remains open.
+
 The [attached recap check](../tests/test_native_authored_source_references.py) verifies the exact published span selected by the person. Refuse a whole recap and a changed selector before text transfer, charge the attempt allowance, and reopen the committed span in its original revision.
 
 The [attached Graph support check](../tests/test_surface_native_authored_references.py) submits a passage and Graph object from the same recap revision in both attachment orders. The passage keeps its submitted index and reopens exactly. The shared owner saves a partial read when the remaining budget cannot cover the Graph span. Run the same check for assertion and statement support.

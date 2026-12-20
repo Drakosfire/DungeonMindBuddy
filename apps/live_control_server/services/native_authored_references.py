@@ -5,7 +5,7 @@ This adopts the former native Build branches, not the classic recovery executor.
 """
 from uuid import uuid4
 from application_state.agent_conversation.authored_graph_references import (
-    AuthoredSourceReferenceV1, native_references, world_preparation,
+    AuthoredSourceReferenceV1, matches_binding, native_references, world_preparation,
 )
 from .native_graph_reads import read_authored_reference
 from ..integrations.dungeonmind.native_corpus_source import read_authored_source
@@ -48,7 +48,7 @@ def acquire(adapter):
                 raise AgentTurnServiceError('The exact selected source or passage could not be read. Your request is retained; choose it again. No newer source was substituted.',
                     code='authored_source_unavailable', status_code=409, provider_dispatched=None) from exc
             continue
-        if prepared is not None and adapter.native_query_context is None:
+        if prepared is not None and (adapter.native_query_context is None or not matches_binding(reference, prepared.authority)):
             continue
         adapter.turn, _ = adapter.fence.append('authorize_native_authored_reference', 'event_id', uuid4(), node_id=reference.node_id)
         grant = adapter.fence.turn.graph_context_execution.events[-1]

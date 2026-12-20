@@ -573,13 +573,11 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             reason='native_graph_binding_unavailable')
     if bound.managed_world_id != managed_world_id:
         raise ValueError('Active query binding differs from requested World')
-    if authored_references is not None and any(
-            (ref.native_world_id, ref.binding_version) != (bound.native_world_id, bound.binding_version)
-            for ref in object_selections(authored_references)):
-        if world_attachments:
-            return None, NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
-                reason='native_graph_binding_unavailable')
-        raise ValueError('Authored reference World binding changed')
+    if authored_references is not None:
+        from application_state.agent_conversation.authored_graph_references import matches_binding
+        selected_objects = object_selections(authored_references, binding=bound if world_attachments else None)
+        if any(not matches_binding(ref, bound) for ref in selected_objects):
+            raise ValueError('Authored reference World binding changed')
     if source_context is not None:
         if repository is not None and repository is not source_context.repository:
             raise ValueError('Prepared native query requires its source repository')
@@ -665,7 +663,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
 
     unavailable_nodes = set()
     if authored_references is not None:
-        for ref in object_selections(authored_references):
+        for ref in selected_objects:
             if repo.get_revision(space, ref.graph_revision) is None:
                 if world_attachments:
                     unavailable_nodes.add(ref.node_id)
@@ -744,7 +742,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     }
     targets = []
     if authored_references is not None:
-        for ref in object_selections(authored_references):
+        for ref in selected_objects:
             if ref.node_id in unavailable_nodes:
                 missing = 'native_authored_entity_unavailable'
                 gaps.append(missing)

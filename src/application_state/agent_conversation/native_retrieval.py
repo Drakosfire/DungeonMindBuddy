@@ -705,7 +705,8 @@ def validate_decision_phases(execution):
     from .authored_graph_references import world_preparation, WorldSourceUnavailableV1
     from .native_plan_statements import NativePlanQueryUnavailableV1
     prepared = world_preparation(execution) if references else None
-    pending_author_nodes = {ref.node_id for ref in object_selections(references)}
+    pending_author_nodes = {ref.node_id for ref in object_selections(
+        references, binding=prepared.authority if prepared else None)}
     if prepared and type(prepared.query) is NativePlanQueryUnavailableV1:
         pending_author_nodes.clear()
     pending_author_sources = {index for index, ref in enumerate(() if references is None else references.references)

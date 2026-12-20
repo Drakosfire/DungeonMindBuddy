@@ -220,7 +220,7 @@ def source_selection(lane, *, section=False):
     )
 
 
-@pytest.mark.parametrize("fault", ["none", "stale", "lost"])
+@pytest.mark.parametrize("fault", ["none", "stale", "lost", "binding"])
 @pytest.mark.parametrize("surface,kind", [("workspace", "section"), ("plan", "full_document"),
                                            ("build", "object"), ("play", "object")])
 def test_world_opens_the_selected_reference(application_state_dsn, tmp_path, monkeypatch, request, surface, kind, fault):
@@ -239,6 +239,12 @@ def test_world_opens_the_selected_reference(application_state_dsn, tmp_path, mon
         if fault == "stale":
             changed = (dict(node_id="missing", graph_revision="missing") if kind == "object"
                        else dict(source_revision_id="missing"))
+            items.insert(0, selected.model_copy(update=changed))
+        if fault == "binding":
+            # Reusing a node ID across bindings cannot give the old choice the current evidence.
+            changed = dict(native_world_id="old-world", binding_version=2)
+            if surface == "play":
+                changed = dict(node_id="old-node", binding_version=2)
             items.insert(0, selected.model_copy(update=changed))
         if fault == "lost":
             from apps.live_control_server.services import native_authored_references as readers
@@ -283,7 +289,7 @@ def test_world_opens_the_selected_reference(application_state_dsn, tmp_path, mon
         events = [e.kind for e in turn.graph_context_execution.events]
         assert events.index("native_play_source_settled_v1") < events.index("build_authored_references_captured_v1")
         assert events.count("build_authored_reference_read_v3" if kind == "object" else "native_authored_source_read_v1") == (
-            len(items) if kind == "object" and fault != "lost" else 1)
+            len(items) if kind == "object" and fault == "stale" else 1)
         if fault == "lost" or (fault == "stale" and kind != "object"):
             assert events.count("world_source_unavailable_v1") == 1
         assert len(wire.calls) == 1
