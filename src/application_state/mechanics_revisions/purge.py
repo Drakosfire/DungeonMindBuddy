@@ -210,6 +210,8 @@ def lock_world_statblocks(conn: Connection, statblock_ids: Iterable[str]) -> Non
 
     if conn.info.transaction_status != TransactionStatus.INTRANS:
         raise RuntimeError("Statblock confirmation requires an open World transaction")
+    if conn.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
+        raise RuntimeError("Statblock confirmation requires READ COMMITTED")
     ids = sorted(set(statblock_ids))
     if not ids:
         return

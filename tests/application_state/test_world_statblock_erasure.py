@@ -176,3 +176,15 @@ def test_world_provider_plan_distinguishes_individual_purge_receipts(application
         for targets in ({draft: "sb_other"}, {uuid4(): "sb_saved"}):
             with pytest.raises(ApplicationStateConflictError, match="being removed"):
                 world_purge_history(conn, world_id="reviewed", targets=targets)
+
+
+@pytest.mark.parametrize("targets", [[], ["sb_one"]])
+def test_world_provider_plan_rejects_old_snapshot(application_state_dsn, targets):
+    from application_state.mechanics_revisions.purge import lock_world_statblocks
+    from application_state.unit_of_work import unit_of_work
+
+    with unit_of_work(application_state_dsn) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        conn.execute("SELECT count(*) FROM mechanics_revision.operation")
+        with pytest.raises(RuntimeError, match="READ COMMITTED"):
+            lock_world_statblocks(conn, targets)
