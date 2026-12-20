@@ -761,7 +761,8 @@ def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
             require_available_statblocks(other, [key], wait=False)
 
 
-def test_world_provider_retries_only_unconfirmed_revisions(revision_case, application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("loss", ["provider", "database"])
+def test_world_provider_retries_only_unconfirmed_revisions(revision_case, application_state_dsn, monkeypatch, loss):
     import psycopg
     from psycopg.types.json import Jsonb
     from application_state.errors import ApplicationStateConflictError
@@ -788,7 +789,7 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
 
     def remove(key, revision):
         calls.append((key, revision))
-        if len(calls) == 1:
+        if loss == "provider" and len(calls) == 1:
             raise erasure.StatblockIntegrationError("timeout", "lost acknowledgement")
 
     client = SimpleNamespace(purge_statblock_revisions=remove, close=lambda: None)
@@ -815,8 +816,22 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
         erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     draft_path.write_bytes(original)
     assert not calls
-    assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    if loss == "database":
+        # Fail the second acknowledgement after the provider returned success.
+        execute = psycopg.Connection.execute
+
+        def fail_second_ack(self, query, *args, **kwargs):
+            if "SELECT workspace.ack_world_statblock" in str(query) and len(calls) == 2:
+                raise psycopg.OperationalError("lost database connection")
+            return execute(self, query, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(psycopg.Connection, "execute", fail_second_ack)
+            with pytest.raises(psycopg.OperationalError, match="lost database"):
+                erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    else:
+        assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert calls == expected
     assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
-    assert calls == expected + expected[:1]
+    assert calls == expected + (expected[:1] if loss == "provider" else expected[1:])
