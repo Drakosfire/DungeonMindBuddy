@@ -115,9 +115,15 @@ The original baseline participates in replay identity. A repeated send with the 
 
 ### C3 · Isolate a failed action registration
 
-During a new opening, [eligibility checks](../../apps/live_control_server/services/conversation_opening.py) are independent. If one check raises, Buddy omits that operation and records only its registered key and the error type. A healthy operation can still be offered. Before claiming an operation, recheck the selected registration under the current principal and admission. A failed check grants no authority. Existing replies to pending choices still need their original owner. A refusal after selection remains a distinct recovery case.
+During a new opening, [eligibility checks](../../apps/live_control_server/services/conversation_opening.py) are independent. If one check raises, Buddy omits that operation and records only its registered key and the error type. A healthy operation can still be offered. Before claiming an operation, recheck the selected registration under the current principal and admission. A failed check grants no authority. Existing replies to pending choices still need their original owner. After selection the retained catalog identifies the action even if its registration disappears.
 
 **Negative control on ce31cc0501e.** Throwing from the roster eligibility check turned the same creative question into a terminal delivery error on Home, Build and Adventure both with and without play. The [streamed regression](../../tests/test_plan_jev_harness.py) now requires one completed turn with the exact creative answer, no discovery and no repeat calls on replay. The [dispatch checks](../../tests/test_conversation_opening.py) inject errors in eligibility and start checks separately. A healthy Graph claim proceeds and the failed operation never reaches a claim. These checks use controlled provider responses.
+
+### C3 · Keep a reply when the selected action becomes unavailable
+
+**Negative control on 46a21a87940.** Withdrawing permission or throwing from the selected owner check returned HTTP 403. Removing its registration between the opening and dispatch returned 503. The [HTTP tests](../../tests/application_state/test_conversation_roster_commit.py) inject each fault after the provider receives the offered menu. They also withdraw the owner after interpreting a follow-up and revoke access to the World separately. Provider responses are controlled.
+
+For an authorized GM, recheck conversation access and verify the original opening or bound answer under the existing turn lock. Retain the selection, rejected outcome and completed reply in one transaction. The operation never has a live claim visible to another transaction. Verify no roster, no second decision on replay, exact readback and an answered next question. A missing World grant still denies access. A failure **after** dispatch still requires the original owner's recovery evidence before claiming that nothing changed.
 
 ### C3 · Keep a pending choice from blocking a new topic
 

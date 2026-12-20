@@ -124,24 +124,52 @@ def pending_offer(adapter, candidates, examined_candidates):
 
 
 def selected(event):
-    """Only a retained opening observation or an admitted continuation can dispatch."""
-    from application_state.agent_conversation.surface_action_catalog import opening_choice
+    """A recorded choice remains an action even if its runtime binding disappears."""
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, opening_choice
 
     choice = opening_choice(event)
-    return next((b for b in bindings() if type(event) is b.capability.reply_type
-                 or choice == b.capability.key
-                 or (b.capability.proposal_type and choice == b.capability.preview_key)), None)
+    return next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
+                 or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
 
 
 def dispatch(adapter, event, dialogue, calls, transport):
-    binding = selected(event)
-    if (binding is None or getattr(adapter.request, "_admission", None) is None
-            or not binding.allows(adapter.request, adapter.native_principal,
-                                  start=None if type(event) is binding.capability.reply_type else adapter)):
-        from .agent_turn_service import AgentTurnServiceError
-        raise AgentTurnServiceError("This operation is unavailable.",
-                                    code="conversation_action_denied", status_code=403)
-    return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+    capability = selected(event)
+    admission = getattr(adapter.request, "_admission", None)
+    if capability is not None and admission is not None:
+        binding = next((b for b in bindings() if b.capability is capability), None)
+        principal = adapter.native_principal
+        continuation = event if type(event) is capability.reply_type else None
+        if binding and binding.allows(adapter.request, principal, start=None if continuation else adapter):
+            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+        authorize = getattr(adapter, "authorize_conversation", None)
+        if callable(authorize) and getattr(principal, "role", None) == "gm":
+            return _decline_unavailable(adapter, capability, event, continuation, authorize, calls)
+
+    from .agent_turn_service import AgentTurnServiceError
+    raise AgentTurnServiceError("This operation is unavailable.",
+                                code="conversation_action_denied", status_code=403)
+
+
+def _decline_unavailable(adapter, capability, event, continuation, authorize, calls):
+    from fastapi import HTTPException
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+
+    admission = adapter.request._admission
+    try:
+        if authorize(admission.world_id) is not None:
+            raise HTTPException(status_code=403)
+    except HTTPException as exc:
+        raise AgentTurnServiceError("Conversation access is unavailable.",
+            code="conversation_access_unavailable", status_code=exc.status_code, provider_dispatched=bool(calls)) from exc
+
+    # Record the decision and its rejection together. No owner gets a live claim.
+    transfer = adapter.fence.commit("claim_capability", capability_key=capability.key,
+        observation_id=None if continuation else event.event_id, continuation=continuation,
+        actor=actor_key(adapter.native_principal.subject), admission=admission, unavailable=True)
+    adapter.turn = _require_fresh_execution_append(transfer[:2])
+    adapter.fence.stop()
+    adapter.fence = None
+    return adapter.turn
 
 
 def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):

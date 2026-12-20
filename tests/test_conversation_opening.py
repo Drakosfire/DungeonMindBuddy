@@ -531,12 +531,12 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
                            graph_context_receipt=SimpleNamespace(native_query=NativePlayWorldPendingV1.model_construct()),
                            provenance=SimpleNamespace(direct_graph_write=False))
     assert catalog.require_selection(turn, event.event_id, spec) == spec.key
-    assert opening.selected(event) is second
+    assert opening.selected(event) is spec
     policy.action = NativeWorldActionV1.model_construct()
     with pytest.raises(ApplicationStateValidationError):
         catalog.require_selection(turn, event.event_id, spec)
     monkeypatch.setattr(opening, "bindings", lambda: (first,))
-    assert not opening.available(adapter) and opening.selected(event) is None
+    assert not opening.available(adapter) and opening.selected(event) is spec
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])

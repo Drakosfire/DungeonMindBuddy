@@ -9241,6 +9241,7 @@ def execute_agent_turn(
                 'pending_build_access': pending_build_access,
                 'pending_build_source_preparation': pending_build_source_preparation} if pending_build else {}),
         )
+        adapter.authorize_conversation = authorize_build_world
         if isinstance(selected_runtime, BuildJevHarness):
             adapter.build_intent_access = pending_build_access
             if adapter.build_intent_access is None and callable(authorize_build_world):

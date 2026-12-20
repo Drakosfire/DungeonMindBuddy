@@ -2606,7 +2606,8 @@ class AgentConversationService:
                                    atomic_command=command, subject=subject)
 
     def claim_capability(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None):
+                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None,
+                              unavailable=False):
         """Transfer an unopened request to the admitted owner under the same live claim."""
         from .retry import require_leaf
         from .surface_action_catalog import CAPABILITIES, require_selection
@@ -2643,17 +2644,19 @@ class AgentConversationService:
                     raise ApplicationStateConflictError("Invalid objective continuation") from exc
             claimed, preview = repo.claim_capability(conn, turn, capability, actor, pending, seen,
                                                       continuation=continuation, preview=selection == capability.preview_key)
-            if continuation is not None and continuation.change == "cancel":
-                # A no-write decision must never expose a resumable Graph command.
+            if unavailable or (continuation is not None and continuation.change == "cancel"):
+                # Retain the verified decision for replay and trace, but never expose a
+                # running capability claim or a resumable command outside this transaction.
                 from .rules_authority_store import close_unused_locked
                 close_unused_locked(conn, claimed)
                 append_transition(conn, claimed, Transition(
-                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="cancelled"))
+                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="rejected" if unavailable else "cancelled"))
                 completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                     expected_revision=claimed.revision, expected_attempt=claimed.attempt,
-                    assistant_text="Cancelled. Nothing changed.", completion=None)
+                    assistant_text=("I couldn’t complete that action. I left your World unchanged." if unavailable
+                                    else "Cancelled. Nothing changed."), completion=None)
                 if completed is None:
-                    raise ApplicationStateConflictError("Cancellation lost its claim")
+                    raise ApplicationStateConflictError("No-change reply lost its claim")
                 return completed, True, None
             # Supersession closes the old question but does not import its facts.
             return claimed, True, (pending if continuation is not None else None, seen, preview)
