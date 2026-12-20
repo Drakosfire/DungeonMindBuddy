@@ -254,7 +254,7 @@ it.each(["applied","discarded"] as const)("shows only the final %s Adventure out
   expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
 });
 
-it.each(["unavailable","identity","pointer","revision","digest","retired","applying","valid"])("isolates %s Adventure suggestion review from conversation",async mode=>{
+it.each(["unavailable","identity","pointer","revision","work","number","content","digest","retired","applying","applied","valid"])("isolates %s Adventure suggestion review from conversation",async mode=>{
   vi.stubGlobal("crypto",webcrypto);
   const {current,bridge,exact,page,proposal}=adventureSuggestion();
   const view=render(current(choiceKey));
@@ -268,6 +268,9 @@ it.each(["unavailable","identity","pointer","revision","digest","retired","apply
   if(mode==="identity") proposal.origin.action_id=crypto.randomUUID();
   if(mode==="pointer") page.pointer_revision++;
   if(mode==="revision") proposal.origin.expected_turn_revision++;
+  if(mode==="work") proposal.origin.basis.work_revision_id=crypto.randomUUID();
+  if(mode==="number") proposal.origin.basis.revision_n++;
+  if(mode==="content") page.turns[0].provenance.primary_work.content_sha256="a".repeat(64);
   if(mode==="digest") proposal.replacement_markdown="Changed.";
   let finish!:()=>void;
   if(mode==="retired") exact.mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(page as never);}));
@@ -279,7 +282,7 @@ it.each(["unavailable","identity","pointer","revision","digest","retired","apply
     return respond({schema:"dmb_plan_authoring_review_snapshot_v1",world_id:"world",action_id:proposal.origin.action_id,
       origin_sha256:"b".repeat(64),review:{schema:"dmb_plan_authoring_review_v1",world_id:"world",
         action_id:proposal.origin.action_id,revision:2,
-        state:mode==="unavailable"?"editing":mode==="applying"?"applying":"discarded",
+        state:mode==="unavailable"?"editing":mode==="applying"?"applying":mode==="applied"?"applied":"discarded",
         markdown:"Retained.",origin_sha256:"b".repeat(64),
         capture:proposal.capture,applications:[]}});
   });
@@ -288,14 +291,24 @@ it.each(["unavailable","identity","pointer","revision","digest","retired","apply
     view.rerender(shell("build"));
     await act(async()=>finish());
     expect(exact.mock.calls[0][1]?.signal?.aborted).toBe(true);
-  }else if(mode==="valid" || mode==="applying" || mode==="unavailable"){
+  }else if(mode==="valid" || mode==="applied" || mode==="applying" || mode==="unavailable"){
     if(mode==="applying") await screen.findByRole("button",{name:"Finish pending Save"});
-    else await screen.findByText(mode==="unavailable"?/editor is unavailable/:"Suggestion discarded.");
+    else if(mode==="unavailable") await screen.findByText(/editor is unavailable/);
+    else {
+      const label=mode==="applied" ? "Suggestion saved in the Adventure." : "Suggestion discarded.";
+      expect((await screen.findByText(label)).hasAttribute("data-conversation-reply")).toBe(true);
+      view.rerender(shell("build"));
+      expect(screen.getByText(label)).toBeVisible();
+      view.rerender(current());
+      expect(screen.getByText(label)).toBeVisible();
+      expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+      expect(exact).toHaveBeenCalledOnce();
+    }
     expect(exact).toHaveBeenCalledWith("world",expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true}));
     expect(reviewReads.length).toBeGreaterThan(0);
     expect(reviewReads.every(method=>method==="GET")).toBe(true);
   }else await screen.findByText(/couldn’t verify this saved suggestion/);
-  if(!["valid","applying","unavailable"].includes(mode)) expect(reviewReads).toEqual([]);
+  if(!["valid","applied","applying","unavailable"].includes(mode)) expect(reviewReads).toEqual([]);
   expect(bridge.captureAuthoring).not.toHaveBeenCalled();
   expect(bridge.saveAuthoring).not.toHaveBeenCalled();
   send("Could the visitor be a spy?",true);

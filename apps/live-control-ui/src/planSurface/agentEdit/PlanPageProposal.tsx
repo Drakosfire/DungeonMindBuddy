@@ -224,7 +224,8 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
           if(alive(epoch)){setReview(result);setPlacement(null);sessionStorage.removeItem(key);}});}}/>
     </SurfacePageProposal>:null}
     <div className="plan-proposal-status" aria-label="Plan suggestion">
-      <span>{review?.state==='applied'?'Suggestion saved on the Plan.':review?.state==='discarded'?'Suggestion discarded.':placement?'Review the suggestion on your Plan.':'Your Plan suggestion is retained.'}</span>
+      {!(onTerminal && (review?.state==="applied" || review?.state==="discarded")) &&
+      <span>{review?.state==='applied'?'Suggestion saved on the Plan.':review?.state==='discarded'?'Suggestion discarded.':placement?'Review the suggestion on your Plan.':'Your Plan suggestion is retained.'}</span>}
       {(!review || !['applied','discarded'].includes(review.state) || error || pending || conflict) &&
       <button type="button" disabled={busy} onClick={()=>{const epoch=generation.current;setError(null);void check(epoch).catch(reason=>{if(alive(epoch))setError(String(reason));});}}>Check saved review</button>}
       {conflict?<><p>The saved review and your local edit differ.</p>

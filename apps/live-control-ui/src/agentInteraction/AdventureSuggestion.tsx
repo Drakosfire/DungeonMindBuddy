@@ -13,12 +13,23 @@ const Review=deferredComponent(
 type Message=ActiveConversationMessages["messages"][number];
 export type AdventureReviewTarget={documentId:string;bridge:WorldPlanEditBridge};
 
-export function AdventureSuggestion({world,conversation,pointer,message,target,onDraft}:{
+type Outcome=NonNullable<Message["plan_review_state"]>;
+
+function matchesBasis(work:Message["provenance"]["primary_work"],basis:PlanAuthoredProposal["origin"]["basis"]){
+  return work.resolution==="resolved" && work.kind==="plan" && work.object_id===basis.document_id
+    && work.object_revision===basis.object_revision
+    && (work.work_revision_id==null || work.work_revision_id===basis.work_revision_id)
+    && (work.revision_n==null || work.revision_n===basis.revision_n)
+    && (work.content_sha256==null || work.content_sha256===basis.content_sha256);
+}
+
+export function AdventureSuggestion({world,conversation,pointer,message,target,onDraft,outcome,onTerminal}:{
   world:string;conversation:string;pointer:number;message:Message;target:AdventureReviewTarget;
   onDraft:(id:string,present:boolean)=>void;
+  outcome?:Outcome;
+  onTerminal:(state:Outcome)=>void;
 }) {
   const [proposal,setProposal]=useState<PlanAuthoredProposal>();
-  const [outcome,setOutcome]=useState<"applied"|"discarded">();
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState<string>();
   const active=useRef(false);
@@ -55,14 +66,12 @@ export function AdventureSuggestion({world,conversation,pointer,message,target,o
         || turn.user_text!==message.user_text || turn.assistant_text!==message.assistant_text
         || !("idempotency_key" in turn) || turn.idempotency_key!==message.idempotency_key
         || turn.provenance.surface_id!=="plan" || turn.provenance.world_id!==world
-        || turn.provenance.primary_work.kind!=="plan" || turn.provenance.primary_work.resolution!=="resolved"
-        || turn.provenance.primary_work.object_id!==documentId || original.object_id!==documentId
-        || turn.provenance.primary_work.object_revision!==original.object_revision
         || !isPlanAuthoredProposal(value) || value.origin.action_id!==message.plan_suggestion_id
         || value.origin.expected_turn_revision+1!==message.revision
         || value.origin.turn_id!==message.turn_id || value.origin.conversation_id!==conversation
         || value.origin.idempotency_key!==message.idempotency_key || value.capture.world_id!==world
-        || value.capture.document_id!==documentId || value.capture.base_revision!==original.object_revision
+        || value.capture.document_id!==documentId || !matchesBasis(original,value.origin.basis)
+        || !matchesBasis(turn.provenance.primary_work,value.origin.basis)
         || !await planProposalDigestsBound(value)) throw new Error("Suggestion mismatch");
       if (!request.signal.aborted) setProposal(value);
     } catch {
@@ -72,6 +81,7 @@ export function AdventureSuggestion({world,conversation,pointer,message,target,o
     }
   }
 
+  if (!proposal && outcome) return null;
   if (!proposal) return <>
     <button type="button" disabled={loading} onClick={()=>void open()}>
       {loading ? "Checking suggestion…" : "Review Adventure suggestion"}
@@ -80,7 +90,7 @@ export function AdventureSuggestion({world,conversation,pointer,message,target,o
   </>;
   const namespace=planThreadNamespace(world,documentId);
   return <Review proposal={proposal} bridge={bridge} disabled={false} onVisible={()=>{}}
-    onTerminal={setOutcome}
+    onTerminal={onTerminal}
     identity={{idempotencyKey:message.idempotency_key,conversationId:conversation,pointerRevision:pointer}}
     expectedBinding={{worldId:world,documentId,threadId:conversation,namespace}}
     getBinding={()=>({mounted:active.current,verifiedWorldId:world,activeThreadId:conversation,

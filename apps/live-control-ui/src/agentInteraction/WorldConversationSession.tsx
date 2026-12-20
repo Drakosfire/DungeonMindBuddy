@@ -337,9 +337,14 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const candidates=transcript.filter(([,item])=>thread && thread===item.conversation && item.source
     && (item.status==="failed" || item.status==="interrupted") && !item.result.retry_lineage?.successor_id);
   const eligible=useDiscussionRetries(world,thread,candidates.filter(([,item])=>!item.row).map(([id])=>id));
+  type Outcome="applied"|"discarded";
+  const [outcomes,setOutcomes]=useState(new Map<string,Outcome>());
+  const recordOutcome=useCallback((key:string,state:Outcome)=>{
+    setOutcomes(previous=>previous.get(key)===state ? previous : new Map(previous).set(key,state));
+  },[]);
   function renderReply(id:string,item:typeof transcript[number][1]) {
     const preview=item.result.citation_preview;
-    const outcome=item.suggestion?.plan_review_state;
+    const outcome=item.suggestion?.plan_review_state ?? outcomes.get(id+":"+item.suggestion?.plan_suggestion_id);
     const reply=outcome ? undefined : "";
     const answer=item.status==="completed" && item.answer && preview?.status==="ready"
       && preview.answer_segments.some(s=>[
@@ -447,7 +452,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           && workspace.adventure.documentId===item.suggestion.provenance.primary_work.object_id &&
           <AdventureSuggestion key={JSON.stringify([id,origin.instance,pointer.expected_pointer_revision,item.suggestion.plan_suggestion_id])}
             world={world} conversation={item.conversation} pointer={pointer.expected_pointer_revision}
-            message={item.suggestion} target={workspace.adventure} onDraft={onDraft}/>}
+            message={item.suggestion} target={workspace.adventure} onDraft={onDraft}
+            outcome={outcomes.get(id+":"+item.suggestion.plan_suggestion_id)}
+            onTerminal={state=>recordOutcome(id+":"+item.suggestion?.plan_suggestion_id,state)}/>}
         {item.status==="completed" && item.review && item.conversation &&
           <DraftReview key={`review-${id}`} scope={{worldId:world,conversationId:item.conversation,turnId:id}}
             review={item.review} placement={workspace.placement} onDraft={onDraft}/>}
