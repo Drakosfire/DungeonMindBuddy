@@ -48,6 +48,8 @@ def test_production_registration_has_one_owner_per_choice_and_answer():
         assert binding.capability is CAPABILITIES[binding.capability.key]
     choices = [key for capability in CAPABILITIES.values() for key in capability.choices()]
     assert len(choices) == len(set(choices))
+    fields = [c.atomic.history_field for c in CAPABILITIES.values() if c.atomic]
+    assert len(fields) == len(set(fields))
     for attr in ("reply_type", "pending_type", "proposal_type"):
         types = [getattr(c, attr) for c in CAPABILITIES.values() if getattr(c, attr)]
         assert len(types) == len(set(types))

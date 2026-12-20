@@ -1819,6 +1819,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
+            ({"revise_passage", "preview_revise_passage"} if hosted else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if session_kind == "review":
@@ -2254,7 +2255,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                            atomic=catalog.AtomicEffect(Change, apply, inspect, SavedPassageLink, "saved_passage"),
                            verified_change=lambda t: t.saved_passage.change if t.saved_passage else None)
             second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm", execute=finish)
-            monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
+            # The stand-in borrows the passage receipt. Install exactly the two test bindings
+            # so the production passage owner cannot also claim the same verified change.
+            monkeypatch.setattr(catalog, "CAPABILITIES", {first.capability.key: first.capability, spec.key: spec})
             monkeypatch.setattr(opening, "bindings", lambda: (first, second))
             before_calls = len(decisions.calls), len(wire.calls)
             for replayed in (False, True):
