@@ -759,3 +759,64 @@ def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
                     require_available_statblocks(other, [key], wait=False)
         with checked_unit_of_work() as other:
             require_available_statblocks(other, [key], wait=False)
+
+
+def test_world_provider_retries_only_unconfirmed_revisions(revision_case, application_state_dsn, monkeypatch):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.world_catalog.purge import locked_purge_binding
+    from apps.live_control_server.services import world_statblock_erasure as erasure
+    from apps.live_control_server.services import world_statblock_inventory as inventory
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.application_state.test_world_statblock_erasure import _reserve
+    from tests.test_world_mechanics_associations import accept_test_creature
+
+    p = revision_case
+    _managed_world()
+    accept_test_creature(p.root, p.request["definition"], number=42)
+    world = p.draft.world_id
+    with inventory.locked_statblock_review(p.root, world) as review:
+        with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, binding):
+            plans = inventory.plan_world_statblocks(conn, review)
+            targets = inventory.confirm_world_statblocks(conn, review, plans)
+            manifest = erasure.statblock_manifest(binding, review, targets)
+            operation = _reserve(conn, reversed(targets), manifest)
+    expected = [(t.statblock_id, t.expected_revision_id) for t in sorted(targets, key=lambda t: t.draft_id)]
+    assert len(expected) == 2
+    calls = []
+
+    def remove(key, revision):
+        calls.append((key, revision))
+        if len(calls) == 1:
+            raise erasure.StatblockIntegrationError("timeout", "lost acknowledgement")
+
+    client = SimpleNamespace(purge_statblock_revisions=remove, close=lambda: None)
+    monkeypatch.setattr(erasure, "build_statblock_v1_client", lambda: client)
+    args = dict(actor_subject="owner", world_id=world, operation_id=operation)
+    with pytest.raises(ApplicationStateConflictError, match="receipt"):
+        erasure.erase_world_provider_statblocks(**args, verified_receipt={})
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING receipt""").fetchone()[0]
+        for actor, proof, rev in [("other", receipt, expected[0][1]), ("owner", {}, expected[0][1]),
+                                  ("owner", receipt, "rev_wrong")]:
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute("SELECT workspace.ack_world_statblock(%s,%s,%s,%s,%s,%s)",
+                             (operation, actor, world, Jsonb(proof), expected[0][0], rev))
+        conn.execute("SELECT pg_advisory_lock(hashtextextended(%s,0))", ("world-statblock-erasure:" + world,))
+        assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    draft_path = p.root / manifest["files"][-1][0]
+    original = draft_path.read_bytes()
+    draft_path.write_bytes(original + b" ")
+    with pytest.raises(ApplicationStateConflictError, match="files changed"):
+        erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    draft_path.write_bytes(original)
+    assert not calls
+    assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    assert calls == expected
+    assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    assert calls == expected + expected[:1]

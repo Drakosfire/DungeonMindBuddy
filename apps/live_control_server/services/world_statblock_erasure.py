@@ -6,6 +6,10 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from application_state.engine import connect
+from application_state.mechanics_revisions.purge import PurgeTarget, world_statblock_manifest
+from apps.live_control_server.integrations.dungeonmind_statblocks.client import build_statblock_v1_client
+from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
 from application_state.errors import ApplicationStateConflictError
 from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
 from apps.live_control_server.config import artifact_data_root
@@ -21,11 +25,16 @@ from apps.live_control_server.services.world_statblock_inventory import (
 )
 
 
-def statblock_manifest(binding: PurgeBinding, review: WorldStatblockInventory) -> dict:
+def statblock_manifest(binding: PurgeBinding, review: WorldStatblockInventory,
+                       targets: tuple[PurgeTarget, ...] = ()) -> dict:
     """Persist in owner_preview.statblock_files when the confirmed operation is claimed."""
     if review.drafts.world_id != binding.managed_world_id or review.blockers or review.drafts.blockers:
         raise ApplicationStateConflictError("Statblock ownership or jobs remain unresolved.")
-    if any(item.statblock_id for item in review.drafts.files):
+    saved = sorted((item.statblock_id, item.draft_id, item.version)
+                   for item in review.drafts.files if item.statblock_id)
+    if saved != sorted((t.statblock_id, str(t.draft_id), t.draft_version) for t in targets) or any(
+        t.world_id != binding.managed_world_id for t in targets
+    ):
         raise ApplicationStateConflictError("Saved statblocks require provider cleanup.")
 
     # Child records go first. Their owning draft must survive until they are gone.
@@ -122,3 +131,51 @@ def erase_world_statblock_files(*, actor_subject: str, world_id: str, operation_
             after = drafts._load_index(root)
             if targets.intersection(after.draft_ids) or targets.intersection(after.archived_draft_ids):
                 raise ApplicationStateConflictError("Draft index still contains removed statblocks.")
+
+
+def erase_world_provider_statblocks(*, actor_subject: str, world_id: str, operation_id: UUID,
+                                    verified_receipt: dict) -> bool:
+    """Retry only unresolved exact revisions. Keep catalog and file locks out of HTTP."""
+    root = artifact_data_root()
+    with connect() as session:
+        session.autocommit = True
+        if not session.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))",
+                               ("world-statblock-erasure:" + world_id,)).fetchone()[0]:
+            return False
+        with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+            row = conn.execute("""
+                SELECT owner_preview FROM workspace.purge_operation
+                WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
+                  AND request->>'target_kind'='world' AND receipt=%s AND cleaned_at IS NULL
+            """, (operation_id, actor_subject, world_id, binding.space_id, Jsonb(verified_receipt))).fetchone()
+            if not row:
+                raise ApplicationStateConflictError("Expected the current World removal receipt.")
+            records = conn.execute("""
+                SELECT statblock_id,world_id,draft_id,draft_version,expected_revision_id,provider_confirmed
+                FROM mechanics_revision.purge WHERE world_operation_id=%s ORDER BY draft_id
+            """, (operation_id,)).fetchall()
+            targets = tuple(PurgeTarget(*r[:5]) for r in records)
+            if world_statblock_manifest(world_id, targets) != row[0].get("statblock_targets", []):
+                raise ApplicationStateConflictError("Statblock reservations changed.")
+            pending = [target for target, record in zip(targets, records) if not record[5]]
+            if not pending:
+                return True
+            with locked_statblock_review(root, world_id) as review:
+                if statblock_manifest(binding, review, targets) != row[0].get("statblock_files"):
+                    raise ApplicationStateConflictError("Statblock files changed after confirmation.")
+
+        client = build_statblock_v1_client()
+        complete = True
+        try:
+            for target in pending:
+                try:
+                    client.purge_statblock_revisions(target.statblock_id, target.expected_revision_id)
+                except StatblockIntegrationError:
+                    complete = False
+                    continue
+                session.execute("SELECT workspace.ack_world_statblock(%s,%s,%s,%s,%s,%s)",
+                                (operation_id, actor_subject, world_id, Jsonb(verified_receipt),
+                                 target.statblock_id, target.expected_revision_id))
+        finally:
+            client.close()
+        return complete
