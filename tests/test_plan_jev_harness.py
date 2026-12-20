@@ -1802,6 +1802,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert next_saved["assistant_text"] and suggestion not in next_saved
         assert len(service.list_turns(world, conversation)) == len(wire.calls) == 2
         assert (len(draft_requests), len(decisions.calls)) == (before[0], before[1]+1)
+        followup = json.loads(decisions.calls[-1].content)["state"]
+        assert followup["user_utterance"] == "Give me another possibility."
+        exchange, = followup["completed_exchanges"]
+        assert exchange["earlier_request"] == request.message
+        assert "A drowned bell" in exchange["earlier_reply"] and "Alpha." not in str(followup)
         assert "Alpha." not in str(json.loads(wire.calls[-1].content))
         return
     assert len(queries) == int(research) and len(wire.calls) == 1

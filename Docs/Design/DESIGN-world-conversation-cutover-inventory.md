@@ -147,6 +147,31 @@ The opening includes the current message and at most three complete recent pairs
 
 **Adventure lookup control.** A fresh World’s open Adventure omitted Lysandro. The question “Who is Lysandro and what happened with him?” found the ferryman and the hidden copper bell in Salt Road. Reloading and opening the citation showed both sentences from saved revision 2. One completed first attempt, one page read, no draft request or domain change. Both four-call lookups used three Jev calls and one writer call. Requested and returned models matched. Jev cache counts and costs unavailable. Both database pairs were dropped. These checks used local operator access. Signed-in proof and qualification remain open.
 
+### C3 · Separate the current request from earlier work
+
+The [opening](../../src/application_state/agent_conversation/jev_retrieval_contract.py) marks completed exchanges separately from the current user message. New World follow-ups use the same format for any offered actions, including none. The stored format preserves historical replay. The existing cap of three complete pairs and 1,200 characters per side still applies. [Contract checks](../../tests/test_jev_retrieval_contract.py) cover both menus, all origins, unanswered history, unchanged options and rejection of mismatched replay. [Streamed follow-ups](../../tests/test_plan_jev_harness.py) check the actual next decision after a suggestion or failed placement on returning to Home.
+
+**Local Chromium, 2026-12-20.** Run the [copper lamp case](#c3--offer-build-review-in-the-shared-host) through Save. Copy the same disposable application database after the two replies and committed revision 2. In a fresh browser for each copy, load the same thread from the named page and send just one of the two questions. The first asks “What would a player notice next?” The second asks “What did the players actually notice at the pier last session?” The fixture has no matching play record.
+
+On 7d966e13f04, the first question in Adventure requested the document, staged an unsolicited revision and returned the watchman passage. Home created an unsolicited editable draft. Build and active play continued in chat. No Adventure content changed. In the revised run, all four continued the idea in chat with a cue and a choice. No lookup, editor request, draft creation, revision or combat action occurred on those follow-ups. Both runs searched for the factual question in all four contexts and reported that the line did not establish what the players saw. The active session route also set the active run on navigation.
+
+Each copy added one first-attempt answer to its two-turn thread. Both runs verified cleanup of eight copies and the two underlying databases. The generated opening line differed between runs. This is a within-run check of cross-page behavior using local operator access. It establishes neither a matched performance gain nor signed-in qualification.
+
+Jev 1.14.0 and gpt-6-luna requested and returned models matched. Values show turn milliseconds, Jev calls/input/output, then single writer input/output/cached input. Prices unavailable.
+
+| Step | 7d966e13f04 | Revised |
+| --- | --- | --- |
+| Build idea | 2250 · 1/736/108 · 861/83/0 | 1586 · 1/736/108 · 861/73/0 |
+| Build suggestion | 2116 · 2/1642/275 · 1356/83/0 | 1901 · 2/1630/275 · 1346/144/1123 |
+| Build creative | 2755 · 1/894/110 · 1253/171/0 | 1871 · 1/868/108 · 1233/159/0 |
+| Build factual | 3062 · 3/4363/630 · 1276/106/0 | 2534 · 3/4297/630 · 1256/144/0 |
+| Adventure creative | 1821 · 2/1555/176 · 3014/92/0 | 1977 · 1/946/131 · 1233/169/1230 |
+| Adventure factual | 2251 · 3/4441/653 · 1276/157/1273 | 1892 · 3/4375/653 · 1256/117/1253 |
+| Home creative | 2212 · 1/624/47 · 1351/164/0 | 1953 · 1/598/45 · 1233/162/1230 |
+| Home factual | 2838 · 3/4093/567 · 1276/118/1273 | 2904 · 3/4027/567 · 1256/82/1253 |
+| Active play creative | 2663 · 1/711/67 · 1253/153/1250 | 2208 · 1/685/65 · 1233/160/1230 |
+| Active play factual | 2123 · 3/4180/587 · 1276/84/1273 | 1847 · 3/4114/587 · 1256/80/1253 |
+
 ### C3 · Campaign records independent of the page
 
 The [Play reader](../../src/application_state/play/campaign_session.py) accepts a selection from the ended-session index. It reads the current ended review in the selected World in one read-only snapshot. A reopened, superseded or trashed selection requires fresh discovery. Notes and closing reflections stay separate from the optional original playable revision and the roster captured at session creation. An absent receipt leaves preparation unknown. A captured empty selection establishes only that the GM selected no roster at creation.
