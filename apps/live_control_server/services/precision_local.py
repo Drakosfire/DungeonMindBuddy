@@ -16,7 +16,7 @@ from rules_precision.local_worker import (
     validate,
 )
 
-from .precision_evidence import EvidenceIndex, ReaderSelection
+from .precision_evidence import EvidenceIndex, MAX_SELECTION_IDS, ReaderSelection
 from .published_rules import EditionChanged, Selection, Unavailable
 
 
@@ -100,4 +100,6 @@ def search(ask):
     for passage in earlier.values():
         if unique.setdefault(passage.id, passage) != passage:
             raise Unavailable()
+    if len(unique) > MAX_SELECTION_IDS:
+        raise Unavailable()
     return {f"R{i}": p for i, p in enumerate(unique.values(), 1)}

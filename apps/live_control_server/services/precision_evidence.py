@@ -22,10 +22,13 @@ from .published_rules import (
 )
 
 
+MAX_SELECTION_IDS = 768
+
+
 class ReaderSelection(Selection):
     # A follow-up can combine two complete results. Never quietly cut a packet.
     ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(
-        max_length=768
+        max_length=MAX_SELECTION_IDS
     )
 
 

@@ -389,3 +389,32 @@ def test_published_rules_precision_stale_followup_does_not_write(monkeypatch):
     monkeypatch.setattr(local, "retrieve", retrieve)
     monkeypatch.setattr(lawyer, "write", lambda *_: pytest.fail("stale dispatch"))
     assert asyncio.run(consume()) == [{"kind": "changed"}]
+
+
+def test_published_rules_precision_merged_limit_before_dispatch(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import precision_local as local, rules_lawyer as lawyer
+
+    ask = lawyer.Ask(book=local.BOOK, edition=local.EDITION, question="Now?",
+                     history=[dict(question="Earlier?", answer="Prior.")])
+
+    def packet(start, end):
+        return {f"R{i-start+1}": rules.Passage(id=f"{i:064x}", page=None, section="", text="T")
+                for i in range(start, end)}
+
+    primary = packet(0, 400)
+    earlier = packet(399, 768)
+    monkeypatch.setattr(local, "retrieve",
+                        lambda _, q: primary if q == ask.question else earlier)
+    merged = asyncio.run(lawyer.search(ask))
+    assert len(merged) == 768 and merged["R768"].id == f"{767:064x}"
+    earlier["R370"] = packet(768, 769)["R1"]
+    monkeypatch.setattr(lawyer, "write", lambda *_: pytest.fail("oversized dispatch"))
+
+    async def check():
+        pass
+
+    async def consume():
+        return [json.loads(event) async for event in lawyer.events(ask, check)]
+
+    assert asyncio.run(consume()) == [{"kind": "unavailable"}]
