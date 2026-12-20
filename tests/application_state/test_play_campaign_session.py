@@ -100,6 +100,43 @@ def test_session_uses_checkpoint_origin_even_if_legacy_runbook_is_rebased(applic
     assert selected(run, include_plan=True).plan == original
 
 
+@pytest.mark.parametrize("rehash", [False, True])
+def test_rejects_changed_checkpoint_before_attributing_a_session_title(scene_case, rehash):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.content.types import sha256_utf8
+    from application_state.errors import ApplicationStateIntegrityError
+
+    run = uuid4()
+    session_encounters.create_session(world_id=WORLD, run_id=run, request=request_for(scene_case))
+    saved = review(run)
+    content = saved["checkpoint"]["content"]
+    content["markdown"] = "# Foreign session\n" + content["markdown"]
+    if rehash:
+        content["content_sha256"] = sha256_utf8(content["markdown"])
+    with psycopg.connect(scene_case.dsn) as conn:
+        conn.execute("UPDATE play.session_review_revision SET payload=%s WHERE run_id=%s",
+                     (Jsonb(saved), run))
+    with pytest.raises(ApplicationStateIntegrityError):
+        selected(run)
+
+
+def test_run_local_edition_keeps_its_own_digest_and_original_plan(scene_case):
+    from application_state.play.edition_service import commit_content
+    from tests.application_state.test_play_run_editions_postgres import request_for as edition_request
+
+    run = str(uuid4())
+    session_encounters.create_session(world_id=WORLD, run_id=run, request=request_for(scene_case))
+    source = read_content(world_id=WORLD, run_id=run)
+    saved = commit_content(world_id=WORLD, run_id=run, command_id=str(uuid4()),
+                           request=edition_request(source, "Only in this Run"))
+    review(run)
+    record = selected(run, include_plan=True)
+    assert record.review["session_content_sha256"] == saved.accepted_content_sha256
+    assert record.review["session_content_sha256"] != record.plan.content_sha256
+    assert record.plan == scene_case.rev
+
+
 def test_only_current_ended_review_in_selected_world(scene_case, monkeypatch):
     run, _, _ = materialization_case(scene_case)
     with pytest.raises(ApplicationStateNotFoundError):

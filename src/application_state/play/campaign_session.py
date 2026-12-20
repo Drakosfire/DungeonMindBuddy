@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from application_state.cli import assert_connection_at_head
 from application_state.content.playable_admission import read_pinned_playable_revision
-from application_state.content.types import WorkRevision
+from application_state.content.types import WorkRevision, sha256_utf8
 from application_state.errors import (
     ApplicationStateIntegrityError, ApplicationStateNotFoundError, ApplicationStateValidationError,
 )
@@ -81,12 +81,19 @@ def read_campaign_session(*, world_id, run_id, review_revision,
         ).fetchone()
         if row is None or row[0] != review_revision or row[1]["status"] != "ended":
             raise ApplicationStateNotFoundError("Completed session unavailable in this World")
-        review = evidence(row[1], world, key, review_revision)
         content = row[1]["checkpoint"]["content"]
         origin = EditionOrigin.model_validate(content["origin"])
         if (content["world_id"] != world or content["run_id"] != str(key)
                 or origin.playable_artifact_id != str(row[2])):
             raise ApplicationStateIntegrityError("Session review does not match its Run")
+        pinned = content["source"] == "pinned"
+        if (content["source"] not in {"pinned", "edition"}
+                or pinned != (content["edition_revision"] == 0)
+                or pinned != (content["edition_revision_id"] is None)
+                or sha256_utf8(content["markdown"]) != content["content_sha256"]
+                or (pinned and content["content_sha256"] != origin.playable_content_sha256)):
+            raise ApplicationStateIntegrityError("Session checkpoint does not match its recorded source")
+        review = evidence(row[1], world, key, review_revision)
         # A legacy Runbook may have been rebased after the GM ended play.
         plan = None
         if include_plan:
