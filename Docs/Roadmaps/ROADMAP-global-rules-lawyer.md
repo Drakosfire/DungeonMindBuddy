@@ -89,7 +89,10 @@ For local Toolbox review, also set DMB_AUTH_MODE=local_operator on the API
 and VITE_PRECISION_REVIEW=true on the dev UI. Open the navbar Toolbox
 in a disposable managed World. Only the pinned SRD should appear. Missing
 worker files must prevent lookup. Hosted books remain unchanged outside
-review mode. A follow-up uses the full current question and as much of
-the preceding question as fits within 1,600 characters. The writer still
-receives conversation history. Sending a question can invoke the configured
+review mode. A follow-up searches the full current question first. A nonempty
+result can be supplemented by one independent search for the preceding
+question in the same edition. Both questions keep their 1,600-character
+limit. Deduplicate by physical source ID and preserve current evidence
+first. The writer receives conversation history once. A stale selection
+or oversized request fails the turn. Sending a question can invoke the configured
 external writer and requires separate approval. Keep production on hold.
