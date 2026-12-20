@@ -128,3 +128,32 @@ def test_statblock_erasure_stops_before_saved_provider_data(tmp_path):
     review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
     with pytest.raises(ApplicationStateConflictError, match="provider cleanup"):
         statblock_manifest(PurgeBinding("owner", "reviewed", "space", 1, 1), review)
+
+
+def test_world_provider_plan_empty_world_still_checks_detached_data(tmp_path, application_state_dsn):
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.world_statblock_inventory import plan_world_statblocks
+
+    review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
+    with checked_unit_of_work() as conn:
+        assert plan_world_statblocks(conn, review) == ()
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (world_id, draft_id, statblock_id, review_id, jpeg) VALUES ('reviewed',%s,'sb_other',%s,%s)""",
+            (uuid4(), uuid4(), b"jpeg"))
+        with pytest.raises(ApplicationStateConflictError, match="detached"):
+            plan_world_statblocks(conn, review)
+
+
+def test_world_provider_plan_rejects_foreign_association(application_state_dsn):
+    from application_state.mechanics_revisions.service import world_purge_history
+    from application_state.unit_of_work import checked_unit_of_work
+    from application_state.world_mechanics.service import append_verified
+    from tests.application_state.test_world_mechanics_associations_postgres import request, proof
+
+    body = request()
+    append_verified(request=body, proof=proof(), actor="gm")
+    with checked_unit_of_work() as conn:
+        keys = {body.draft_id: body.locator.statblock_id}
+        assert world_purge_history(conn, world_id="elderwyld", targets=keys) == {body.draft_id: []}
+        with pytest.raises(ApplicationStateConflictError, match="shared"):
+            world_purge_history(conn, world_id="other", targets=keys)

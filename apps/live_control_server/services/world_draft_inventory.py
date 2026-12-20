@@ -22,8 +22,12 @@ class DraftFile:
     sha256: str
     indexed: bool
     archived: bool
-    statblock_id: str | None
+    accepted: store.AcceptedMechanicsRefV1 | None
     candidates: tuple[tuple[str, str], ...]
+
+    @property
+    def statblock_id(self) -> str | None:
+        return self.accepted.statblock_id if self.accepted else None
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,7 @@ def _scan(
     fences = store._purge_fences(root)
     fenced_ids = set(fences.values())
     claims = Counter()
+    references: dict[str, set[str]] = {}
     uses: dict[str, set[str]] = {}
     files = {world: [] for world in world_ids}
     blockers = {world: set() for world in world_ids}
@@ -113,6 +118,9 @@ def _scan(
             claims[statblock] += 1
         for candidate in draft.candidate_refs:
             uses.setdefault(candidate.candidate_id, set()).add(key)
+            if candidate.lineage and candidate.lineage.accepted_revision:
+                source = candidate.lineage.accepted_revision.statblock_id
+                references.setdefault(source, set()).add(draft.world_id)
             if candidate.lineage and candidate.lineage.candidate:
                 uses.setdefault(candidate.lineage.candidate.source_candidate_id, set()).add(key)
         if ref and ref.accepted_from_candidate_id:
@@ -125,7 +133,7 @@ def _scan(
         if statblock is not None and (key not in indexed or not isinstance(draft, store.ThreatDraftV2)):
             blockers[world].add("Verify the saved statblock origin before deletion.")
         files[world].append(DraftFile(
-            key, draft.version, sha256(data).hexdigest(), key in indexed, key in archived, statblock,
+            key, draft.version, sha256(data).hexdigest(), key in indexed, key in archived, ref,
             tuple((item.candidate_id, item.request_id) for item in draft.candidate_refs),
         ))
 
@@ -138,5 +146,7 @@ def _scan(
     for world, entries in files.items():
         if any(claims[entry.statblock_id] > 1 for entry in entries):
             blockers[world].add("Multiple drafts claim the same statblock.")
+        if any(references.get(entry.statblock_id, set()) - {world} for entry in entries):
+            blockers[world].add("Another World references a saved statblock.")
         result[world] = WorldDraftInventory(world, store_id, tuple(entries), tuple(sorted(blockers[world])))
     return result, uses
