@@ -989,3 +989,44 @@ def test_local_cleanup_mixed_provider_retry(revision_case, stamp_dsn, monkeypatc
     assert asyncio.run(cleanup.finish_local_world(**args))
     assert calls == ["mechanics", "images", "mechanics"]
     assert not any((p.root / name).exists() for name, _ in preview.files["files"])
+
+
+def test_world_consent_binds_exact_provider_and_local_inventory(revision_case, stamp_dsn):
+    from dataclasses import asdict
+    import psycopg
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+    from apps.live_control_server.services.world_local_review import local_inventory, review_local_world
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge, worldkeeper_preview
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+
+    _managed_world()
+    actor = dict(actor_subject="owner", world_id=revision_case.draft.world_id)
+    preview = review_local_world(**actor)
+    operation = uuid4()
+    inventory = canonical_sha256(local_inventory(preview))
+    request = dict(asdict(preview.binding), operation_id=str(operation), expected_revision_id="head",
+                   target_kind="world", target_id=preview.binding.space_id, inventory_sha256=inventory)
+    native = dict(schema_version="dm_deletion_preview_v1", request=request, counts={}, protected_shared={},
+                  state_sha256="a"*64)
+    native["preview_sha256"] = canonical_sha256(native)
+    provider = dict(owner_id="owner", target=dict(space_id=preview.binding.space_id), blockers=[],
+                    authority_version=native["preview_sha256"], affected={}, protected_shared={},
+                    confirmation="confirm this version", purge_id="purge:"+"b"*64)
+    args = dict(actor, operation_id=operation, expected=preview, native_preview=native,
+                provider_preview=provider, confirmation=provider["confirmation"])
+    for change in (dict(confirmation="wrong"), dict(operation_id=uuid4()),
+                   dict(native_preview=dict(native, counts={"rows": 2})),
+                   dict(provider_preview=dict(provider, blockers=[{"code": "blocked"}])),
+                   dict(provider_preview=dict(provider, target={"space_id": "other"}))):
+        with pytest.raises(ApplicationStateConflictError):
+            claim_world_purge(**(args | change))
+    claim_world_purge(**args)
+    with psycopg.connect(stamp_dsn) as conn:
+        row, = conn.execute("""SELECT owner_preview, native_preview, confirmation, receipt
+                              FROM workspace.purge_operation""").fetchall()
+        assert row[1:] == (native, dict(confirmed_by="owner", confirmation=provider["confirmation"]), None)
+        assert worldkeeper_preview(row[0], inventory) == provider
+        with pytest.raises(ApplicationStateIntegrityError):
+            worldkeeper_preview(dict(row[0], statblock_targets=[]), inventory)
+        assert conn.execute("SELECT world_operation_id FROM mechanics_revision.purge").fetchall() == [(operation,)]

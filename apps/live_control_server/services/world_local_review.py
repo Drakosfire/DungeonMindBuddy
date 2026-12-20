@@ -48,5 +48,15 @@ def confirm_local_world(*, actor_subject: str, world_id: str, expected: LocalWor
             stamp = world_content_stamp(conn, binding, reviewed_statblocks=targets)
             if files != expected.files or stamp != expected.content_stamp:
                 raise ApplicationStateConflictError("World contents changed. Review deletion again.")
-            yield conn, dict(content_stamp=stamp, statblock_files=files,
-                             statblock_targets=world_statblock_manifest(world_id, targets))
+            yield conn, _inventory(stamp, files, world_id, targets)
+
+
+def local_inventory(review: LocalWorldReview) -> dict:
+    """Bind exactly the replayable local evidence into the native request digest."""
+    return _inventory(review.content_stamp, review.files, review.binding.managed_world_id,
+                      provider_targets(review.plans))
+
+
+def _inventory(stamp, files, world_id, targets):
+    return dict(content_stamp=stamp, statblock_files=files,
+                statblock_targets=world_statblock_manifest(world_id, targets))
