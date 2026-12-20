@@ -1,0 +1,327 @@
+// Offline evidence adapter. No login, model calls, writes or retries.
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+const space = (text) => text.replace(/\s+/gu, " ").trim();
+
+// Keep raw saved equality above rendering. Strip only presentation tokens.
+const markdown =
+  require("../../apps/live-control-ui/node_modules/markdown-it")();
+function rendered(raw) {
+  return space(
+    markdown
+      .parse(raw, {})
+      .map((t) =>
+        t.children
+          ? t.children
+              .map((x) => (x.type.endsWith("break") ? " " : x.content))
+              .join("")
+          : t.content,
+      )
+      .join(" "),
+  );
+}
+
+function completed(page, sequence) {
+  assert(Number.isSafeInteger(sequence) && sequence > 0);
+  return page
+    .getByRole("region", { name: "Message history", exact: true })
+    .getByRole("list", { name: "Conversation messages", exact: true })
+    .locator(
+      'li[data-conversation-state="completed"][data-conversation-sequence="' +
+        sequence +
+        '"]',
+    );
+}
+
+// Invoke before reload, then again after the owner has restored the same conversation.
+async function visible(page, sequence) {
+  const row = completed(page, sequence);
+  const reply = row.locator("[data-conversation-reply]");
+  await reply.waitFor({ state: "visible" });
+  const text = await reply.evaluate((el) => {
+    const prose = (node) => {
+      if (node.nodeType === 3) return node.textContent;
+      if (
+        node.nodeType !== 1 ||
+        node.matches(
+          'button,[role=button],[role=status],[aria-hidden=true],section[aria-label^="Opened source"]',
+        ) ||
+        !node.checkVisibility({
+          visibilityProperty: true,
+          opacityProperty: true,
+        })
+      )
+        return "";
+      const value = Array.from(node.childNodes, prose).join("");
+      return node.matches("p,li,br,div,h1,h2,h3,h4,h5,h6,th,td,blockquote,pre")
+        ? value + "\n"
+        : value;
+    };
+    return prose(el).trim();
+  });
+  return {
+    sequence,
+    message: await row.locator("[data-conversation-request]").innerText(),
+    text,
+  };
+}
+
+// Install just before one send with no other pending rows. Timing never proves identity.
+async function startTiming(page) {
+  const list = page
+    .getByRole("region", { name: "Message history", exact: true })
+    .getByRole("list", { name: "Conversation messages", exact: true });
+  return list.evaluateHandle((el) => {
+    const rows = () => [...el.querySelectorAll("li[data-conversation-state]")];
+    if (rows().some((r) => !r.dataset.conversationSequence))
+      throw Error("pending local turn");
+    const max = Math.max(
+      0,
+      ...rows().map((r) => Number(r.dataset.conversationSequence)),
+    );
+    const start = performance.now();
+    let first,
+      stopped = false;
+    function tick() {
+      if (stopped) return;
+      for (const row of rows()) {
+        const seq = row.dataset.conversationSequence;
+        if (seq && Number(seq) <= max) continue;
+        const reply = row.querySelector("[data-conversation-reply]");
+        if (
+          !reply?.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        )
+          continue;
+        const copy = reply.cloneNode(true);
+        copy
+          .querySelectorAll(
+            "button,[role=button],[role=status],section,[hidden],[aria-hidden=true]",
+          )
+          .forEach((n) => n.remove());
+        if (copy.textContent.trim()) {
+          first = {
+            ms: performance.now() - start,
+            sequence: seq,
+            request: row.querySelector("[data-conversation-request]")
+              ?.innerText,
+            text: copy.textContent.trim(),
+          };
+          return;
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      return first ?? null;
+    };
+  });
+}
+
+function checkTurn({
+  expected,
+  request,
+  terminal,
+  saved,
+  history,
+  before,
+  after,
+  first,
+}) {
+  const { world, client, surface, baseline, message } = expected;
+  for (const id of [
+    world,
+    client,
+    surface.surface_id,
+    surface.instance_id,
+    message,
+    saved.turn_id,
+    saved.conversation_id,
+  ])
+    assert(typeof id === "string" && id.trim());
+  assert.equal(request.owner_scope.world_id, world);
+  assert.equal(request.graph_request.world_id, world);
+  assert.equal(request.primary_work, null);
+  assert.equal(request.client_work_state, "none");
+  assert.equal(request.message, message);
+  assert.deepEqual(request.conversation_baseline, baseline);
+  if (baseline.expected_active_conversation_id !== null)
+    assert.equal(
+      saved.conversation_id,
+      baseline.expected_active_conversation_id,
+    );
+  for (const packet of [request, terminal]) {
+    assert.equal(packet.turn_id, client);
+    assert.equal(packet.client_thread_id, client);
+    assert.deepEqual(packet.surface, surface);
+  }
+  assert.equal(terminal.owner_scope.owner_id, world);
+  assert.equal(terminal.conversation.conversation_id, saved.conversation_id);
+  assert.equal(terminal.answer.text, saved.assistant_text);
+  assert.deepEqual(terminal.saved_turn, saved);
+  assert.equal(saved.client_turn_id, client);
+  assert.equal(saved.client_thread_id, client);
+  assert.equal(saved.world_id, world);
+  assert.equal(saved.trace_ref.turn_id, saved.turn_id);
+  assert.equal(saved.provenance.surface_id, surface.surface_id);
+  assert.equal(saved.provenance.surface_instance_id, surface.instance_id);
+  assert.equal(saved.provenance.world_id, world);
+  assert.equal(saved.provenance.primary_work.resolution, "absent");
+  assert.equal(saved.status, "completed");
+  assert.equal(saved.user_text, message);
+  assert(
+    saved.assistant_text.trim() &&
+      Number.isSafeInteger(saved.sequence) &&
+      saved.sequence > 0,
+  );
+  assert(!saved.graph_write_receipt && !saved.saved_passage);
+  assert.equal(history.conversation_id, saved.conversation_id);
+  assert.equal(history.world_id, world);
+  assert.equal(history.active_conversation_id, saved.conversation_id);
+  const matches = history.messages.filter((t) => t.sequence === saved.sequence);
+  assert.equal(matches.length, 1);
+  for (const key of [
+    "turn_id",
+    "user_text",
+    "assistant_text",
+    "status",
+    "citation_preview",
+  ])
+    assert.deepEqual(matches[0][key], saved[key]);
+  for (const display of [before, after]) {
+    assert.equal(display.sequence, saved.sequence);
+    assert.equal(space(display.message), space(message));
+    const text = space(display.text);
+    assert(
+      text &&
+        (text === space(saved.assistant_text) ||
+          text === rendered(saved.assistant_text)),
+    );
+  }
+  assert.equal(space(before.text), space(after.text));
+  if (first) {
+    assert.equal(first.request, message);
+    if (first.sequence) assert.equal(Number(first.sequence), saved.sequence);
+    assert(Number.isFinite(first.ms) && first.ms >= 0 && first.text.trim());
+  }
+  return {
+    visible_ms: first?.ms ?? null,
+    turn: saved.turn_id,
+    thread: saved.conversation_id,
+  };
+}
+
+const labels = {
+  scene_note: "Session note",
+  closing_reflections: "Closing reflections",
+  original_plan: "Original Adventure plan",
+  prepared_roster: "Prepared combat roster",
+};
+
+async function reopen(page, saved, index, timeout = 5000) {
+  const claim = saved.citation_preview.answer_segments[index];
+  const { source, title, ended_at, read_id } = claim;
+  const path =
+    "/api/live/agent/worlds/" +
+    encodeURIComponent(saved.world_id) +
+    "/conversation/turns/" +
+    encodeURIComponent(saved.turn_id) +
+    "/session-records/" +
+    index +
+    "/" +
+    encodeURIComponent(read_id);
+  const row = completed(page, saved.sequence);
+  const label =
+    "Read " + labels[source] + " · " + title + " · " + ended_at.slice(0, 10);
+  const occurrence = saved.citation_preview.answer_segments
+    .slice(0, index)
+    .filter(
+      (s) =>
+        s.kind === "session_record_claim" &&
+        s.source === source &&
+        s.title === title &&
+        s.ended_at.slice(0, 10) === ended_at.slice(0, 10),
+    ).length;
+  const button = row
+    .locator("[data-conversation-reply]")
+    .getByRole("button", { name: label, exact: true })
+    .nth(occurrence);
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "GET" &&
+        r.url() === new URL(path, page.url()).href,
+      { timeout },
+    ),
+    button.click({ timeout }),
+  ]);
+  assert(response.ok());
+  const data = await response.json();
+  const panel = row.getByRole("region", {
+    name: "Opened source passage",
+    exact: true,
+  });
+  await panel
+    .getByText(data.quote, { exact: true })
+    .waitFor({ state: "visible", timeout });
+  return {
+    data,
+    visibleQuote: await panel
+      .getByText(data.quote, { exact: true })
+      .innerText(),
+  };
+}
+
+// Trusted pins come from the fixture/read ledger, never from the answer.
+function verifySources(saved, opened, pins) {
+  const sources = [];
+  const segments = saved.citation_preview?.answer_segments ?? [];
+  for (const [index, claim] of segments.entries()) {
+    if (claim.kind !== "session_record_claim") continue;
+    const { data, visibleQuote } = opened[index];
+    assert(Object.hasOwn(labels, claim.source));
+    assert.equal(claim.world_id, saved.world_id);
+    assert.equal(data.turn_id, saved.turn_id);
+    assert.equal(data.segment_index, index);
+    for (const k of [
+      "world_id",
+      "source",
+      "title",
+      "ended_at",
+      "read_id",
+      "record_sha256",
+    ])
+      assert.equal(data[k], claim[k]);
+    assert(data.quote.trim() && sha(data.quote) === claim.quote_sha256);
+    assert.equal(space(visibleQuote), space(data.quote));
+    const matches = pins.filter(
+      (p) =>
+        [
+          "world_id",
+          "source",
+          "title",
+          "ended_at",
+          "read_id",
+          "record_sha256",
+        ].every((k) => p[k] === data[k]) && p.text.includes(data.quote),
+    );
+    assert(matches.length && /^[a-f0-9]{64}$/.test(data.record_sha256));
+    sources.push(data.source);
+  }
+  assert.equal(Object.keys(opened).length, sources.length);
+  return sources;
+}
+
+module.exports = {
+  visible,
+  startTiming,
+  checkTurn,
+  reopen,
+  verifySources,
+  sha,
+};
