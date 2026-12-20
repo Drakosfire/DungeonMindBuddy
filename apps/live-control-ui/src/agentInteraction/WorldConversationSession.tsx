@@ -198,8 +198,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const [attempt,retry] = useState(0);
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
-  const [staged,stage] = useState<WorldDrafts>({});
-  useWorldDraftBinding(world,drafts,staged,stage);
+  const {staged,stage}=useWorldDraftBinding(world,drafts);
   const {draftKey:destination,alternateDraft}=workspace;
   const slots={...drafts.composerDrafts,...staged};
   const {current:primary,available}=composerSlots(slots,destination);

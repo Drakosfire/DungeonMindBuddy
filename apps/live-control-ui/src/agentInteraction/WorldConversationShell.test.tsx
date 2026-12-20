@@ -2659,7 +2659,8 @@ it.each(["plan","build"] as const)("keeps the selected question and the destinat
   expect(await screen.findByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
 });
 
-it("moves a pending selection without reviving its submitted text on first save",async()=>{
+it.each([false,true])("moves a pending selection on first save without reviving submitted text, staged only %s",async stagedOnly=>{
+  let retained!:(a:string,b:string)=>void;
   worldAccess(false);
   scope.routing=true;
   const create=vi.mocked(postWorldAgentNewConversation);
@@ -2670,7 +2671,7 @@ it("moves a pending selection without reviving its submitted text on first save"
   const host=(savedPage:boolean)=><SelectedWorldProvider locationSnapshot="/build?world=world">
     <WorldConversationHost route="build" pageAdmitted>
       <ConversationComposerDraftProvider>
-        <FirstSavePage surface="build" savedPage={savedPage} bind={()=>{}}/>
+        <FirstSavePage surface="build" savedPage={savedPage} bind={move=>retained=move}/>
       </ConversationComposerDraftProvider>
     </WorldConversationHost>
   </SelectedWorldProvider>;
@@ -2679,12 +2680,19 @@ it("moves a pending selection without reviving its submitted text on first save"
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
   const button=await screen.findByRole("button",{name:"New conversation"});
   await waitFor(()=>expect(button).toBeEnabled());
-  fireEvent.change(input(),{target:{value:"Ask once"}});
+  if (!stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
   fireEvent.click(button);
+  if (stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
   fireEvent.keyDown(input(),{key:"Enter"});
   await chooseGate();
   fireEvent.change(input(),{target:{value:"Keep for later"}});
-  fireEvent.click(screen.getByText("Confirm first save"));
+  if (stagedOnly) {
+    fireEvent.click(screen.getByText("Store the handoff"));
+    act(()=>{
+      retained("build:starter","build:between");
+      retained("build:between","build:bridge");
+    });
+  } else fireEvent.click(screen.getByText("Confirm first save"));
   view.rerender(host(true));
   expect(input()).toHaveValue("Keep for later");
   expect(requests).toHaveLength(0);

@@ -173,9 +173,11 @@ export function WorldDraftHandoffProvider({world,children}:{world:string|null;ch
   return createElement(WorldHandoff.Provider,{value},children);
 }
 
-export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWorldComposerDrafts>,
-    staged:WorldDrafts,stage:Dispatch<SetStateAction<WorldDrafts>>) {
+export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWorldComposerDrafts>) {
   const handoff=useContext(WorldHandoff);
+  // Null scope keeps these drafts in memory until thread selection resolves.
+  const [pending]=useState(()=>new DraftStore<WorldDraft>(validWorldDraft));
+  const {composerDrafts:staged,setComposerDrafts:stage}=useScopedDrafts(pending,null);
   useLayoutEffect(()=>{
     if (!handoff || handoff.world!==world) return;
     handoff.bind=(from,to)=>{
@@ -185,6 +187,7 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
       // staged clear shadows the previous text even after a first save.
       // DraftStore applies functional updates synchronously. Several saves
       // can finish in one React batch, so read the latest slots per move.
+      const staged=pending.snapshot(null).drafts;
       const moves=new Map<string,string>();
       drafts.setComposerDrafts(previous=>{
         const saved={...previous},occupied={...previous,...staged};
@@ -208,7 +211,8 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
       });
     };
     return ()=>{delete handoff.bind;};
-  },[handoff,world,drafts,staged,stage]);
+  },[handoff,world,drafts,pending,stage]);
+  return {staged,stage};
 }
 
 /** Move only this tab's unsent message, without subscribing the editor to typing. */
