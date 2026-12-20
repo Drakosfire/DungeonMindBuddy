@@ -46,27 +46,30 @@ def test_saved_work_is_a_distinct_optional_world_read(surface, version):
 
 
 @pytest.mark.parametrize("capabilities", [(), ("graph_connect",)])
-def test_adventure_suggestions_require_an_explicit_world_offer(capabilities):
+@pytest.mark.parametrize("origin,version", [("plan", "v2"), ("plan", "v3"), ("build", "v3")])
+def test_suggestions_require_an_explicit_world_offer(capabilities, origin, version):
     from application_state.agent_conversation import jev_retrieval_contract as c
     from application_state.agent_conversation.surface_action_catalog import (
-        ADVENTURE_EDIT, ADVENTURE_EDIT_WITH_SOURCE, ADVENTURE_SUGGESTIONS, CAPABILITIES,
+        CAPABILITIES, SUGGESTIONS_BY_ORIGIN, SUGGESTIONS_WITH_SOURCE,
     )
 
+    menu = SUGGESTIONS_BY_ORIGIN[origin]
+    other_origin = "plan" if origin == "build" else "build"
     prior = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
         scope_sha256="a"*64, question="Put that on this card.", source_authority_status="unavailable",
-        source_revision=None, graph_revision=None, candidates=(), saved_origin="plan", draft_origin="plan",
-        capabilities=capabilities, world_opening_version="v2",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin=origin, draft_origin=origin,
+        capabilities=capabilities, world_opening_version=version,
         allowed_operations=("discover_more", "finish_retrieval"))
     raw = prior.model_dump(mode="json", by_alias=True)
     assert "suggestion_origin" not in raw
-    offered = dict(raw, suggestion_origin="plan")
+    offered = dict(raw, suggestion_origin=origin)
     current = c.parse_native_retrieval_input(offered, surface_id="world")
     assert current.digest != prior.digest
     assert current.model_dump(mode="json", by_alias=True) == offered
     with pytest.raises(ValueError, match="World discussion"):
         c.parse_native_retrieval_input(offered, surface_id="plan")
     for patch in (dict(world_opening_version="v1"), dict(draft_origin=None), dict(saved_origin=None),
-                  dict(saved_origin="play", draft_origin="play"), dict(suggestion_origin="build")):
+                  dict(saved_origin="play", draft_origin="play"), dict(suggestion_origin=other_origin)):
         with pytest.raises(ValidationError):
             c.parse_native_retrieval_input(offered | patch, surface_id="world")
     old, new = map(prepare_decision, (prior, current))
@@ -74,8 +77,8 @@ def test_adventure_suggestions_require_an_explicit_world_offer(capabilities):
     first, = old.questions
     second, = new.questions
     assert first.name == second.name == "requested_work"
-    assert second.option_descriptions == {**first.option_descriptions, **ADVENTURE_SUGGESTIONS}
-    assert not ADVENTURE_SUGGESTIONS.keys() & (set(first.options) | CAPABILITIES.keys())
+    assert second.option_descriptions == {**first.option_descriptions, **menu}
+    assert not menu.keys() & (set(first.options) | CAPABILITIES.keys())
     for parent, question, other in ((prior, first, current), (current, second, prior)):
         wire = json.dumps({"model": c.MODEL, "state": new.state, "questions": {
             question.name: {"type": "choice", "instructions": question.question,
@@ -83,7 +86,16 @@ def test_adventure_suggestions_require_an_explicit_world_offer(capabilities):
         c.validate_wire_body(parent, wire)
         with pytest.raises(ValueError, match="catalog"):
             c.validate_wire_body(other, wire)
-    for key, operation in ((ADVENTURE_EDIT, "finish_retrieval"), (ADVENTURE_EDIT_WITH_SOURCE, "discover_more")):
+    if origin == "build":
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(dict(offered, world_opening_version="v2"), surface_id="world")
+    for key in SUGGESTIONS_BY_ORIGIN[other_origin]:
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, probabilities={key:1.})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(current, vote)
+        assert c.selected_world_action(current, vote) is None
+    for key in menu:
+        operation = "discover_more" if key in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
         for share in (None, 0.5, 0.9):
             args = {} if share is None else {"probabilities": {key:share, "discuss":1-share}}
             vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, **args)})
