@@ -48,6 +48,9 @@ export function EffectPanel({draft,source,commit,close}:{
   const [error,warn]=useState('');
   const [ending,confirm]=useState('');
   const [damage,enter]=useState('');
+  const [condition,setCondition]=useState('');
+  const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
+    ?draft.entities.find(actor=>actor.id===source)?.conditions:undefined;
   const state=draft.effects;
   const active=state?.active??[];
   const expired=expiredIds(active);
@@ -71,6 +74,26 @@ export function EffectPanel({draft,source,commit,close}:{
     <header><strong>{source?name(source):'Ongoing effects'}</strong>
       <button aria-label="Close effects" onClick={close}>×</button></header>
     {error&&<div role="alert">{error}</div>}
+    {draft.schema==='dmb_combat_encounter_draft_v1'&&conditions&&<details>
+      <summary>Conditions{conditions.length?' · '+conditions.join(', '):''}</summary>
+      {conditions.map(value=><button type="button" key={value} aria-label={'Remove condition '+value}
+        onClick={()=>change(()=>({...draft,entities:draft.entities.map(actor=>actor.id===source?
+          {...actor,conditions:conditions.filter(item=>item!==value)}:actor)}))}>{value} ×</button>)}
+      <form onSubmit={event=>{
+        event.preventDefault();
+        const value=condition.trim();
+        if(!value||conditions.includes(value)||conditions.length>=32) {
+          warn('Use a unique condition name. Each creature can have up to 32.');
+          return;
+        }
+        if(change(()=>({...draft,entities:draft.entities.map(actor=>actor.id===source?
+          {...actor,conditions:[...conditions,value]}:actor)})))setCondition('');
+      }}>
+        <input aria-label="Condition name" placeholder="Condition name" maxLength={80}
+          value={condition} onChange={event=>setCondition(event.target.value)}/>
+        <button type="submit">Add condition</button>
+      </form>
+    </details>}
     {source&&(adding?<EffectAuthor draft={draft} source={source} change={change} done={()=>add(false)}/>:
       <button onClick={()=>add(true)}>+ Add effect</button>)}
     {state?.pending.filter(row=>!source||row.actor_id===source||active.some(a=>a.id===row.effect_id&&a.source_id===source))
