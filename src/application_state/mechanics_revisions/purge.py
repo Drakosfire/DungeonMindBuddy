@@ -230,7 +230,7 @@ def lock_world_statblocks(conn: Connection, statblock_ids: Iterable[str]) -> Non
 def world_statblock_manifest(world_id: str, targets: Iterable[PurgeTarget]) -> list[dict]:
     """Identifier-only statblock_targets for the immutable World owner preview."""
     result = []
-    for target in targets:
+    for target in sorted(targets, key=lambda item: item.draft_id):
         if target.world_id != world_id:
             raise ApplicationStateConflictError("Statblock belongs to another World")
         result.append(dict(statblock_id=target.statblock_id, draft_id=str(target.draft_id),

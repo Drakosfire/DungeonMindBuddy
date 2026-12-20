@@ -468,3 +468,11 @@ world_operation_id directly. Individual deletion cannot replay a World
 reservation. Until provider acknowledgements and retirement are wired,
 pending reservations block terminal cleanup. Preview still blocks
 unresolved provider history. Do not activate this migration independently.
+
+APP0285 · After verifying native deletion, call erase_world_provider_statblocks
+with the original receipt. It checks current ownership, exact reservations and
+the saved file manifest before dispatch. A per-World session lock excludes
+competing workers without keeping a database transaction open across HTTP.
+Only an empty provider 204 earns an acknowledgement. Retry the original
+operation after interruption or a false result. Confirmed IDs are skipped.
+Provider success leaves the APP and draft fences intact until local retirement.
