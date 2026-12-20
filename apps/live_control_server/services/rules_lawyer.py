@@ -142,7 +142,7 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
 async def search(ask):
     if ask.book == precision_local.BOOK:
         return await run_in_threadpool(precision_local.search, ask)
-    if precision_local.location() is not None:
+    if not precision_local.hosted() and precision_local.location() is not None:
         raise books.Unavailable()
     # A long scenario can bury the rule heading under incidental details.
     # Try a noun form as a search hint only, never as a source of rules.

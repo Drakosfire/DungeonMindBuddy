@@ -1,4 +1,4 @@
-"""Local qualification adapter. No remote fallback or network credentials."""
+"""Private precision socket adapter. No remote fallback or network credentials."""
 
 from functools import lru_cache
 import json
@@ -20,7 +20,19 @@ from .precision_evidence import EvidenceIndex, MAX_SELECTION_IDS, ReaderSelectio
 from .published_rules import EditionChanged, Selection, Unavailable
 
 
+HOSTED = Path("/var/lib/buddy/artifacts/precision-l-521")
+
+
+def hosted():
+    return (
+        os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") == "production"
+        and os.environ.get("DMB_AUTH_MODE") == "hosted_dms"
+    )
+
+
 def location():
+    if hosted():
+        return HOSTED
     if (
         os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local"
         or os.environ.get("DMB_AUTH_MODE") != "local_operator"
@@ -75,12 +87,18 @@ def book_entry():
         if not ready:
             raise Unavailable()
         index(directory)
+        if hosted():
+            with socket.socket(socket.AF_UNIX) as probe:
+                probe.settimeout(0.25)
+                probe.connect(str(socket_path(directory)))
     except (OSError, ValueError, KeyError, TypeError, Unavailable):
+        if hosted():
+            return None
         raise Unavailable() from None
     return dict(
         book=BOOK,
         edition=EDITION,
-        title="SRD 5.2.1 · Precision (local review)",
+        title="SRD 5.2.1 · Precision L" if hosted() else "SRD 5.2.1 · Precision (local review)",
         questionLimit=MAX_QUESTION,
         examples=[
             "What breaks concentration?",

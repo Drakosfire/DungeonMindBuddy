@@ -107,3 +107,9 @@ limit. Deduplicate by physical source ID and preserve current evidence
 first. The writer receives conversation history once. A stale selection
 or oversized request fails the turn. Sending a question can invoke the configured
 external writer and requires separate approval. Keep production on hold.
+
+### Reviewed Precision L deployment
+The approved SRD 5.2.1 snapshot enters the shared hosted Toolbox alongside
+published books after a successful private worker probe. Preserve explicit
+book choices. Keep automatic promotion and execution on hold. Verify a cited
+answer and follow-up on the serving release before declaring it live.

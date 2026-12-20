@@ -104,12 +104,19 @@ _PROMPTS = {
 def catalog():
     from . import precision_local
     local = precision_local.book_entry()
-    if local is not None:
+    if local is not None and not precision_local.hosted():
         # An isolated local review session is never routed to a hosted book.
         return {"books": [local]}
-    return {"books": [{**book.model_dump(), "examples": _PROMPTS.get(book.book,
+    try:
+        published = _read("books").books
+    except Unavailable:
+        if local is None:
+            raise
+        published = []
+    entries = [local] if local else []
+    return {"books": entries + [{**book.model_dump(), "examples": _PROMPTS.get(book.book,
                        ["How does initiative work?", "How are actions resolved?"])}
-                      for book in _read("books").books]}
+                      for book in published if book.book != precision_local.BOOK and book.edition != precision_local.EDITION]}
 
 
 def retrieve(selection: Selection, question: str) -> Packet:
