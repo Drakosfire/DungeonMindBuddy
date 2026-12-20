@@ -94,7 +94,8 @@ def _commit(conn, turn, command, subject, answer):
         raise ApplicationStateConflictError("Combat preparation belongs to a different Adventure card")
     # The domain verifies the current clean revision and exact source spans,
     # retaining the document lock through the turn's commit.
-    result = prepare_in_transaction(conn, world_id=turn.world_id, request=request)
+    # A real replay already has a completed turn. Never adopt a standalone receipt.
+    result = prepare_in_transaction(conn, world_id=turn.world_id, request=request, allow_replay=False)
     document = get_work_object(conn, pin.document_id)
     if document is None or document.object_revision != work.expected_revision:
         raise ApplicationStateConflictError("The original Adventure changed")

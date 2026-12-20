@@ -879,6 +879,7 @@
       "tests/application_state/test_combat_mechanics_adoption_postgres.py",
       "tests/application_state/test_combat_scene_templates_postgres.py",
       "tests/application_state/test_scene_roster_postgres.py",
+      "tests/application_state/test_conversation_roster_commit.py",
       "tests/application_state/test_corpus_source_search_postgres.py",
       "tests/application_state/test_elderwyld_campaign_membership.py",
       "tests/application_state/test_graph_identifier_limits.py",

@@ -15,7 +15,7 @@ from application_state.unit_of_work import unit_of_work
 
 from tests.application_state.test_agent_conversation_service import _submitted_intent
 from tests.application_state.test_conversation_library import new
-from tests.application_state.test_scene_roster_postgres import WORLD, _origin, followup, read, selected  # noqa: F401
+from tests.application_state.test_scene_roster_postgres import WORLD, _origin, followup, prepare, read, selected  # noqa: F401
 from tests.test_combat_scene_templates import scene_case  # noqa: F401
 from tests.test_statblock_saved_revisions import revision_case  # noqa: F401
 from tests.test_world_mechanics_associations import prepared  # noqa: F401
@@ -100,6 +100,27 @@ def test_readback_after_repeat_and_manual_revision(chat):
                                       (WORLD, chat.conversation, "Wrong answer")]:
             with pytest.raises(ApplicationStateIntegrityError):
                 roster_commit.EFFECT.load(conn, world, thread, {first.turn_id: answer})
+
+
+def test_running_turn_cannot_adopt_a_standalone_receipt(chat):
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+
+    step = claim(chat)
+    prior = prepare(step["request"])
+    draft = read(chat.card).json()["encounter"]["draft"]
+    draft["entities"][0].update(notes="Keep the key")
+    save_encounter(world_id=WORLD, encounter_id=prior.encounter_id,
+                   request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    before = read(chat.card).json()
+    with pytest.raises(ApplicationStateConflictError, match="already prepared this operation"):
+        roster_commit.complete(**step)
+    assert read(chat.card).json() == before
+    assert prepare(step["request"]) == prior
+    with unit_of_work() as conn:
+        key = step["turn"].turn_id
+        assert not conn.execute("SELECT 1 FROM agent.objective_transition WHERE turn_id=%s", (key,)).fetchone()
+        assert repository.get_turn(conn, WORLD, key).status == "running"
 
 
 @pytest.mark.parametrize("failure", ["subject", "preview", "operation", "changed_card", "wrong_scene",
