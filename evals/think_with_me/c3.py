@@ -50,6 +50,7 @@ def inspect(gate, arm):
         ".",
         ":!evals/think_with_me",
         ":!tests/test_twm_c3.py",
+        ":!ci/test-classification.json",
     ):
         raise ValueError("Not the clean pinned product")
     for name in ("turns.tsv", "score.py", "fixture.py", "native.py"):
@@ -64,6 +65,8 @@ def inspect(gate, arm):
     frozen["adapter"] = a.git("rev-parse", "HEAD:evals/think_with_me")
     frozen["harness"] = a.git("rev-parse", "HEAD:evals/buddy_benchmark")
     frozen["arms"] = ARMS
+    for path in ("ci/test-classification.json", "tests/test_twm_c3.py"):
+        frozen["files"][path] = gate.digest(a.ROOT / path)
     frozen["original_assessment"] = a.git(
         "rev-parse", ORIGINAL + ":evals/think_with_me/assessment.md"
     )
@@ -154,7 +157,11 @@ class LocalPair(Worker):
         if self.channel is None or recipe["pair"]["arm"] != self.arm:
             raise ValueError("Both pinned peers required")
         verify_entry(self.arm, recipe["browser_capture"], self.recipe.parent)
+        if recipe != gate.load(self.recipe):
+            raise ValueError("Recipe changed during bundle build")
         counts = super().construct()
+        if recipe != {k: v for k, v in self.spec.items() if k != "pins_check"}:
+            raise ValueError("Mounted recipe changed")
         self.spec["pins"]["matched"] = matched(self.spec)
         return dict(
             counts,

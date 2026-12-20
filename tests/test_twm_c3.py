@@ -93,7 +93,9 @@ def test_calls():
         conversation_id="thread",
         turn_id="t",
         attempt=1,
-        observations=[dict(event, outcome="started"), event],
+        capture_status="complete",
+        terminal_status="completed",
+        observations=[dict(event, outcome="authorized"), event],
     )
     obj = dict(world_id="w", turn_id="t", attempts=[attempt])
 
@@ -106,6 +108,9 @@ def test_calls():
         [attempt, attempt],
         [dict(attempt, conversation_id="peer")],
         [dict(attempt, attempt=2)],
+        [dict(attempt, capture_status="incomplete")],
+        [dict(attempt, terminal_status="failed")],
+        [dict(attempt, observations=attempt["observations"][:1])],
         [dict(attempt, observations=[event, dict(event, input_tokens=2)])],
     ]:
         with pytest.raises(ValueError):
@@ -134,3 +139,105 @@ def test_match():
         target[path[-1]] = "drift"
         assert c3.matched(other) != c3.matched(spec)
     assert [len(g) for g in admission.schedule()] == [1] * 10 + [10]
+
+
+def test_candidate_browser_scorecard(tmp_path):
+    from evals.think_with_me.scorecard import audit_browser
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    data = {}
+    for index, group in enumerate(admission.schedule()):
+        history = dict(active_conversation_id=str(index), turns=[])
+        for n, (case, msg) in enumerate(group, 1):
+            path = tmp_path / f"group-{index}" / case
+
+            def rows(count):
+                return [
+                    dict(sequence=str(i + 1), state="completed") for i in range(count)
+                ]
+
+            if case == "A07":
+                reload = dict(
+                    turns=rows(n - 1), priorEffects=dict(complete=True, events=[])
+                )
+                capture.bind_browser(reload, history)
+                immutable_save(path, "reload", reload)
+            history["turns"].append(
+                dict(
+                    turn_id=case,
+                    sequence=n,
+                    user_text=msg,
+                    assistant_text="Answer",
+                    lifecycle_status="completed",
+                )
+            )
+            immutable_save(path, "history-after", history)
+            browser = dict(
+                turns=rows(n),
+                display=dict(sequence=n),
+                visible_ms=31,
+                reopened=False,
+                reopenedForReply=False,
+                status=200,
+                assisted=False,
+            )
+            capture.bind_browser(browser, history)
+            immutable_save(path, "browser", browser)
+            data[case] = dict(
+                turn_id=case,
+                conversation_id=str(index),
+                visible_ms=31,
+                assisted=False,
+                reloaded=case == "A07",
+            )
+    assert audit_browser(tmp_path, data)["unassisted_visible"]
+    browser["turns"][1]["sequence"] = "1"
+    with pytest.raises(ValueError):
+        capture.bind_browser(browser, history)
+
+
+@pytest.mark.parametrize("reason", ["missing terminal", "failed turn"])
+def test_preserve_failure(reason, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from evals.buddy_benchmark.artifacts import immutable_save
+    import httpx
+
+    immutable_save(tmp_path, "request", dict(turn_id="client"))
+    session = (
+        SimpleNamespace(record=dict(world="baths"), arm="candidate", drafts=[]),
+        SimpleNamespace(
+            get=lambda url: httpx.Response(
+                200,
+                json=dict(attempts=[dict(observations=[dict(kind="provider_call")])]),
+            )
+        ),
+        "/conversation",
+        None,
+    )
+    monkeypatch.setattr(capture, "attempt_rows", lambda *a: [dict(turn_id="failed")])
+    with (
+        pytest.raises(RuntimeError, match=reason),
+        capture.preserve_failure(session, tmp_path, "thread"),
+    ):
+        raise RuntimeError(reason)
+    for name in ["failure-attempts", "failure-drafts", "failure-call-events-0"]:
+        assert (tmp_path / (name + ".json")).is_file()
+
+
+def test_changed_recipe(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    recipe = dict(pair=dict(arm="control"), browser_capture={})
+    monkeypatch.setattr(
+        admission, "policy", lambda: SimpleNamespace(load=lambda path: deepcopy(recipe))
+    )
+    monkeypatch.setattr(
+        c3,
+        "verify_entry",
+        lambda *a: recipe.update(browser_capture={"bundle": "other"}),
+    )
+    worker = c3.LocalPair(
+        "control", None, tmp_path / "recipe", tmp_path, None, object()
+    )
+    with pytest.raises(ValueError, match="Recipe changed"):
+        worker.construct()

@@ -1,5 +1,6 @@
 """Extra independent observations for the two local C3 arms."""
 
+from contextlib import contextmanager
 import json
 import os
 from .mount import exchange
@@ -144,6 +145,17 @@ def calls(trace, world, thread, turn):
                 type(n) is not int or n < 0 or call.setdefault(field, n) != n
             ):
                 raise ValueError("Inconsistent token evidence")
+    if (
+        row.get("capture_status") != "complete"
+        or row.get("terminal_status") != "completed"
+        or not found
+        or any(
+            c["outcomes"]
+            not in (["authorized", "response_received"], ["response_received"])
+            for c in found.values()
+        )
+    ):
+        raise ValueError("Incomplete provider trace")
     return found
 
 
@@ -279,3 +291,68 @@ def verify_reload(session, folders, browser):
         immutable_save(path, "reloaded-world", packet)
         measurement = exchange(process, dict(verify=packet))["measurement"]
         immutable_save(path, "verified-display", measurement)
+
+
+def bind_browser(browser, history):
+    # World DOM exposes sequence, not the durable UUID. Never match by wording.
+    rows = browser["turns"]
+    by_seq = {str(t["sequence"]): t["turn_id"] for t in history["turns"]}
+    if (
+        len(by_seq) != len(history["turns"])
+        or [row.get("sequence") for row in rows] != list(by_seq)
+        or any(row.get("state") != "completed" for row in rows)
+    ):
+        raise ValueError("Incomplete World transcript")
+    for row in rows:
+        row["id"] = by_seq[row["sequence"]]
+    if "display" in browser:
+        if str(browser["display"]["sequence"]) != rows[-1]["sequence"]:
+            raise ValueError("Unexpected visible sequence")
+        browser["visibleTurn"] = (
+            rows[-1]["id"] if browser["visible_ms"] is not None else None
+        )
+
+
+@contextmanager
+def preserve_failure(session, dest, thread):
+    try:
+        yield
+    except Exception as error:
+        mount, client, route, process = session
+        if getattr(mount, "arm", None):
+            try:
+                immutable_save(dest, "failure-drafts", getattr(mount, "drafts", []))
+                path = dest / "request.json"
+                if path.exists():
+                    key = json.loads(path.read_bytes())["turn_id"]
+                    rows = attempt_rows(mount.record["world"], thread, key)
+                    immutable_save(dest, "failure-attempts", rows)
+                    for index, row in enumerate(rows):
+                        response = client.get(
+                            route + "/turns/" + row["turn_id"] + "/context-trace"
+                        )
+                        immutable_save(
+                            dest,
+                            "failure-trace-" + str(index),
+                            dict(
+                                status=response.status_code, raw=response.content.hex()
+                            ),
+                        )
+                        if response.is_success:
+                            events = [
+                                event
+                                for attempt in response.json()["attempts"]
+                                for event in attempt["observations"]
+                                if event["kind"] == "provider_call"
+                            ]
+                            immutable_save(
+                                dest, "failure-call-events-" + str(index), events
+                            )
+            except Exception as capture_error:
+                error.add_note("Incomplete failure readback: " + str(capture_error))
+                immutable_save(
+                    dest,
+                    "failure-readback-error",
+                    dict(type=type(capture_error).__name__),
+                )
+        raise

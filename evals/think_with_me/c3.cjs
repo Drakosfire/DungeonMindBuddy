@@ -35,7 +35,7 @@ async function finish(page, sequence, handle) {
         ),
     );
     const timing = await handle.evaluate((stop) => stop());
-    return { display, ...timing, visible_ms: timing.completion?.ms ?? null };
+    return { display, reopenedForReply: false, ...timing, visible_ms: timing.completion?.ms ?? null };
   } finally {
     await handle.dispose();
   }
